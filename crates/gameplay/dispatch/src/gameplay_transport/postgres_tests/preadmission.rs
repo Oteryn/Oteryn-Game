@@ -1,5 +1,5 @@
 //! Native grant custody and durable single-consume at the real handshake.
-use super::preadmission_fixtures::{FrozenAdmissionClock};
+use super::preadmission_fixtures::{FrozenAdmissionClock, race_grant};
 
 use super::{
     TestResult,
@@ -145,24 +145,6 @@ impl crate::gameplay_transport::connection::ConnectionIdentifiers for Identifier
     fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
         AuthenticatedTransportRefV1::decode(&[self.0; 16]).ok()
     }
-}
-
-// The same fixture issuer and exact profile, with its accepted 30-second TTL.
-fn race_grant(now: u64) -> TestResult<String> {
-    use base64::Engine as _;
-    use ed25519_dalek::Signer as _;
-    let token = super::house_transfer_fixtures::RecoverySource::fresh_token(91)?;
-    let mut parts = token.split('.');
-    let header = parts.next().ok_or("grant header")?;
-    let payload = parts.next().ok_or("grant payload")?;
-    let codec = base64::engine::general_purpose::URL_SAFE_NO_PAD;
-    let mut claims: serde_json::Value = serde_json::from_slice(&codec.decode(payload)?)?;
-    claims["iat"] = now.into();
-    claims["nbf"] = now.into();
-    claims["exp"] = (now + 30).into();
-    let input = format!("{header}.{}", codec.encode(serde_json::to_vec(&claims)?));
-    let signature = ed25519_dalek::SigningKey::from_bytes(&[31; 32]).sign(input.as_bytes());
-    Ok(format!("{input}.{}", codec.encode(signature.to_bytes())))
 }
 
 fn assert_refusal_frame(bytes: &[u8], error: FoundationProtocolError) -> TestResult {

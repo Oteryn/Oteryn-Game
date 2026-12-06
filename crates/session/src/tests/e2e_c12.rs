@@ -39,6 +39,7 @@ fn fixture() -> Result<Fixture, BoxError> {
                 soul: *soul,
                 harmony: *harmony,
                 serene: *serene != 0,
+                death_occurrence_id: None,
             },
         });
     }
@@ -50,6 +51,7 @@ fn fixture() -> Result<Fixture, BoxError> {
         soul: 99,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     };
     Ok(Fixture {
         result: actor_spell::encode_spell_cast_result(SpellCastDisposition::Cast),

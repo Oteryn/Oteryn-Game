@@ -19,7 +19,7 @@ mod house_hireling;
 mod house_transfer;
 mod idle;
 mod inbound;
-mod integrity;
+pub(in crate::gameplay_transport::connection) mod integrity;
 mod inventory_capacity;
 mod party_membership;
 mod party_skull;
@@ -78,6 +78,13 @@ async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output 
         ));
     }
     result
+}
+
+impl ServeState {
+    fn death_occurrence_selected(&self) -> bool {
+        self.selected_capabilities
+            .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1)
+    }
 }
 
 // Fields drop in the reverse order of the original connection locals. In particular,
@@ -538,6 +545,7 @@ where
             }
         }
         let mut live_started = false;
+        let mut deferred_timer = None;
         loop {
             if !authority.remember_activity_connection(session.admitted) {
                 return ServeEnd::Disconnected.finish(session.admitted);
@@ -562,42 +570,45 @@ where
                 Ok(None) => {}
                 Err(end) => return end.finish(session.admitted),
             }
-            // A committed handoff has retired the source actor. Cross its
-            // barrier before refreshing staff facts through the new owner.
-            if tokio::time::Instant::now() >= next_staff_refresh {
-                match observed(
-                    "staff_refresh",
-                    Box::pin(activity_transfer::refresh_staff(
-                        stream,
-                        authority,
-                        &mut session,
-                    )),
-                )
-                .await
-                {
-                    Ok(Some((next, cursor))) => {
-                        require_session_binding = true;
-                        handoff_effect_start = cursor;
-                        activity_input = Some((
-                            std::mem::take(&mut session.frames),
-                            session.activity_ack.take(),
-                        ));
-                        admitted = next;
-                        integrity = std::mem::take(&mut session.integrity);
-                        break;
-                    }
-                    Ok(None) => {}
-                    Err(end) => return end.finish(session.admitted),
-                }
-                next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
-            }
             if let Err(end) =
                 observed("analyser", analyser::emit(stream, authority, &mut session)).await
             {
                 authority.player_trade_disconnected(session.admitted.game_session_id);
                 return end.finish(authority.current_activity_connection(session.admitted));
             }
-            let next = poll::next(stream, authority, &mut session).await;
+            let mut priority_reply = None;
+            let next = if let Some(next) = deferred_timer.take() {
+                next
+            } else {
+                let next = poll::next(stream, authority, &mut session).await;
+                let closing_timer = matches!(next, poll::Next::Probe)
+                    || tokio::time::Instant::now() >= next_staff_refresh
+                        && !matches!(
+                            next,
+                            poll::Next::Frame(_) | poll::Next::Held(..) | poll::Next::StepDue
+                        );
+                if closing_timer
+                    && session.buffered.is_none()
+                    && let Some(frame) =
+                        poll::ready_receipt_input(stream, &mut session.frames, session.generation)
+                            .await
+                {
+                    priority_reply = command::probe_ready_frame(authority, &session, &frame)
+                        .await
+                        .flatten();
+                    if priority_reply.is_some() {
+                        // Give a ready receipt one turn without skipping the
+                        // timer or opening the live mutation path early.
+                        deferred_timer = Some(next);
+                        poll::Next::Frame(Ok(frame))
+                    } else {
+                        session.frames.put_back(Ok(frame));
+                        next
+                    }
+                } else {
+                    next
+                }
+            };
             if !live_started {
                 operator_event(&format!(
                     "event=connection_live_started phase={}",
@@ -628,7 +639,22 @@ where
                 Ok(None) => {}
                 Err(end) => return end.finish(session.admitted),
             }
-            if tokio::time::Instant::now() >= next_staff_refresh {
+            // A ready command can replay after losing live control. A miss
+            // still crosses the ordinary staff refresh and activity barrier.
+            let staff_due = tokio::time::Instant::now() >= next_staff_refresh;
+            let replayed = if priority_reply.is_some() {
+                Some(priority_reply)
+            } else if staff_due {
+                match &next {
+                    poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, _, _) => {
+                        command::probe_ready_frame(authority, &session, frame).await
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if staff_due && !matches!(replayed, Some(Some(_))) {
                 match observed(
                     "staff_refresh",
                     Box::pin(activity_transfer::refresh_staff(
@@ -674,7 +700,13 @@ where
             };
             if let Err(end) = observed(
                 "command",
-                Box::pin(command::execute(stream, authority, &mut session, input)),
+                Box::pin(command::execute_after_probe(
+                    stream,
+                    authority,
+                    &mut session,
+                    input,
+                    replayed,
+                )),
             )
             .await
             {

@@ -139,6 +139,8 @@ message ActorVitalsV1 {
   uint32 harmony = 6;
   // SPELL-D8: the monk is Serene; always false for another vocation.
   bool serene = 7;
+  // Capability 742 only, on a lethal delta. Exactly 16 bytes.
+  optional bytes death_occurrence_id = 8;
 }
 
 // Capability 605 ACTOR_LIVE_STATE_V1, command 6372 MANA_SHIELD_REMAINING.

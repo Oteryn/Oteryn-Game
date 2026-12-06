@@ -105,3 +105,47 @@ fn house_ownership_menu_and_confirmations_reach_the_real_play_queue()
     assert!(queue.try_recv().is_err());
     Ok(())
 }
+
+#[test]
+fn reordered_auction_results_keep_each_house_identity_and_final_ownership()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L13-321
+    let (link, mut queue, outbox) = play_channel();
+    crate::play::mailbox::lock(&link.mailbox).properties.house.initialize(true);
+    link.house_move_out_open();
+    let PlayCommand::Feature(query) = queue.try_recv()? else {
+        return Err("ownership query".into());
+    };
+    let rows = [("cancelled", 1_u8), ("lost", 2), ("won", 3)]
+        .into_iter()
+        .map(|(house, state)| wire::HouseSaleRow {
+            house: format!("oteryn:content.house.audit_{house}"),
+            name: house.into(),
+            revision: u64::from(state),
+            owner: if house == "won" { "Alice".into() } else { String::new() },
+            recipient: String::new(),
+            transfer_state: 0,
+            due_at_unix_ms: 0,
+            price: 0,
+            rent: 50,
+            allowed: 0,
+            move_out_state: 0,
+        })
+        .collect::<Vec<_>>();
+    let refresh = wire::HouseSaleReply {
+        now_unix_ms: 1_800_000_000_000,
+        has_more: false,
+        rows: rows.clone(),
+    };
+    outbox.properties_result(&query, &GatedCommandResult {
+        command_id: 3,
+        server_sequence: 3,
+        status: CommandStatus::Accepted,
+        payload: wire::encode_reply(&refresh).map_err(|e| format!("{e:?}"))?,
+    });
+    let panel = link.house_ownership_panel();
+    let data = panel.model.data().ok_or("ownership refresh")?;
+    assert_eq!(data.rows.iter().map(|row| (&row.house, row.transfer_state)).collect::<Vec<_>>(), rows.iter().map(|row| (&row.house, row.transfer_state)).collect::<Vec<_>>());
+    assert_eq!(data.rows.iter().filter(|row| row.owner == "Alice").count(), 1);
+    Ok(())
+}

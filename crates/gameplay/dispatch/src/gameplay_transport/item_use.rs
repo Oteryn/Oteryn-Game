@@ -63,6 +63,7 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 
 #[path = "condition_potions.rs"]
 pub(super) mod condition_potions;
+pub(super) use condition_potions::utterance as condition_potion_utterance;
 
 /// `ITEMUSE0-RL-01`: item uses per actor per second.
 pub(super) const ITEMUSE0_RL_01_USES_PER_SECOND: usize = 5;

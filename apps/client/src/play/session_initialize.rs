@@ -54,6 +54,9 @@ pub(super) fn initialize<T: Stepper>(
         session.feature_selected(
             oteryn_session::spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
         ),
+        session.feature_selected(
+            oteryn_session::spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
+        ),
         session.feature_snapshot(100),
     )?;
     outbox.battle_metadata_initialize(session.server_mechanic_selected(17));
@@ -134,6 +137,9 @@ pub(super) fn initialize<T: Stepper>(
     outbox.task_board_daily_bounty_initialize(
         session.feature_selected(
             oteryn_session::task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+        ),
+        session.feature_selected(
+            oteryn_session::task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1,
         ),
     );
     outbox.stash_initialize(session.stash_selected());

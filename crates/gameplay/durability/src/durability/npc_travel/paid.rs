@@ -299,8 +299,6 @@ impl DurabilityRoot {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            let permitted = premium(&mut tx, fence, &request.route, *gate).await?;
-            if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {return Ok(Err(error));}
             let arrival = request.arrival;
             let route = &request.route;
             let key = format!("{}/{}", route.service, route.route.key);
@@ -367,8 +365,25 @@ impl DurabilityRoot {
             hash.update(arrival.occurrence.as_bytes());
             hash.update(arrival.world_id.as_bytes());
             let binding = hash.finalize().to_vec();
-            let previous = sqlx::query("SELECT request_binding FROM game_newhaven_travel_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric(20,0)")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
+            let receipt_query = || sqlx::query("SELECT request_binding,arrived_at IS NOT NULL AS settled FROM game_newhaven_travel_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric(20,0)")
+                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(request.command.command_id().get().to_string());
+            let mut previous = receipt_query().fetch_optional(&mut **tx).await?;
+            if let Some(row) = &previous && row.try_get::<bool, _>("settled")? {
+                if let Err(error) = super::super::character_progression::observe_gameplay_fence(&mut tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+                if row.try_get::<Option<Vec<u8>>, _>("request_binding")? != Some(binding) {
+                    return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
+                }
+                super::super::db::commit_semantic_read(tx.into_inner(), deadline).await?;
+                return Ok(Ok(Ok(None)));
+            }
+            let permitted = premium(&mut tx, fence, &request.route, *gate).await?;
+            if let Err(error) = assert_gameplay_fence(&mut tx, &fence, &node).await? {return Ok(Err(error));}
+            if previous.is_none() {
+                previous = receipt_query().fetch_optional(&mut **tx).await?;
+            }
             if let Some(previous)=previous {
                 if previous.try_get::<Option<Vec<u8>>,_>("request_binding")? != Some(binding) {return Ok(Err(CharacterProgressionError::ConflictingOccurrence));}
                 let pending = read_fenced(&mut tx,&recovery,&node,fence).await.map_err(|_| DurabilityError::InvalidStoredState)?;

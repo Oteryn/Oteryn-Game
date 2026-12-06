@@ -247,6 +247,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::depot::CAPABILITY_CROSS_TOWN_DEPOT_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
     oteryn_protocol_oteryn::highscores_loyalty::CAPABILITY_HIGHSCORES_LOYALTY_V2,
+    property_services::character_info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
+    vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
     property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     oteryn_protocol_oteryn::forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
     death_protection::CAPABILITY_DEATH_OUTCOME_V1,
@@ -258,6 +260,10 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
     task_board::full::CAPABILITY_TASK_BOARD_MARKERS_V1,
     atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
+    spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
+    premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
+    task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1,
+    actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

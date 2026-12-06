@@ -302,6 +302,45 @@ impl ChannelRuntimeV1 {
     ) -> Result<bool, CarrierError> {
         self.position_occupied_excluding(Some(actor), destination)
     }
+    /// Crystal Monster::isPushable checks the exact monster's base speed and authored policy.
+    pub fn monster_is_pushable(
+        &self,
+        native: &oteryn_gameplay_content::content::native_gameplay::NativeGameplayState,
+        actor: ExactActorRef,
+    ) -> bool {
+        native.source_digest() == self.content_pin().server_artifact_digest()
+            && self.companion_snapshot(actor).is_ok_and(|snapshot| {
+                snapshot.state.policy.base_speed != 0
+                    && super::native_callback_placement::native_source_monster_movement(
+                        native,
+                        &snapshot.state.policy,
+                    )
+                    .is_some_and(|movement| movement.pushable)
+            })
+    }
+
+    pub fn kill_blocking_monster(
+        &mut self,
+        pusher: ExactActorRef,
+        target: ExactActorRef,
+        now: u64,
+    ) -> Result<bool, CarrierError> {
+        let creature = self.companion_snapshot(target)?;
+        let mut occurrence = b"monster-push:".to_vec();
+        occurrence.extend_from_slice(&pusher.placement_identity());
+        occurrence.extend_from_slice(&creature.position_revision.to_be_bytes());
+        let damage = self.borrow_exact_actor_commit_at_us(now).commit_damage(
+            target,
+            OwnerDamageCommand {
+                target: creature.state.policy.definition_key.as_bytes(),
+                occurrence: &occurrence,
+                binding: &occurrence,
+                damage: creature.health,
+            },
+        )?;
+        Ok(damage.applied && damage.health_after == 0)
+    }
+
     /// Walkthrough applies only to committed players at the step destination.
     pub fn player_step_occupied(
         &self,

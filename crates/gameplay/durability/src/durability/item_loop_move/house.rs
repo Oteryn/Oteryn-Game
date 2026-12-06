@@ -52,14 +52,9 @@ pub(super) async fn current(
     if !valid {
         return Ok(false);
     }
-    let origin:Option<Vec<u8>>=sqlx::query_scalar("SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid")
-        .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    let Some(origin) = origin else {
+    let Some(origin) = origin_channel(tx, &fence).await? else {
         return Ok(false);
     };
-    let origin: [u8; 16] = origin
-        .try_into()
-        .map_err(|_| DurabilityError::InvalidStoredState)?;
     if !super::super::house_hireling::fence::assert_house_inventory_fence(tx, node, &fence, origin)
         .await?
     {
@@ -69,6 +64,45 @@ pub(super) async fn current(
         .bind(context.house().world_id().as_bytes().as_slice())
         .bind(context.house().house_key()).execute(&mut **tx).await?;
     Ok(true)
+}
+
+async fn origin_channel(
+    tx: &mut Transaction<'_, Postgres>,
+    fence: &CurrentCharacterItemFence,
+) -> LoopResult<Option<[u8; 16]>> {
+    let origin: Option<Vec<u8>> = sqlx::query_scalar("SELECT uuid_send(origin_channel_id) FROM game_durability_reconnect_sessions WHERE game_session_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid")
+        .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
+    Ok(origin
+        .map(|origin| origin.try_into().map_err(|_| DurabilityError::InvalidStoredState))
+        .transpose()?)
+}
+
+/// Observe the current named House and ACL when returning an immutable
+/// command result. The caller holds the admission relation fence.
+pub(super) async fn observe_current(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    context: &HouseActionContext,
+) -> LoopResult<bool> {
+    let fence = context.fence();
+    let Some(origin) = origin_channel(tx, &fence).await? else {
+        return Ok(false);
+    };
+    let house = super::super::house_hireling::fence::observe_house_custody_fence(
+        tx, node, &fence, origin,
+    ).await?;
+    if house.as_ref() != Some(context.house()) {
+        return Ok(false);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(count(*) = 1 AND bool_and(content_fenced IS FALSE AND role IN ('OWNER','SUBOWNER','GUEST')), false)
+         FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
+    )
+    .bind(context.house().world_id().as_bytes().as_slice())
+    .bind(context.house().house_key())
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
 }
 
 pub(super) async fn path(
@@ -86,11 +120,7 @@ pub(super) async fn path(
     }
     let at = HouseActionContext::decode_spatial_position(&row.try_get::<Vec<u8>, _>("position")?)
         .ok_or(DurabilityError::InvalidStoredState)?;
-    let actor = context.position();
-    if at[2] != actor[2]
-        || i64::from(at[0]).abs_diff(i64::from(actor[0])) > 1
-        || i64::from(at[1]).abs_diff(i64::from(actor[1])) > 1
-    {
+    if !HouseActionContext::within_reach(context.position(), at) {
         return Ok(None);
     }
     Ok(Some(HousePath {
@@ -267,7 +297,8 @@ impl DurabilityRoot {
                     let mut tx =
                         super::super::db::begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &record).await?;
-                    match current(&mut tx, &node, &context).await {
+                    super::super::db::lock_admission_relations(&mut tx).await?;
+                    match observe_current(&mut tx, &node, &context).await {
                         Ok(true) => {}
                         Ok(false) | Err(LoopError::Refused(_)) => return Ok(None),
                         Err(LoopError::Durability(error)) => return Err(error),

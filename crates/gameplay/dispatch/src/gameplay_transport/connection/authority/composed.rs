@@ -7,6 +7,34 @@ use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
+    async fn replay_or_fence(
+        &self,
+        admitted: AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<
+        Option<crate::durability::command_replay::CommandReceipt>,
+        crate::durability::DurabilityError,
+    > {
+        use crate::durability::command_replay::ReceiptKey;
+        let (Some(fence), Ok(id)) = (
+            admitted.item_fence,
+            crate::foundation::CommandId::new(command.command_id),
+        ) else {
+            return Ok(None);
+        };
+        let reference = crate::foundation::CommandRef::new(admitted.game_session_id, id);
+        self.root
+            .replay_or_fence(
+                ReceiptKey {
+                    command: reference,
+                    command_type: command.command_type,
+                    payload: command.payload,
+                },
+                fence,
+            )
+            .await
+    }
+
     async fn repair_pending_spells(&self, admitted: AdmittedSession) -> bool {
         let Some(_permit) = self.states.input_gate.enter().await else {
             return false;

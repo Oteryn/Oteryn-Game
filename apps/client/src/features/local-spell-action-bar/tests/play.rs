@@ -560,6 +560,7 @@ fn t058_auto_insert_uses_learned_server_catalog_once() {
                 cooldown_groups: vec![],
                 rune_item: None,
                 needs_direction: None,
+                target_or_direction: None,
             }],
         });
     }
@@ -600,6 +601,7 @@ fn t058_rune_amounts_use_live_inventory_stacks() -> Result<(), Box<dyn std::erro
                 cooldown_groups: vec![],
                 rune_item: Some(42),
                 needs_direction: None,
+                target_or_direction: None,
             }],
         });
     }
@@ -643,6 +645,9 @@ mod item_cooldowns;
 
 #[path = "spell_parameters.rs"]
 mod spell_parameters;
+
+#[path = "target_or_direction.rs"]
+mod target_or_direction;
 
 #[test]
 fn action_bar_equip_reports_refused_outcome() -> Result<(), Box<dyn std::error::Error>> {

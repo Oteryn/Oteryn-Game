@@ -215,6 +215,7 @@ pub(super) async fn row_action(
     else {
         return Ok(None);
     };
+    let reference = CommandRef::new(command.game_session_id, command_id);
     let permit = admission
         .spell_lane_permit()
         .await
@@ -224,8 +225,9 @@ pub(super) async fn row_action(
         return Ok(None);
     };
     let request = crate::durability::character_stash::StashRowRequest {
-        command: CommandRef::new(command.game_session_id, command_id),
+        command: reference,
         intent,
+        wire: super::connection::original_wire(reference, COMMAND_TYPE_STASH_ROW_ACTION),
         row_open,
         locker_reachable,
         steward: hireling.map(|id| (admission.channel_id, id)),

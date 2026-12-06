@@ -890,3 +890,343 @@ fn house_base_rotation_replays_commit_after_lost_acknowledgement() -> Result<(),
         Ok(())
     })
 }
+
+#[test]
+fn house_receipt_replay_precedes_due_staff_refresh() -> Result<(), String> {
+    house_receipt_replay(IDLE_LIVENESS)
+}
+
+#[test]
+fn house_ready_receipt_wins_liveness_timer_tie() -> Result<(), String> {
+    house_receipt_replay(LivenessPolicy {
+        interval: VISIBILITY_REFRESH,
+        ..IDLE_LIVENESS
+    })
+}
+
+fn house_receipt_replay(policy: LivenessPolicy) -> Result<(), String> {
+    struct LostControl;
+    impl FreshAdmissionAuthority for LostControl {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+            Ok(Some((1, vec![1])))
+        }
+
+        async fn staff_refresh(&self, _: AdmittedSession) -> bool {
+            false
+        }
+
+        async fn replay_or_fence(
+            &self,
+            _: AdmittedSession,
+            command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        ) -> Result<
+            Option<crate::durability::command_replay::CommandReceipt>,
+            crate::durability::DurabilityError,
+        > {
+            assert_eq!(command.payload, b"retained wire bytes");
+            Ok(Some(
+                crate::durability::command_replay::CommandReceipt::Committed,
+            ))
+        }
+    }
+
+    run_command_test(move || async move {
+        use oteryn_protocol_oteryn::{
+            ClientCommandValue, decode_command_result, encode_client_command,
+            house_rotation as wire,
+        };
+
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1])?;
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            let end = serve(
+                &mut server,
+                admitted,
+                &LostControl,
+                &LostControl,
+                &mut None,
+                Join {
+                    policy,
+                    integrity: &mut integrity::Integrity::default(),
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                },
+            )
+            .await;
+            drop(server);
+            end
+        };
+        let driving = async {
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                if decode_wire_envelope(&frame)
+                    .map_err(|e| format!("{e:?}"))?
+                    .message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
+            }
+            tokio::time::sleep(VISIBILITY_REFRESH).await;
+            let frame = encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: wire::COMMAND,
+                    payload: b"retained wire bytes",
+                },
+            )
+            .map_err(|e| format!("{e:?}"))?;
+            write_frame(&mut client, &frame)
+                .await
+                .map_err(|e| e.to_string())?;
+            loop {
+                let frame = read_frame(&mut client)
+                    .await
+                    .map_err(|_| "House closed before replay")?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let reply =
+                        decode_command_result(envelope.payload()).map_err(|e| format!("{e:?}"))?;
+                    assert_eq!(reply.command_id, 1);
+                    assert_eq!(reply.status, crate::foundation::CommandStatus::Accepted);
+                    assert_eq!(
+                        wire::Reply::decode(reply.payload),
+                        Some(wire::Reply::Applied(wire::UseDisposition::Committed))
+                    );
+                    drop(client);
+                    return Ok(());
+                }
+            }
+        };
+        let (_, result) = tokio::time::timeout(Duration::from_secs(3), async {
+            let (reply, end) = tokio::join!(biased; driving, serving);
+            (end, reply)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        result
+    })
+}
+
+#[test]
+fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Result<(), String> {
+    use crate::durability::{DurabilityError, command_replay::CommandReceipt};
+    use crate::gameplay_transport::session_ingress::SessionCommands;
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, ClientCommandView, decode_command_result, encode_client_command,
+        house_podium as podium_wire, house_rotation as rotation_wire,
+    };
+    use std::{
+        io,
+        pin::Pin,
+        task::{Context, Poll},
+    };
+    use tokio::io::{AsyncRead, DuplexStream, ReadBuf, ReadHalf};
+
+    #[derive(Default)]
+    struct Authority {
+        commands: SessionCommands,
+        approach_at: Cell<Option<Instant>>,
+        unexpected_rotation: Cell<Option<u64>>,
+    }
+
+    impl FreshAdmissionAuthority for Authority {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+            Ok(Some((1, vec![1])))
+        }
+
+        fn session_commands(&self) -> Option<&SessionCommands> {
+            Some(&self.commands)
+        }
+
+        async fn house_podium_approach(&self, _: AdmittedSession, _: [u8; 16]) -> Approach {
+            assert!(self.approach_at.replace(Some(Instant::now())).is_none());
+            Approach::Walk(vec![StepDirection::North])
+        }
+
+        async fn replay_or_fence(
+            &self,
+            _: AdmittedSession,
+            command: ClientCommandView<'_>,
+        ) -> Result<Option<CommandReceipt>, DurabilityError> {
+            assert_eq!(command.command_type, rotation_wire::COMMAND);
+            match command.command_id {
+                2 => Err(DurabilityError::Unavailable),
+                3 => Ok(Some(CommandReceipt::Committed)),
+                id => {
+                    self.unexpected_rotation.set(Some(id));
+                    Err(DurabilityError::InvalidStoredState)
+                }
+            }
+        }
+    }
+
+    struct ReadAtLookahead<'a> {
+        inner: ReadHalf<DuplexStream>,
+        approach_at: &'a Cell<Option<Instant>>,
+        skipped_due_read: bool,
+    }
+
+    impl AsyncRead for ReadAtLookahead<'_> {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            if let Some(approach_at) = self.approach_at.get()
+                && !self.skipped_due_read
+            {
+                // Let the due walk wake the queue, then expose the already
+                // written rotation between its read and its receipt lookahead.
+                self.skipped_due_read = Instant::now() > approach_at;
+                return Poll::Pending;
+            }
+            Pin::new(&mut self.inner).poll_read(cx, buf)
+        }
+    }
+
+    run_command_test(|| async {
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[
+            podium_wire::CAPABILITY_HOUSE_PODIUM_V1,
+            rotation_wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
+        ])?;
+        let authority = Authority::default();
+        authority.commands.admit(admitted.game_session_id);
+        let (server, mut client) = tokio::io::duplex(1 << 16);
+        let (reader, writer) = tokio::io::split(server);
+        let mut server = tokio::io::join(
+            ReadAtLookahead {
+                inner: reader,
+                approach_at: &authority.approach_at,
+                skipped_due_read: false,
+            },
+            writer,
+        );
+        let serving = async {
+            let end = serve(
+                &mut server,
+                admitted,
+                &authority,
+                &authority,
+                &mut None,
+                Join {
+                    policy: IDLE_LIVENESS,
+                    integrity: &mut integrity::Integrity::default(),
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                },
+            )
+            .await;
+            drop(server);
+            end
+        };
+        let driving = async {
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                if decode_wire_envelope(&frame)
+                    .map_err(|e| format!("{e:?}"))?
+                    .message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
+            }
+            // Give the immediate walk deadline a fractional timer tick so its
+            // first sleep poll registers a wakeup before it becomes ready.
+            tokio::time::advance(Duration::from_micros(500)).await;
+            let rotation = rotation_wire::Request::Rotate(rotation_wire::Target::Base(
+                oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+                    placement: [&[1; 32][..], &1_u64.to_be_bytes()].concat(),
+                    expected_revision: 0,
+                },
+            ))
+            .encode()
+            .ok_or("base rotation request")?;
+            let command = |command_id, command_type, payload| {
+                encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id,
+                        command_type,
+                        payload,
+                    },
+                )
+                .map_err(|e| format!("{e:?}"))
+            };
+            for (id, kind, payload) in [
+                (1, podium_wire::COMMAND_QUERY, &[7; 16][..]),
+                (2, rotation_wire::COMMAND, rotation.as_slice()),
+            ] {
+                write_frame(&mut client, &command(id, kind, payload)?)
+                    .await
+                    .map_err(|e| e.to_string())?;
+            }
+            for expected in [1, 2, 3] {
+                let frame = read_frame(&mut client).await.map_err(|e| {
+                    format!(
+                        "House closed before command {expected} received a sequenced reply: {e}"
+                    )
+                })?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                assert_eq!(envelope.message_type(), MessageType::CommandResult);
+                let reply =
+                    decode_command_result(envelope.payload()).map_err(|e| format!("{e:?}"))?;
+                assert_eq!(reply.command_id, expected);
+                match expected {
+                    1 => assert_eq!(reply.status, CommandStatus::Rejected),
+                    2 => {
+                        assert_eq!(reply.status, CommandStatus::Accepted);
+                        assert_eq!(
+                            rotation_wire::Reply::decode(reply.payload),
+                            Some(rotation_wire::Reply::Applied(
+                                rotation_wire::UseDisposition::Exhausted
+                            ))
+                        );
+                        write_frame(&mut client, &command(3, rotation_wire::COMMAND, &rotation)?)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                    }
+                    _ => {
+                        assert_eq!(reply.status, CommandStatus::Accepted);
+                        assert_eq!(
+                            rotation_wire::Reply::decode(reply.payload),
+                            Some(rotation_wire::Reply::Applied(
+                                rotation_wire::UseDisposition::Committed
+                            ))
+                        );
+                    }
+                }
+            }
+            drop(client);
+            Ok(())
+        };
+        let (result, _) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(biased; driving, serving)
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+        if let Some(id) = authority.unexpected_rotation.get() {
+            return Err(format!("unexpected rotation command {id}"));
+        }
+        result
+    })
+}

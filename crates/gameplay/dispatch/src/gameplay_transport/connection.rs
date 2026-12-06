@@ -11,6 +11,7 @@ pub use gameplay_idle::{GameplayIdlePolicy, GameplayIdleState};
 use join_recovery::{UnpublishedJoin, join_published, join_requires_recovery};
 mod moved_step;
 mod routing;
+pub(super) use routing::receipt::original_wire;
 #[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
@@ -612,9 +613,9 @@ pub enum FirstEntryOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdmissionRefusal {
     ChannelSwitch(oteryn_protocol_oteryn::channel_switch::SwitchStatus),
-    /// PREMCHAN: authenticated destination entry requires current Premium. Uses the existing
-    /// silent rejection path; no new public error code is allocated.
-    PremiumRequired,
+    /// PREMCHAN: authenticated destination entry requires current Premium. Clients that select
+    /// the Premium refusal capability receive the trigger in the terminal refusal.
+    PremiumRequired(oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind),
     /// The material or current owner facts do not admit this attempt.
     Rejected,
     /// The owning authority could not decide; nothing was admitted.
@@ -639,8 +640,7 @@ const ADMISSION_REFUSAL_WRITE_BOUND: std::time::Duration = std::time::Duration::
 pub(super) fn admission_refused_event(refusal: AdmissionRefusal) -> Option<&'static str> {
     match refusal {
         AdmissionRefusal::Unavailable => Some("event=admission_refused kind=unavailable"),
-        // PREMCHAN: a Premium refusal takes the silent rejection path.
-        AdmissionRefusal::Rejected | AdmissionRefusal::PremiumRequired => {
+        AdmissionRefusal::Rejected | AdmissionRefusal::PremiumRequired(_) => {
             Some("event=admission_refused kind=rejected")
         }
         _ => None,
@@ -649,7 +649,7 @@ pub(super) fn admission_refused_event(refusal: AdmissionRefusal) -> Option<&'sta
 
 pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
     let (kind, reason) = match refusal {
-        AdmissionRefusal::PremiumRequired | AdmissionRefusal::Rejected => ("rejected", None),
+        AdmissionRefusal::PremiumRequired(_) | AdmissionRefusal::Rejected => ("rejected", None),
         AdmissionRefusal::ChannelSwitch(status) => {
             use oteryn_protocol_oteryn::channel_switch::SwitchLock;
             (
@@ -1236,6 +1236,20 @@ where
                 )
                 .await;
             }
+            if let AdmissionRefusal::PremiumRequired(trigger) = refusal
+                && selected.contains(
+                    oteryn_protocol_oteryn::premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
+                )
+            {
+                let frame =
+                    oteryn_protocol_oteryn::premium_refusal::encode_premium_refusal(trigger);
+                let _ = bounded_leaf_wait(
+                    None,
+                    ADMISSION_REFUSAL_WRITE_BOUND,
+                    write_frame(stream, &frame),
+                )
+                .await;
+            }
             if let AdmissionRefusal::ChannelSwitch(status) = refusal
                 && status.lock == oteryn_protocol_oteryn::channel_switch::SwitchLock::ChannelFull
             {
@@ -1648,18 +1662,33 @@ struct UseCapabilities {
     rune_use: bool,
 }
 
+pub(super) fn vitals_delta_publishable(
+    value: &ActorVitals,
+    death_occurrence_selected: bool,
+) -> bool {
+    !death_occurrence_selected
+        || value.health != 0
+        || value.max_health == 0
+        || value.death_occurrence_id.is_some()
+}
+
 fn vitals_delta(
     generation: u64,
     sequence: u64,
     from: u64,
     to: u64,
     value: &ActorVitals,
+    death_occurrence_selected: bool,
 ) -> Option<(u64, Vec<u8>)> {
     let delta_sequence = sequence.checked_add(1)?;
     if from == 0 || to <= from {
         return None;
     }
-    let payload = encode_actor_vitals(value).ok()?;
+    let payload = oteryn_protocol_oteryn::actor_spell::encode_actor_vitals_delta(
+        value,
+        death_occurrence_selected,
+    )
+    .ok()?;
     let delta = encode_state_delta(
         generation,
         delta_sequence,

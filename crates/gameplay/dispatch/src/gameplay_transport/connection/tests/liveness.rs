@@ -343,3 +343,84 @@ fn idle_liveness_matches_the_registered_provisional_rows() -> Result<(), Box<dyn
     );
     Ok(())
 }
+
+
+#[test]
+fn channel_ready_receipt_wins_liveness_timer_tie() -> Result<(), Box<dyn Error>> {
+    struct LostControl(Cell<bool>);
+    impl FreshAdmissionAuthority for LostControl {
+        async fn admit(&self, _: FreshAdmissionAttempt<'_>) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+            Some(at(0))
+        }
+
+        async fn staff_refresh(&self, _: AdmittedSession) -> bool {
+            !self.0.replace(true)
+        }
+
+        async fn replay_or_fence(
+            &self,
+            _: AdmittedSession,
+            command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        ) -> Result<Option<crate::durability::command_replay::CommandReceipt>, crate::durability::DurabilityError> {
+            assert_eq!(command.payload, b"retained wire bytes");
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Committed))
+        }
+    }
+
+    std::thread::Builder::new().stack_size(64 << 20).spawn(|| -> Result<(), String> {
+        run(async {
+        use oteryn_protocol_oteryn::{ClientCommandValue, decode_command_result, encode_client_command};
+        use oteryn_protocol_oteryn::world_object::{COMMAND_TYPE_USE_INTENT, UseDisposition, decode_use_result};
+
+        tokio::time::pause();
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let admitted = positioned()?;
+        let authority = LostControl(Cell::new(false));
+        let serving = async {
+            let end = serve_admitted(&mut server, admitted, &authority, LivenessPolicy {
+                interval: VISIBILITY_REFRESH,
+                ..IDLE_LIVENESS
+            }).await;
+            drop(server);
+            end
+        };
+        let driving = async {
+            loop {
+                let frame = read_frame(&mut client).await?;
+                if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
+                    break;
+                }
+            }
+            tokio::time::sleep(VISIBILITY_REFRESH).await;
+            let frame = encode_client_command(ADMITTED_GENERATION, &ClientCommandValue {
+                command_id: 1,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: b"retained wire bytes",
+            })?;
+            client.write_all(&framed(&frame)).await?;
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|_| "Channel closed before replay")?;
+                let envelope = decode_wire_envelope(&frame)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let reply = decode_command_result(envelope.payload())?;
+                    assert_eq!(reply.command_id, 1);
+                    assert_eq!(reply.status, CommandStatus::Accepted);
+                    assert_eq!(decode_use_result(reply.payload).map_err(|e| format!("{e:?}"))?, UseDisposition::Committed);
+                    drop(client);
+                    return Ok::<_, Box<dyn Error>>(());
+                }
+            }
+        };
+        let (result, _) = tokio::time::timeout(
+            std::time::Duration::from_secs(3),
+            async { tokio::join!(biased; driving, serving) },
+        ).await?;
+        result
+        }).map_err(|error| error.to_string())
+    })?.join().map_err(|_| "Channel receipt timer test panicked")??;
+    Ok(())
+}
