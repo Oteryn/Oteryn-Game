@@ -1533,6 +1533,9 @@ fn apply_drink_condition(
     definition: &ConditionDefinition,
     now_us: u64,
 ) {
+    if states.is_dead(actor) {
+        return;
+    }
     let Some(current) = states.get(runtime, actor, session) else {
         return;
     };
@@ -1558,6 +1561,7 @@ fn apply_drink_condition(
         && next
             .apply_batch_conditions(current.owned_conditions(), &conditions)
             .is_ok()
+        && next.advance_batch_revision().is_ok()
     {
         let _ = states.commit(runtime, actor, session, next);
     }
