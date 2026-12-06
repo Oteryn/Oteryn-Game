@@ -235,6 +235,20 @@ where
         Ok(CommandAction::Execute) => false,
     };
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
+    let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
+    if !retry_bank
+        && forge_world_open
+        && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
+            || ForgeWorldOpenRequest::decode(command.payload).is_none())
+    {
+        if !buffered_original {
+            session.integrity.admit().await;
+        }
+        // Ingress has already handled retained and pending IDs. This refusal consumes
+        // the first new ID on resume, so Bank reconciliation cannot move to its successor.
+        session.reconcile_original_bank = false;
+        return refuse_forge_before_input(stream, authority, session, command).await;
+    }
     // Resolve the original Bank operation before probing a replacement's receipt.
     let mut bank_permit = if session.reconcile_original_bank {
         authority
@@ -320,16 +334,6 @@ where
     // Charge the network command after the original or durable receipt probe.
     // The server's delayed step is never charged a second time.
     let limited = !buffered_original && session.integrity.admit().await;
-    let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
-    if retained_bank.is_none()
-        && !retry_bank
-        && forge_world_open
-        && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
-            || ForgeWorldOpenRequest::decode(command.payload).is_none())
-    {
-        session.reconcile_original_bank = false;
-        return refuse_forge_before_input(stream, authority, session, command).await;
-    }
     let command_selected = session
         .selected_capabilities
         .command_selected(command.command_type);
