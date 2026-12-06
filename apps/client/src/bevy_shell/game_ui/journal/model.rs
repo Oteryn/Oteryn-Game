@@ -14,6 +14,7 @@ pub(super) enum RowId {
     Spell(u32),
 }
 pub(super) struct Projection {
+    pub quest_page: Option<(usize, usize)>,
     pub rows: Vec<Row>,
     pub missions: Vec<Row>,
     pub detail: String,
@@ -73,6 +74,7 @@ pub(super) fn project(
         )
     };
     Projection {
+        quest_page: None,
         rows,
         missions: Vec::new(),
         detail: book.text(current.map_or(0, |(row, _)| row)),
@@ -184,6 +186,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
         )
     };
     Projection {
+        quest_page: Some((page, pages)),
         rows,
         missions,
         detail,
@@ -239,6 +242,7 @@ fn catalogue_rows(panel: &oteryn_client_ui::spell_catalog::Panel) -> Projection 
         )
     };
     Projection {
+        quest_page: None,
         rows,
         missions: Vec::new(),
         detail,

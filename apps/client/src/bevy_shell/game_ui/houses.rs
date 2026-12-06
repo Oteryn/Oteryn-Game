@@ -382,13 +382,14 @@ fn finish(
                 }
                 state.feedback.clear();
             }
-            29 => {
+            29 | 30 => {
                 state.review = None;
-                play.link.house_ownership_page(1);
-            }
-            30 => {
-                state.review = None;
-                play.link.house_ownership_page(-1);
+                if let Some(displayed) = &state.ownership {
+                    play.link.house_ownership_page_bound(
+                        displayed,
+                        if selection == 29 { 1 } else { -1 },
+                    );
+                }
             }
             _ => {}
         }

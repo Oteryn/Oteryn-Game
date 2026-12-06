@@ -129,6 +129,9 @@ struct QuestCache {
 #[derive(Resource, Default)]
 struct State {
     displayed_quest: Option<u32>,
+    displayed_quest_page: Option<(usize, usize)>,
+    displayed_spells: Option<crate::play::feature_0287_actor_spell_catalog::view::SpellbookState>,
+    displayed_catalogue_page: usize,
     key: Option<Key>,
     tab: Tab,
     widgets: Option<widgets::Widgets>,
@@ -317,8 +320,11 @@ fn project(
             state.selected_spell,
             state.quest_page,
         );
+        state.displayed_spells = Some(book);
+        state.displayed_catalogue_page = catalogue.page;
         &spells
     };
+    state.displayed_quest_page = projection.quest_page;
     state.displayed_quest = quests.journal_line().map(|line| line.quest_index);
     state.selected_spell = projection.selected_spell;
     if state.rows != projection.rows {
@@ -404,6 +410,7 @@ fn hide(
         commands.entity(widgets.root).despawn();
     }
     state.key = None;
+    state.displayed_spells = None;
     state.rows.clear();
     state.missions.clear();
 }

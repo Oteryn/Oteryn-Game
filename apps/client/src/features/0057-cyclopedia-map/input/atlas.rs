@@ -19,6 +19,14 @@ impl PlayLink {
     pub fn cyclopedia_atlas_action(&self, action: usize) {
         submit(&mut lock(&self.mailbox), &self.commands, action);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn cyclopedia_atlas_action_bound(&self, displayed: &Panel, action: usize) {
+        let mut mailbox = lock(&self.mailbox);
+        if &mailbox.properties.cyclopedia_map == displayed {
+            submit(&mut mailbox, &self.commands, action);
+        }
+    }
+
     pub fn cyclopedia_atlas_pump(&self) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.properties.cyclopedia_map;

@@ -104,6 +104,18 @@ impl PlayLink {
     pub fn house_ownership_page(&self, direction: i8) {
         page(&mut lock(&self.mailbox), &self.commands, direction);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn house_ownership_page_bound(
+        &self,
+        displayed: &oteryn_client_ui::house::sale::OwnershipPanel,
+        direction: i8,
+    ) {
+        let mut mailbox = lock(&self.mailbox);
+        if &mailbox.properties.house.ownership.model == displayed {
+            page(&mut mailbox, &self.commands, direction);
+        }
+    }
+
     pub fn house_ownership_select(&self, index: usize) -> Result<(), &'static str> {
         lock(&self.mailbox).properties.house.ownership.select(index)
     }

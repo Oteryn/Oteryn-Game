@@ -373,12 +373,14 @@ fn activate(
         return;
     };
     match action {
-        Edit::PreviousSpells => {
-            state.page = state.page.saturating_sub(1);
-            return;
-        }
-        Edit::NextSpells => {
-            state.page = state.page.saturating_add(1);
+        Edit::PreviousSpells | Edit::NextSpells => {
+            if let Some(displayed) = &state.catalog_key {
+                state.page = if matches!(action, Edit::NextSpells) {
+                    displayed.page.saturating_add(1)
+                } else {
+                    displayed.page.saturating_sub(1)
+                };
+            }
             return;
         }
         Edit::Multi => {

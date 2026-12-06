@@ -60,6 +60,14 @@ impl PlayLink {
     pub fn cyclopedia_map_request(&self, intent: Intent) {
         submit(&mut lock(&self.mailbox), &self.commands, intent);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn cyclopedia_map_atlas_next(&self, displayed: &oteryn_client_ui::cyclopedia_map::Panel) {
+        let mut mailbox = lock(&self.mailbox);
+        if &mailbox.properties.cyclopedia_map == displayed {
+            submit(&mut mailbox, &self.commands, Intent::AtlasNext);
+        }
+    }
+
     /// Shows the previous or next floor of the confirmed exploration result and region atlas.
     pub fn cyclopedia_map_floor(&self, previous: bool) {
         lock(&self.mailbox)

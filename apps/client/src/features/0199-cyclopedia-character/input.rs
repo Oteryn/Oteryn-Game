@@ -335,17 +335,15 @@ fn submit_request(
         opening,
         prepared,
     };
-    let defer_support = entry.uses_window_queue() && entry.prepared.is_item_summary();
+    let initializing =
+        mailbox.scope_pending || mailbox.scope_initialize || mailbox.activity_reset_commands;
+    let defer_support = entry.uses_window_queue()
+        && (initializing || (entry.prepared.is_item_summary() && entry.kind != Kind::HoldingsFilter));
     if commands.is_closed() || (!defer_support && !entry.prepared.supported_by(panel)) {
         return false;
     }
     mailbox.cyclopedia_commands = Some(commands.downgrade());
-    if entry.uses_window_queue()
-        || mailbox.cyclopedia_active.is_some()
-        || mailbox.scope_pending
-        || mailbox.scope_initialize
-        || mailbox.activity_reset_commands
-    {
+    if entry.uses_window_queue() || mailbox.cyclopedia_active.is_some() || initializing {
         mailbox.cyclopedia_requests.retain(|previous| !previous.same_key(&entry));
         mailbox.cyclopedia_requests.push_back(entry);
         true
@@ -368,7 +366,7 @@ fn dispatch(
     let window_request = entry.uses_window_queue();
     let panel = &mut mailbox.cyclopedia_character;
     if window_request && entry.target == panel.target {
-        entry.prepared.bind_holdings_format(panel);
+        entry.prepared.bind_window_format(panel);
     }
     if !entry.prepared.supported_by(panel)
         || (!matches!(entry.kind, Kind::Vocation | Kind::Blessings) && entry.target != panel.target)

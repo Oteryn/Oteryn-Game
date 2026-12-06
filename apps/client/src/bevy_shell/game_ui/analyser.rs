@@ -33,11 +33,15 @@ struct Refresh {
     tool: Tool,
     boss: Option<oteryn_client_ui::boss_encounter::Intent>,
 }
+#[derive(Resource, Default)]
+struct DisplayedBossPage(Option<oteryn_client_ui::boss_encounter::BossEncounterPanel>);
+
 fn refresh(
     event: On<Activate>,
     controls: Query<&Refresh>,
     guard: ModalGuard,
     owner: NonSend<HostOwner>,
+    displayed: Res<DisplayedBossPage>,
 ) {
     if !guard.allows(event.entity) || owner.modal_active() {
         return;
@@ -49,10 +53,15 @@ fn refresh(
     let panel = play.link.analyser_panel();
     if control.generation == owner.generation() && panel.open_tools.contains(&control.tool) {
         play.link.analyser_select(control.tool.key());
-        if let Some(intent) = control.boss {
-            play.link.boss_encounter_request(intent);
-        } else {
-            play.link.analyser_party_refresh();
+        use oteryn_client_ui::boss_encounter::Intent;
+        match control.boss {
+            Some(intent @ (Intent::Next | Intent::RewardsNext)) => {
+                if let Some(page) = &displayed.0 {
+                    play.link.boss_encounter_page(page, intent);
+                }
+            }
+            Some(intent) => play.link.boss_encounter_request(intent),
+            None => play.link.analyser_party_refresh(),
         }
     }
 }
@@ -268,7 +277,8 @@ fn finish_configuration(
     }
 }
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<output::ExportTask>()
+    app.init_resource::<DisplayedBossPage>()
+        .init_resource::<output::ExportTask>()
         .add_systems(Update, (output::finish, output::finish_copy))
         .init_resource::<output::CopyTask>()
         .add_observer(output::copy)
@@ -373,7 +383,9 @@ fn project(
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
     mut windows: Local<Vec<widgets::Widgets>>,
+    mut displayed: ResMut<DisplayedBossPage>,
 ) {
+    displayed.0 = None;
     let panel = owner
         .play
         .as_ref()
@@ -401,7 +413,11 @@ fn project(
     for tool in &panel.open_tools {
         let mut report_panel = panel.clone();
         report_panel.tool = *tool;
-        let mut text = if matches!(*tool, Tool::Bosses | Tool::LootTracker) {
+        let mut text = if *tool == Tool::Bosses {
+            let (text, page) = play.link.analyser_boss_report();
+            displayed.0 = Some(page);
+            text
+        } else if *tool == Tool::LootTracker {
             play.link.analyser_text_for(*tool)
         } else {
             oteryn_client_ui::analyser::panel_text(&report_panel)

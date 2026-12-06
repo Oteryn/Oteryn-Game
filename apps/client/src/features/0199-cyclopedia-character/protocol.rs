@@ -103,6 +103,10 @@ impl Outbox {
         self.cyclopedia_character_initialize(selected);
         self.cyclopedia_character_extensions(vocation, deaths);
     }
+    pub(crate) fn bevy_kill_credits_initialize(&self) {
+        self.kill_credits_initialize(true);
+    }
+
     pub(crate) fn bevy_holdings_initialize(&self) {
         self.holdings_initialize(true);
     }

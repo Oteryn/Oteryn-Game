@@ -67,6 +67,20 @@ impl PlayLink {
         );
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn spell_catalog_navigate_from(&self, displayed_page: usize, next: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.spell_catalog;
+        if panel.page == displayed_page {
+            let filter = panel.filter.clone();
+            oteryn_client_ui::spell_catalog::protocol::navigate(
+                panel,
+                &filter,
+                if next { 2 } else { 1 },
+            );
+        }
+    }
+
     pub fn spell_catalog_panel(&self) -> oteryn_client_ui::spell_catalog::Panel {
         lock(&self.mailbox).spell_catalog.clone()
     }

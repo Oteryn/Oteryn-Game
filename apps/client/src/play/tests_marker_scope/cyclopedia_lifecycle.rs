@@ -407,11 +407,29 @@ fn cyclopedia_window_lifecycle_matches_model_for_all_sequences_through_five_even
 #[test]
 fn cyclopedia_summary_model_keeps_clicks_through_partial_capability_initialization()
 -> Result<(), Error> {
-    use oteryn_client_runtime::cyclopedia_character::items::{self, filtered};
+    use oteryn_client_runtime::cyclopedia_character::{
+        gallery,
+        items::{self, filtered},
+    };
+
+    #[derive(Clone, Copy, Debug)]
+    enum Read {
+        Items,
+        Inbox,
+        Filter,
+        Gallery,
+    }
 
     let mut failures = Vec::new();
-    for inbox in [false, true] {
-        for filtered_selected in [false, true] {
+    for read in [Read::Items, Read::Inbox, Read::Filter, Read::Gallery] {
+        for (published_199, extended_selected) in
+            [false, true].into_iter().flat_map(|published_199| {
+                [false, true].map(|extended_selected| (published_199, extended_selected))
+            })
+        {
+            if matches!(read, Read::Filter) && !extended_selected {
+                continue;
+            }
             let (link, commands, outbox) = play_channel();
             let receiver = Arc::new(Mutex::new(commands));
             outbox.scope_receiver(&receiver);
@@ -424,19 +442,38 @@ fn cyclopedia_summary_model_keeps_clicks_through_partial_capability_initializati
             };
             assert!(link.window_toggle(WINDOW, &[shortcut]));
             let mut peer = destination(2);
-            if filtered_selected {
+            let gallery_selected = matches!(read, Read::Gallery) && extended_selected;
+            let holdings_selected = !matches!(read, Read::Gallery) && extended_selected;
+            if gallery_selected {
+                peer.scope.selection.push(gallery::owned::CAPABILITY);
+            }
+            if holdings_selected {
                 peer.scope.selection.push(filtered::CAPABILITY);
             }
             assert!(outbox.scope_publish(&mut peer));
             link.scope_presented(peer.scope.session);
             assert!(outbox.scope_needs_initialize());
-            outbox.cyclopedia_character_initialize_with_gallery(true, false);
+            if published_199 {
+                outbox.cyclopedia_character_initialize_with_gallery(true, gallery_selected);
+            }
+            assert_eq!(link.cyclopedia_character_panel().selected, published_199);
             assert!(!link.cyclopedia_character_panel().holdings_selected);
 
-            if inbox {
-                link.store_inbox_set_open(true);
-            } else {
-                assert!(link.cyclopedia_character_request(Intent::Items));
+            let accepted = match read {
+                Read::Inbox => {
+                    link.store_inbox_set_open(true);
+                    true
+                }
+                Read::Items => link.cyclopedia_character_request(Intent::Items),
+                Read::Filter => {
+                    link.cyclopedia_holdings_filter("sword", Some(items::Location::Stash))
+                }
+                Read::Gallery => link.cyclopedia_character_request(Intent::Appearances),
+            };
+            if !accepted {
+                failures.push(format!(
+                    "{read:?} click declined (199 published={published_199})"
+                ));
             }
             assert!(
                 receiver
@@ -446,22 +483,34 @@ fn cyclopedia_summary_model_keeps_clicks_through_partial_capability_initializati
             );
             crate::play::session_initialize::initialize_scope(&peer, &outbox)?;
 
-            let expected = if filtered_selected {
-                filtered::Query {
+            let expected = match read {
+                Read::Gallery if gallery_selected => gallery::owned::Query {
+                    offset: 0,
+                    outfit_source: None,
+                }
+                .encode()
+                .into(),
+                Read::Gallery => gallery::request(0),
+                Read::Filter => filtered::Query {
+                    offset: 0,
+                    search: "sword".into(),
+                    location: Some(items::Location::Stash),
+                }
+                .encode()
+                .map_err(|error| format!("{error:?}"))?,
+                _ if holdings_selected => filtered::Query {
                     offset: 0,
                     search: String::new(),
                     location: None,
                 }
                 .encode()
-                .map_err(|error| format!("{error:?}"))?
-            } else {
-                items::request(0)
+                .map_err(|error| format!("{error:?}"))?,
+                _ => items::request(0),
             };
             let sent = outbox.scope_command(&receiver);
             if !matches!(&sent, Ok(PlayCommand::Feature(command)) if command.payload == expected) {
                 failures.push(format!(
-                    "handoff, negotiate 199, click {}, complete init (506={filtered_selected}): {sent:?}",
-                    if inbox { "Store Inbox" } else { "Items" },
+                    "handoff, 199 published={published_199}, click {read:?}, complete init (extension={extended_selected}): {sent:?}",
                 ));
             }
             assert!(outbox.scope_command(&receiver).is_err());

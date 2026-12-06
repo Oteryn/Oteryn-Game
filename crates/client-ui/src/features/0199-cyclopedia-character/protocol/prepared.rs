@@ -6,7 +6,7 @@ use oteryn_client_runtime::{
     character_info::PageRequest,
     cyclopedia_character::{
         CharacterTab,
-        gallery::owned::Query as GalleryQuery,
+        gallery::{self as gallery_wire, owned::Query as GalleryQuery},
         items::{self as item_wire, Location},
     },
     raw_feature::{FeatureCommand, GatedCommandResult},
@@ -86,6 +86,15 @@ impl PreparedRequest {
 
     pub fn character(panel: &CyclopediaCharacterPanel, intent: Intent) -> Option<Self> {
         let mut staged = idle(panel);
+        // Capture the request shape before destination selection is available.
+        // The drain checks the negotiated selection before sending.
+        staged.selected = true;
+        if matches!(intent, Intent::KillCredits(_)) {
+            staged.kill_credits.selected = true;
+        }
+        if matches!(intent, Intent::GallerySource(_)) {
+            staged.gallery.owned_selected = true;
+        }
         let next_achievement = intent == Intent::Next && staged.tab == CharacterTab::Achievements;
         let command = if next_achievement {
             super::achievement_next_request(&mut staged)?
@@ -164,6 +173,8 @@ impl PreparedRequest {
         edit_generation: Option<u64>,
     ) -> Option<Self> {
         let mut staged = idle(panel);
+        staged.selected = true;
+        staged.holdings_selected = true;
         let command = items::filter(&mut staged, search, location)?;
         Some(Self::new(
             panel,
@@ -184,7 +195,7 @@ impl PreparedRequest {
         staged.items = std::mem::take(&mut staged.inbox_items);
         staged.items.search.clear();
         staged.items.location = None;
-        let command = request(&mut staged, intent)?;
+        let command = items::request(&mut staged, intent)?;
         Some(Self::new(
             panel,
             command,
@@ -220,8 +231,26 @@ impl PreparedRequest {
         matches!(self.reply, Reply::Holdings { .. })
     }
 
-    /// Encode the captured summary against the destination's completed selection.
-    pub fn bind_holdings_format(&mut self, panel: &mut CyclopediaCharacterPanel) {
+    /// Encode the captured window request against the destination's completed selection.
+    pub fn bind_window_format(&mut self, panel: &mut CyclopediaCharacterPanel) {
+        if let Reply::Character(CharacterReply::Gallery { offset, owned }) = &mut self.reply {
+            if panel.gallery.owned_selected && owned.is_none() {
+                let query = GalleryQuery {
+                    offset: *offset,
+                    outfit_source: None,
+                };
+                self.command.payload = query.encode().into();
+                *owned = Some(query);
+            } else if !panel.gallery.owned_selected
+                && owned
+                    .as_ref()
+                    .is_some_and(|query| query.outfit_source.is_none())
+            {
+                self.command.payload = gallery_wire::request(*offset);
+                *owned = None;
+            }
+            return;
+        }
         let Reply::Holdings {
             inbox,
             offset,

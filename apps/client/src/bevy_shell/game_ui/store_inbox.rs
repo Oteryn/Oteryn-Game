@@ -81,13 +81,11 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         if control.kind == Kind::Refresh && store.selected {
             play.link.store_inbox_refresh();
         }
-        if panel.selected {
-            if control.kind == Kind::Refresh {
-                play.link.store_inbox_summary_request(intent, None);
-            } else if let Some(displayed) = &state.snapshot {
-                play.link
-                    .store_inbox_summary_request(intent, Some(displayed));
-            }
+        if control.kind == Kind::Refresh {
+            play.link.store_inbox_summary_request(intent, None);
+        } else if let Some(displayed) = &state.snapshot {
+            play.link
+                .store_inbox_summary_request(intent, Some(displayed));
         }
         return;
     }
@@ -101,7 +99,13 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
         return;
     }
     if control.kind == Kind::NextClaims {
-        play.link.store_inbox_next_claim_page();
+        if let Some(after) = state
+            .store
+            .as_ref()
+            .and_then(|displayed| displayed.inbox.next)
+        {
+            play.link.store_inbox_next_claim_page(after);
+        }
         return;
     }
     if control.kind == Kind::PlaceLamp {

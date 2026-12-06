@@ -146,6 +146,14 @@ impl PlayLink {
     pub fn boss_encounter_request(&self, intent: Intent) {
         enqueue(&mut lock(&self.mailbox), &self.commands, intent);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn boss_encounter_page(&self, displayed: &BossEncounterPanel, intent: Intent) {
+        let mut mailbox = lock(&self.mailbox);
+        if &mailbox.boss_encounter == displayed {
+            enqueue(&mut mailbox, &self.commands, intent);
+        }
+    }
+
     pub fn boss_encounter_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if oteryn_client_ui::boss_encounter::cooldowns_key(events) {
             self.boss_encounter_request(Intent::Refresh);
