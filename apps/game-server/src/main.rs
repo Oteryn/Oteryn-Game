@@ -2,6 +2,9 @@ use oteryn_game_server::{GAMEPLAY_UNAVAILABLE_REASON, bootstrap_smoke};
 use std::ffi::OsStr;
 use std::process::ExitCode;
 
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
 // tokio-console needs tokio's task instrumentation, which only `--cfg tokio_unstable` compiles.
 #[cfg(all(feature = "diagnostics", not(tokio_unstable)))]
 compile_error!(
