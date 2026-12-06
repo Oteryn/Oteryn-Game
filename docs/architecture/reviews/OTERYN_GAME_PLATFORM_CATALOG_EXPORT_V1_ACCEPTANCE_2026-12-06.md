@@ -14,8 +14,9 @@ Native entry has two distinct starts. The browser-token path obtains OAuth autho
 
 - The operation is GET-only at `/v1/client/directory`; GET idempotency and the existing `epoch` value are sufficient version/cache identity for this testing profile.
 - An available registry returns `200` with the pinned Game parser schema recorded in `CROSS_REPOSITORY_CONTRACT_LOCK.json`.
-- An unavailable registry returns `503` and fails closed. It must not fall back to `404`, an empty `200`, cached authority, or another registry.
-- `404` is not a directory result.
+- Accepted v1 (Platform `OTERYN_V2_CLIENT_DIRECTORY_CONTRACT.md` at `13bc306f`): an unknown, expired or revoked bearer returns `401` with body `{"error":"unauthenticated"}`, and every directory response carries `Cache-Control: no-store, private`, `Pragma: no-cache` and `Vary: Authorization`.
+- `404` is the disabled-route result (Platform `portal-rs/crates/player-api/tests/directory.rs:81` at `13bc306f`); it is never a directory body and never means an empty registry.
+- Proposed by Platform #1473, not accepted v1: an unavailable registry returns `503` and fails closed, never falling back to an empty `200`, cached authority or another registry. The Game client already treats any non-success status as an error before parsing.
 - Owner character data is permitted only for the authenticated signed-in owner and only when LCFA permits its release. Anonymous/non-permitted publication uses an empty `characters` array because the pinned parser does not accept omission. No other account's characters may appear.
 - The new positive fixtures cover one world with Antica, Obscura and Pythera, and an available empty registry. They use `OPTIONAL_PVP` and `OPEN_PVP`, the closed values parsed by the native client. These are directory presentation values and do not claim runtime readiness; runtime route/readiness authority remains with `OTERYN_GAME_NATIVE_RUNTIME_STATUS_PRODUCER_V1.md` §2.
 

@@ -207,8 +207,10 @@
       },
       "result_semantics": {
         "available": 200,
-        "registry_unavailable": 503,
-        "not_found": "NOT_USED"
+        "invalid_bearer": "401 {\"error\":\"unauthenticated\"}",
+        "route_disabled": "404, Platform portal-rs/crates/player-api/tests/directory.rs:81 at 13bc306f; never a directory body",
+        "registry_unavailable": "503 proposed by Platform #1473, not accepted v1; no body locked",
+        "every_response_headers": "Cache-Control no-store, private; Pragma no-cache; Vary Authorization"
       },
       "fixtures_path": "docs/contracts/fixtures/client-directory-v1",
       "channel_fixtures_path": "docs/contracts/fixtures/client-directory-v1-channels",

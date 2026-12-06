@@ -212,4 +212,7 @@ authorizes neither production nor a channel transition.
    contract §19.4 step 4, §19.6.3 item 5 and §19.6.4: does an unverifiable
    ownership state forbid bound-channel fallback, or may fallback proceed only
    as routing input to the otherwise unchanged issuance, readiness and Game
-   checks? This draft does not assert Platform behavior absent that sign-off.
+   checks? The same sign-off covers ordinary delivery lag: §19.4 step 5 reads
+   as keeping a previously accepted entry as the target (item 3 above), while
+   §19.6.4 says an undelivered row leaves Platform on the fallback hint. This
+   draft does not assert Platform behavior absent that sign-off.

@@ -156,6 +156,10 @@ fn directory_three_channels_and_empty_are_accepted_through_request_path() -> Tes
     assert_eq!(populated.worlds[0].channels.len(), 3);
     let empty = runtime.block_on(client.fetch_directory(CancellationToken::new()))?;
     assert!(empty.worlds.is_empty());
+    assert!(
+        empty.epoch.get() > populated.epoch.get(),
+        "a changed directory advances its epoch"
+    );
     Ok(())
 }
 
@@ -226,8 +230,9 @@ fn directory_region_over_32_bytes_is_an_invalid_payload() -> TestResult {
 
 /// Platform's fixture test (Oteryn-Platform 13bc306f,
 /// `portal-rs/crates/gameauth/src/oauth/oauth_fixture_tests.rs:65,161`) asserts these on a re-pin:
-/// no vector ends in a newline, every vector on disk is listed once, and the base set has exactly
-/// four cases. Every 200 case also carries the contract's cache and vary headers.
+/// no vector ends in a newline, every vector on disk is listed exactly once, every case response is
+/// a listed vector, and the base set has exactly four cases (the channel set two). Every case is a
+/// GET of the directory route and every 200 case carries the contract's cache and vary headers.
 #[test]
 fn directory_vector_sets_keep_the_platform_pin_predicates() -> TestResult {
     for set in [BASE, CHANNELS] {
@@ -236,8 +241,11 @@ fn directory_vector_sets_keep_the_platform_pin_predicates() -> TestResult {
         for entry in manifest["files"].as_array().ok_or("files")? {
             let name = entry["file"].as_str().ok_or("file")?;
             let bytes = vector_in(set, name)?;
-            assert!(!bytes.ends_with(b"\n"), "{set}/{name} has a trailing newline");
-            listed.insert(name.to_owned());
+            assert!(
+                !bytes.ends_with(b"\n"),
+                "{set}/{name} has a trailing newline"
+            );
+            assert!(listed.insert(name.to_owned()), "{set}: {name} listed twice");
         }
         let mut on_disk = std::collections::BTreeSet::new();
         for entry in std::fs::read_dir(fixture_root(set))? {
@@ -248,6 +256,11 @@ fn directory_vector_sets_keep_the_platform_pin_predicates() -> TestResult {
         }
         assert_eq!(listed, on_disk, "{set}: every vector is listed once");
         for case in manifest["cases"].as_array().ok_or("cases")? {
+            assert_eq!(case["method"], "GET", "{set}");
+            assert_eq!(case["path"], "/v1/client/directory", "{set}");
+            if let Some(response) = case["response"].as_str() {
+                assert!(listed.contains(response), "{set}: {response} is not listed");
+            }
             if case["status"] == 200 {
                 let headers = &case["response_headers"];
                 assert_eq!(headers["cache-control"], "no-store, private", "{set}");
@@ -258,5 +271,12 @@ fn directory_vector_sets_keep_the_platform_pin_predicates() -> TestResult {
         }
     }
     assert_eq!(manifest()?["cases"].as_array().ok_or("cases")?.len(), 4);
+    assert_eq!(
+        manifest_of(CHANNELS)?["cases"]
+            .as_array()
+            .ok_or("cases")?
+            .len(),
+        2
+    );
     Ok(())
 }
