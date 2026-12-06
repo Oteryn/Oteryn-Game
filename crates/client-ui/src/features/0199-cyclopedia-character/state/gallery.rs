@@ -19,9 +19,14 @@ pub struct Gallery {
     pub owned_selected: bool,
     pub outfit_source: Option<Source>,
     pub sources: Vec<u8>,
-    pending_owned: Option<Query>,
+    pub(super) pending_owned: Option<Query>,
 }
 impl Gallery {
+    pub fn cancel_request(&mut self) {
+        self.pending_offset = None;
+        self.pending_owned = None;
+    }
+
     pub fn source_filters() -> impl Iterator<Item = (Option<Source>, &'static str)> {
         std::iter::once((None, "All")).chain(
             owned::SOURCES

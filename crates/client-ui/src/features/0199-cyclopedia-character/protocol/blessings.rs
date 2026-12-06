@@ -9,7 +9,7 @@ pub struct BlessingsPanel {
     pub open: bool,
     pub details_selected: bool,
     pub details: Option<oteryn_client_runtime::cyclopedia_character::blessings_dialog::Snapshot>,
-    details_pending: bool,
+    pub(in crate::cyclopedia_character) details_pending: bool,
     ordinary_stale: bool,
     pub holdings_selected: bool,
     pub extended_holdings: Option<BlessingHoldings>,

@@ -405,3 +405,73 @@ fn store_inbox_separates_claim_pages_and_places_lamps_with_native_use() -> TestR
     );
     Ok(())
 }
+
+#[test]
+fn queued_cyclopedia_store_inbox_refresh_captures_all_locations() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::{Location, filtered};
+
+    let (mut app, mut commands, outbox) = fixture(true)?;
+    request(&mut commands)?;
+    reply(
+        &outbox,
+        Page {
+            offset: 0,
+            total: 0,
+            rows: vec![],
+        },
+    )?;
+    app.update();
+    click(&mut app, Kind::Close)?;
+    outbox.bevy_holdings_initialize();
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("play")?;
+    assert!(
+        play.link
+            .cyclopedia_holdings_filter("sword", Some(Location::Stash))
+    );
+    let filtered_reply = filtered::Page {
+        holdings: Page {
+            offset: 0,
+            total: 0,
+            rows: vec![],
+        },
+        names: vec![],
+    }
+    .encode()
+    .map_err(|_| "holdings page")?;
+    assert_eq!(
+        filtered::Query::decode(&request(&mut commands)?)
+            .map_err(|_| "stash request")?
+            .search,
+        "sword"
+    );
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: filtered_reply,
+    });
+    play.link.blessings_request();
+    assert_eq!(request(&mut commands)?, [6, 0, 0, 20]);
+    play.link.store_inbox_set_open(true);
+    app.update();
+    click(&mut app, Kind::Refresh)?;
+    assert!(commands.try_recv().is_err());
+    outbox.bevy_cyclopedia_result(&GatedCommandResult {
+        command_id: 3,
+        server_sequence: 3,
+        status: CommandStatus::Rejected,
+        payload: vec![],
+    });
+    let summary =
+        filtered::Query::decode(&request(&mut commands)?).map_err(|_| "store summary query")?;
+    assert_eq!(
+        summary,
+        filtered::Query {
+            offset: 0,
+            search: String::new(),
+            location: None
+        }
+    );
+    Ok(())
+}

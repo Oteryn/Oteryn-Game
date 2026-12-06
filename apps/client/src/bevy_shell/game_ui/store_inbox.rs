@@ -82,7 +82,7 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
             play.link.store_inbox_refresh();
         }
         if panel.selected {
-            play.link.cyclopedia_character_request(intent);
+            play.link.store_inbox_summary_request(intent);
         }
         return;
     }

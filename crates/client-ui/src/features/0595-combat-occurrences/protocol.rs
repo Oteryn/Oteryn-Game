@@ -17,7 +17,7 @@ pub fn request_death_occurrence() -> FeatureCommand {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KillCredits {
     pub selected: bool,
-    pending: Option<PageRequest>,
+    pub(crate) pending: Option<PageRequest>,
     page: Option<(PageRequest, Vec<PlayerKillCredit>)>,
 }
 

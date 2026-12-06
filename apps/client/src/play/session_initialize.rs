@@ -20,6 +20,7 @@ pub(super) fn initialize_scope<T: Stepper>(
     outbox.cast_chat_initialize(
         session.server_mechanic_selected(290) && session.server_mechanic_selected(291),
     );
+    super::feature_0199_cyclopedia_character::input::after_reply(&mut mailbox::lock(&outbox.0));
     Ok(())
 }
 

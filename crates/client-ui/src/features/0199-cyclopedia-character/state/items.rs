@@ -12,7 +12,7 @@ pub struct ItemSummary {
     pub names: std::collections::BTreeMap<String, String>,
     pub pending_offset: Option<u16>,
     pub refused_request: Option<u64>,
-    pending_filters: Option<(String, Option<Location>)>,
+    pub(super) pending_filters: Option<(String, Option<Location>)>,
 }
 impl ItemSummary {
     pub fn filter_input(&self) -> (&str, Option<Location>) {

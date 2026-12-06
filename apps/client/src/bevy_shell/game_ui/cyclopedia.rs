@@ -58,6 +58,14 @@ impl Tab {
             Self::Titles => return None,
         })
     }
+    fn character_tab(self) -> Option<CharacterTab> {
+        match self {
+            Self::General => Some(CharacterTab::GeneralStats),
+            Self::Character(tab) => Some(tab),
+            _ => None,
+        }
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::General | Self::Character(CharacterTab::GeneralStats) => "General stats",
@@ -132,11 +140,18 @@ impl Tab {
                     Intent::GalleryPrevious
                 }
             }
-            Self::Character(CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills) => {
-                if next {
-                    Intent::Next
+            Self::Character(tab @ (CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)) => {
+                let current = if panel.tab == tab { panel.offset } else { 0 };
+                let step = u16::from(panel.limit);
+                let offset = if next {
+                    current.checked_add(step)?
                 } else {
-                    Intent::Previous
+                    current.saturating_sub(step)
+                };
+                Intent::HistoryPage {
+                    tab,
+                    offset,
+                    forward: next,
                 }
             }
             _ => return None,
@@ -186,6 +201,7 @@ struct State {
     grid: bool,
     snapshot: Option<CyclopediaCharacterPanel>,
     holdings_input: (String, Option<Location>),
+    editor_baseline: String,
     pending_filter: Option<(Control, Entity)>,
     widgets: Option<widgets::Widgets>,
 }
@@ -220,6 +236,7 @@ fn project(
     mut state: ResMut<State>,
     mut focus: ResMut<InputFocus>,
     parents: Query<&ChildOf>,
+    mut search: Query<(Entity, &mut bevy::text::EditableText), With<HoldingsSearch>>,
 ) {
     if let Some(generation) = state.xp_request {
         if Some(generation) != owner.play.as_ref().map(|_| owner.generation())
@@ -265,6 +282,7 @@ fn project(
         }
         state.snapshot = None;
         state.pending_filter = None;
+        state.editor_baseline.clear();
         state.generation = owner.generation();
         state.tab = Tab::default();
         state.grid = false;
@@ -279,6 +297,7 @@ fn project(
     if state.widgets.is_none()
         && let Some(intent) = state.tab.intent()
     {
+        play.link.cyclopedia_visible_tab(state.tab.character_tab());
         play.link.cyclopedia_character_request(intent);
         (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
     }
@@ -301,11 +320,32 @@ fn project(
         kind: Kind::Close,
     };
     let xp_unavailable = state.xp_unavailable && tab == Tab::General;
+    let editor = (tab == Tab::Items).then(|| {
+        if !changed_session && let Ok((entity, mut editor)) = search.single_mut() {
+            // Keep the editor, cursor and pending input across reply-driven projections.
+            if editor.value() == state.editor_baseline.as_str()
+                && !editor
+                    .pending_edits
+                    .iter()
+                    .any(bevy::text::TextEdit::is_destructive)
+                && editor.pending_paste.is_none()
+                && state.editor_baseline != holdings_input.0
+            {
+                editor.editor_mut().set_text(&holdings_input.0);
+                state.editor_baseline.clone_from(&holdings_input.0);
+            }
+            commands.entity(entity).remove::<ChildOf>();
+            entity
+        } else {
+            state.editor_baseline.clone_from(&holdings_input.0);
+            widgets::holdings_editor(&mut commands, &skins, &holdings_input.0)
+        }
+    });
     let widgets = state
         .widgets
         .get_or_insert_with(|| widgets::build(&mut commands, &skins));
     if let Some(content) = widgets.content.take() {
-        if inside(focus.get(), content, &parents) {
+        if focus.get() != editor && inside(focus.get(), content, &parents) {
             focus.clear();
         }
         commands.entity(content).despawn();
@@ -317,7 +357,7 @@ fn project(
         control,
         (tab, grid),
         &panel,
-        (&holdings_input.0, holdings_input.1),
+        editor.map(|editor| (editor, holdings_input.1)),
     ));
     if xp_unavailable && let Some(content) = widgets.content {
         widgets::text(
@@ -385,6 +425,7 @@ fn perform(
         Kind::Tab(tab) => {
             let entering_titles = tab == Tab::Titles && state.tab != Tab::Titles;
             state.tab = tab;
+            play.link.cyclopedia_visible_tab(tab.character_tab());
             if entering_titles {
                 play.link.request_own_character_title();
             }
@@ -444,7 +485,7 @@ fn perform(
         Kind::Previous => {
             let Some(intent) = state
                 .tab
-                .page(false, &panel)
+                .page(false, state.snapshot.as_ref().unwrap_or(&panel))
                 .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(false, &panel))
             else {
                 return;
@@ -454,7 +495,7 @@ fn perform(
         Kind::Next => {
             let Some(intent) = state
                 .tab
-                .page(true, &panel)
+                .page(true, state.snapshot.as_ref().unwrap_or(&panel))
                 .filter(|_| state.tab != Tab::KillCredits || state.tab.can_page(true, &panel))
             else {
                 return;
@@ -552,10 +593,9 @@ fn finish_filter(
     } else {
         play.link.cyclopedia_holdings_input().1
     };
-    if play
-        .link
-        .cyclopedia_holdings_filter(&search.value().to_string(), location)
-    {
+    let draft = search.value().to_string();
+    if play.link.cyclopedia_holdings_filter(&draft, location) {
+        state.editor_baseline = draft;
         state.snapshot = None;
     }
 }

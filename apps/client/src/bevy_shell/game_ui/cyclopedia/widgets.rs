@@ -62,6 +62,24 @@ pub(super) fn build(commands: &mut Commands, skin: &Skins) -> Widgets {
         content: None,
     }
 }
+pub(super) fn holdings_editor(commands: &mut Commands, skin: &Skins, search: &str) -> Entity {
+    commands
+        .spawn((
+            HoldingsSearch,
+            bevy::ui_widgets::TextInput,
+            bevy::input_focus::tab_navigation::TabIndex(0),
+            bevy::text::EditableText::new(search),
+            source::font(skin.font.clone(), false),
+            TextColor(source::TEXT_COLOR),
+            Node {
+                width: px(240.),
+                min_height: px(24.),
+                ..default()
+            },
+        ))
+        .id()
+}
+
 pub(super) fn render(
     commands: &mut Commands,
     skin: &Skins,
@@ -69,10 +87,10 @@ pub(super) fn render(
     control: Control,
     (tab, grid): (Tab, bool),
     panel: &CyclopediaCharacterPanel,
-    holdings_input: (
-        &str,
+    holdings_editor: Option<(
+        Entity,
         Option<oteryn_client_runtime::cyclopedia_character::items::Location>,
-    ),
+    )>,
 ) -> Entity {
     let content = commands
         .spawn(Node {
@@ -251,25 +269,14 @@ pub(super) fn render(
             })
             .id();
         commands.entity(content).add_child(filters);
-        let search = commands
-            .spawn((
-                HoldingsSearch,
-                bevy::ui_widgets::TextInput,
-                bevy::input_focus::tab_navigation::TabIndex(0),
-                bevy::text::EditableText::new(holdings_input.0),
-                source::font(skin.font.clone(), false),
-                TextColor(source::TEXT_COLOR),
-                Node {
-                    width: px(240.),
-                    min_height: px(24.),
-                    ..default()
-                },
-            ))
-            .id();
-        if !panel.holdings_selected || panel.target.is_some() {
-            commands.entity(search).insert(InteractionDisabled);
+        if let Some((search, _)) = holdings_editor {
+            if !panel.holdings_selected || panel.target.is_some() {
+                commands.entity(search).insert(InteractionDisabled);
+            } else {
+                commands.entity(search).remove::<InteractionDisabled>();
+            }
+            commands.entity(filters).add_child(search);
         }
-        commands.entity(filters).add_child(search);
         button(
             commands,
             skin,
@@ -299,7 +306,7 @@ pub(super) fn render(
                 label,
                 !panel.holdings_selected || panel.target.is_some(),
             );
-            if holdings_input.1 == location {
+            if holdings_editor.and_then(|(_, selected)| selected) == location {
                 commands.entity(choice).insert(Checked);
             }
         }

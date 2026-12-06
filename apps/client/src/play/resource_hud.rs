@@ -35,6 +35,7 @@ impl Default for ResourceHudOptions {
 pub(super) struct MailboxState {
     selected: bool,
     pending: Option<u64>,
+    journal_lookup: bool,
     stamina: Option<u16>,
     level: Option<u32>,
     vocation: Option<u8>,
@@ -51,10 +52,12 @@ impl MailboxState {
 
     pub(super) fn cancel_statistics_request(&mut self) {
         self.pending = None;
+        self.journal_lookup = false;
     }
 
-    pub(super) fn statistics_pending(&self) -> bool {
-        self.pending.is_some()
+    pub(super) fn join_vocation_lookup(&mut self) -> bool {
+        self.journal_lookup = self.pending.is_some();
+        self.journal_lookup
     }
 }
 
@@ -161,7 +164,10 @@ impl Outbox {
         request_id: u64,
         result: &oteryn_session::GatedCommandResult,
     ) {
-        use oteryn_client_ui::cyclopedia_character::{CyclopediaCharacterPanel, apply_result};
+        use oteryn_client_ui::cyclopedia_character::{
+            CyclopediaCharacterPanel, OwnStatisticsRefusal, apply_result,
+        };
+        use oteryn_session::CommandStatus;
         let mut mailbox = lock(&self.0);
         if mailbox.hud_resource.pending != Some(request_id) {
             return;
@@ -177,7 +183,19 @@ impl Outbox {
             ..Default::default()
         };
         let accepted = apply_result(&mut panel, result);
-        if accepted {
+        if mailbox.hud_resource.journal_lookup && (!accepted || panel.vocation_id.is_none()) {
+            let reason = match result.status {
+                CommandStatus::Rejected => OwnStatisticsRefusal::Rejected,
+                CommandStatus::DuplicateOutcomeExpired => OwnStatisticsRefusal::Expired,
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                    OwnStatisticsRefusal::InvalidVocation
+                }
+            };
+            mailbox
+                .cyclopedia_character
+                .own_statistics
+                .refuse(request_id, reason);
+        } else if accepted {
             mailbox
                 .cyclopedia_character
                 .confirm_own_statistics(request_id, panel.vocation_id);
@@ -188,7 +206,7 @@ impl Outbox {
             .then_some(panel.general)
             .flatten()
             .map(|stats| stats.stamina_minutes);
-        mailbox.hud_resource.pending = None;
+        mailbox.hud_resource.cancel_statistics_request();
         mailbox.hud_resource.stamina = stamina;
     }
 }

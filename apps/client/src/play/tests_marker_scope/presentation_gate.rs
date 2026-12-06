@@ -12,7 +12,7 @@ struct Destination {
 }
 impl Stepper for Destination {
     fn feature_selected(&self, capability: u32) -> bool {
-        matches!(capability, 450 | 451)
+        matches!(capability, 199 | 450 | 451 | 487) && self.scope.selection.contains(&capability)
     }
     fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
         (domain == 99)
@@ -263,5 +263,84 @@ fn ambient_stop_before_activity_scope_reaches_shell() -> Result<(), Error> {
             ambient: true,
         }]
     );
+    Ok(())
+}
+
+#[test]
+fn queued_cyclopedia_intent_drains_after_activity_scope_handoff() -> Result<(), Error> {
+    use oteryn_client_ui::cyclopedia_character::Intent;
+
+    let (link, mut commands, outbox) = play_channel();
+    outbox.cyclopedia_character_initialize(true);
+    link.blessings_request();
+    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+    assert!(link.cyclopedia_character_request(Intent::SelectTab(
+        oteryn_session::cyclopedia_character::CharacterTab::Offence,
+    )));
+    assert!(commands.try_recv().is_err());
+    let mut id = [1; 16];
+    id[6] = 0x70;
+    id[8] = 0x80;
+    let mut session = id;
+    session[15] = 2;
+    let mut destination = Destination {
+        scope: ActivityScopeSnapshot {
+            handoff: id,
+            source_session: id,
+            session,
+            scope: ActivityScope::Instance {
+                world: id,
+                instance: id,
+            },
+            scope_generation: 2,
+            connection_generation: 1,
+            lease_generation: 2,
+            selection: vec![117, 199, 487],
+            requires_ack: false,
+        },
+        events: vec![],
+        cooldown_snapshot: oteryn_session::ActorCooldownUpdate {
+            value: oteryn_session::ActorCooldowns {
+                server_now_ms: 1,
+                rtt_ms: None,
+                entries: vec![],
+            },
+            received_at: std::time::Instant::now(),
+            snapshot: true,
+        },
+        queries: Default::default(),
+        served: Default::default(),
+    };
+    assert!(outbox.scope_publish(&mut destination));
+    link.scope_presented(session);
+    assert!(outbox.scope_needs_initialize());
+    crate::play::session_initialize::initialize_scope(&destination, &outbox)?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::Feature(command) if command.payload == [8, 0, 0, 20]
+    ));
+    outbox.cyclopedia_character_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Rejected,
+        payload: vec![],
+    });
+
+    link.blessings_request();
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.payload == [6, 0, 0, 20])
+    );
+    assert!(link.cyclopedia_character_request(Intent::OwnVocation));
+    assert!(commands.try_recv().is_err());
+    outbox.cyclopedia_character_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Rejected,
+        payload: vec![],
+    });
+    let reply = commands
+        .try_recv()
+        .map_err(|_| "destination did not send the queued lookup")?;
+    assert!(matches!(reply, PlayCommand::Feature(command) if command.payload == [1, 0, 0, 20]));
     Ok(())
 }

@@ -25,7 +25,10 @@ pub enum Intent {
     GallerySource(Option<cyclopedia_character::gallery::owned::Source>),
     Achievements,
     Badges,
-    SetBadgeVisibility { badge: u8, public: bool },
+    SetBadgeVisibility {
+        badge: u8,
+        public: bool,
+    },
     ProfileBadges,
     ProfileInspection,
     SpellAugments(super::AugmentIntent),
@@ -33,6 +36,11 @@ pub enum Intent {
     OwnVocation,
     Tab,
     SelectTab(cyclopedia_character::CharacterTab),
+    HistoryPage {
+        tab: cyclopedia_character::CharacterTab,
+        offset: u16,
+        forward: bool,
+    },
     Next,
     Previous,
 }
@@ -126,6 +134,10 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
             p.tab = tab;
             p.offset = 0;
         }
+        Intent::HistoryPage { tab, offset, .. } => {
+            p.tab = tab;
+            p.offset = offset;
+        }
         Intent::Next => p.offset = p.offset.saturating_add(u16::from(p.limit)),
         Intent::Previous => p.offset = p.offset.saturating_sub(u16::from(p.limit)),
         _ => {}
@@ -164,6 +176,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
         }
         Intent::Tab
         | Intent::SelectTab(_)
+        | Intent::HistoryPage { .. }
         | Intent::Next
         | Intent::Previous
         | Intent::MiscResources => {

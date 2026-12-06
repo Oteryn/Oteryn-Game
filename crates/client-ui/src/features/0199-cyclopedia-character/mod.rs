@@ -24,6 +24,8 @@ mod augments;
 mod input;
 pub use augment_view::{AugmentRow, augment_heading, augment_rows};
 pub use augments::{AugmentIntent, AugmentPanel, request as augment_request};
+#[path = "protocol/prepared.rs"]
+mod prepared;
 #[path = "view/profile.rs"]
 mod profile;
 mod protocol;
@@ -31,6 +33,7 @@ mod state;
 mod view;
 pub use achievements::{next_request as achievement_next_request, request as achievement_request};
 pub use input::{blessings_key, open_key, set_target};
+pub use prepared::PreparedRequest;
 pub use profile::{ProfileRow, profile_heading, profile_rows};
 pub use protocol::{
     BlessingsPanel, Intent, apply_blessing_holdings, apply_result, request, request_blessings,

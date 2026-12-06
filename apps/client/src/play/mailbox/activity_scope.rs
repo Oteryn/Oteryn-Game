@@ -56,9 +56,16 @@ impl Mailbox {
         self.containers.pending = Default::default();
         self.depot.pending = Default::default();
         self.cyclopedia_character.pending = Default::default();
-        self.cyclopedia_requests.clear();
         self.store_inbox_discard_holdings_reply = false;
         self.cyclopedia_character.items.cancel_request();
+        self.cyclopedia_character.gallery.cancel_request();
+        self.cyclopedia_character.protection.awaiting = false;
+        self.cyclopedia_character.profile_pending = false;
+        self.cyclopedia_character.achievement_pending = false;
+        self.cyclopedia_character.achievements.pending = None;
+        self.cyclopedia_character.requested_tab = None;
+        self.cyclopedia_character.auxiliary_pending = false;
+        self.cyclopedia_character.misc_resources_due = false;
         self.cyclopedia_character.own_statistics.cancel_pending();
         self.hud_resource.cancel_statistics_request();
         self.cyclopedia_character.kill_credits.clear_page();

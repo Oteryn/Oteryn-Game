@@ -639,3 +639,61 @@ fn cyclopedia_badge_filters_follow_confirmed_earned_and_visibility() -> TestResu
     }
     Ok(())
 }
+
+#[test]
+fn queued_cyclopedia_history_next_captures_recent_deaths_and_offset() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    assert_eq!(command(&mut commands)?.payload, [1, 0, 0, 20]);
+    click(
+        &mut app,
+        Kind::Tab(Tab::Character(CharacterTab::RecentDeaths)),
+    )?;
+    click(&mut app, Kind::Next)?;
+    assert!(commands.try_recv().is_err());
+    response(&outbox, vec![]);
+    assert_eq!(command(&mut commands)?.payload, [2, 0, 0, 20]);
+    response(&outbox, vec![]);
+    assert_eq!(command(&mut commands)?.payload, [2, 20, 0, 20]);
+    Ok(())
+}
+
+#[test]
+fn queued_cyclopedia_holdings_reply_preserves_new_editor_draft() -> TestResult {
+    use oteryn_client_runtime::cyclopedia_character::items::{Page, filtered};
+
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_holdings_initialize();
+    command(&mut commands)?;
+    response(&outbox, vec![]);
+    click(&mut app, Kind::Tab(Tab::Items))?;
+    command(&mut commands)?;
+    let empty = filtered::Page {
+        holdings: Page { offset: 0, total: 0, rows: vec![] },
+        names: vec![],
+    }
+    .encode()
+    .map_err(|_| "holdings page")?;
+    response(&outbox, empty.clone());
+    app.update();
+
+    set_holdings_search(&mut app, "sword")?;
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&mut commands)?.payload)
+        .map_err(|_| "sword query")?;
+    assert_eq!(sent.search, "sword");
+    app.update();
+    set_holdings_search(&mut app, "shield")?;
+    response(&outbox, empty);
+    app.update();
+    let field = app
+        .world_mut()
+        .query_filtered::<&bevy::text::EditableText, With<cyclopedia::HoldingsSearch>>()
+        .single(app.world())?;
+    assert_eq!(field.value().to_string(), "shield");
+
+    click(&mut app, Kind::HoldingsFilter)?;
+    let sent = filtered::Query::decode(&command(&mut commands)?.payload)
+        .map_err(|_| "shield query")?;
+    assert_eq!(sent.search, "shield");
+    Ok(())
+}

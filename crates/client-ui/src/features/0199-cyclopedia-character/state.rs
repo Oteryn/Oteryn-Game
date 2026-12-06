@@ -179,7 +179,7 @@ impl OwnStatistics {
             .map(|request| request.id)
     }
 
-    pub(super) fn refuse(&mut self, request_id: u64, reason: OwnStatisticsRefusal) {
+    pub fn refuse(&mut self, request_id: u64, reason: OwnStatisticsRefusal) {
         if self.request_id == request_id {
             self.refusal = Some(reason);
         }
