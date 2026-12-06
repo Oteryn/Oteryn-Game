@@ -27,7 +27,18 @@ impl FreshAdmissionStore {
                         super::db::lock_admission_relations(&mut tx).await?;
                         store.reconcile_locked(&mut tx, &original).await?
                     };
-                    super::admission_journal::commit_pass_read(tx, deadline).await?;
+                    match result {
+                        FreshReconciliation::Conflict
+                        | FreshReconciliation::RejectedStaleAuthority
+                        | FreshReconciliation::RejectedPremiumRequired(_) => {
+                            // Reconciliation stages no writes. Release its locks by rollback,
+                            // as in direct admission, so a cleanup COMMIT cannot erase a refusal.
+                            drop(tx);
+                        }
+                        FreshReconciliation::Absent | FreshReconciliation::Committed(_) => {
+                            super::admission_journal::commit_pass_read(tx, deadline).await?;
+                        }
+                    }
                     Ok(result)
                 })
             })

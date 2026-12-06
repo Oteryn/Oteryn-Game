@@ -274,23 +274,39 @@ fn premchan_scenario() -> TestResult {
 
 #[test]
 fn premchan_locked_commit_refusal_survives_premium_renewal() -> TestResult {
-    premchan_replay_scenario(false)
+    premchan_replay_scenario(ReplayPath::Commit)
 }
 
 #[test]
 fn premchan_locked_reconciliation_refusal_survives_premium_renewal() -> TestResult {
-    premchan_replay_scenario(true)
+    premchan_replay_scenario(ReplayPath::Reconcile)
 }
 
-fn premchan_replay_scenario(reconcile: bool) -> TestResult {
-    let name = if reconcile { "premchan_reconcile" } else { "premchan_commit" };
+#[test]
+fn premchan_locked_refusal_survives_reconciliation_commit_transport_loss() -> TestResult {
+    premchan_replay_scenario(ReplayPath::ReconcileWithCommitLoss)
+}
+
+#[derive(Copy, Clone)]
+enum ReplayPath {
+    Commit,
+    Reconcile,
+    ReconcileWithCommitLoss,
+}
+
+fn premchan_replay_scenario(path: ReplayPath) -> TestResult {
+    let name = match path {
+        ReplayPath::Commit => "premchan_commit",
+        ReplayPath::Reconcile => "premchan_reconcile",
+        ReplayPath::ReconcileWithCommitLoss => "premchan_reconcile_commit_loss",
+    };
     super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
         name,
         256 << 20,
         move || {
             run(async move |admin| {
                 let h = Harness::create_with_admission_seed(admin, name, true, false).await?;
-                let result = premchan_wire_replay(&h, reconcile).await;
+                let result = premchan_wire_replay(&h, path).await;
                 let cleanup = h.cleanup().await;
                 result.and(cleanup)
             })
@@ -298,7 +314,7 @@ fn premchan_replay_scenario(reconcile: bool) -> TestResult {
     )
 }
 
-async fn premchan_wire_replay(h: &Harness, reconcile: bool) -> TestResult {
+async fn premchan_wire_replay(h: &Harness, path: ReplayPath) -> TestResult {
     use super::house_transfer_fixtures::RecoverySource;
     use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, FoundationProtocolError};
     use crate::durability::fresh_admission::FreshReconciliation;
@@ -306,7 +322,9 @@ async fn premchan_wire_replay(h: &Harness, reconcile: bool) -> TestResult {
     use crate::gameplay_transport::composed_admission::{
         FRESH_COMMIT_START_BARRIER, FreshCommitStartBarrier,
     };
-    use crate::gameplay_transport::connection::{ConnectionIdentifiers, LogoutReply, admit_frame};
+    use crate::gameplay_transport::connection::{
+        ConnectionIdentifiers, LogoutReply, admit_frame, serve_connection,
+    };
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
     use oteryn_protocol_oteryn::premium_refusal::{
         CAPABILITY_PREMIUM_REFUSAL_V1, decode_premium_refusal,
@@ -447,6 +465,7 @@ async fn premchan_wire_replay(h: &Harness, reconcile: bool) -> TestResult {
         .map_err(|_| "committed operation lock")?
         .clone()
         .ok_or("committed operation")?;
+    h.root.await_ready().await?;
     let replay = h.root
         .commit_composed_fresh_admission_checked(&character, &h.node, &composition, &request, check.clone())
         .await?;
@@ -454,6 +473,7 @@ async fn premchan_wire_replay(h: &Harness, reconcile: bool) -> TestResult {
         return Err(format!("exact commit retry returned {replay:?}").into());
     };
     assert_eq!(receipt.operation(), request.operation());
+    h.root.await_ready().await?;
     let reconciled = h.root
         .reconcile_composed_fresh_admission(&character, &h.node, &composition, &request, check)
         .await?;
@@ -475,11 +495,14 @@ async fn premchan_wire_replay(h: &Harness, reconcile: bool) -> TestResult {
     let mut renewed = evidence(expired_at, EntitlementState::Active);
     renewed.authority_revision += 1;
     let locked_refusals = Arc::new(AtomicUsize::new(0));
+    let fail_cleanup_commit = matches!(path, ReplayPath::ReconcileWithCommitLoss);
+    let commit_loss = Arc::new(AtomicBool::new(false));
     let barrier = Arc::new(FreshCommitStartBarrier {
-        unavailable_once: AtomicBool::new(reconcile),
+        unavailable_once: AtomicBool::new(!matches!(path, ReplayPath::Commit)),
         after_premium_refusal: Some(Arc::new({
             let consumer = consumer.clone();
             let locked_refusals = locked_refusals.clone();
+            let commit_loss = commit_loss.clone();
             move || {
                 locked_refusals.fetch_add(1, Ordering::Relaxed);
                 consumer.prove_for_test(renewed.clone());
@@ -488,15 +511,21 @@ async fn premchan_wire_replay(h: &Harness, reconcile: bool) -> TestResult {
                     crate::premium::PremiumClass::CurrentAuthority,
                     "the refreshed entitlement is current before dispatch handles the refusal",
                 );
+                // Fail only a COMMIT attempted after the locked decision, never a setup read.
+                commit_loss.store(fail_cleanup_commit, Ordering::Release);
             }
         })),
         ..FreshCommitStartBarrier::default()
     });
-    let (mut second_server, second_client) = tokio::io::duplex(1 << 16);
+    let (mut second_server, mut second_client) = tokio::io::duplex(1 << 16);
+    oteryn_session::write_frame(&mut second_client, &frame).await?;
     let second_ids = Identifiers(92);
     let second = FRESH_COMMIT_START_BARRIER.scope(
         barrier.clone(),
-        admit_frame(&mut second_server, &frame, &owner, &second_ids),
+        crate::durability::with_commit_transport_loss(
+            commit_loss.clone(),
+            serve_connection(&mut second_server, &owner, &second_ids),
+        ),
     );
     let denied = tokio::time::timeout(Duration::from_secs(15), async {
         let mut second = std::pin::pin!(second);
@@ -516,10 +545,15 @@ async fn premchan_wire_replay(h: &Harness, reconcile: bool) -> TestResult {
     assert_premium_wire_reply(second_client).await?;
     assert!(matches!(
         denied,
-        Err(ConnectionEnd::AdmissionRefused(
+        ConnectionEnd::AdmissionRefused(
             AdmissionRefusal::PremiumRequired(PremiumTriggerKind::PremiumOnlyChannel)
-        ))
+        )
     ));
+    assert_eq!(
+        commit_loss.load(Ordering::Acquire),
+        fail_cleanup_commit,
+        "a decided refusal requires no COMMIT",
+    );
     assert_eq!(counts(h).await?, committed);
     Ok(())
 }
