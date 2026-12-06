@@ -322,7 +322,8 @@ integrity manifest, not permission to change a frozen schema or vector.
 Platform's existing per-file pins refer to Game commit `3d4ea6ed`; this
 acceptance does not silently advance those pins.
 
-Executors remain pending: PR-C owns reads/analytics, PR-D world/node mutations,
+Executors remain pending: PR-C1 owns view-based reads/analytics and ops reads,
+PR-C2 the gold-movement ledger and its first writers, PR-D world/node mutations,
 PR-E player/sanction operations, and PR-F host lifecycle under the separate
 ADM-03 contract established by PR-B. Hello continues to omit Phase 2 until
 its executors land. ADM-G3 already implements the Phase-1 reads documented in
@@ -354,15 +355,27 @@ bindings/digests rather than a universal before/after gold amount, and the
 0010 item audit outbox has a 90-day expiry (0071 bank audit has 30 days),
 shorter than the permitted 400-day query window. Existing fee/NPC/market
 receipts answer their own scopes but cannot prove every global historical
-mint/burn after that evidence expires. PR-C therefore adds **one gold-movement
-ledger migration (persistence risk)**, populated transactionally by owning
-Game writers, never by the read-only agent. It must deduplicate existing
-receipt evidence, distinguish transfers from creation/destruction, and bind
-a baseline and coverage start. It cannot invent pre-coverage history.
-No other new analytics persistence is accepted here; use existing views for
-the other queries. For missing historical item buckets or incomplete gold
-coverage, report the ANL-03 completeness and watermark honestly, or reject
-an unanswerable range; never fabricate complete history from current state.
+mint/burn after that evidence expires. PR-C2 therefore adds **one gold-movement
+ledger migration (persistence risk)** with an explicit, persisted
+`coverage_start`. It is populated transactionally by owning Game writers,
+never by the read-only agent. The first writers are only the fee
+(burn/change/bank-debit), NPC-trade and market paths. Other gold-moving
+writers join later, one per change. The ledger distinguishes transfers
+from creation/destruction and deduplicates against the existing receipts of
+those three paths. There is no backfill: history before `coverage_start` is
+never reconstructed from current state or expired evidence.
+`gold_sources_sinks` sets `completeness` to `PARTIAL` (never a complete
+value) for any window that begins before `coverage_start`, and for any
+requested source class that has no ledger writer yet. Rows are returned only
+for covered buckets and sources. `watermark` keeps its freshness meaning.
+The frozen v1 result schema has no `coverage_start` field, so v1 conveys the
+gap through `completeness` only. Returning `coverage_start` itself needs a
+new result-schema version, which is out of this acceptance and follows as a
+separate contract change.
+No other new analytics persistence is accepted here: PR-C1 answers the other
+six queries from views over existing tables. For missing historical item
+buckets, report the ANL-03 completeness and watermark honestly or reject an
+unanswerable range; never fabricate complete history from current state.
 
 ### 12.2 Ops sources (G2)
 
