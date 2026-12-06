@@ -17,6 +17,7 @@ tokio::task_local! {
     /// Parks one map pickup between its committed MINT and the Ground reread.
     pub(in crate::gameplay_transport) static AFTER_MAP_MINT:
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
+    pub(in crate::gameplay_transport) static EXPIRE_MAP_PICKUP_AFTER_MINT: ();
     pub(in crate::gameplay_transport) static MAP_MINT_ACK_LOST:
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
 }
@@ -482,10 +483,20 @@ pub(super) async fn move_map_item(
         barrier.0.notify_one();
         barrier.1.notified().await;
     }
+    #[cfg(test)]
+    if EXPIRE_MAP_PICKUP_AFTER_MINT.try_with(|()| ()).is_ok() {
+        tokio::time::sleep_until(super::super::item_command_retry_deadline()).await;
+        return LoopMoveResult::Retry;
+    }
     // The invalidated read proves this exact instance is still on its own tile, even on retry.
     // A busy holder after MINT is retried whole by the command: the same command id replays
     // the committed MINT from its receipt and continues to the pickup, minting nothing new.
-    let ground = match loop_ground_in_lane(admission, permit, base, index).await {
+    // A conflicting Ground read must leave time to return the holder for the next retry.
+    let ground = match admission
+        .root
+        .with_periodic_lock_budget(loop_ground_in_lane(admission, permit, base, index))
+        .await
+    {
         Ok(ground) => ground,
         Err(LaneGroundError::HolderBusy(busy)) => return LoopMoveResult::HolderBusy(busy),
         Err(LaneGroundError::Unavailable) => return LoopMoveResult::Retry,

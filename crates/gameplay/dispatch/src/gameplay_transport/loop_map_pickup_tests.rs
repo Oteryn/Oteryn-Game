@@ -1143,13 +1143,14 @@ fn scenario_after_mint(
                 )
                 .await?;
             }
-            assert!(matches!(
-                item_move(
-                    &owner, deps.actor, command, &payload, SELECTION, false, &mut items
-                )
-                .await,
-                ItemMoveStep::Result(ItemMoveOutcome::Moved, _)
-            ));
+            let step = item_move(
+                &owner, deps.actor, command, &payload, SELECTION, false, &mut items,
+            )
+            .await;
+            assert!(
+                matches!(step, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),
+                "pickup retry returned {step:?}"
+            );
             assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 1, 0));
             let moved = footprint(&harness.pool).await?;
             assert!(matches!(

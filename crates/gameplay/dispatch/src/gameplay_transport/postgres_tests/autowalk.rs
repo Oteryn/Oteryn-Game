@@ -502,16 +502,13 @@ async fn expire_map_pickup_after_mint(
     admitted: AdmittedSession,
 ) -> TestResult {
     use crate::gameplay_transport::connection::ControlLossResult;
-    use crate::gameplay_transport::loop_move::map_pickup::AFTER_MAP_MINT;
-    use std::{cell::RefCell, sync::Arc};
-    use tokio::sync::Notify;
+    use crate::gameplay_transport::loop_move::map_pickup::EXPIRE_MAP_PICKUP_AFTER_MINT;
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let barrier = Arc::new((Notify::new(), Notify::new()));
     let server_flow = async {
-        let end = AFTER_MAP_MINT
+        let end = EXPIRE_MAP_PICKUP_AFTER_MINT
             .scope(
-                RefCell::new(Some(Arc::clone(&barrier))),
+                (),
                 DurabilityRoot::with_holder_owner(serve_admitted(
                     &mut server,
                     admitted,
@@ -523,7 +520,6 @@ async fn expire_map_pickup_after_mint(
         drop(server);
         end
     };
-    let client_barrier = &barrier;
     let client_flow = async move {
         let mut coin = None;
         loop {
@@ -570,13 +566,6 @@ async fn expire_map_pickup_after_mint(
             &payload,
         )
         .await?;
-        tokio::time::timeout(Duration::from_secs(10), client_barrier.0.notified()).await?;
-        let holder = tokio::time::timeout(
-            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-            owner.root.issue_ready_semantic_pass(),
-        )
-        .await??;
-        client_barrier.1.notify_one();
         let command_result = loop {
             let frame = match read(&mut client).await {
                 Ok(frame) => frame,
@@ -595,7 +584,6 @@ async fn expire_map_pickup_after_mint(
                 break Some((reply.command_id, reply.status, reply.payload.to_vec()));
             }
         };
-        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
         client.shutdown().await?;
         if let Some(result) = command_result {
             return Err(format!("an issued pickup got a terminal result: {result:?}").into());
@@ -637,7 +625,7 @@ async fn expire_map_pickup_after_mint(
         .flatten()
         .ok_or("original pickup receipt binding")?;
     assert_eq!(reference, command);
-    super::maintain_ready(owner.root).await?;
+    owner.root.await_ready().await?;
     assert_eq!(
         owner
             .lose_control_for_cause(lost, Duration::ZERO, None)
