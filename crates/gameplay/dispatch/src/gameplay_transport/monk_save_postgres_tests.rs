@@ -327,6 +327,19 @@ impl Dependencies {
         Ok(now)
     }
 }
+async fn lock_character_root(
+    pool: &sqlx::PgPool,
+) -> Result<sqlx::Transaction<'_, sqlx::Postgres>, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    sqlx::query(
+        "SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&mut *tx)
+    .await?;
+    Ok(tx)
+}
+
 async fn revision(h: &Harness) -> TestResult<u64> {
     let value: String = sqlx::query_scalar("SELECT character_revision::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?;

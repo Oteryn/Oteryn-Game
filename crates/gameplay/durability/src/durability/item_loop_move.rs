@@ -105,6 +105,7 @@ const KIND_INBOX: i16 = 6;
 const KIND_CUSTODY_NESTED: i16 = 7;
 #[path = "item_quick_loot.rs"]
 mod quick_loot;
+pub(super) use quick_loot::read_quick_loot_receipt;
 pub use quick_loot::{QuickLootCommand, QuickLootInput, is_loot_coin};
 pub(super) use quick_loot::{pouch_weight, preferred_category};
 #[path = "depot_move.rs"]

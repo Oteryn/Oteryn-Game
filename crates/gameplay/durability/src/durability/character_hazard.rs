@@ -3,7 +3,7 @@ mod house_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
-    state_matches_root,
+    observe_gameplay_fence, state_matches_root,
 };
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -35,17 +35,34 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            let root = match assert_gameplay_fence(&mut tx, &fence, &node).await? { Ok(root) => root, Err(error) => return Ok(Err(error)) };
-            sqlx::query("INSERT INTO game_character_hazard(character_id) VALUES(encode($1,'hex')::uuid) ON CONFLICT DO NOTHING")
-                .bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
-            let (unlocked, current): (i16, i16) = sqlx::query_as("SELECT unlocked,selected FROM game_character_hazard WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+            let receipt_query = |id: u64| sqlx::query("SELECT selected_requested,result FROM game_character_hazard_receipts WHERE character_id=encode($1,'hex')::uuid AND command_session_id=encode($2,'hex')::uuid AND connection_generation=$3::text::numeric AND command_id=$4::text::numeric")
+                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
+                .bind(fence.connection_generation.get().to_string()).bind(id.to_string());
+            let mut receipt = if let Some((id, _)) = request {
+                receipt_query(id).fetch_optional(&mut *tx).await?
+            } else { None };
+            let root = if receipt.is_some() {
+                observe_gameplay_fence(&mut tx, &fence, &node).await?
+            } else {
+                assert_gameplay_fence(&mut tx, &fence, &node).await?
+            };
+            let root = match root { Ok(root) => root, Err(error) => return Ok(Err(error)) };
+            let state_query = if receipt.is_some() {
+                "SELECT unlocked,selected FROM game_character_hazard WHERE character_id=encode($1,'hex')::uuid"
+            } else {
+                sqlx::query("INSERT INTO game_character_hazard(character_id) VALUES(encode($1,'hex')::uuid) ON CONFLICT DO NOTHING")
+                    .bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
+                "SELECT unlocked,selected FROM game_character_hazard WHERE character_id=encode($1,'hex')::uuid FOR UPDATE"
+            };
+            let (unlocked, current): (i16, i16) = sqlx::query_as(state_query)
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
             let mut response = vec![unlocked as u8, current as u8];
             let mut selected = current as u16;
             if let Some((id, requested)) = request {
-                if let Some(receipt) = sqlx::query("SELECT selected_requested,result FROM game_character_hazard_receipts WHERE character_id=encode($1,'hex')::uuid AND command_session_id=encode($2,'hex')::uuid AND connection_generation=$3::text::numeric AND command_id=$4::text::numeric")
-                    .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
-                    .bind(fence.connection_generation.get().to_string()).bind(id.to_string()).fetch_optional(&mut *tx).await? {
+                if receipt.is_none() {
+                    receipt = receipt_query(id).fetch_optional(&mut *tx).await?;
+                }
+                if let Some(receipt) = receipt {
                     if receipt.try_get::<i16,_>("selected_requested")? != requested as i16 { return Ok(Err(CharacterProgressionError::ConflictingOccurrence)); }
                     response = receipt.try_get("result")?;
                 } else {

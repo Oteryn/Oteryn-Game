@@ -156,7 +156,7 @@ impl DurabilityRoot {
         request: ItemUseRequest,
         application: PreparedConditionPotion,
     ) -> Result<ItemUseOutcome> {
-        self.condition_potion_operation(authority, node, fence, request, application, true)
+        self.condition_potion_operation(authority, node, fence, request, application, None, true)
             .await?
             .ok_or(ItemUseError::StaleState)
     }
@@ -170,9 +170,10 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
         application: PreparedConditionPotion,
+        predecessor: Option<crate::foundation::ConnectionGeneration>,
     ) -> Result<bool> {
         Ok(self
-            .condition_potion_operation(authority, node, fence, request, application, false)
+            .condition_potion_operation(authority, node, fence, request, application, predecessor, false)
             .await?
             .is_some())
     }
@@ -185,6 +186,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
         application: PreparedConditionPotion,
+        predecessor: Option<crate::foundation::ConnectionGeneration>,
         write_new: bool,
     ) -> Result<Option<ItemUseOutcome>> {
         request.validate()?;
@@ -200,6 +202,48 @@ impl DurabilityRoot {
             use crate::durability::character_equipment::{assert_current_equipment_in_transaction, EquipmentError};
             let command = crate::foundation::CommandRef::new(fence.game_session_id,
                 crate::foundation::CommandId::new(request.command_id).map_err(|_| DurabilityError::InvalidStoredState)?);
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            if let Some((matches_character, stored)) = super::super::db::read_command_receipt(
+                &mut tx,
+                "SELECT uuid_send(r.character_id) AS character, p.application_binding
+                 FROM game_item_use_records r
+                 JOIN game_item_condition_potion_receipts p USING(transaction_id)
+                 WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric",
+                command,
+                fence.character_id,
+            ).await? {
+                use super::super::character_equipment::observe_equipment_replay;
+                match observe_equipment_replay(&mut tx, &node, &fence, command, application.content_digest).await {
+                    Ok(()) => {}
+                    Err(EquipmentError::Durability(error)) => return Err(error),
+                    Err(EquipmentError::Database(error)) => return Err(error.into()),
+                    Err(EquipmentError::Rejected(_)) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                }
+                match super::super::character_progression::observe_item_only_fence(&mut tx, &fence, &node).await? {
+                    Ok(root) if root.content_revision == request.content_revision && root.ruleset_revision == request.ruleset_revision => {}
+                    Ok(_) => return Ok(Err(ItemUseError::StaleState)),
+                    Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
+                    Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                }
+                if let Some(predecessor) = predecessor
+                    && super::super::admission_journal::spell_reconnect::pending_spell_reconnect_transition(
+                        &mut tx, predecessor, &fence, command,
+                    ).await?.is_none()
+                {
+                    return Ok(Err(ItemUseError::AuthorityRejected));
+                }
+                if !matches_character || stored.try_get::<Vec<u8>, _>("application_binding")? != application.binding {
+                    return Ok(Err(ItemUseError::ConflictingCommand));
+                }
+                let outcome = match replay(&mut tx, &fence, &request).await {
+                    Ok(Some(outcome)) => outcome,
+                    Err(ItemUseError::Unavailable(error)) => return Err(error),
+                    Ok(None) => return Err(DurabilityError::InvalidStoredState),
+                    Err(error) => return Ok(Err(error)),
+                };
+                super::super::db::commit_semantic_read(tx.into_inner(), deadline).await?;
+                return Ok(Ok(Some(outcome)));
+            }
             match assert_current_equipment_in_transaction(&mut tx, &recovery, &node, &fence,
                 Some(command), application.content_digest).await {
                 Ok(_) => {}
@@ -212,6 +256,13 @@ impl DurabilityRoot {
                 Ok(_) => return Ok(Err(ItemUseError::StaleState)),
                 Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
                 Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+            }
+            if let Some(predecessor) = predecessor
+            && super::super::admission_journal::spell_reconnect::pending_spell_reconnect_transition(
+                    &mut tx, predecessor, &fence, command,
+                ).await?.is_none()
+            {
+                return Ok(Err(ItemUseError::AuthorityRejected));
             }
             match replay(&mut tx, &fence, &request).await {
                 Ok(Some(outcome)) => {

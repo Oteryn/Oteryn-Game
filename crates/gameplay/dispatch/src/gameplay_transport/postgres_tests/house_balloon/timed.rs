@@ -437,6 +437,7 @@ pub(super) async fn wrap_scenario(
         command: 11,
         request,
     };
+    let blocker = super::super::lock_character_root(&h.pool).await?;
     let replay = owner
         .root
         .wrap_house_furniture(
@@ -446,8 +447,9 @@ pub(super) async fn wrap_scenario(
             |_| None,
             |key| (key == "oteryn:item.tibia.i2854").then_some(8),
         )
-        .await?;
-    assert_eq!(replay, wire::Reply::Committed(3));
+        .await;
+    blocker.rollback().await?;
+    assert_eq!(replay?, wire::Reply::Committed(3));
     assert_eq!(
         timed(h, id(71)).await?,
         unwrapped,

@@ -25,7 +25,6 @@ pub(in crate::gameplay_transport) struct PendingConditionPotion {
     application: PreparedConditionPotion,
     physical: StagedSpellBatch,
     player: PlayerBatchPreflight,
-    content_digest: [u8; 32],
 }
 
 fn park(attempt: PendingConditionPotion) -> Box<dyn std::any::Any + Send> {
@@ -251,7 +250,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             application,
             physical,
             player,
-            content_digest: native.source_digest(),
         };
         let mut window = permit.open_commit_window(attempt, park);
         // The actual actor is reserved. Cancellation anywhere after this point retains the
@@ -348,54 +346,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if expected != fresh {
                 return;
             }
-            let Ok(character) = self
-                .root
-                .read_current_character(self.character, original.character_id)
-                .await
-            else {
-                return;
-            };
-            let old = crate::durability::character_progression::CurrentCharacterGameplayFence {
-                character_id: original.character_id,
-                game_session_id: original.game_session_id,
-                connection_generation: original.connection_generation,
-                character_lease_generation: original.character_lease_generation,
-                runtime_scope: original.runtime_scope,
-                scope_ownership_generation: original.scope_ownership_generation,
-                expected_character_revision: character.revision,
-            };
-            let Some(pass) = (match self.root.checkout_semantic_pass().checkout_outcome() {
-                crate::durability::CheckoutOutcome::Acquired(pass) => Some(pass),
-                crate::durability::CheckoutOutcome::Busy(busy) => {
-                    crate::gameplay_transport::flag_busy(busy);
-                    None
-                }
-                crate::durability::CheckoutOutcome::Failed(error) => {
-                    crate::gameplay_transport::report_checkout_failure(&error);
-                    None
-                }
-            }) else {
-                return;
-            };
-            let digest = window.attempt().content_digest;
-            let mut context = (self, window.permit());
-            let proof = pass.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
-                let (owner, permit) = context;
-                use crate::durability::spell_item_transaction as storage;
-                let mut tx = storage::begin_spell_owner_transaction(holder, deadline).await?;
-                let authority = storage::assert_spell_item_authority_in_transaction(&mut tx, permit,
-                    owner.root, owner.character, owner.holder, &fresh, command, digest).await
-                    .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(&mut tx, &authority, &old, &fresh).await
-            })).await;
-            if !matches!(proof, Ok(Some(proof)) if proof.matches(original.connection_generation,
-                fresh.connection_generation, command, fresh.character_id, fresh.character_lease_generation,
-                fresh.runtime_scope, fresh.scope_ownership_generation.get()))
-            {
-                return;
-            }
-            window.attempt_mut().fence = fresh;
         }
+        let predecessor = (fresh != original).then_some(original.connection_generation);
         let attempt = window.attempt();
         let result = self
             .root
@@ -405,8 +357,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fresh,
                 attempt.request.clone(),
                 attempt.application.clone(),
+                predecessor,
             )
             .await;
+        if result.is_ok() {
+            window.attempt_mut().fence = fresh;
+        }
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         let actor = window.attempt().physical.batch().caster;

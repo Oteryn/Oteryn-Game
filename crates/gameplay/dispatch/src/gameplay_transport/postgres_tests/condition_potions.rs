@@ -401,11 +401,10 @@ fn scenario(
                 .clock_origin
                 .checked_sub(Duration::from_secs(45))
                 .ok_or("clock")?;
-            let permit = owner
-                .spell_lane_permit()
-                .await
-                .ok_or("resolve committed receipt")?;
-            drop(permit);
+            let blocker = super::lock_character_root(&h.pool).await?;
+            let permit = owner.spell_lane_permit().await;
+            blocker.rollback().await?;
+            drop(permit.ok_or("resolve committed receipt with the Character root locked")?);
             assert!(!deps.runtime.lock().await.actor_spell_reserved(deps.actor));
             assert_effect(&owner, deps.actor, admitted.game_session_id, potion, &h).await?;
             assert_eq!(

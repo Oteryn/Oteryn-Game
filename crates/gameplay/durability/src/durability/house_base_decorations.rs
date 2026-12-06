@@ -229,7 +229,7 @@ impl DurabilityRoot {
             .await
     }
 
-    /// Read the previous controller's receipt under the same lock as the map writer.
+    /// Read the previous controller's committed rotation. A miss synchronizes with the map writer.
     pub async fn read_house_base_decoration_receipt(
         &self,
         node: &NodeIncarnationProof,

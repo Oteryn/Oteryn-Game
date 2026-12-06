@@ -118,10 +118,20 @@ pub(super) async fn scenario(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let replay = owner
-        .root
-        .consume_transform_in_house(owner.holder, context, command, native)
-        .await?;
+    let replay = if unchanged {
+        owner.root.consume_transform_in_house(owner.holder, context, command, native).await?
+    } else {
+        let blocker = super::super::lock_character_root(&h.pool).await?;
+        let probe = owner.root.replay_house_item_action(
+            owner.holder, context.fence(), context.house(), &command,
+        ).await;
+        let replay = owner.root.consume_transform_in_house(
+            owner.holder, context, command, native,
+        ).await;
+        blocker.rollback().await?;
+        assert_eq!(probe?.ok_or("committed House USE receipt")?.disposition, UseDisposition::Committed);
+        replay?
+    };
     assert_eq!(replay.disposition, UseDisposition::Committed);
     assert!(!replay.fresh);
     assert_eq!(item(h).await?, after);

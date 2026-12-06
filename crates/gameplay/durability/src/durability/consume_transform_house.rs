@@ -241,6 +241,46 @@ fn house_query(
 const CURRENT: &str = "SELECT game_item_action_house_current(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9)";
 const SOURCE: &str = "SELECT * FROM game_item_action_house_source(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9,encode($10,'hex')::uuid)";
 
+const OBSERVE_CURRENT: &str = "SELECT game_item_action_observe_house_current(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9)";
+
+async fn observe_house_action_replay(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterItemFence,
+    house: &HouseId,
+) -> Result<bool, DurabilityError> {
+    Ok(crate::durability::runtime_scope_assignment::observe_current_incarnation(tx, node).await?
+        && house_query(OBSERVE_CURRENT, node, fence, house)
+            .fetch_one(&mut **tx).await?.try_get(0)?)
+}
+
+async fn read_house_item_action_receipt(
+    tx: &mut sqlx::PgConnection,
+    fence: CurrentCharacterItemFence,
+    request: &ConsumeTransformRequest,
+) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
+    let row = crate::durability::db::read_command_receipt(
+        tx,
+        "SELECT uuid_send(character_id) AS character, intent, effects, recipe
+         FROM game_item_consume_transform_records
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        request.command,
+        fence.character_id,
+    ).await?;
+    row.map(|(matches_character, row)| {
+        if matches_character && row.try_get::<Vec<u8>, _>("intent")? == request.intent {
+            Ok(ConsumeTransformResult {
+                disposition: UseDisposition::Committed,
+                fresh: false,
+                effects: row.try_get("effects")?,
+                recipe: Some(row.try_get("recipe")?),
+            })
+        } else {
+            Ok(ConsumeTransformResult::refused(UseDisposition::Rejected))
+        }
+    }).transpose()
+}
+
 pub(in crate::durability) async fn house_action_current_in_transaction(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &NodeIncarnationProof,
@@ -277,6 +317,15 @@ impl DurabilityRoot {
         let request = request.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = crate::durability::db::begin_semantic_transaction(holder, deadline).await?;
+            if let Some(receipt) = read_house_item_action_receipt(&mut tx, fence, &request).await? {
+                let result = if observe_house_action_replay(&mut tx, &node, fence, &house).await? {
+                    receipt
+                } else {
+                    ConsumeTransformResult::refused(UseDisposition::StaleState)
+                };
+                crate::durability::db::commit_semantic_read(tx, deadline).await?;
+                return Ok(Some(result));
+            }
             if !prove_current_incarnation(&mut tx, &node).await?
                 || !house_query(CURRENT, &node, fence, &house).fetch_one(&mut *tx).await?.try_get::<bool,_>(0)? {
                 return Ok(Some(ConsumeTransformResult::refused(UseDisposition::StaleState)));
@@ -284,14 +333,7 @@ impl DurabilityRoot {
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .execute(&mut *tx).await?;
-            let previous: Option<(Vec<u8>,Vec<u8>,Value,String)> = sqlx::query_as("SELECT intent,uuid_send(character_id),effects,recipe FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
-                .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
-                .fetch_optional(&mut *tx).await?;
-            let result = previous.map(|(intent, character, effects, recipe)| {
-                if intent == request.intent && character == fence.character_id.as_bytes() {
-                    ConsumeTransformResult {disposition:UseDisposition::Committed,fresh:false,effects,recipe:Some(recipe)}
-                } else {ConsumeTransformResult::refused(UseDisposition::Rejected)}
-            });
+            let result = read_house_item_action_receipt(&mut tx, fence, &request).await?;
             crate::durability::db::commit_semantic_read(tx, deadline).await?;
             Ok(result)
         })).await
@@ -457,22 +499,25 @@ impl DurabilityRoot {
         let mut native = native;
         self.try_issue_semantic_pass()?.run_with_context(&mut native, move |holder, deadline, native| Box::pin(async move {
             let mut tx = begin_type2_transaction(holder, deadline).await?;
+            let fence = context.fence;
+            if let Some(receipt) = read_house_item_action_receipt(&mut tx, fence, &request).await? {
+                let result = if observe_house_action_replay(&mut tx, &node, fence, &context.house).await? {
+                    receipt
+                } else {
+                    ConsumeTransformResult::refused(UseDisposition::StaleState)
+                };
+                crate::durability::db::commit_semantic_read(tx.into_inner(), deadline).await?;
+                return Ok(result);
+            }
             crate::durability::db::lock_admission_relations(&mut tx).await?;
             if !prove_current_incarnation(&mut tx, &node).await?
                 || !fenced(CURRENT, &node, &context).fetch_one(&mut **tx).await?.try_get::<bool, _>(0)? {
                 return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
             }
-            let fence = context.fence;
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:consume-transform:' || encode($1,'hex') || ':' || $2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .execute(&mut **tx).await?;
-            let previous: Option<(Vec<u8>, Vec<u8>, Value, String)> = sqlx::query_as("SELECT intent,uuid_send(character_id),effects,recipe FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
-                .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
-                .fetch_optional(&mut **tx).await?;
-            if let Some((intent, character, effects, recipe)) = previous {
-                let result = if intent == request.intent && character == fence.character_id.as_bytes() {
-                    ConsumeTransformResult { disposition: UseDisposition::Committed, fresh: false, effects, recipe: Some(recipe) }
-                } else { ConsumeTransformResult::refused(UseDisposition::Rejected) };
+            if let Some(result) = read_house_item_action_receipt(&mut tx, fence, &request).await? {
                 tx.commit(deadline).await?;
                 return Ok(result);
             }

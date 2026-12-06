@@ -137,6 +137,28 @@ pub struct QuickLootCommand<'a> {
     pub selected_corpse: Option<[u8; 16]>,
 }
 
+pub(in crate::durability) async fn read_quick_loot_receipt(
+    tx: &mut sqlx::PgConnection,
+    command: CommandRef,
+    character: CharacterId,
+    binding: &[u8],
+) -> std::result::Result<Option<std::result::Result<Vec<u8>, LoopMoveRefusal>>, DurabilityError> {
+    let row = super::super::db::read_command_receipt(
+        tx,
+        "SELECT uuid_send(character_id) AS character, request, result FROM game_quick_loot_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        command,
+        character,
+    ).await?;
+    row.map(|(matches_character, row)| {
+        if matches_character && row.try_get::<Vec<u8>, _>("request")? == binding {
+            Ok(Ok(row.try_get("result")?))
+        } else {
+            Ok(Err(LoopMoveRefusal::Rejected))
+        }
+    }).transpose()
+}
+
 impl DurabilityRoot {
     /// Command 114: replay, settings and all accepted transfers share one fenced item transaction.
     pub async fn commit_quick_loot<C: ItemLoopContent>(
@@ -183,19 +205,26 @@ impl DurabilityRoot {
             let (permit, content) = *context;
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &record).await?;
-            lock_loop_command(&mut tx, command).await?;
+            let mut receipt = read_quick_loot_receipt(&mut tx, command, fence.character_id, &encoded).await?;
+            if receipt.is_none() {
+                lock_loop_command(&mut tx, command).await?;
+                receipt = read_quick_loot_receipt(&mut tx, command, fence.character_id, &encoded).await?;
+            }
+            if let Some(result) = receipt {
+                if !legacy && let Err(error) = super::super::character_equipment::observe_equipment_replay(
+                    &mut tx, &node, &fence, command, content.loop_content_digest(),
+                ).await {
+                    tx.rollback().await?;
+                    return loop_error(error.into()).map(Err);
+                }
+                super::super::db::commit_semantic_read(tx, deadline).await?;
+                return Ok(result);
+            }
             if !legacy && let Err(error) = assert_current_equipment_in_transaction(
                 &mut tx, &record, &node, &fence, Some(command), content.loop_content_digest(),
             ).await {
                 tx.rollback().await?;
                 return loop_error(error.into()).map(Err);
-            }
-            if let Some(row) = sqlx::query("SELECT character_id::text,request,result FROM game_quick_loot_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
-                .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await? {
-                if uuid_text(row.try_get("character_id")?)? != *fence.character_id.as_bytes() || row.try_get::<Vec<u8>,_>("request")? != encoded { tx.rollback().await?; return Ok(Err(LoopMoveRefusal::Rejected)); }
-                let result = row.try_get::<Vec<u8>,_>("result")?;
-                super::super::db::commit_semantic_transaction(tx, deadline).await?;
-                return Ok(Ok(result));
             }
             let Some(request) = request else {
                 tx.rollback().await?;

@@ -34,7 +34,32 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx,&record).await?;
             let changes_list=request.intent.action.changes_loot_list();
             if changes_list {
-                super::super::item_loop_move::lock_loop_command(&mut tx,request.command).await?;
+                use super::super::item_loop_move::read_quick_loot_receipt;
+                let mut receipt = read_quick_loot_receipt(&mut tx, request.command, fence.character_id, &binding).await?;
+                if receipt.is_none() {
+                    super::super::item_loop_move::lock_loop_command(&mut tx,request.command).await?;
+                    receipt = read_quick_loot_receipt(&mut tx, request.command, fence.character_id, &binding).await?;
+                }
+                if let Some(previous) = receipt {
+                    if let Some((channel, id)) = request.steward {
+                        permit.check_channel(fence.runtime_scope.world_id(), channel)?;
+                        if !super::super::house_hireling::fence::observe_house_inventory_replay(
+                            &mut tx, node, &fence, *channel.as_bytes(),
+                        ).await? || !super::super::house_hireling::food::service_in_transaction(&mut tx,&fence,id,Some(1003)).await? {
+                            return Ok(None);
+                        }
+                    } else {
+                        permit.check_scope(fence.runtime_scope)?;
+                        super::super::character_equipment::observe_equipment_replay(
+                            &mut tx, node, &fence, request.command, native.source_digest(),
+                        ).await.map_err(|_| DurabilityError::Unavailable)?;
+                    }
+                    let Ok(previous) = previous else { return Ok(None); };
+                    let result = decode_stash_row_result(&previous)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    super::super::db::commit_semantic_read(tx,deadline).await?;
+                    return Ok(Some(result));
+                }
             }
             let world = fence.runtime_scope.world_id();
             let character = fence.character_id.as_bytes().as_slice();
@@ -53,20 +78,6 @@ impl DurabilityRoot {
 
             let command_id=request.command.command_id().get().to_string();
             let session=fence.game_session_id.as_bytes().as_slice();
-            if changes_list {
-                let previous=sqlx::query("SELECT uuid_send(character_id) AS character,request,result
-                  FROM game_quick_loot_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
-                    .bind(session).bind(&command_id).fetch_optional(&mut *tx).await?;
-                if let Some(previous)=previous {
-                    if previous.try_get::<Vec<u8>,_>("character")?!=character || previous.try_get::<Vec<u8>,_>("request")?!=binding {
-                        return Ok(None);
-                    }
-                    let result=decode_stash_row_result(&previous.try_get::<Vec<u8>,_>("result")?)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    super::super::db::commit_semantic_transaction(tx,deadline).await?;
-                    return Ok(Some(result));
-                }
-            }
             if !request.row_open || (!request.locker_reachable && request.steward.is_none()) {
                 return Ok(None);
             }

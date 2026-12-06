@@ -1625,6 +1625,7 @@ async fn quick_loot_destination_management(
     // A cold ingress must recover the same durable result even if the new item view cannot
     // resolve the original handle. An unresolved handle on its own cannot authorize a move.
     let (kind, payload) = &commands[5];
+    let blocker = super::lock_character_root(pool).await?;
     let durable_retry = owner
         .quick_loot_destinations(
             *admitted,
@@ -1637,6 +1638,7 @@ async fn quick_loot_destination_management(
             None,
         )
         .await;
+    blocker.rollback().await?;
     assert_eq!(durable_retry, Some(replies[5].clone()));
 
     Ok(())
