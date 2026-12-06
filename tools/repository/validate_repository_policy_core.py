@@ -47,7 +47,7 @@ EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757
 EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "3a73ba9e2a12e0f7cd5b0d33ff4cc596f78c2097dd9324a3965f164880869d70"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
 EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "8845da576a74a748cd1fa649e678155e348ad28007d25cb16be2b69058d14861"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "b483f462a850eef20163672ce3c907eaa190a7a6"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "2f911f0804bb4a4a04563282557e8a0c09d40c82"
 EXPECTED_POST_MERGE_RUST_SHA256 = "afc59eb30d897be70e770e3e7a84d04ed617264ed6bac7611fb11470dd136154"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
@@ -709,8 +709,8 @@ def main() -> int:
                 "EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}",
                 "python3 tools/qualification/node_boot/matrix.py plan --set pr > \"$RUNNER_TEMP/shards.json\"",
                 "\"$RUNNER_TEMP/shards.json\")\" = 90681496a9bfcb11bb735a629a16267b20abc528\n",
-                'echo "fe1f1df027a012e269fba8e8088b433ffdaff2a939be4a1a05d7827537455cb0  .github/workflows/node-boot-build.yml" | sha256sum -c -',
-                'echo "288a79b279ca36544338daf3834bdaec8be9f00e39072f6e8d1770e814e4daa0  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -',
+                'echo "c5a3b2526a2effb3950a1ca71e4025e8ee056f73a8287e8a7e6d5dcf92031415  .github/workflows/node-boot-build.yml" | sha256sum -c -',
+                'echo "277e5ad8c5c24e299d2ddd161b29975137982ce2dca59b61ee2de51fee8b8be5  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -',
             ),
             "node_boot_build": (
                 "    needs: node_boot_plan\n",
