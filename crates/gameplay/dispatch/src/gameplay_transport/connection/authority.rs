@@ -33,6 +33,19 @@ pub trait FreshAdmissionAuthority {
         async { true }
     }
 
+    fn replay_or_fence(
+        &self,
+        _admitted: AdmittedSession,
+        _command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> impl Future<
+        Output = Result<
+            Option<crate::durability::command_replay::CommandReceipt>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        async { Ok(None) }
+    }
+
     fn issue_reconnect_proof(
         &self,
         _admitted: AdmittedSession,

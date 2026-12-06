@@ -1,7 +1,7 @@
 //! Immutable reset decision and session-fenced durable announcement observations.
 use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::{CharacterProgressionError, assert_item_only_fence};
+use super::character_progression::{CharacterProgressionError, assert_item_only_fence, observe_item_only_fence};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
@@ -365,9 +365,10 @@ impl DurabilityRoot {
         command_id: u64,
         expected_epoch: u64,
     ) -> Result<Vec<u8>, CharacterProgressionError> {
-        if command_id == 0 {
-            return Err(CharacterProgressionError::InvalidInput);
-        }
+        let command = crate::foundation::CommandRef::new(
+            fence.game_session_id,
+            crate::foundation::CommandId::new(command_id).map_err(|_| CharacterProgressionError::InvalidInput)?,
+        );
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
@@ -377,8 +378,18 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             let world = fence.runtime_scope.world_id();
-            if let Err(error) = assert_item_only_fence(&mut tx, &fence, &node).await? {
-                return Ok(Err(error));
+            const RECEIPT: &str = "SELECT result,uuid_send(character_id) AS character,uuid_send(world_id) AS world
+                FROM game_world_event_query_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric";
+            let mut receipt = super::db::read_command_receipt(&mut tx, RECEIPT, command, fence.character_id).await?;
+            if receipt.is_some() {
+                if let Err(error) = observe_item_only_fence(&mut tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+            } else {
+                if let Err(error) = assert_item_only_fence(&mut tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+                receipt = super::db::read_command_receipt(&mut tx, RECEIPT, command, fence.character_id).await?;
             }
             // The shared save fence also permits reconnectable sessions. Player
             // commands require an active controller, even when replaying a receipt.
@@ -387,13 +398,8 @@ impl DurabilityRoot {
             if !active {
                 return Ok(Err(CharacterProgressionError::AuthorityRejected));
             }
-            // PK lookup is bounded. Character/session locks serialize duplicate commands.
-            let receipt = sqlx::query("SELECT result,character_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid AS matches FROM game_world_event_query_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
-                .bind(fence.game_session_id.as_bytes().as_slice()).bind(command_id.to_string())
-                .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice())
-                .fetch_optional(&mut *tx).await?;
-            if let Some(receipt) = receipt {
-                if !receipt.try_get::<bool,_>("matches")? {
+            if let Some((matches_character, receipt)) = receipt {
+                if !matches_character || receipt.try_get::<Vec<u8>, _>("world")? != world.as_bytes() {
                     return Err(DurabilityError::InvalidStoredState);
                 }
                 let bytes: Vec<u8> = receipt.try_get("result")?;

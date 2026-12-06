@@ -1340,6 +1340,31 @@ impl SpellItemAuthority {
     }
 }
 
+/// Observe the current identity for a terminal command result, without producing
+/// a capability that can be passed to a spell or item mutation.
+pub async fn observe_spell_item_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+) -> Result<()> {
+    let record = recovery
+        .record_for(root)
+        .map_err(|_| SpellItemError::Rejected("recovery authority"))?;
+    assert_recovery_fence(tx, &record).await?;
+    super::db::lock_admission_relations(tx).await?;
+    if command.game_session_id() != fence.game_session_id
+        || super::character_progression::observe_item_only_fence(tx, fence, node)
+            .await?
+            .is_err()
+    {
+        return Err(SpellItemError::Rejected("current Character item fence"));
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)]
 pub async fn assert_spell_item_authority_in_transaction(
     tx: &mut Transaction<'_, Postgres>,

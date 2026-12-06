@@ -51,11 +51,6 @@ const LOAD: &str = concat!(
     fence_args!(),
     ",$10)"
 );
-const REPLAY: &str = concat!(
-    "SELECT game_house_base_decoration_replay_fenced(",
-    fence_args!(),
-    ",$10,$11::text::numeric,$12)"
-);
 const RECOVER: &str = concat!(
     "SELECT game_house_base_decoration_recover_fenced(",
     fence_args!(),
@@ -196,41 +191,8 @@ impl DurabilityRoot {
             .await
     }
 
-    pub async fn replay_house_base_decoration(
-        &self,
-        node: &NodeIncarnationProof,
-        context: &HouseActionContext,
-        bundle: [u8; 32],
-        command: u64,
-        intent: &[u8],
-    ) -> Result<Option<UseDisposition>, DurabilityError> {
-        let node = node.clone();
-        let context = context.clone();
-        let intent = intent.to_vec();
-        self.try_issue_semantic_pass()?
-            .run(move |holder, deadline| {
-                Box::pin(async move {
-                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if !prove_current_incarnation(&mut tx, &node).await? {
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    let row = query(REPLAY, &node, &context)
-                        .bind(bundle.to_vec())
-                        .bind(command.to_string())
-                        .bind(intent)
-                        .fetch_one(&mut *tx)
-                        .await?;
-                    let value: Option<String> = row.try_get(0)?;
-                    commit_semantic_read(tx, deadline).await?;
-                    Ok(value.as_deref().map(disposition))
-                })
-            })
-            .await
-    }
-
-    /// Read the previous controller's receipt under the same lock as the map writer.
-    pub async fn read_house_base_decoration_receipt(
+    /// Read the previous controller's committed rotation. A miss synchronizes with the map writer.
+    pub async fn reconcile_house_base_decoration(
         &self,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
@@ -242,10 +204,12 @@ impl DurabilityRoot {
         if command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
-        let query = fenced_query(RECOVER, node, fence, house)
+        let house = house.clone();
+        let intent = intent.to_vec();
+        let query = fenced_query(RECOVER, node, fence, &house)
             .bind(bundle.to_vec())
             .bind(command.command_id().get().to_string())
-            .bind(intent.to_vec());
+            .bind(intent);
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
