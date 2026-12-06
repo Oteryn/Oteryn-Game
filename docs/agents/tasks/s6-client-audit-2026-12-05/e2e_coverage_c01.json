@@ -1,0 +1,62 @@
+[
+ {
+  "id": "L12-226",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L13-230",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L13-231",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L13-233",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L13-234",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L13-235",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L13-236",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L13-237",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L13-238",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ },
+ {
+  "id": "L13-239",
+  "test": null,
+  "result": "uncovered",
+  "note": "rejected: an existing unrelated test was renamed instead of a new test; rename reverted"
+ }
+]

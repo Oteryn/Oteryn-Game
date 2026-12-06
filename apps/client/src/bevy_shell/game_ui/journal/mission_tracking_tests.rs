@@ -350,3 +350,33 @@ fn gap_0577_legacy_quest_tracking_keeps_command_22_bytes() -> Result<(), Error> 
         Ok(())
     })
 }
+
+#[test]
+fn mission_reconnect_snapshot_wins_over_retained_stale_tracker_data() -> Result<(), Error> {
+    // audit row L12-203
+    let (link, _commands, outbox) = crate::play::play_channel();
+    let line = QuestLine {
+        quest_index: 7,
+        completed: false,
+        missions: vec![QuestMission {
+            mission_index: 1,
+            name: "Step".into(),
+            text: "Advance".into(),
+            done: false,
+        }],
+    };
+    let mut stale = QuestLog::default();
+    stale.tracked.push(line);
+    outbox.bevy_journal_quest_state(oteryn_client_runtime::quest_log::QuestState {
+        selected: true,
+        log: stale,
+        ..Default::default()
+    });
+    outbox.bevy_journal_quest_state(oteryn_client_runtime::quest_log::QuestState {
+        selected: true,
+        log: QuestLog::default(),
+        ..Default::default()
+    });
+    assert!(link.quest_panel().state.log.tracked.is_empty());
+    Ok(())
+}

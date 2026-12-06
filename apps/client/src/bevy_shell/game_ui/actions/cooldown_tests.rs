@@ -178,6 +178,7 @@ fn slot_timer_formats_follow_independent_settings() -> TestResult {
         cooldown_groups: vec![],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     crate::play::feature_0287_actor_spell_catalog::protocol::bevy_catalog_fixture(
         &outbox,

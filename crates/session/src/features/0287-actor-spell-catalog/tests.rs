@@ -38,6 +38,7 @@ fn gap_spell_catalog_session_replacement_and_preservation() -> Result<(), BoxErr
                     cooldown_groups: vec![1],
                     rune_item: None,
                     needs_direction: None,
+                    target_or_direction: None,
                 };
                 let mut learned = entry.clone();
                 learned.learned = true;
@@ -182,15 +183,18 @@ fn gap_spell_catalog_direction_requires_its_negotiated_capability() -> Result<()
                     cooldown_groups: vec![1],
                     rune_item: None,
                     needs_direction: Some(false),
+                    target_or_direction: None,
                 };
-                let snapshot = encode_catalog_for_session(std::slice::from_ref(&entry), true)
-                    .map_err(|error| format!("{error:?}"))?;
+                let snapshot =
+                    encode_catalog_for_session(std::slice::from_ref(&entry), true, false)
+                        .map_err(|error| format!("{error:?}"))?;
                 let replacement = encode_catalog_for_session(
                     &[SpellCatalogEntry {
                         needs_direction: Some(true),
                         ..entry
                     }],
                     true,
+                    false,
                 )
                 .map_err(|error| format!("{error:?}"))?;
                 for (selected, direction) in [(&[BASE][..], false), (&[BASE, DIRECTION][..], true)]

@@ -480,7 +480,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 };
                 (next, payload, status)
             } else if command.command_type == oteryn_protocol_oteryn::house_wrap::COMMAND_WRAP {
-                match routing::house_wrap::route(authority, &admitted, command).await {
+                match routing::house_wrap::route(
+                    authority,
+                    &admitted,
+                    command,
+                    services.item_handles(),
+                )
+                .await
+                {
                     Some(Dispatch::Reply(status, payload)) => (None, payload, status),
                     _ => return Err(ServeEnd::Disconnected),
                 }

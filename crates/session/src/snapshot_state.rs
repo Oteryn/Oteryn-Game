@@ -241,6 +241,9 @@ impl SnapshotState {
                                 selected_capabilities.contains(
                                     &spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
                                 ),
+                                selected_capabilities.contains(
+                                    &spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
+                                ),
                             )?;
                         }
                         if matches!(

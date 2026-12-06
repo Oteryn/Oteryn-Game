@@ -369,6 +369,64 @@ fn review_3557_remote_reward_wall_refreshes_from_server_countdown() -> TestResul
     reward_wall_server_countdown(true)
 }
 
+#[test]
+fn daily_reward_reconnect_after_reset_shows_one_claim_in_local_and_remote_wall() -> TestResult {
+    // audit row L12-205
+    let (mut app, mut commands, outbox) = fixture()?;
+    let mut wall = panel();
+    wall.access_selected = true;
+    let mut details = wall.details.take().ok_or("reward details")?;
+    // The absolute boundary is useless to a client with a skewed wall clock.
+    details.next_reset_at = Some(1);
+    assert!(oteryn_client_ui::daily_reward::request_details(&mut wall).is_some());
+    assert!(oteryn_client_ui::daily_reward::apply_details(
+        &mut wall,
+        &oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: details.encode()?,
+        },
+    ));
+    outbox.bevy_reward_wall(wall.clone());
+    app.update();
+    for (sequence, epoch) in [(1, 41), (2, 42)] {
+        outbox.push(vec![oteryn_session::SessionEvent::ServerSaveCountdown(
+            oteryn_session::AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value: oteryn_session::ServerSaveCountdown {
+                    ending_epoch: epoch,
+                    minutes_remaining: 3,
+                },
+            },
+        )]);
+        app.update();
+        assert_eq!(
+            texts(&mut app).contains("Reward resets in about 3 min"),
+            epoch == 42
+        );
+    }
+    assert!(
+        commands.try_recv().is_err(),
+        "no refresh before the countdown expires"
+    );
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualInstant(
+        std::time::Instant::now() + std::time::Duration::from_secs(181),
+    ));
+    app.update();
+    assert!(!texts(&mut app).contains("Reward resets in"));
+    assert!(matches!(commands.try_recv()?, PlayCommand::DailyReward(_)));
+    outbox.bevy_reward_wall(wall);
+    app.update();
+    assert!(
+        commands.try_recv().is_err(),
+        "one refresh per expired notice"
+    );
+    Ok(())
+}
+
 fn reward_wall_server_countdown(remote: bool) -> TestResult {
     let (mut app, mut commands, outbox) = fixture()?;
     let mut wall = panel();

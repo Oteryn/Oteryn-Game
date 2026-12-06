@@ -4,81 +4,33 @@
 //!
 //! The Save writes the core slot, the replies are captured, then the original allocation is
 //! restored so later rows start from the same Wheel.
+use super::client_row_wheel::{
+    WHEEL_QUERY, WheelCapture, capture_capabilities, connect_capture_session, readmit_if_needed,
+    send_wheel,
+};
 use super::*;
-use oteryn_dev_client::native_session::{Session, SessionStream};
-use oteryn_dev_client::client_runtime::wheel_allocation::{self, WheelCommand, WheelResponse};
+use oteryn_dev_client::native_session::{Session, SessionError, SessionStream};
 use oteryn_protocol_oteryn::wheel;
 
 const CORE_SLOT: usize = 20;
 
-fn capture(name: &str, bytes: &[u8]) {
+fn capture(name: &str, bytes: &[u8]) -> TestResult {
     let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
+        return Ok(());
     };
-    if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!("N02_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"));
-    }
+    std::fs::write(Path::new(&root).join(name), bytes)
+        .map_err(|error| verdict::context(format!("could not capture {name}: {error}"), error))
 }
 
-fn request(action: u8, occurrence: [u8; 16], revision: u64, points: [u16; 36]) -> Vec<u8> {
-    wheel::encode_wheel_request(&wheel::WheelAllocationRequest {
-        action,
+fn save_request(occurrence: [u8; 16], revision: u64, points: [u16; 36]) -> TestResult<Vec<u8>> {
+    Ok(wheel::encode_wheel_request(&wheel::WheelAllocationRequest {
+        action: 1,
         occurrence,
         expected_revision: revision,
         points,
         vessels: None,
     })
-    .unwrap_or_default()
-}
-
-async fn send(
-    session: &mut Session<impl SessionStream>,
-    capture: &impl Fn(&str, &[u8]),
-    payload: Vec<u8>,
-    name: &str,
-    keep: bool,
-) -> TestResult<(WheelResponse, wheel::WheelAllocationReply)> {
-    if payload.is_empty() {
-        return Err(format!("{name} request did not encode").into());
-    }
-    let command = WheelCommand::new(wheel::COMMAND_TYPE_WHEEL_ALLOCATION, payload)
-        .ok_or("Wheel runtime rejected the command")?;
-    let response = wheel_allocation::send(session, &command).await?;
-    if !matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        return Err(format!("{name} status={:?}", response.status).into());
-    }
-    let resources = match &response.resources {
-        Some(Ok(bytes)) => Some(bytes.as_slice()),
-        Some(Err(status)) => {
-            evidence(&format!("N02_CLIENT_RESOURCE_REFUSED operation={name} status={status:?}"));
-            None
-        }
-        None => None,
-    };
-    if keep {
-        capture(&format!("n02-{name}-receipt.bin"), &response.payload);
-        for (suffix, frame) in [
-            ("wheel", response.wheel.as_deref()),
-            ("atelier", response.atelier.as_deref()),
-            ("resources", resources),
-        ] {
-            if let Some(bytes) = frame {
-                capture(&format!("n02-{name}-{suffix}.bin"), bytes);
-            }
-        }
-    }
-    let receipt = wheel::decode_wheel_reply(&response.payload)
-        .map_err(|error| format!("{name} receipt: {error:?}"))?;
-    let current = response.wheel.as_deref().ok_or("current Wheel frame absent")?;
-    let current = wheel::decode_wheel_reply(current)
-        .map_err(|error| format!("{name} current Wheel: {error:?}"))?;
-    if response.atelier.is_none() || (!receipt.refused && receipt != current) {
-        return Err(format!("{name} frames inconsistent: {receipt:?} {current:?}").into());
-    }
-    Ok((response, receipt))
+    .map_err(|error| format!("save encoder: {error:?}"))?)
 }
 
 fn csv(points: &[u16; 36]) -> String {
@@ -86,55 +38,125 @@ fn csv(points: &[u16; 36]) -> String {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0xad).await?;
-    capture_journey(client.session_mut(), &capture).await
+    capture_journey(
+        async |supported: &[u32]| connect_capture_session(clients, 0xad, supported).await,
+        |session| session,
+        &capture,
+        &evidence,
+    )
+    .await
 }
 
-async fn capture_journey(
-    session: &mut Session<impl SessionStream>,
-    capture: &impl Fn(&str, &[u8]),
+async fn capture_journey<C, S: SessionStream>(
+    mut admit: impl AsyncFnMut(&[u32]) -> TestResult<C>,
+    session_mut: impl Fn(&mut C) -> &mut Session<S>,
+    capture: &impl Fn(&str, &[u8]) -> TestResult,
+    diagnostic: &impl Fn(&str),
 ) -> TestResult<String> {
+    let supported = capture_capabilities();
+    let mut connect = async || admit(&supported).await;
+    let frames = WheelCapture { row: "n02", write: capture, diagnostic };
+    let mut client = connect().await?;
+    let session = session_mut(&mut client);
     if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
         return Err("admission omitted Wheel capability 148".into());
     }
-    let (_, initial) = send(session, capture, vec![8, 0], "query", true).await?;
-    if initial.refused {
-        return Err(format!("query refused: {initial:?}").into());
+    let query = send_wheel(session, "query", WHEEL_QUERY).await?;
+    let initial = wheel::decode_wheel_reply(&query)
+        .map_err(|error| format!("query receipt: {error:?}"))?;
+    let (current, _) = frames.followups(session, "query", &query).await?;
+    frames.resources(session, "query", true).await?;
+    if initial.refused || current != initial {
+        return Err(format!("query inconsistent: receipt={initial:?} current={current:?}").into());
     }
     let mut target = initial.points;
     target[CORE_SLOT] = if initial.points[CORE_SLOT] == 25 { 0 } else { 25 };
-    let (_, saved) = send(
-        session,
-        capture,
-        request(1, v7(0xad, 1), initial.revision, target),
+    client = readmit_if_needed(client, &session_mut, &mut connect).await?;
+    let save = send_wheel(
+        session_mut(&mut client),
         "save",
-        true,
+        &save_request(v7(0xad, 1), initial.revision, target)?,
     )
     .await?;
-    if saved.refused || saved.revision != initial.revision + 1 || saved.points != target {
+    let saved = wheel::decode_wheel_reply(&save)
+        .map_err(|error| format!("save receipt: {error:?}"))?;
+    if saved.refused {
         return Err(format!("save was not accepted exactly: {saved:?}").into());
     }
-    let expected = format!(
-        "revision={}\npoints={}\nsaved_revision={}\nsaved_points={}\n",
-        initial.revision,
-        csv(&initial.points),
-        saved.revision,
-        csv(&saved.points)
-    );
-    capture("n02-expected.txt", expected.as_bytes());
-    // Restore the original allocation before later qualification rows run.
-    let (_, restored) = send(
-        session,
-        capture,
-        request(1, v7(0xad, 2), saved.revision, initial.points),
-        "restore",
-        false,
-    )
-    .await?;
-    if restored.refused || restored.revision != saved.revision + 1 || restored.points != initial.points {
-        return Err(format!("restore was not confirmed: {restored:?}").into());
+    // Capturing the save is fallible. Keep its receipt so cleanup can use its revision.
+    let captured: TestResult = async {
+        let (current, _) = frames.followups(session_mut(&mut client), "save", &save).await?;
+        if initial.revision.checked_add(1) != Some(saved.revision)
+            || saved.points != target
+            || current != saved
+        {
+            return Err(format!("save inconsistent: receipt={saved:?} current={current:?}").into());
+        }
+        let resources = frames.resources(session_mut(&mut client), "save", true).await;
+        let expected = format!(
+            "revision={}\npoints={}\nsaved_revision={}\nsaved_points={}\n",
+            initial.revision,
+            csv(&initial.points),
+            saved.revision,
+            csv(&saved.points)
+        );
+        let written = capture("n02-expected.txt", expected.as_bytes());
+        resources.and(written)
     }
-    let _ = session.logout().await;
+    .await;
+    let restore: TestResult = async {
+        let scope_changed = matches!(
+            captured.as_ref().err().and_then(|error| error.downcast_ref::<SessionError>()),
+            Some(SessionError::ScopeChanged | SessionError::ActivityScopeChanged)
+        );
+        let mut client = if scope_changed {
+            drop(client);
+            connect().await?
+        } else {
+            readmit_if_needed(client, &session_mut, &mut connect).await?
+        };
+        let session = session_mut(&mut client);
+        let restored = send_wheel(
+            session,
+            "restore",
+            &save_request(v7(0xad, 2), saved.revision, initial.points)?,
+        )
+        .await?;
+        let restored = wheel::decode_wheel_reply(&restored)
+            .map_err(|error| format!("restore receipt: {error:?}"))?;
+        let current = send_wheel(session, "restore current Wheel", WHEEL_QUERY).await?;
+        let current = wheel::decode_wheel_reply(&current)
+            .map_err(|error| format!("restore current Wheel: {error:?}"))?;
+        if restored.refused
+            || saved.revision.checked_add(1) != Some(restored.revision)
+            || restored.points != initial.points
+            || restored.vessels != initial.vessels
+            || current != restored
+        {
+            return Err(format!("restore was not confirmed: receipt={restored:?} current={current:?}").into());
+        }
+        let auxiliary: TestResult = async {
+            frames.atelier(session, "restore", false).await?;
+            frames.resources(session, "restore", false).await?;
+            Ok(())
+        }
+        .await;
+        if session.is_usable() {
+            let _ = session.logout().await;
+        }
+        auxiliary
+    }
+    .await;
+    match (captured, restore) {
+        (Err(error), Err(restore_error)) => {
+            return Err(verdict::context(
+                format!("save capture failed ({error}). Restore also reported an error ({restore_error})."),
+                error,
+            ));
+        }
+        (Err(error), Ok(())) => return Err(error),
+        (Ok(()), restore) => restore?,
+    }
     Ok(format!(
         "revision={}->{}|core_slot={}->{}",
         initial.revision, saved.revision, initial.points[CORE_SLOT], saved.points[CORE_SLOT]
@@ -142,7 +164,9 @@ async fn capture_journey(
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    // The query and save may each need up to 160s for release and 20s for admission.
+    let budget = Duration::from_secs(120 + 2 * 180);
+    match verdict::indexed_timeout(budget, verdict::observe(journey(clients))).await {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=N02.client status=CAPTURED evidence={observed}"
         )),

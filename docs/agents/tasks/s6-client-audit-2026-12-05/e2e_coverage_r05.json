@@ -1,0 +1,55 @@
+[
+ {
+  "id": "L12-229",
+  "test": "apps/client/src/features/0049-house/tests/play.rs::stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_observed_defect_l12_229",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The real house reducer discards the delayed stale edit reply after activity cancellation, so no conflict is presented; the encoded new-owner ACL readback is applied."
+ },
+ {
+  "id": "L01-003",
+  "test": "apps/client/src/features/0023-presentation/tests/visual_sprites.rs::floor_scope_handoff_discards_reordered_old_cues_and_anchors_new_visible_cues_observed_defect_l01_003",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Encoded effect and positional sound batches delivered before the activity cancellation remain queued and are projected in the destination scope."
+ },
+ {
+  "id": "L02-006",
+  "test": null,
+  "result": "blocked",
+  "note": "hollow test wrote the same refusal detail into the feedback slot twice"
+ },
+ {
+  "id": "L08-017",
+  "result": "blocked",
+  "note": "no production-entry test: direct unversioned receive calls bypass the wire admission caller"
+ },
+ {
+  "id": "L11-023",
+  "test": "apps/client/src/play/tests_audit_resources.rs::negotiated_resources_handoff_discards_delayed_old_generation_condition_observed_defect_l11_023",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The condition reducer is reset on handoff but a delayed old command result has no generation fence and replaces the new snapshot."
+ },
+ {
+  "id": "L11-024",
+  "test": "apps/client/src/features/0023-presentation/tests/visual_sprites.rs::light_effect_toggle_retains_geometry_and_restores_attributed_effects_and_current_light",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Two attributed encoded spell effects traverse the production reducer and scene options path across off/on toggles."
+ },
+ {
+  "id": "L11-081",
+  "test": "apps/client/src/features/0199-cyclopedia-character/tests/play.rs::defence_tab_preserves_every_donor_field_label_value_and_order",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. An encoded combat-statistics reply is projected through the cyclopedia reducer and checked against the complete Defence donor order."
+ },
+ {
+  "id": "L11-086",
+  "test": "apps/client/src/bevy_shell/game_ui/outfit/gallery_tests.rs::appearance_gallery_filters_lock_unowned_variants_and_preserve_preview_selection",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The real Bevy gallery receives owned outfit, mount and familiar variants and preserves the appearance selection through familiar controls."
+ },
+ {
+  "id": "L01-001",
+  "test": "apps/client/src/features/0015-item-use/tests/play.rs::field_rune_placement_refusal_replacement_and_expiry_follow_authoritative_map_frames_observed_defect_l01_001",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. The production rune target path and encoded authoritative map snapshots cover the scenario, but two authored field appearances render the same fallback pixels."
+ }
+]
