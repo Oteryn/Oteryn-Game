@@ -285,7 +285,7 @@ fn house_query_mount_and_inscription_routes_return_owner_results() -> Result<(),
                 payload,
             };
             assert!(matches!(state.route(&owner, &mut admitted, command).await,
-                Dispatch::Reply(CommandStatus::Accepted, reply) if reply == expected));
+                Ok(Dispatch::Reply(CommandStatus::Accepted, reply)) if reply == expected));
         }
         Ok(())
     })
@@ -309,13 +309,13 @@ fn house_live_state_reports_own_shield_and_no_follow() -> Result<(), String> {
                 payload: &[],
             };
             assert!(matches!(state.route(&owner, &mut admitted, command).await,
-                Dispatch::Reply(CommandStatus::Accepted, reply) if reply == expected));
+                Ok(Dispatch::Reply(CommandStatus::Accepted, reply)) if reply == expected));
             let invalid = oteryn_protocol_oteryn::ClientCommandView {
                 payload: &[0],
                 ..command
             };
             assert!(matches!(state.route(&owner, &mut admitted, invalid).await,
-                Dispatch::Reply(CommandStatus::Rejected, reply) if reply.is_empty()));
+                Ok(Dispatch::Reply(CommandStatus::Rejected, reply)) if reply.is_empty()));
         }
         Ok(())
     })
@@ -354,7 +354,10 @@ fn house_slotted_move_reaches_owner_with_or_without_hirelings() -> Result<(), St
                 command_id: 1,
                 payload: &payload,
             };
-            let dispatch = state.route(&owner, &mut admitted, command).await;
+            let dispatch = state
+                .route(&owner, &mut admitted, command)
+                .await
+                .map_err(|_| "route move")?;
             assert!(matches!(
                 dispatch,
                 Dispatch::ItemMove(ItemMoveOutcome::Moved, _, _)

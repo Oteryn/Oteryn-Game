@@ -62,6 +62,7 @@ pub(super) struct HouseCheckoutBarrier {
 #[cfg(test)]
 tokio::task_local! {
     pub(super) static HOUSE_CHECKOUT_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
+    pub(super) static HOUSE_TRANSFER_COMMIT_UNKNOWN: std::cell::Cell<bool>;
 }
 
 /// A new command stream does not make the same physical player active again
@@ -414,6 +415,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         let committed = budget
             .retry_command_guard(async || {
+                // Model an ambiguous COMMIT whose transaction did not take effect.
+                #[cfg(test)]
+                if HOUSE_TRANSFER_COMMIT_UNKNOWN
+                    .try_with(|fault| fault.replace(false))
+                    .unwrap_or(false)
+                {
+                    return Ok(HouseTransferOutcome::Failed(
+                        crate::durability::DurabilityError::CommitOutcomeUnknown,
+                    ));
+                }
                 let attempt = self
                     .root
                     .commit_house_transfer(
@@ -474,9 +485,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 } else {
                     runtime.lift_player_fence(actor, session, transition).ok()?;
                 }
-                if commit_unknown {
-                    return None;
-                }
+                // The original controller and fence are still current; settle this ordinal.
                 let reason = match result {
                     Ok(HouseTransferOutcome::Refused(reason)) => match reason {
                         HouseEntryRefusal::NoAccess => Refusal::NoAccess,

@@ -29,6 +29,7 @@ pub(in crate::gameplay_transport) enum RotationReply {
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     Move,
+    MapPickup,
     HouseMove(crate::durability::house_scope_handoff::HouseId),
     HouseWrap {
         house: crate::durability::house_scope_handoff::HouseId,

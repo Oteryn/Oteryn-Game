@@ -123,6 +123,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ItemMutationReceipt::Move => {
                 return self.recover_item_move(lost, reference, fence).await;
             }
+            ItemMutationReceipt::MapPickup => {
+                use super::ReceiptOutcome;
+                use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+
+                let command = UseCommand {
+                    game_session_id: reference.game_session_id(),
+                    command_id: reference.command_id().get(),
+                    item_fence: Some(fence),
+                };
+                let outcome = match super::loop_move::committed_loop_move(self, command).await {
+                    ReceiptOutcome::Committed(ItemMoveOutcome::Moved) => {
+                        super::quest_collections::finish_replayed_move(
+                            self,
+                            lost.runtime_actor?,
+                            command,
+                            RecoverableCollectReceipt::LoopMove,
+                            false,
+                        )
+                        .await
+                        .ok()?;
+                        ItemMoveOutcome::Moved
+                    }
+                    ReceiptOutcome::Committed(outcome) => outcome,
+                    // MINT put the item on Ground. A successful absence read settles the pickup.
+                    ReceiptOutcome::NotIssued => ItemMoveOutcome::Rejected,
+                    ReceiptOutcome::ReceiptReadFailed(_) | ReceiptOutcome::IssuedUnknown(_) => {
+                        return None;
+                    }
+                };
+                return ingress.complete_item_move(reference, outcome);
+            }
             ItemMutationReceipt::HouseMove(house) => {
                 use crate::durability::consume_transform::HouseReceiptContext;
                 use crate::durability::item_loop_move::LoopMoveReplay;

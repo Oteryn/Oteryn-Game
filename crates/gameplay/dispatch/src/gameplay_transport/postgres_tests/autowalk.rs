@@ -158,7 +158,14 @@ fn snowbunny_transaction_scenario() -> TestResult {
 fn scenario(target_move: bool, expire_pickup: bool) -> TestResult {
     run(async move |admin| {
         let h = Harness::create_with_admission_seed(admin, "autowalk", true, false).await?;
-        prepare_current_session(&h).await?;
+        let recovery = if expire_pickup {
+            let source = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&h).await?;
+            None
+        };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -255,6 +262,9 @@ fn scenario(target_move: bool, expire_pickup: bool) -> TestResult {
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         // Domain-1 remains usable without map-view selection: corpses share the actor's wire frame.
@@ -321,6 +331,17 @@ fn scenario(target_move: bool, expire_pickup: bool) -> TestResult {
             .ok_or("target selection")?;
         }
         if expire_pickup {
+            owner
+                .runtime
+                .lock()
+                .await
+                .bind_attacker_lease(
+                    deps.actor,
+                    admitted.game_session_id,
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
+            deps.initialize(&owner).await;
             place(&owner, admitted, at(1, 4)).await?;
             let result = expire_map_pickup_after_mint(&h, &owner, admitted).await;
             drop(owner);
@@ -480,6 +501,7 @@ async fn expire_map_pickup_after_mint(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
+    use crate::gameplay_transport::connection::ControlLossResult;
     use crate::gameplay_transport::loop_move::map_pickup::AFTER_MAP_MINT;
     use std::{cell::RefCell, sync::Arc};
     use tokio::sync::Notify;
@@ -501,7 +523,8 @@ async fn expire_map_pickup_after_mint(
         drop(server);
         end
     };
-    let client_flow = async {
+    let client_barrier = &barrier;
+    let client_flow = async move {
         let mut coin = None;
         loop {
             let frame = read(&mut client).await?;
@@ -547,13 +570,13 @@ async fn expire_map_pickup_after_mint(
             &payload,
         )
         .await?;
-        tokio::time::timeout(Duration::from_secs(10), barrier.0.notified()).await?;
+        tokio::time::timeout(Duration::from_secs(10), client_barrier.0.notified()).await?;
         let holder = tokio::time::timeout(
             crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
             owner.root.issue_ready_semantic_pass(),
         )
         .await??;
-        barrier.1.notify_one();
+        client_barrier.1.notify_one();
         let command_result = loop {
             let frame = match read(&mut client).await {
                 Ok(frame) => frame,
@@ -573,25 +596,22 @@ async fn expire_map_pickup_after_mint(
             }
         };
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        client.shutdown().await?;
         if let Some(result) = command_result {
             return Err(format!("an issued pickup got a terminal result: {result:?}").into());
         }
         Ok(())
     };
-    let (end, result) = tokio::time::timeout(Duration::from_secs(30), async {
-        join_two(server_flow, async {
-            let result = client_flow.await;
-            client.shutdown().await?;
-            result
-        })
-        .await
-    })
-    .await?;
+    let (end, result) =
+        tokio::time::timeout(Duration::from_secs(30), join_two(server_flow, client_flow)).await?;
     result?;
     assert!(
         matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
         "{end:?}"
     );
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err("pickup connection end".into());
+    };
     let command = crate::foundation::CommandRef::new(
         admitted.game_session_id,
         crate::foundation::CommandId::new(1).map_err(debug)?,
@@ -608,6 +628,39 @@ async fn expire_map_pickup_after_mint(
         counts,
         (1, 0),
         "only the MINT committed and the coin is still on Ground"
+    );
+
+    let (reference, wire, _) = owner
+        .states
+        .command_ingress
+        .pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten()
+        .ok_or("original pickup receipt binding")?;
+    assert_eq!(reference, command);
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, Duration::ZERO, None)
+            .await,
+        ControlLossResult::Recorded
+    );
+    let (successor, reply) = super::item_mutation_receipt::resume_replay_move(
+        owner,
+        lost,
+        command,
+        &wire,
+        lost.continuity.server_sequence,
+    )
+    .await?;
+    assert!(!owner.states.command_ingress.pending_reconciliation(command));
+    assert_eq!(
+        successor.continuity.next_command_id,
+        command.command_id().get() + 1
+    );
+    assert_eq!(
+        oteryn_protocol_oteryn::item_view::decode_item_move_result_for(&reply, MOVE_SELECTION)
+            .map_err(debug)?,
+        ItemMoveOutcome::Rejected
     );
     Ok(())
 }

@@ -384,11 +384,14 @@ fn assert_opaque_house_failure_disconnects(
                     },
                 )?;
                 write_frame(&mut client, &frame).await?;
-                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
-                let (end, reply) = tokio::join!(
-                    serve_case(server, &authority, admitted, house),
-                    read_result(&mut client)
-                );
+                // Keep the client open so only the owner failure can end the serve loop.
+                let (end, reply) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                    tokio::join!(
+                        serve_case(server, &authority, admitted, house),
+                        read_result(&mut client)
+                    )
+                })
+                .await?;
                 assert_eq!(authority.unavailable_calls.get(), 1);
                 assert!(matches!(end?, ConnectionEnd::AdmittedThenDisconnected(_)));
                 assert_eq!(

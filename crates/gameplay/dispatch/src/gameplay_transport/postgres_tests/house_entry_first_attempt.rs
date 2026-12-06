@@ -8,7 +8,9 @@ use super::house_transfer_fixtures::{
 };
 use crate::foundation::{GameSessionId, MessageType, decode_wire_envelope};
 use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
-use crate::gameplay_transport::house_transfer::{HOUSE_CHECKOUT_BARRIER, HouseCheckoutBarrier};
+use crate::gameplay_transport::house_transfer::{
+    HOUSE_CHECKOUT_BARRIER, HOUSE_TRANSFER_COMMIT_UNKNOWN, HouseCheckoutBarrier,
+};
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
 use oteryn_protocol_oteryn::house_transfer::{self as wire, COMMAND_TYPE_HOUSE_TRANSFER};
 use oteryn_protocol_oteryn::{
@@ -22,7 +24,7 @@ fn house_entry_first_attempt_admits_owner_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, true)
+    scenario(admin, EntryCase::BusyHolder)
 }
 
 #[test]
@@ -30,10 +32,26 @@ fn house_entry_rejection_carries_reason_postgres() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    scenario(admin, false)
+    scenario(admin, EntryCase::NoAccess)
 }
 
-fn scenario(admin: String, is_owner: bool) -> TestResult {
+#[test]
+fn house_transfer_commit_unknown_with_current_source_sequences_unavailable_postgres()
+-> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, EntryCase::CommitUnknown)
+}
+
+#[derive(Clone, Copy)]
+enum EntryCase {
+    BusyHolder,
+    NoAccess,
+    CommitUnknown,
+}
+
+fn scenario(admin: String, case: EntryCase) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("house-entry-first-attempt", move || {
         let runtime = crate::bestiary_postgres_harness::runtime()?;
         runtime.block_on(async {
@@ -44,14 +62,15 @@ fn scenario(admin: String, is_owner: bool) -> TestResult {
                 false,
             )
             .await?;
-            let result = exercise(&h, is_owner).await;
+            let result = exercise(&h, case).await;
             h.cleanup().await?;
             result
         })
     })
 }
 
-async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
+async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
+    let is_owner = !matches!(case, EntryCase::NoAccess);
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -94,20 +113,39 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
     let barrier = Arc::new(HouseCheckoutBarrier::default());
     let serving = async {
         let serve = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
-        let end = if is_owner {
-            HOUSE_CHECKOUT_BARRIER
-                .scope(Arc::clone(&barrier), serve)
-                .await
-        } else {
-            serve.await
+        let end = match case {
+            EntryCase::BusyHolder => {
+                HOUSE_CHECKOUT_BARRIER
+                    .scope(Arc::clone(&barrier), serve)
+                    .await
+            }
+            EntryCase::NoAccess => serve.await,
+            EntryCase::CommitUnknown => {
+                HOUSE_TRANSFER_COMMIT_UNKNOWN
+                    .scope(std::cell::Cell::new(true), serve)
+                    .await
+            }
         };
         drop(server);
         Ok(end)
     };
     let commands = async {
         read_message(&mut client, MessageType::SnapshotCommit).await?;
-        let command = entry_status(&mut client, admitted.continuity.connection_generation, 1);
-        let (status, payload) = if is_owner {
+        let generation = admitted.continuity.connection_generation;
+        let command_id = if matches!(case, EntryCase::CommitUnknown) {
+            let (status, payload) = entry_status(&mut client, generation, 1).await?;
+            assert_eq!(status, CommandStatus::Rejected);
+            assert_eq!(
+                wire::decode_house_transfer_refusal(&payload),
+                Some(wire::HouseTransferRefusal::Unavailable)
+            );
+            // The next ordinal must still dispatch on the same connection.
+            2
+        } else {
+            1
+        };
+        let command = entry_status(&mut client, generation, command_id);
+        let (status, payload) = if matches!(case, EntryCase::BusyHolder) {
             // Force a single real checkout failure after the account publication,
             // checkpoints and the exact entrance check have all completed.
             let contention = async {
