@@ -634,7 +634,7 @@ fn general_stats_opens_store_filtered_to_xp_boosts() -> TestResult {
     let owner = app.world().non_send::<HostOwner>();
     let panel = owner.play.as_ref().ok_or("play")?.link.store_panel();
     assert!(panel.open);
-    assert!(panel.browser.search.is_empty());
+    assert_eq!(panel.browser.search, "XP Boost");
     let PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
         return Err("expected Store browse command".into());
     };
@@ -670,6 +670,56 @@ fn general_stats_opens_store_filtered_to_xp_boosts() -> TestResult {
             .iter()
             .any(|s| s.contains("XP boosts are unavailable"))
     );
+    Ok(())
+}
+
+#[test]
+fn cyclo5_store_refused_cyclopedia_xp_boost_does_not_close_cyclopedia() -> TestResult {
+    use oteryn_client_runtime::cui3::store::{browse, cosmetic_tokens};
+    use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
+
+    let (mut app, mut commands, outbox) = fixture()?;
+    outbox.bevy_store_initialize();
+    outbox.bevy_store_tokens_initialize();
+    command(&outbox, &mut commands)?;
+    response(&outbox, vec![]);
+    app.update();
+    click(&mut app, Kind::XpBoost)?;
+    let PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
+        return Err("expected Store browse command".into());
+    };
+    assert_eq!(request.command_type, browse::COMMAND_TYPE);
+    let query = browse::Query::decode(&request.payload).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(query.search, "XP Boost");
+    outbox.bevy_store_reply(&ServerMechanicResponse {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Rejected,
+        payload: vec![],
+    });
+
+    // Deliver the first-open balance refresh before Cyclopedia observes the refusal.
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert!(link.store_panel().token_balance_refresh);
+    link.store_request(cosmetic_tokens::BALANCE, vec![]);
+    let PlayCommand::ServerMechanic(balance) = commands.try_recv()? else {
+        return Err("expected Store token balance command".into());
+    };
+    assert_eq!(balance.command_type, cosmetic_tokens::BALANCE);
+    app.update();
+    outbox.bevy_store_reply(&ServerMechanicResponse {
+        command_id: 3,
+        server_sequence: 3,
+        status: CommandStatus::Accepted,
+        payload: 17_u64.to_le_bytes().to_vec(),
+    });
+    app.update();
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert_eq!(link.store_panel().cosmetic_tokens, Some(17));
+    assert!(link.cyclopedia_character_panel().open);
+    assert!(link.store_panel().open);
     Ok(())
 }
 

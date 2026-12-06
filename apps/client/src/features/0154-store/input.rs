@@ -1,41 +1,58 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
-use oteryn_client_ui::store::RequestOrigin;
 
 impl PlayLink {
     /// Shared presentation uses the same server catalogue request as the native window.
     pub fn store_set_open(&self, open: bool) {
-        {
-            let mut mailbox = lock(&self.mailbox);
-            mailbox.store.open = open;
-            if !open {
-                mailbox.store.gift_open = false;
-                mailbox.store.name_input = None;
-            }
+        let mut mailbox = lock(&self.mailbox);
+        let store = &mut mailbox.store;
+        store.open = open;
+        store.browse_on_open = open && store.confirmed_purchase.is_none();
+        if !open {
+            store.gift_open = false;
+            store.name_input = None;
         }
-        if open {
-            let panel = self.store_panel();
-            if panel.home_supported && panel.confirmed_purchase.is_none() {
-                self.store_home();
-            } else if panel.confirmed_purchase.is_none() {
-                self.store_browse(
-                    &panel.browser.category,
-                    &panel.browser.search,
-                    panel.browser.sort,
-                    0,
-                );
-            }
+        self.browse_on_open(store);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn pump_store_open(&self) {
+        self.browse_on_open(&mut lock(&self.mailbox).store);
+    }
+
+    fn browse_on_open(&self, store: &mut oteryn_client_ui::store::StorePanel) {
+        if !store.browse_on_open || store.pending {
+            return;
+        }
+        store.browse_on_open = false;
+        if store.confirmed_purchase.is_some() {
+            return;
+        }
+        let sent = if store.home_supported {
+            self.send_store_home(store)
+        } else {
+            let category = store.browser.category.clone();
+            let search = store.browser.search.clone();
+            let sort = store.browser.sort;
+            let command = oteryn_client_ui::store::browse(store, &category, &search, sort, 0);
+            self.send_store_browse(store, command)
+        };
+        if sent && store.page == oteryn_client_ui::store::StorePage::Catalogue {
+            store.product_navigation = store.product_navigation.wrapping_add(1);
         }
     }
 
+    #[cfg(bevy_shell)]
     pub(crate) fn store_home(&self) -> bool {
-        let mut mailbox = lock(&self.mailbox);
-        let Some(commands) = oteryn_client_ui::store::home(&mut mailbox.store) else {
+        self.send_store_home(&mut lock(&self.mailbox).store)
+    }
+
+    fn send_store_home(&self, store: &mut oteryn_client_ui::store::StorePanel) -> bool {
+        let Some(commands) = oteryn_client_ui::store::home(store) else {
             return false;
         };
         for command in commands {
             if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
-                let store = &mut mailbox.store;
                 store.pending = false;
                 store.home_banners_pending = false;
                 store.feedback = Some(tr!("The session has ended").into());
@@ -46,9 +63,9 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn store_browse_search(&self, search: &str, sort: Option<u8>) {
+    pub(crate) fn store_browse_recent(&self, search: &str, sort: u8, step: i8) {
         let mut mailbox = lock(&self.mailbox);
-        if let Some(command) = mailbox.store.browse_search(search, sort)
+        if let Some(command) = oteryn_client_ui::store::browse_recent(&mut mailbox.store, search, sort, step)
             && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
         {
             mailbox.store.pending = false;
@@ -78,25 +95,21 @@ impl PlayLink {
     pub fn store_open_products(&self) {
         let mut mailbox = lock(&self.mailbox);
         mailbox.store.open = true;
-        if let Err(message) =
-            self.open_product_offers(&mut mailbox.store, "", RequestOrigin::UserNavigation)
-        {
+        if let Err(message) = self.open_product_offers(&mut mailbox.store, "") {
             mailbox.store.feedback = Some(message.into());
         }
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn store_open_filtered_products(&self, search: &str) -> bool {
+    pub(crate) fn store_open_cyclopedia_xp_boost(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        self.open_product_offers(&mut mailbox.store, search, RequestOrigin::Shortcut)
-            .is_ok()
+        self.open_product_offers(&mut mailbox.store, "XP Boost").is_ok()
     }
 
     pub(in crate::play) fn open_product_offers(
         &self,
         store: &mut oteryn_client_ui::store::StorePanel,
         search: &str,
-        origin: RequestOrigin,
     ) -> Result<(), &'static str> {
         if !store.selected {
             return Err(tr!("Store unavailable in this session"));
@@ -104,8 +117,11 @@ impl PlayLink {
         if store.pending || store.confirmed_purchase.is_some() {
             return Err(tr!("Waiting for the server"));
         }
-        let command = oteryn_client_ui::store::browse_with_origin(store, "featured", search, 0, 0, origin)
-            .ok_or(tr!("Store unavailable in this session"))?;
+        let command = if search.is_empty() {
+            oteryn_client_ui::store::browse(store, "featured", "", 0, 0)
+        } else {
+            oteryn_client_ui::store::browse_shortcut(store, "featured", search)
+        }.ok_or(tr!("Store unavailable in this session"))?;
         if self
             .commands
             .send(PlayCommand::ServerMechanic(command))
@@ -116,7 +132,9 @@ impl PlayLink {
         }
         store.open = true;
         store.page = oteryn_client_ui::store::StorePage::Catalogue;
-        store.product_navigation = store.product_navigation.wrapping_add(1);
+        if search.is_empty() {
+            store.product_navigation = store.product_navigation.wrapping_add(1);
+        }
         Ok(())
     }
 
@@ -138,16 +156,23 @@ impl PlayLink {
 
     pub fn store_browse(&self, category: &str, search: &str, sort: u8, step: i8) {
         let mut mailbox = lock(&self.mailbox);
-        if let Some(command) =
-            oteryn_client_ui::store::browse(&mut mailbox.store, category, search, sort, step)
-            && self
-                .commands
-                .send(PlayCommand::ServerMechanic(command))
-                .is_err()
-        {
-            mailbox.store.pending = false;
-            mailbox.store.feedback = Some("The session has ended".into());
+        let store = &mut mailbox.store;
+        let command = oteryn_client_ui::store::browse(store, category, search, sort, step);
+        self.send_store_browse(store, command);
+    }
+
+    fn send_store_browse(
+        &self,
+        store: &mut oteryn_client_ui::store::StorePanel,
+        command: Option<oteryn_client_runtime::server_mechanic::ServerMechanicCommand>,
+    ) -> bool {
+        let Some(command) = command else { return false; };
+        if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
+            store.pending = false;
+            store.feedback = Some("The session has ended".into());
+            return false;
         }
+        true
     }
 
     #[cfg(bevy_shell)]
@@ -470,6 +495,9 @@ impl crate::play::Outbox {
     pub(crate) fn bevy_store_initialize(&self) {
         self.store_initialize(true, false);
         lock(&self.0).discovery.history.selected = true;
+    }
+    pub(crate) fn bevy_store_tokens_initialize(&self) {
+        self.store_tokens_initialize(true);
     }
     pub(crate) fn bevy_store_reply(
         &self,

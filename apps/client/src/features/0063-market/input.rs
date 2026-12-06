@@ -135,9 +135,7 @@ impl PlayLink {
         if mailbox.market_shutdown || !mailbox.market.open || mailbox.store.confirmed_purchase.is_some() {
             return false;
         }
-        let Some(command) = oteryn_client_ui::store::browse_with_origin(
-            &mut mailbox.store, "consumables", "potion", 0, 0, oteryn_client_ui::store::RequestOrigin::Shortcut,
-        ) else { return false; };
+        let Some(command) = oteryn_client_ui::store::browse_shortcut(&mut mailbox.store, "consumables", "potion") else { return false; };
         if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
             mailbox.store.pending = false;
             return false;

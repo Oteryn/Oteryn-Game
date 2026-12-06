@@ -8,17 +8,15 @@ mod view;
 pub use coin_history::{CoinHistory, coin_history, coin_history_filter, coin_history_text};
 pub use input::{categories, open_key, select_category};
 pub use protocol::{
-    apply_result, catalogue, catalogue_with_origin, choose_payment, claim, command,
-    confirmation_quote, history, purchase, request,
+    apply_result, catalogue, choose_payment, claim, command, confirmation_quote, history, purchase,
+    request,
 };
 pub use state::{GiftDraft, NameInputStatus, StorePage, StorePanel, StoreSort};
 pub use view::{offer_preview, panel_text, token_purchase_disabled_reason, visible_offers};
 
 #[path = "state/browser.rs"]
 mod browser;
-pub use browser::{
-    Browser, RequestOrigin, browse_recent, browse_with_origin, open_blessings, select_product,
-};
+pub use browser::{Browser, browse_recent, browse_shortcut, open_blessings, select_product};
 pub use protocol::browse_request as browse;
 
 #[path = "state/gift.rs"]

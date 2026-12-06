@@ -725,7 +725,7 @@ fn task_store_opens_filtered_catalogue() -> Result<(), Box<dyn std::error::Error
         .link;
     assert!(link.store_panel().open);
     assert!(!link.task_board_panel().open);
-    assert!(link.store_panel().browser.search.is_empty());
+    assert_eq!(link.store_panel().browser.search, "Task");
     let crate::combat_input::PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
         return Err("expected Store browse command".into());
     };

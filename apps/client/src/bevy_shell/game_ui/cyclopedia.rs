@@ -318,19 +318,20 @@ fn project(
                 state.xp_request = None;
             } else if !store.pending {
                 state.xp_request = None;
-                if store.feedback.is_none()
-                    && store
-                        .browser
-                        .page
-                        .as_ref()
-                        .is_some_and(|page| page.products.is_empty())
+                if let Some(page) = store
+                    .browser
+                    .page
+                    .as_ref()
+                    .filter(|_| store.feedback.is_none())
                 {
-                    play.link.store_set_open(false);
+                    if page.products.is_empty() {
+                        play.link.store_set_open(false);
 
-                    state.xp_unavailable = true;
-                    state.projection_dirty = true;
-                } else if store.feedback.is_none() && play.link.cyclopedia_character_panel().open {
-                    play.link.window_toggle(WINDOW, &[]);
+                        state.xp_unavailable = true;
+                        state.projection_dirty = true;
+                    } else if play.link.cyclopedia_character_panel().open {
+                        play.link.window_toggle(WINDOW, &[]);
+                    }
                 }
             }
         }
@@ -539,7 +540,7 @@ fn perform(
             return;
         }
         Kind::XpBoost if state.tab == Tab::General => {
-            if play.link.store_open_filtered_products("XP Boost") {
+            if play.link.store_open_cyclopedia_xp_boost() {
                 state.xp_request = Some(owner.generation());
             }
             return;

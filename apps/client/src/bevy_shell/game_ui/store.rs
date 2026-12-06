@@ -147,7 +147,10 @@ fn project(
     let snapshot = owner
         .play
         .as_ref()
-        .map(|p| Snapshot::read(&p.link))
+        .map(|p| {
+            p.link.pump_store_open();
+            Snapshot::read(&p.link)
+        })
         .filter(|s| s.store.open);
     let Some(snapshot) = snapshot else {
         node.display = Display::None;

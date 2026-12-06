@@ -10,11 +10,7 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn open_reward_store_offers(&self, search: &str) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        if let Err(message) = self.open_product_offers(
-            &mut mailbox.store,
-            search,
-            oteryn_client_ui::store::RequestOrigin::Shortcut,
-        ) {
+        if let Err(message) = self.open_product_offers(&mut mailbox.store, search) {
             mailbox.daily_reward.feedback = Some(message);
             return false;
         }

@@ -352,7 +352,7 @@ fn reward_wall_store_buttons_request_filtered_catalogues() -> TestResult {
             .ok_or("play")?
             .link;
         assert!(link.store_panel().open && !link.daily_reward_panel().open);
-        assert!(link.store_panel().browser.search.is_empty());
+        assert_eq!(link.store_panel().browser.search, search);
         let PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
             return Err("expected Store browse command".into());
         };

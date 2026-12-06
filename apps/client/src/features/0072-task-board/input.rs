@@ -188,9 +188,8 @@ impl PlayLink {
         {
             return;
         }
-        if let Some(command) = oteryn_client_ui::store::browse_with_origin(
-            &mut mailbox.store, "featured", "Task", 0, 0, oteryn_client_ui::store::RequestOrigin::Shortcut,
-        )
+        if let Some(command) =
+            oteryn_client_ui::store::browse_shortcut(&mut mailbox.store, "featured", "Task")
         {
             if self
                 .commands

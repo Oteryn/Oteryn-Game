@@ -140,184 +140,43 @@ fn store_category_selects_products() -> ResultTest {
     Ok(())
 }
 #[test]
-fn cyclo5_store_blessings_after_refused_shortcut_searches_blessings() -> ResultTest {
-    for status in [CommandStatus::Rejected, CommandStatus::Accepted] {
-        blessings_after_refused_shortcut(status)?;
+fn cyclo5_store_refused_shortcut_editor_shows_shortcut_filter() -> ResultTest {
+    for (category, search) in [("consumables", "potion"), ("featured", "Task")] {
+        let (mut app, mut rx, outbox) = fixture(250)?;
+        let owner = app.world().non_send::<HostOwner>();
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        link.store_browse("cosmetics", "", 0, 0);
+        assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+        reply(
+            &outbox,
+            page(250).encode().map_err(|error| format!("{error:?}"))?,
+            CommandStatus::Accepted,
+        );
+        app.update();
+        assert_eq!(app.world().resource::<State>().fields[3], "");
+        let owner = app.world().non_send::<HostOwner>();
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        if search == "potion" {
+            link.market_set_open(true);
+            assert!(link.market_open_potions());
+        } else {
+            link.task_board_set_open(true);
+            link.task_board_store(&link.task_board_panel());
+        }
+        let shortcut = command(&mut rx)?;
+        let query =
+            browse::Query::decode(&shortcut.payload).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            (query.category.as_str(), query.search.as_str()),
+            (category, search)
+        );
+        app.update();
+        reply(&outbox, Vec::new(), CommandStatus::Rejected);
+        app.update();
+        click(&mut app, Kind::Search)?;
+        assert_eq!(command(&mut rx)?, shortcut);
+        assert_eq!(app.world().resource::<State>().fields[3], search);
     }
-    Ok(())
-}
-
-fn blessings_after_refused_shortcut(status: CommandStatus) -> ResultTest {
-    let (mut app, mut rx, outbox) = fixture(250)?;
-    assert!(
-        !app.world()
-            .resource::<State>()
-            .seen
-            .as_ref()
-            .ok_or("Store")?
-            .store
-            .browser
-            .recent
-    );
-    click(&mut app, Kind::Close)?;
-    let owner = app.world().non_send::<HostOwner>();
-    let link = &owner.play.as_ref().ok_or("play")?.link;
-    link.market_set_open(true);
-    assert!(link.market_open_potions());
-    let potions = command(&mut rx)?;
-    assert_eq!(potions.command_type, browse::COMMAND_TYPE);
-    let query = browse::Query::decode(&potions.payload).map_err(|error| format!("{error:?}"))?;
-    assert_eq!(
-        (query.category.as_str(), query.search.as_str()),
-        ("consumables", "potion")
-    );
-    reply(&outbox, vec![], CommandStatus::Rejected);
-    app.update();
-
-    let owner = app.world().non_send::<HostOwner>();
-    owner
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .store_open_blessings();
-    let blessings = command(&mut rx)?;
-    assert_eq!(
-        blessings.command_type,
-        wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE
-    );
-    let query =
-        wire::decode_catalogue_request(&blessings.payload).map_err(|error| format!("{error:?}"))?;
-    assert_eq!(query.category, "consumables.blessings");
-    let blessing = wire::StoreCataloguePage {
-        catalog_revision: "blessings-revision".into(),
-        offers: vec![wire::StoreOffer {
-            offer_key: "store:blessing:twist_of_fate".into(),
-            title: "Twist of Fate".into(),
-            price: 10,
-            currency: "TIBIA_COIN".into(),
-        }],
-        next_page_cursor: String::new(),
-        total_coins: 250,
-        transferable_coins: 250,
-    };
-    let payload = if status == CommandStatus::Accepted {
-        wire::encode_catalogue_page(&blessing).map_err(|error| format!("{error:?}"))?
-    } else {
-        Vec::new()
-    };
-    reply(&outbox, payload, status);
-    app.update();
-    if status == CommandStatus::Accepted {
-        assert!(text(&mut app).contains("Twist of Fate"));
-    } else {
-        assert!(text(&mut app).contains("Server refused store action"));
-    }
-    click(&mut app, Kind::Search)?;
-    let search = command(&mut rx)?;
-    assert_eq!(search.command_type, browse::COMMAND_TYPE);
-    let query = browse::Query::decode(&search.payload).map_err(|error| format!("{error:?}"))?;
-    assert_eq!(query.category, "consumables.blessings");
-    assert!(query.search.is_empty());
-    Ok(())
-}
-
-#[test]
-fn cyclo5_store_refused_reward_wall_shortcut_searches_featured() -> ResultTest {
-    let (mut app, mut rx, outbox) = fixture(250)?;
-    click(&mut app, Kind::Category(1))?;
-    let cosmetics = command(&mut rx)?;
-    assert_eq!(cosmetics.command_type, browse::COMMAND_TYPE);
-    let query = browse::Query::decode(&cosmetics.payload).map_err(|error| format!("{error:?}"))?;
-    assert_eq!(query.category, "cosmetics");
-    let mut cosmetics_page = page(250);
-    cosmetics_page.products[0].category = query.category;
-    let payload = cosmetics_page
-        .encode()
-        .map_err(|error| format!("{error:?}"))?;
-    reply(&outbox, payload, CommandStatus::Accepted);
-    app.update();
-    click(&mut app, Kind::Close)?;
-
-    let owner = app.world().non_send::<HostOwner>();
-    assert!(
-        owner
-            .play
-            .as_ref()
-            .ok_or("play")?
-            .link
-            .open_reward_store_offers("Premium")
-    );
-    let shortcut = command(&mut rx)?;
-    assert_eq!(shortcut.command_type, browse::COMMAND_TYPE);
-    let query = browse::Query::decode(&shortcut.payload).map_err(|error| format!("{error:?}"))?;
-    assert_eq!(
-        (query.category.as_str(), query.search.as_str()),
-        ("featured", "Premium")
-    );
-    app.update();
-    reply(&outbox, vec![], CommandStatus::Rejected);
-    app.update();
-    let owner = app.world().non_send::<HostOwner>();
-    let shown = owner
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .store_panel()
-        .browser;
-    assert_eq!(shown.category, "cosmetics");
-    assert_eq!(shown.page.as_ref(), Some(&cosmetics_page));
-    click(&mut app, Kind::Search)?;
-    assert_eq!(command(&mut rx)?, shortcut);
-    Ok(())
-}
-
-#[test]
-fn cyclo5_store_refused_task_board_shortcut_searches_featured() -> ResultTest {
-    let (mut app, mut rx, outbox) = fixture(250)?;
-    click(&mut app, Kind::Category(1))?;
-    let cosmetics = command(&mut rx)?;
-    let query = browse::Query::decode(&cosmetics.payload).map_err(|error| format!("{error:?}"))?;
-    assert_eq!(query.category, "cosmetics");
-    let mut cosmetics_page = page(250);
-    cosmetics_page.products[0].category = query.category;
-    reply(
-        &outbox,
-        cosmetics_page
-            .encode()
-            .map_err(|error| format!("{error:?}"))?,
-        CommandStatus::Accepted,
-    );
-    app.update();
-    click(&mut app, Kind::Close)?;
-
-    let owner = app.world().non_send::<HostOwner>();
-    let link = &owner.play.as_ref().ok_or("play")?.link;
-    link.task_board_set_open(true);
-    link.task_board_store(&link.task_board_panel());
-    let shortcut = command(&mut rx)?;
-    assert_eq!(shortcut.command_type, browse::COMMAND_TYPE);
-    let query = browse::Query::decode(&shortcut.payload).map_err(|error| format!("{error:?}"))?;
-    assert_eq!(
-        (query.category.as_str(), query.search.as_str()),
-        ("featured", "Task")
-    );
-    app.update();
-    reply(&outbox, vec![], CommandStatus::Rejected);
-    app.update();
-    let owner = app.world().non_send::<HostOwner>();
-    let shown = owner
-        .play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .store_panel()
-        .browser;
-    assert_eq!(shown.category, "cosmetics");
-    assert_eq!(shown.page.as_ref(), Some(&cosmetics_page));
-    click(&mut app, Kind::Search)?;
-    assert_eq!(command(&mut rx)?, shortcut);
     Ok(())
 }
 

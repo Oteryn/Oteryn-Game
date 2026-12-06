@@ -789,7 +789,7 @@ fn potion_button_opens_a_filtered_store_catalogue() -> TestResult {
     assert!(!link.market_panel().open);
     let store = link.store_panel();
     assert!(store.open);
-    assert!(store.browser.search.is_empty());
+    assert_eq!(store.browser.search, "potion");
     let PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
         return Err("expected Store browse command".into());
     };

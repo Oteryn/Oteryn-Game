@@ -168,10 +168,14 @@ pub(super) fn perform(
                 state.fields[3].clear();
             }
             let sort = match action.kind {
-                Kind::Sort(sort) => Some(sort),
-                _ => None,
+                Kind::Sort(sort) => sort,
+                _ => panel.browser.sort,
             };
-            link.store_browse_search(&state.fields[3], sort);
+            if panel.browser.recent {
+                link.store_browse_recent(&state.fields[3], sort, 0);
+            } else {
+                link.store_browse(&panel.browser.category, &state.fields[3], sort, 0);
+            }
             true
         }
         Kind::Page(_) => return false,
