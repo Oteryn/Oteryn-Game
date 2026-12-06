@@ -4,9 +4,10 @@
 //!
 //! The Save writes the core slot, the replies are captured, then the original allocation is
 //! restored so later rows start from the same Wheel.
+use super::client_row_wheel::{capture_operation, readmit_if_needed};
 use super::*;
+use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{Session, SessionStream};
-use oteryn_dev_client::client_runtime::wheel_allocation::{self, WheelCommand, WheelResponse};
 use oteryn_protocol_oteryn::wheel;
 
 const CORE_SLOT: usize = 20;
@@ -20,65 +21,32 @@ fn capture(name: &str, bytes: &[u8]) {
     }
 }
 
-fn request(action: u8, occurrence: [u8; 16], revision: u64, points: [u16; 36]) -> Vec<u8> {
-    wheel::encode_wheel_request(&wheel::WheelAllocationRequest {
-        action,
+fn save_request(occurrence: [u8; 16], revision: u64, points: [u16; 36]) -> TestResult<Vec<u8>> {
+    Ok(wheel::encode_wheel_request(&wheel::WheelAllocationRequest {
+        action: 1,
         occurrence,
         expected_revision: revision,
         points,
         vessels: None,
     })
-    .unwrap_or_default()
+    .map_err(|error| format!("save encoder: {error:?}"))?)
 }
 
 async fn send(
     session: &mut Session<impl SessionStream>,
     capture: &impl Fn(&str, &[u8]),
-    payload: Vec<u8>,
+    payload: &[u8],
     name: &str,
     keep: bool,
-) -> TestResult<(WheelResponse, wheel::WheelAllocationReply)> {
-    if payload.is_empty() {
-        return Err(format!("{name} request did not encode").into());
-    }
-    let command = WheelCommand::new(wheel::COMMAND_TYPE_WHEEL_ALLOCATION, payload)
-        .ok_or("Wheel runtime rejected the command")?;
-    let response = wheel_allocation::send(session, &command).await?;
-    if !matches!(
-        response.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        return Err(format!("{name} status={:?}", response.status).into());
-    }
-    let resources = match &response.resources {
-        Some(Ok(bytes)) => Some(bytes.as_slice()),
-        Some(Err(status)) => {
-            evidence(&format!("N02_CLIENT_RESOURCE_REFUSED operation={name} status={status:?}"));
-            None
-        }
-        None => None,
-    };
-    if keep {
-        capture(&format!("n02-{name}-receipt.bin"), &response.payload);
-        for (suffix, frame) in [
-            ("wheel", response.wheel.as_deref()),
-            ("atelier", response.atelier.as_deref()),
-            ("resources", resources),
-        ] {
-            if let Some(bytes) = frame {
-                capture(&format!("n02-{name}-{suffix}.bin"), bytes);
-            }
-        }
-    }
-    let receipt = wheel::decode_wheel_reply(&response.payload)
+) -> TestResult<wheel::WheelAllocationReply> {
+    let frames = capture_operation(session, "n02", name, payload, keep.then_some(capture)).await?;
+    let receipt = wheel::decode_wheel_reply(&frames.receipt)
         .map_err(|error| format!("{name} receipt: {error:?}"))?;
-    let current = response.wheel.as_deref().ok_or("current Wheel frame absent")?;
-    let current = wheel::decode_wheel_reply(current)
-        .map_err(|error| format!("{name} current Wheel: {error:?}"))?;
-    if response.atelier.is_none() || (!receipt.refused && receipt != current) {
+    let current = frames.current;
+    if !frames.has_atelier || (!receipt.refused && receipt != current) {
         return Err(format!("{name} frames inconsistent: {receipt:?} {current:?}").into());
     }
-    Ok((response, receipt))
+    Ok(receipt)
 }
 
 fn csv(points: &[u16; 36]) -> String {
@@ -86,27 +54,35 @@ fn csv(points: &[u16; 36]) -> String {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0xad).await?;
-    capture_journey(client.session_mut(), &capture).await
+    capture_journey(
+        async || connect_world(clients, 0xad).await,
+        DevClientSession::session_mut,
+        &capture,
+    )
+    .await
 }
 
-async fn capture_journey(
-    session: &mut Session<impl SessionStream>,
+async fn capture_journey<C, S: SessionStream>(
+    mut connect: impl AsyncFnMut() -> TestResult<C>,
+    session_mut: impl Fn(&mut C) -> &mut Session<S>,
     capture: &impl Fn(&str, &[u8]),
 ) -> TestResult<String> {
+    let mut client = connect().await?;
+    let session = session_mut(&mut client);
     if !session.is_selected(wheel::CAPABILITY_WHEEL_ALLOCATION_V1) {
         return Err("admission omitted Wheel capability 148".into());
     }
-    let (_, initial) = send(session, capture, vec![8, 0], "query", true).await?;
+    let initial = send(session, capture, &[8, 0], "query", true).await?;
     if initial.refused {
         return Err(format!("query refused: {initial:?}").into());
     }
     let mut target = initial.points;
     target[CORE_SLOT] = if initial.points[CORE_SLOT] == 25 { 0 } else { 25 };
-    let (_, saved) = send(
-        session,
+    client = readmit_if_needed(client, &session_mut, &mut connect).await?;
+    let saved = send(
+        session_mut(&mut client),
         capture,
-        request(1, v7(0xad, 1), initial.revision, target),
+        &save_request(v7(0xad, 1), initial.revision, target)?,
         "save",
         true,
     )
@@ -123,10 +99,12 @@ async fn capture_journey(
     );
     capture("n02-expected.txt", expected.as_bytes());
     // Restore the original allocation before later qualification rows run.
-    let (_, restored) = send(
+    client = readmit_if_needed(client, &session_mut, &mut connect).await?;
+    let session = session_mut(&mut client);
+    let restored = send(
         session,
         capture,
-        request(1, v7(0xad, 2), saved.revision, initial.points),
+        &save_request(v7(0xad, 2), saved.revision, initial.points)?,
         "restore",
         false,
     )
@@ -134,7 +112,9 @@ async fn capture_journey(
     if restored.refused || restored.revision != saved.revision + 1 || restored.points != initial.points {
         return Err(format!("restore was not confirmed: {restored:?}").into());
     }
-    let _ = session.logout().await;
+    if session.is_usable() {
+        let _ = session.logout().await;
+    }
     Ok(format!(
         "revision={}->{}|core_slot={}->{}",
         initial.revision, saved.revision, initial.points[CORE_SLOT], saved.points[CORE_SLOT]
@@ -142,7 +122,9 @@ async fn capture_journey(
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients))).await {
+    // The query and save may each need up to 160s for release and 20s for admission.
+    let budget = Duration::from_secs(120 + 2 * 180);
+    match verdict::indexed_timeout(budget, verdict::observe(journey(clients))).await {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=N02.client status=CAPTURED evidence={observed}"
         )),

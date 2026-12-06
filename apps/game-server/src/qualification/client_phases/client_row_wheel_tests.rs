@@ -25,15 +25,15 @@ fn identity(marker: u8) -> [u8; 16] {
     id
 }
 
-async fn peer(stream: &mut DuplexStream, n02: bool) -> TestResult<wheel::WheelAllocationReply> {
+async fn admit_peer(stream: &mut DuplexStream, generation: u64) -> TestResult {
     read_frame(stream).await?;
     write_frame(
         stream,
         &encode_server_accepted(&ServerAcceptedValue {
-            game_session_id: GameSessionId::decode(&identity(1))?,
+            game_session_id: GameSessionId::decode(&identity(if generation == 1 { 1 } else { 5 }))?,
             world_id: WorldId::decode(&identity(2))?,
             channel_id: ChannelId::decode(&identity(3))?,
-            connection_generation: 1,
+            connection_generation: generation,
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
@@ -64,10 +64,20 @@ async fn peer(stream: &mut DuplexStream, n02: bool) -> TestResult<wheel::WheelAl
             payload: &overlay,
         },
     ];
-    for frame in encode_single_chunk_snapshot(1, 1, 10, &domains)? {
+    for frame in encode_single_chunk_snapshot(generation, 1, 10, &domains)? {
         write_frame(stream, &frame).await?;
     }
+    Ok(())
+}
 
+async fn peer(
+    mut stream: DuplexStream,
+    fresh_stream: Option<DuplexStream>,
+    n02: bool,
+) -> TestResult<wheel::WheelAllocationReply> {
+    let mut generation = 1;
+    admit_peer(&mut stream, generation).await?;
+    let mut fresh_stream = fresh_stream;
     let mut state = INITIAL;
     let atelier = atelier::encode_reply(&atelier::AtelierReply {
         refused: false,
@@ -97,9 +107,19 @@ async fn peer(stream: &mut DuplexStream, n02: bool) -> TestResult<wheel::WheelAl
         .into_iter()
         .enumerate()
         {
-            let frame = read_frame(stream).await?;
-            let command = decode_wire_envelope(&frame)?.client_command(1)?;
+            let frame = read_frame(&mut stream).await?;
+            let command = decode_wire_envelope(&frame)?.client_command(generation)?;
             assert_eq!(command.command_type, kind);
+            if kind == atelier::resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY
+                && operation == usize::from(n02)
+                && let Some(fresh) = fresh_stream.take()
+            {
+                drop(stream);
+                stream = fresh;
+                generation += 1;
+                admit_peer(&mut stream, generation).await?;
+                break;
+            }
             let (status, payload) = match offset {
                 0 | 1 => {
                     let request = wheel::decode_wheel_request(command.payload)
@@ -131,9 +151,9 @@ async fn peer(stream: &mut DuplexStream, n02: bool) -> TestResult<wheel::WheelAl
                 _ => (CommandStatus::Rejected, Vec::new()),
             };
             write_frame(
-                stream,
+                &mut stream,
                 &encode_command_result(
-                    1,
+                    generation,
                     10 + command.command_id,
                     command.command_id,
                     status,
@@ -146,7 +166,7 @@ async fn peer(stream: &mut DuplexStream, n02: bool) -> TestResult<wheel::WheelAl
     Ok(state)
 }
 
-fn exercise(n02: bool) -> TestResult {
+fn exercise(n02: bool, disconnect: bool) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> Result<(), String> {
@@ -154,7 +174,7 @@ fn exercise(n02: bool) -> TestResult {
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(exchange(n02))
+                .block_on(exchange(n02, disconnect))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -162,37 +182,61 @@ fn exercise(n02: bool) -> TestResult {
     Ok(())
 }
 
-async fn exchange(n02: bool) -> TestResult {
-    let (client, mut server) = tokio::io::duplex(16 * 1024);
+async fn exchange(n02: bool, disconnect: bool) -> TestResult {
+    let (client, server) = tokio::io::duplex(16 * 1024);
+    let (fresh_client, fresh_server) = if disconnect {
+        let (client, server) = tokio::io::duplex(16 * 1024);
+        (Some(client), Some(server))
+    } else {
+        (None, None)
+    };
+    let captures = RefCell::new(BTreeMap::new());
+    let capture = |name: &str, bytes: &[u8]| {
+        captures.borrow_mut().insert(name.to_owned(), bytes.to_vec());
+    };
     let (journey, state) = tokio::join!(
-        async {
-            let mut session = Session::admit(
-                client,
-                Admission {
-                    appearance_items: None,
-                    schema_revision: 1,
-                    character_id: CharacterId::decode(&identity(4))?,
-                    admission_material: b"grant",
-                    client_build_id: "qualification-wheel-test",
-                    supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-                    deadline: Duration::from_secs(5),
-                },
-            )
-            .await?;
-            let captures = RefCell::new(BTreeMap::new());
-            let capture = |name: &str, bytes: &[u8]| {
-                captures.borrow_mut().insert(name.to_owned(), bytes.to_vec());
+        async move {
+            let mut streams = [Some(client), fresh_client].into_iter().flatten();
+            let connect = async || -> TestResult<Session<DuplexStream>> {
+                let stream = streams.next().ok_or("unexpected additional admission")?;
+                Ok(Session::admit(
+                    stream,
+                    Admission {
+                        appearance_items: None,
+                        schema_revision: 1,
+                        character_id: CharacterId::decode(&identity(4))?,
+                        admission_material: b"grant",
+                        client_build_id: "qualification-wheel-test",
+                        supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
+                        deadline: Duration::from_secs(5),
+                    },
+                )
+                .await?)
             };
+            let session_mut: fn(&mut Session<DuplexStream>) -> &mut Session<DuplexStream> =
+                |session| session;
             if n02 {
-                capture_journey(&mut session, &capture).await?;
+                capture_journey(connect, session_mut, &capture).await
             } else {
-                client_row_p06::capture_journey(&mut session, &capture).await?;
+                client_row_p06::capture_journey(connect, session_mut, &capture).await
             }
-            Ok::<_, Box<dyn std::error::Error>>(captures.into_inner())
         },
-        peer(&mut server, n02),
+        peer(server, fresh_server, n02),
     );
-    let captures = journey?;
+    let captures = captures.into_inner();
+    if !n02 && disconnect {
+        for kind in ["receipt", "wheel"] {
+            let bytes = captures
+                .get(&format!("p06-query-{kind}.bin"))
+                .ok_or_else(|| format!("initial P06 {kind} missing after resource disconnect"))?;
+            let reply = wheel::decode_wheel_reply(bytes)
+                .map_err(|error| format!("initial Wheel {kind}: {error:?}"))?;
+            assert_eq!(reply, INITIAL);
+        }
+        assert!(captures.contains_key("p06-query-atelier.bin"));
+        assert!(!captures.contains_key("p06-query-resources.bin"));
+    }
+    journey?;
     let state = state?;
     assert_eq!(state.points, INITIAL.points);
 
@@ -211,7 +255,9 @@ async fn exchange(n02: bool) -> TestResult {
     assert_eq!(receipt.revision, INITIAL.revision + u64::from(n02));
     assert!(captures.contains_key(&format!("{row}-{operation}-wheel.bin")));
     assert!(captures.contains_key(&format!("{row}-{operation}-atelier.bin")));
-    assert!(captures.contains_key(&format!("{row}-query-resources.bin")));
+    if n02 || !disconnect {
+        assert!(captures.contains_key(&format!("{row}-query-resources.bin")));
+    }
     assert!(!captures.contains_key(&format!("{row}-{operation}-resources.bin")));
     assert!(captures.contains_key(&format!("{row}-expected.txt")));
     Ok(())
@@ -219,10 +265,20 @@ async fn exchange(n02: bool) -> TestResult {
 
 #[test]
 fn restores_n02_after_save_and_restore_resource_refusals() -> TestResult {
-    exercise(true)
+    exercise(true, false)
 }
 
 #[test]
 fn captures_p06_stale_receipt_despite_resource_refusal() -> TestResult {
-    exercise(false)
+    exercise(false, false)
+}
+
+#[test]
+fn restores_n02_after_save_resource_disconnect() -> TestResult {
+    exercise(true, true)
+}
+
+#[test]
+fn captures_p06_initial_wheel_despite_resource_disconnect() -> TestResult {
+    exercise(false, true)
 }
