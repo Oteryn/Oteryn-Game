@@ -147,6 +147,57 @@ impl PreparedConditionPotion {
     }
 }
 
+async fn read_receipt(
+    tx: &mut PgConnection,
+    fence: &CurrentCharacterItemFence,
+    command: crate::foundation::CommandRef,
+    request: &ItemUseRequest,
+    application: &PreparedConditionPotion,
+) -> Result<Option<ItemUseOutcome>> {
+    let Some((matches_character, stored)) = super::super::db::read_command_receipt(
+        tx,
+        "SELECT uuid_send(r.character_id) AS character, p.application_binding,
+                r.expected_session_generation::text AS generation,
+                r.runtime_scope_ownership_generation::text AS scope_generation,
+                uuid_send(r.world_id) AS world, uuid_send(r.channel_id) AS channel,
+                uuid_send(r.activity_instance_id) AS instance
+         FROM game_item_use_records r
+         JOIN game_item_condition_potion_receipts p USING(transaction_id)
+         WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric",
+        command,
+        fence.character_id,
+    )
+    .await?
+    else {
+        return Ok(None);
+    };
+    let matching_scope = match fence.runtime_scope {
+        crate::foundation::RuntimeScopeRefV1::Channel { channel_id, .. } => {
+            stored.try_get::<Option<Vec<u8>>, _>("channel")?.as_deref()
+                == Some(channel_id.as_bytes())
+        }
+        crate::foundation::RuntimeScopeRefV1::Instance { instance_id, .. } => {
+            stored.try_get::<Option<Vec<u8>>, _>("instance")?.as_deref()
+                == Some(instance_id.as_slice())
+        }
+    };
+    if !matches_character
+        || !matching_scope
+        || stored.try_get::<Vec<u8>, _>("world")? != fence.runtime_scope.world_id().as_bytes()
+        || stored.try_get::<String, _>("generation")?
+            != fence.connection_generation.get().to_string()
+        || stored.try_get::<String, _>("scope_generation")?
+            != fence.scope_ownership_generation.get().to_string()
+        || stored.try_get::<Vec<u8>, _>("application_binding")? != application.binding
+    {
+        return Err(ItemUseError::ConflictingCommand);
+    }
+    replay(tx, fence, request)
+        .await?
+        .map(Some)
+        .ok_or(ItemUseError::ConflictingCommand)
+}
+
 impl DurabilityRoot {
     pub async fn commit_condition_potion(
         &self,
@@ -161,6 +212,47 @@ impl DurabilityRoot {
             .ok_or(ItemUseError::StaleState)
     }
 
+    /// Probe the parked request with its original fence before consulting the current session.
+    pub async fn read_condition_potion_receipt(
+        &self,
+        fence: CurrentCharacterItemFence,
+        request: ItemUseRequest,
+        application: PreparedConditionPotion,
+    ) -> Result<bool> {
+        request.validate()?;
+        if !application.matches(fence, &request) {
+            return Err(ItemUseError::InvalidInput);
+        }
+        let command = crate::foundation::CommandRef::new(
+            fence.game_session_id,
+            crate::foundation::CommandId::new(request.command_id)
+                .map_err(|_| ItemUseError::InvalidInput)?,
+        );
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let result = match read_receipt(
+                        &mut tx,
+                        &fence,
+                        command,
+                        &request,
+                        &application,
+                    )
+                    .await
+                    {
+                        Ok(receipt) => Ok(receipt.is_some()),
+                        Err(ItemUseError::Unavailable(error)) => return Err(error),
+                        Err(error) => Err(error),
+                    };
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                })
+            })
+            .await?
+    }
+
     /// The same root/session locks wait for the original transaction before proving absence.
     /// This path never retries a burn or extends a condition after an uncertain commit.
     pub async fn resolve_condition_potion(
@@ -173,7 +265,15 @@ impl DurabilityRoot {
         predecessor: Option<crate::foundation::ConnectionGeneration>,
     ) -> Result<bool> {
         Ok(self
-            .condition_potion_operation(authority, node, fence, request, application, predecessor, false)
+            .condition_potion_operation(
+                authority,
+                node,
+                fence,
+                request,
+                application,
+                predecessor,
+                false,
+            )
             .await?
             .is_some())
     }
@@ -202,47 +302,18 @@ impl DurabilityRoot {
             use crate::durability::character_equipment::{assert_current_equipment_in_transaction, EquipmentError};
             let command = crate::foundation::CommandRef::new(fence.game_session_id,
                 crate::foundation::CommandId::new(request.command_id).map_err(|_| DurabilityError::InvalidStoredState)?);
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            if let Some((matches_character, stored)) = super::super::db::read_command_receipt(
-                &mut tx,
-                "SELECT uuid_send(r.character_id) AS character, p.application_binding
-                 FROM game_item_use_records r
-                 JOIN game_item_condition_potion_receipts p USING(transaction_id)
-                 WHERE r.game_session_id=encode($1,'hex')::uuid AND r.command_id=$2::text::numeric",
-                command,
-                fence.character_id,
-            ).await? {
-                use super::super::character_equipment::observe_equipment_replay;
-                match observe_equipment_replay(&mut tx, &node, &fence, command, application.content_digest).await {
-                    Ok(()) => {}
-                    Err(EquipmentError::Durability(error)) => return Err(error),
-                    Err(EquipmentError::Database(error)) => return Err(error.into()),
-                    Err(EquipmentError::Rejected(_)) => return Ok(Err(ItemUseError::AuthorityRejected)),
+            let mut original = fence;
+            if let Some(predecessor) = predecessor {
+                original.connection_generation = predecessor;
+            }
+            match read_receipt(&mut tx, &original, command, &request, &application).await {
+                Ok(Some(outcome)) => {
+                    super::super::db::commit_semantic_read(tx.into_inner(), deadline).await?;
+                    return Ok(Ok(Some(outcome)));
                 }
-                match super::super::character_progression::observe_item_only_fence(&mut tx, &fence, &node).await? {
-                    Ok(root) if root.content_revision == request.content_revision && root.ruleset_revision == request.ruleset_revision => {}
-                    Ok(_) => return Ok(Err(ItemUseError::StaleState)),
-                    Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
-                    Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
-                }
-                if let Some(predecessor) = predecessor
-                    && super::super::admission_journal::spell_reconnect::pending_spell_reconnect_transition(
-                        &mut tx, predecessor, &fence, command,
-                    ).await?.is_none()
-                {
-                    return Ok(Err(ItemUseError::AuthorityRejected));
-                }
-                if !matches_character || stored.try_get::<Vec<u8>, _>("application_binding")? != application.binding {
-                    return Ok(Err(ItemUseError::ConflictingCommand));
-                }
-                let outcome = match replay(&mut tx, &fence, &request).await {
-                    Ok(Some(outcome)) => outcome,
-                    Err(ItemUseError::Unavailable(error)) => return Err(error),
-                    Ok(None) => return Err(DurabilityError::InvalidStoredState),
-                    Err(error) => return Ok(Err(error)),
-                };
-                super::super::db::commit_semantic_read(tx.into_inner(), deadline).await?;
-                return Ok(Ok(Some(outcome)));
+                Ok(None) => {}
+                Err(ItemUseError::Unavailable(error)) => return Err(error),
+                Err(error) => return Ok(Err(error)),
             }
             match assert_current_equipment_in_transaction(&mut tx, &recovery, &node, &fence,
                 Some(command), application.content_digest).await {
@@ -264,18 +335,20 @@ impl DurabilityRoot {
             {
                 return Ok(Err(ItemUseError::AuthorityRejected));
             }
-            match replay(&mut tx, &fence, &request).await {
+            match read_receipt(&mut tx, &original, command, &request, &application).await {
                 Ok(Some(outcome)) => {
-                    let stored: Option<Vec<u8>> = sqlx::query_scalar("SELECT application_binding FROM game_item_condition_potion_receipts WHERE transaction_id=encode($1,'hex')::uuid")
-                        .bind(request.transaction_id.as_slice()).fetch_optional(&mut **tx).await?;
-                    if stored.as_deref() != Some(application.binding.as_slice()) {
-                        return Ok(Err(ItemUseError::ConflictingCommand));
-                    }
                     tx.commit(deadline).await?;
                     return Ok(Ok(Some(outcome)));
                 }
                 Ok(None) => {}
                 Err(ItemUseError::Unavailable(error)) => return Err(error),
+                Err(error) => return Ok(Err(error)),
+            }
+            // A generic item-use receipt with the same identity is still a conflict.
+            match replay(&mut tx, &fence, &request).await {
+                Ok(None) => {}
+                Err(ItemUseError::Unavailable(error)) => return Err(error),
+                Ok(Some(_)) => return Ok(Err(ItemUseError::ConflictingCommand)),
                 Err(error) => return Ok(Err(error)),
             }
             if !write_new {

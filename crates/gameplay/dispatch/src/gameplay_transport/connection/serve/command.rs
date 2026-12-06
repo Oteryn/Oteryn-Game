@@ -192,7 +192,7 @@ where
         let mut dispatch = if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
             routing::forge_world_open::refusal(session.admitted, command.payload)
         } else {
-            integrity::refusal(session, command.command_type)
+            integrity::refusal(&session.selected_capabilities, command.command_type)
         };
         session.sequence = session
             .sequence

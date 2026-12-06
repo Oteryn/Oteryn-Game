@@ -98,7 +98,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(refuse(UseDisposition::NotPossible));
         };
-        let _lane = self.spell_lane_permit().await.ok_or(())?;
+        let Some(_lane) = self.spell_lane_permit().await else {
+            return Ok(refuse(UseDisposition::Exhausted));
+        };
         let mut context = {
             let runtime = self.runtime.lock().await;
             if super::item_ref_admission::pinned_index(&runtime, self.active_generation).is_none() {
@@ -135,16 +137,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             _ => None,
         };
         // Probe the original intent before resolving the current hotkey source or bed.
-        if let Some(replay) = self
+        match self
             .root
             .replay_house_item_action(self.holder, fence, context.house(), &request)
             .await
-            .map_err(|_| ())?
         {
-            if replay.disposition == UseDisposition::Committed {
-                self.finish_house_clue(actor, &request, &replay).await?;
+            Ok(Some(replay)) => {
+                if replay.disposition == UseDisposition::Committed {
+                    let _ = self.finish_house_clue(actor, &request, &replay).await;
+                }
+                return Ok(refuse(replay.disposition));
             }
-            return Ok(refuse(replay.disposition));
+            Ok(None) => {}
+            Err(_) => return Ok(refuse(UseDisposition::Exhausted)),
         }
         if source.is_none() && definition.is_none() && bed_target.is_none() {
             return Ok(refuse(UseDisposition::StaleState));
@@ -336,11 +341,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         self.mark_use_receipt(command, Some(super::session_ingress::UseReceipt::House));
-        let result = self
+        let result = match self
             .root
             .consume_transform_in_house(self.holder, context, request.clone(), native)
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(result) => result,
+            Err(
+                crate::durability::DurabilityError::CommitOutcomeUnknown
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            ) => return Err(()),
+            Err(_) => return Ok(refuse(UseDisposition::Exhausted)),
+        };
         #[cfg(test)]
         if result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
             && LANTERN_COMMITTED

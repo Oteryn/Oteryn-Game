@@ -91,7 +91,9 @@ fn run_case(achievement: bool) -> TestResult {
                 let command=UseCommand{game_session_id:deps.admitted.game_session_id,command_id:1,item_fence:Some(fence)};
                 assert!(!world.enterable(crate::map::overlay::TilePos{x:33303,y:32070,floor:-7}));
                 assert_eq!(owner.use_world_object(deps.actor,command,one.clone()).await.disposition,UseDisposition::Committed);
-                let blocker = super::lock_character_root(&h.pool).await?;
+                let original = fence;
+        super::set_receipt_replay_generation(&h.pool, original, original.connection_generation.get() + 1).await?;
+        let blocker = super::lock_character_root(&h.pool).await?;
                 let replay = owner.use_cake_world_object(deps.actor,command,&one).await;
                 let replayed_bite = {
                     use crate::durability::{cake_event::CakeBite, terrain_tool::{MapMutation, TerrainScope}};
@@ -115,6 +117,7 @@ fn run_case(achievement: bool) -> TestResult {
                     }).await
                 };
                 blocker.rollback().await?;
+        super::set_receipt_replay_generation(&h.pool, original, original.connection_generation.get()).await?;
                 assert_eq!(replay.ok_or("committed cake receipt")?.disposition,UseDisposition::Committed,"same command replays with the Character root locked");
                 assert_eq!(replayed_bite?.0, UseDisposition::Committed);
                 assert_eq!(owner.use_world_object(deps.actor,command,one).await.disposition,UseDisposition::Committed,"same command replays before resolving the now-hidden source");

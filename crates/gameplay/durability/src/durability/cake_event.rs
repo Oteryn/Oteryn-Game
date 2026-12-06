@@ -108,13 +108,59 @@ async fn read_cake_bite_receipt(
     Ok(super::db::read_command_receipt(
         tx,
         "SELECT uuid_send(character_id) AS character, uuid_send(world_id) AS world, intent,
-                placement, before_revision, source_item
+                placement, before_revision, source_item,
+                original_fence::text[] AS original_fence, uuid_send(original_channel_id) AS original_channel
          FROM game_cake_bite_receipts
          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
         command,
         fence.character_id,
     )
     .await?)
+}
+
+fn cake_receipt_matches(
+    matches_character: bool,
+    row: &sqlx::postgres::PgRow,
+    fence: &CurrentCharacterItemFence,
+    intent: &[u8],
+) -> Result<bool, DurabilityError> {
+    let Ok((world, channel)) = scope_of(fence) else {
+        return Ok(false);
+    };
+    let original: Option<Vec<String>> = row.try_get("original_fence")?;
+    Ok(matches_character
+        && row.try_get::<Vec<u8>, _>("world")? == world.as_bytes()
+        && row.try_get::<Vec<u8>, _>("intent")? == intent
+        && match original {
+            Some(generations) => {
+                generations
+                    == [
+                        fence.connection_generation.get().to_string(),
+                        fence.character_lease_generation.to_string(),
+                        fence.scope_ownership_generation.get().to_string(),
+                    ]
+                    && row
+                        .try_get::<Option<Vec<u8>>, _>("original_channel")?
+                        .as_deref()
+                        == Some(channel.as_bytes())
+            }
+            None => true,
+        })
+}
+
+fn cake_bite_matches(
+    matches_character: bool,
+    receipt: &sqlx::postgres::PgRow,
+    fence: &CurrentCharacterItemFence,
+    request: &CakeBite,
+) -> Result<bool, DurabilityError> {
+    Ok(
+        cake_receipt_matches(matches_character, receipt, fence, &request.intent)?
+            && receipt.try_get::<Vec<u8>, _>("placement")? == request.mutation.placement
+            && receipt.try_get::<i64, _>("before_revision")? == request.mutation.expected_revision
+            && u32::try_from(receipt.try_get::<i16, _>("source_item")?).ok()
+                == Some(request.mutation.before),
+    )
 }
 
 impl DurabilityRoot {
@@ -139,25 +185,16 @@ impl DurabilityRoot {
         {
             return Ok((UseDisposition::Rejected, None));
         }
-        permit.check_scope(fence.runtime_scope)?;
         let (world, channel) = scope_of(&fence).map_err(|_| DurabilityError::InvalidStoredState)?;
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move {
+        let mut permit = permit;
+        self.try_issue_semantic_pass()?.run_with_context(&mut permit, move|holder,deadline,permit|Box::pin(async move {
             let mut tx=begin_type2_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&recovery).await?;
             if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command).await? {
-                if super::character_equipment::observe_equipment_replay(
-                    &mut tx, &node, &fence, request.command, request.scope.content_generation,
-                ).await.is_err()
-                    || !matches_character
-                    || receipt.try_get::<Vec<u8>, _>("world")? != world.as_bytes()
-                    || receipt.try_get::<Vec<u8>, _>("intent")? != request.intent
-                    || receipt.try_get::<Vec<u8>, _>("placement")? != request.mutation.placement
-                    || receipt.try_get::<i64, _>("before_revision")? != request.mutation.expected_revision
-                    || i32::from(receipt.try_get::<i16, _>("source_item")?) != i32::try_from(request.mutation.before).map_err(|_| DurabilityError::InvalidStoredState)?
+                if !cake_bite_matches(matches_character, &receipt, &fence, &request)?
                 {
                     return Ok((UseDisposition::StaleState, None));
                 }
@@ -165,6 +202,7 @@ impl DurabilityRoot {
                 commit_semantic_read(tx.into_inner(), deadline).await?;
                 return Ok((UseDisposition::Committed, bonus));
             }
+            permit.check_scope(fence.runtime_scope)?;
             if assert_current_equipment_in_transaction(&mut tx,&recovery,&node,&fence,Some(request.command),request.scope.content_generation).await.is_err(){
                 return Ok((UseDisposition::StaleState, None))
             }
@@ -173,9 +211,15 @@ impl DurabilityRoot {
             if !current{return Ok((UseDisposition::StaleState, None))}
             sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:cake-command:'||encode($1,'hex')||':'||$2,0))")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).execute(&mut **tx).await?;
-            let year:Option<i32>=sqlx::query_scalar("SELECT event_year FROM game_cake_bite_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
-                .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
-            let year=match year {Some(year)=>Some(year),None=>latest_year(&mut tx,world).await?};
+            if let Some((matches_character, receipt)) = read_cake_bite_receipt(&mut tx, fence, request.command).await? {
+                if !cake_bite_matches(matches_character, &receipt, &fence, &request)? {
+                    return Ok((UseDisposition::StaleState, None));
+                }
+                let bonus = active_world_bonus_in_transaction(&mut tx, world).await?;
+                tx.commit(deadline).await?;
+                return Ok((UseDisposition::Committed, bonus));
+            }
+            let year=latest_year(&mut tx,world).await?;
             let Some(year)=year else{return Ok((UseDisposition::NotPossible, None))};
             let prepared:String=sqlx::query_scalar("SELECT game_cake_bite_prepare(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid,$4::text::numeric,encode($5,'hex')::uuid,$6,$7,$8,$9,$10)")
                 .bind(world.as_bytes().as_slice()).bind(year).bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
@@ -344,7 +388,7 @@ impl DurabilityRoot {
 
 impl DurabilityRoot {
     /// Probe immutable command history before the current map can hide the eaten
-    /// placement. Current session/node authority is re-proved; no old actor is restored.
+    /// placement. Only a miss for a cake candidate needs the current writer fence.
     #[allow(clippy::too_many_arguments)]
     pub async fn replay_world_cake(
         &self,
@@ -365,7 +409,6 @@ impl DurabilityRoot {
         let node = node.clone();
         self.try_issue_semantic_pass()?.run(move|holder,deadline|Box::pin(async move{
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&record).await?;
             let mut receipt = read_cake_bite_receipt(&mut tx, fence, command).await?;
             if receipt.is_none() && candidate {
                 if assert_current_equipment_in_transaction(&mut tx,&record,&node,&fence,Some(command),content).await.is_err(){
@@ -379,10 +422,9 @@ impl DurabilityRoot {
                 commit_semantic_read(tx, deadline).await?;
                 return Ok(None);
             };
-            if super::character_equipment::observe_equipment_replay(&mut tx, &node, &fence, command, content).await.is_err() {
-                return Ok(Some(UseDisposition::StaleState));
-            }
-            let result=if matches_character && row.try_get::<Vec<u8>, _>("intent")? == intent{UseDisposition::Committed}else{UseDisposition::StaleState};
+            let result = if cake_receipt_matches(matches_character, &row, &fence, &intent)? {
+                UseDisposition::Committed
+            } else { UseDisposition::StaleState };
             commit_semantic_read(tx,deadline).await?;Ok(Some(result))
         })).await
     }

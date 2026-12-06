@@ -317,7 +317,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let rotate = !matches!(reply, RotationReply::WorldUse);
         let map = self.bundle_map()?;
         let fence = command.item_fence?;
-        let _lane = self.spell_lane_permit().await?;
+        let Some(_lane) = self.spell_lane_permit().await else {
+            return outcome(UseDisposition::Exhausted);
+        };
         let (context, generation) = {
             let runtime = self.runtime.lock().await;
             runtime
@@ -371,7 +373,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(disposition)) => return outcome(disposition),
             Ok(None) => {}
-            Err(_) => return outcome(UseDisposition::NotPossible),
+            Err(_) => return outcome(UseDisposition::Exhausted),
         }
         let Some(changes) = self.house_base_decoration_facts(&context, bundle).await else {
             return outcome(UseDisposition::NotPossible);

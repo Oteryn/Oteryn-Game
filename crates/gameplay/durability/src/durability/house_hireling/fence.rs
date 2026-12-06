@@ -168,26 +168,6 @@ pub(crate) async fn assert_house_inventory_fence(
     .await?)
 }
 
-pub(in crate::durability) async fn observe_house_inventory_replay(
-    tx: &mut Transaction<'_, Postgres>,
-    node: &NodeIncarnationProof,
-    fence: &CurrentCharacterItemFence,
-    origin_channel: [u8; 16],
-) -> Result<bool, DurabilityError> {
-    let Some(house) = observe_house_custody_fence(tx, node, fence, origin_channel).await? else {
-        return Ok(false);
-    };
-    Ok(sqlx::query_scalar(
-        "SELECT count(*)=1 AND coalesce(bool_and(content_fenced IS FALSE AND role IN('OWNER','SUBOWNER','GUEST')), false)
-         FROM game_house_access(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid)",
-    )
-    .bind(house.world_id().as_bytes().as_slice())
-    .bind(house.house_key())
-    .bind(fence.character_id.as_bytes().as_slice())
-    .fetch_one(&mut **tx)
-    .await?)
-}
-
 pub(crate) async fn assert_inventory_fence(
     tx: &mut Transaction<'_, Postgres>,
     node: &NodeIncarnationProof,

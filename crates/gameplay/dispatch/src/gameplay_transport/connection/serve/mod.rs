@@ -19,7 +19,7 @@ mod house_hireling;
 mod house_transfer;
 mod idle;
 mod inbound;
-mod integrity;
+pub(in crate::gameplay_transport::connection) mod integrity;
 mod inventory_capacity;
 mod party_membership;
 mod party_skull;

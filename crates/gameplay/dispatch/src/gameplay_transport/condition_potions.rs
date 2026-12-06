@@ -328,85 +328,95 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &mut SpellLanePermit,
         attempt: PendingConditionPotion,
-    ) {
+    ) -> Result<(), crate::durability::DurabilityError> {
+        use crate::durability::DurabilityError;
         let mut window = permit.open_commit_window(attempt, park);
         window.mark_already_committed();
         let original = window.attempt().fence;
         let command = window.attempt().physical.batch().command;
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(original.game_session_id)
-                .await
-                .ok()
-                .and_then(|(current, _)| crate::gameplay_transport::item_fence_of(current));
-        let Some(fresh) = current else { return };
-        if fresh != original {
-            let mut expected = original;
-            expected.connection_generation = fresh.connection_generation;
-            if expected != fresh {
-                return;
-            }
-        }
-        let predecessor = (fresh != original).then_some(original.connection_generation);
         let attempt = window.attempt();
-        let result = self
+        let probe = self
             .root
-            .resolve_condition_potion(
-                self.character,
-                self.holder,
-                fresh,
+            .read_condition_potion_receipt(
+                original,
                 attempt.request.clone(),
                 attempt.application.clone(),
-                predecessor,
             )
             .await;
-        if result.is_ok() {
-            window.attempt_mut().fence = fresh;
-        }
+        let result = match probe {
+            Ok(false) => {
+                let (current, _) =
+                    crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+                        self.root.clone(),
+                    )
+                    .current_session_at(original.game_session_id)
+                    .await?;
+                let fresh = crate::gameplay_transport::item_fence_of(current)
+                    .ok_or(DurabilityError::Unavailable)?;
+                let mut expected = original;
+                expected.connection_generation = fresh.connection_generation;
+                if fresh != expected {
+                    return Err(DurabilityError::InvalidStoredState);
+                }
+                let predecessor = (fresh != original).then_some(original.connection_generation);
+                self.root
+                    .resolve_condition_potion(
+                        self.character,
+                        self.holder,
+                        fresh,
+                        attempt.request.clone(),
+                        attempt.application.clone(),
+                        predecessor,
+                    )
+                    .await
+            }
+            terminal => terminal,
+        };
+        let committed = match result {
+            Ok(committed) => committed,
+            Err(ItemUseError::Unavailable(error)) => return Err(error),
+            Err(_) => return Err(DurabilityError::InvalidStoredState),
+        };
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         let actor = window.attempt().physical.batch().caster;
         let potion =
             PotionCondition::from_key(&window.attempt().request.source_definition.production_key);
-        let disposition = match result {
-            Ok(true) => {
-                let Ok(checked) = check_owner_batch(
-                    &runtime,
-                    &states,
-                    &window.attempt().physical,
-                    Some(&window.attempt().player),
-                ) else {
-                    return;
-                };
-                let attempt = window.install();
-                let receipt = install_owner_batch(
-                    &mut runtime,
-                    &mut states,
-                    attempt.physical,
-                    Some(attempt.player),
-                    checked,
+        let disposition = if committed {
+            let Ok(checked) = check_owner_batch(
+                &runtime,
+                &states,
+                &window.attempt().physical,
+                Some(&window.attempt().player),
+            ) else {
+                return Err(DurabilityError::InvalidStoredState);
+            };
+            let attempt = window.install();
+            let receipt = install_owner_batch(
+                &mut runtime,
+                &mut states,
+                attempt.physical,
+                Some(attempt.player),
+                checked,
+            );
+            if receipt.applied {
+                states.analyser.supply(
+                    actor,
+                    receipt.command.game_session_id(),
+                    &attempt.request.source_definition,
+                    1,
                 );
-                if receipt.applied {
-                    states.analyser.supply(
-                        actor,
-                        receipt.command.game_session_id(),
-                        &attempt.request.source_definition,
-                        1,
-                    );
-                }
-                UseDisposition::Committed
             }
-            Ok(false) => {
-                if runtime
-                    .release_definitely_uncommitted_spell_batch(&window.attempt().physical)
-                    .is_err()
-                {
-                    return;
-                }
-                window.release();
-                UseDisposition::Rejected
+            UseDisposition::Committed
+        } else {
+            if runtime
+                .release_definitely_uncommitted_spell_batch(&window.attempt().physical)
+                .is_err()
+            {
+                return Err(DurabilityError::InvalidStoredState);
             }
-            Err(_) => return,
+            window.release();
+            UseDisposition::Rejected
         };
         if let Some(gate) = states
             .item_uses
@@ -417,6 +427,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 gate.last_utterance = potion.map(utterance);
             }
         }
+        Ok(())
     }
 }
 

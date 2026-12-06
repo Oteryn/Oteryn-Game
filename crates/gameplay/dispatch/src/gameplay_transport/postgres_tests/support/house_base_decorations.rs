@@ -59,21 +59,49 @@ pub(super) async fn window_scenario(
             .await?,
         "committed"
     );
+    let original = fence;
+    super::set_receipt_replay_generation(
+        &h.pool,
+        original,
+        original.connection_generation.get() + 1,
+    )
+    .await?;
     let blocker = super::lock_character_root(&h.pool).await?;
     let mut replay = h.pool.begin().await?;
-    sqlx::query("SET LOCAL statement_timeout='1s'").execute(&mut *replay).await?;
+    sqlx::query("SET LOCAL statement_timeout='1s'")
+        .execute(&mut *replay)
+        .await?;
     let applied = apply(401, 0, "oteryn:item.tibia.i6447", connection)
-        .fetch_one(&mut *replay).await;
+        .fetch_one(&mut *replay)
+        .await;
     replay.rollback().await?;
     let intent = [0];
-    let probed = owner.root.replay_house_base_decoration(owner.holder, &context, bundle, 401, &intent).await;
-    let recovered = owner.root.read_house_base_decoration_receipt(
-        owner.holder, fence, context.house(), bundle,
-        crate::foundation::CommandRef::new(admitted.game_session_id, crate::foundation::CommandId::new(401).map_err(debug)?),
-        &intent,
-    ).await;
+    let wrong_generation = apply(401, 0, "oteryn:item.tibia.i6447", connection + 1)
+        .fetch_one(&h.pool)
+        .await;
+    let probed = owner
+        .root
+        .replay_house_base_decoration(owner.holder, &context, bundle, 401, &intent)
+        .await;
+    let recovered = owner
+        .root
+        .read_house_base_decoration_receipt(
+            owner.holder,
+            fence,
+            context.house(),
+            bundle,
+            crate::foundation::CommandRef::new(
+                admitted.game_session_id,
+                crate::foundation::CommandId::new(401).map_err(debug)?,
+            ),
+            &intent,
+        )
+        .await;
     blocker.rollback().await?;
+    super::set_receipt_replay_generation(&h.pool, original, original.connection_generation.get())
+        .await?;
     assert_eq!(applied?, "committed");
+    assert_eq!(wrong_generation?, "stale");
     assert_eq!(probed?, Some(UseDisposition::Committed));
     assert_eq!(recovered?, Some(UseDisposition::Committed));
     assert_eq!(

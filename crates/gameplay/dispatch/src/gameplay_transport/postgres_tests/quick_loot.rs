@@ -1625,21 +1625,26 @@ async fn quick_loot_destination_management(
     // A cold ingress must recover the same durable result even if the new item view cannot
     // resolve the original handle. An unresolved handle on its own cannot authorize a move.
     let (kind, payload) = &commands[5];
+    let original = admitted.item_fence.ok_or("Quick Loot fence")?;
+    super::set_receipt_replay_generation(pool, original, original.connection_generation.get() + 1)
+        .await?;
     let blocker = super::lock_character_root(pool).await?;
-    let durable_retry = owner
-        .quick_loot_destinations(
-            *admitted,
-            UseCommand {
-                game_session_id: admitted.game_session_id,
-                command_id: distribution_id,
-                item_fence: admitted.item_fence,
-            },
-            (*kind, payload),
-            None,
-        )
-        .await;
+    let original_use = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: distribution_id,
+        item_fence: admitted.item_fence,
+    };
+    let retry = || owner.quick_loot_destinations(*admitted, original_use, (*kind, payload), None);
+    let durable_retry = retry().await;
     blocker.rollback().await?;
+    super::set_receipt_replay_generation(pool, original, original.connection_generation.get())
+        .await?;
     assert_eq!(durable_retry, Some(replies[5].clone()));
+
+    let holder = crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?;
+    let busy_reply = retry().await;
+    drop(holder);
+    assert_eq!(busy_reply, Some((CommandStatus::Rejected, Vec::new())));
 
     Ok(())
 }

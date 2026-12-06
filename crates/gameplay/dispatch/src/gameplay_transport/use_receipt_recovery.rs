@@ -429,9 +429,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .ok()?
                 {
-                    self.finish_house_clue(actor, &request, &result)
-                        .await
-                        .ok()?;
+                    let _ = self.finish_house_clue(actor, &request, &result).await;
                     result.disposition
                 } else {
                     self.states

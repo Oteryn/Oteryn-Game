@@ -3,8 +3,8 @@ use super::{
     ComposedFreshAdmission,
     connection::{AdmittedSession, UseCommand},
 };
-use crate::durability::item_loop_move::QuickLootInput;
 use crate::durability::item_loop_move::QuickLootCommand;
+use crate::durability::item_loop_move::QuickLootInput;
 use crate::foundation::CommandStatus;
 use crate::foundation::{CommandId, CommandRef};
 
@@ -74,7 +74,11 @@ macro_rules! composed_methods {
                 .await?;
             Some((
                 status,
-                oteryn_protocol_oteryn::quick_loot::decode_quick_loot_result(&result).ok()?,
+                if status == crate::foundation::CommandStatus::Rejected && result.is_empty() {
+                    oteryn_protocol_oteryn::quick_loot::QuickLootResult { items: Vec::new() }
+                } else {
+                    oteryn_protocol_oteryn::quick_loot::decode_quick_loot_result(&result).ok()?
+                },
             ))
         }
     };
@@ -89,8 +93,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         input: QuickLootInput<'_>,
     ) -> Option<(CommandStatus, Vec<u8>)> {
         let fence = command.item_fence?;
+        let reference = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).ok()?,
+        );
+        let refused = || Some((CommandStatus::Rejected, Vec::new()));
+        match self.root.replay_quick_loot(fence, reference, &input).await {
+            Ok(Some(Ok(result))) => return Some((CommandStatus::Accepted, result)),
+            Ok(None) => {}
+            Ok(Some(Err(_))) | Err(_) => return refused(),
+        }
         let actor = admitted.runtime_actor?;
-        let permit = self.spell_lane_permit().await?;
+        let Some(permit) = self.spell_lane_permit().await else {
+            return refused();
+        };
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let dead = states.is_dead(actor);
@@ -108,12 +124,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             QuickLootInput::Legacy(request) => request.corpse,
             QuickLootInput::Managed { request, .. } => request
                 .as_ref()
-                .filter(|request| matches!(request.action,
-                    oteryn_protocol_oteryn::quick_loot::QuickLootAction::Click
-                    | oteryn_protocol_oteryn::quick_loot::QuickLootAction::LootAll))
+                .filter(|request| {
+                    matches!(
+                        request.action,
+                        oteryn_protocol_oteryn::quick_loot::QuickLootAction::Click
+                            | oteryn_protocol_oteryn::quick_loot::QuickLootAction::LootAll
+                    )
+                })
                 .and_then(|request| request.corpse),
-        }.map(|identity| {
-            runtime.bound_corpse(identity).map_or(identity, |corpse| corpse.item.item_instance_id)
+        }
+        .map(|identity| {
+            runtime
+                .bound_corpse(identity)
+                .map_or(identity, |corpse| corpse.item.item_instance_id)
         });
         let position = runtime.read_actor_position(actor).ok()?.position();
         let loop_map_revision = self
@@ -150,10 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence,
                 &weights,
                 QuickLootCommand {
-                    command: CommandRef::new(
-                        command.game_session_id,
-                        CommandId::new(command.command_id).ok()?,
-                    ),
+                    command: reference,
                     cell,
                     loop_map_revision,
                     premium,
@@ -161,11 +181,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     selected_corpse: corpse,
                 },
             )
-            .await
-            .ok()?;
+            .await;
         match result {
-            Ok(result) => Some((CommandStatus::Accepted, result)),
-            Err(_) => Some((CommandStatus::Rejected, Vec::new())),
+            Ok(Ok(result)) => Some((CommandStatus::Accepted, result)),
+            Err(
+                crate::durability::DurabilityError::CommitOutcomeUnknown
+                | crate::durability::DurabilityError::CommitTransactionTimeout,
+            ) => None,
+            Ok(Err(_)) | Err(_) => refused(),
         }
     }
 }

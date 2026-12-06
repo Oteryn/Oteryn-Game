@@ -311,13 +311,14 @@ async fn rotate_house_instance(
             Err(_) => return Some(Reply::Locked),
         }
     };
-    let Some(snapshot) = owner
+    let snapshot = match owner
         .root
         .read_house_action_items(owner.holder, context.clone())
         .await
-        .ok()?
-    else {
-        return Some(Reply::Locked);
+    {
+        Ok(Some(snapshot)) => snapshot,
+        Ok(None) => return Some(Reply::Locked),
+        Err(_) => return None,
     };
     let Some(found) = snapshot
         .items
@@ -342,12 +343,15 @@ async fn rotate_house_instance(
         target: None,
         intent,
     };
-    owner.mark_item_mutation(command, ItemMutationReceipt::HouseItemRotation {
-        house: context.house().clone(),
-        request: request.clone(),
-        reply: RotationReply::Generic,
-    });
-    owner
+    owner.mark_item_mutation(
+        command,
+        ItemMutationReceipt::HouseItemRotation {
+            house: context.house().clone(),
+            request: request.clone(),
+            reply: RotationReply::Generic,
+        },
+    );
+    match owner
         .root
         .consume_transform_in_house(
             owner.holder,
@@ -356,6 +360,12 @@ async fn rotate_house_instance(
             owner.active_generation?.native_gameplay()?,
         )
         .await
-        .ok()
-        .map(|result| result.disposition)
+    {
+        Ok(result) => Some(result.disposition),
+        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout) => {
+            owner.states.command_ingress.wait_for_use_receipt(command);
+            Some(Reply::Rejected)
+        }
+        Err(_) => None,
+    }
 }

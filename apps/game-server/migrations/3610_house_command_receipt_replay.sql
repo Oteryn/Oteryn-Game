@@ -1,4 +1,26 @@
--- Terminal House receipts need the current session identity, without locking the Character.
+-- Retained receipts keep their original identity bindings. New receipts also
+-- record the writer fence, since current session rows can advance independently.
+ALTER TABLE game_house_base_decoration_receipts ADD COLUMN original_fence NUMERIC[];
+ALTER TABLE game_quick_loot_receipts ADD COLUMN original_fence BYTEA;
+ALTER TABLE game_cake_bite_receipts ADD COLUMN original_fence NUMERIC[],
+ ADD COLUMN original_channel_id UUID;
+
+CREATE FUNCTION game_cake_bite_bind_original_fence() RETURNS TRIGGER
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path FROM CURRENT AS $$
+BEGIN
+ SELECT ARRAY[current_generation,character_lease_generation,scope_ownership_generation],runtime_scope_channel_id
+ INTO NEW.original_fence,NEW.original_channel_id
+ FROM game_durability_reconnect_sessions
+ WHERE game_session_id=NEW.game_session_id AND character_id=NEW.character_id
+  AND world_id=NEW.world_id AND runtime_scope_kind=1;
+ RETURN NEW;
+END $$;
+REVOKE ALL ON FUNCTION game_cake_bite_bind_original_fence() FROM PUBLIC;
+CREATE TRIGGER game_cake_bite_original_fence BEFORE INSERT ON game_cake_bite_receipts
+ FOR EACH ROW EXECUTE FUNCTION game_cake_bite_bind_original_fence();
+
+-- Furniture wrap and destroy retain their current session identity checks.
 CREATE FUNCTION game_item_action_observe_house_current(
  p_session UUID,p_character UUID,p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC,
  p_node UUID,p_node_revision NUMERIC,p_world UUID,p_house TEXT)
@@ -21,10 +43,12 @@ $$;
 
 -- Read the ordinal zero receipt before choosing the replay or writer fence.
 CREATE FUNCTION game_house_base_decoration_receipt(
- p_session UUID,p_command NUMERIC,p_character UUID,p_world UUID,p_house TEXT,p_bundle BYTEA,p_intent BYTEA)
+ p_session UUID,p_command NUMERIC,p_character UUID,p_world UUID,p_house TEXT,p_bundle BYTEA,p_intent BYTEA,
+ p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC)
 RETURNS TEXT LANGUAGE sql STABLE SECURITY DEFINER AS $$
  SELECT CASE WHEN r.character_id=p_character AND r.world_id=p_world AND r.house_key=p_house
   AND r.bundle_digest=p_bundle AND r.intent=p_intent AND r.parent_item_transaction IS NULL
+  AND (r.original_fence IS NULL OR r.original_fence=ARRAY[p_connection,p_lease,p_scope])
   THEN 'committed' ELSE 'stale' END
  FROM game_house_base_decoration_receipts r
  WHERE r.game_session_id=p_session AND r.command_id=p_command AND r.ordinal=0
@@ -36,19 +60,13 @@ CREATE OR REPLACE FUNCTION game_house_base_decoration_replay_fenced(
 RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE replay TEXT;
 BEGIN
- replay:=game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent);
- IF replay IS NOT NULL THEN
-  IF NOT game_node_lock_current_registration(p_node,p_node_revision)
-   OR NOT game_item_action_observe_house_current(p_session,p_character,p_connection,p_lease,p_scope,
-   p_node,p_node_revision,p_world,p_house) THEN RETURN 'stale'; END IF;
-  IF NOT EXISTS(SELECT 1 FROM game_house_properties WHERE world_id=p_world AND house_key=p_house)
-   OR NOT EXISTS(SELECT 1 FROM game_house_access(p_world,p_house,p_character)
-    WHERE content_fenced IS FALSE AND role IN('OWNER','SUBOWNER','GUEST')) THEN RETURN 'stale'; END IF;
-  RETURN replay;
- END IF;
+ replay:=game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent,
+  p_connection,p_lease,p_scope);
+ IF replay IS NOT NULL THEN RETURN replay; END IF;
  IF NOT game_house_base_decoration_authorize(p_session,p_character,p_connection,p_lease,p_scope,
   p_node,p_node_revision,p_world,p_house) THEN RETURN 'stale'; END IF;
- RETURN game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent);
+ RETURN game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent,
+  p_connection,p_lease,p_scope);
 END $$;
 
 CREATE OR REPLACE FUNCTION game_house_base_decoration_set_fenced(
@@ -75,7 +93,8 @@ BEGIN
 
  -- Admission's relation locks precede this House-specific serialization in the Rust owner.
  PERFORM pg_advisory_xact_lock(hashtextextended('oteryn:house-base:'||p_world::text||':'||p_house,0));
- replay:=game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent);
+ replay:=game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent,
+  p_connection,p_lease,p_scope);
  IF replay IS NOT NULL THEN RETURN replay; END IF;
  IF game_house_access_tile(p_world,p_house,p_position) IS DISTINCT FROM TRUE
   OR game_house_base_decoration_pair(p_before,p_after) IS DISTINCT FROM TRUE THEN RETURN 'invalid'; END IF;
@@ -100,9 +119,9 @@ BEGIN
   deadline:=instant+(spec->>'duration_ms')::bigint;
  ELSE deadline:=NULL; END IF;
  INSERT INTO game_house_base_decoration_receipts(game_session_id,command_id,character_id,world_id,house_key,
-  bundle_digest,placement_key,before_key,after_key,before_revision,before_deadline_ms,after_deadline_ms,sampled_at_ms,intent)
+  bundle_digest,placement_key,before_key,after_key,before_revision,before_deadline_ms,after_deadline_ms,sampled_at_ms,intent,original_fence)
  VALUES(p_session,p_command,p_character,p_world,p_house,p_bundle,p_placement,p_before,p_after,p_expected,
-  CASE WHEN had_state THEN d.decay_deadline_ms ELSE NULL END,deadline,instant,p_intent)
+  CASE WHEN had_state THEN d.decay_deadline_ms ELSE NULL END,deadline,instant,p_intent,ARRAY[p_connection,p_lease,p_scope])
  RETURNING transaction_id INTO receipt;
  IF had_state THEN
   UPDATE game_house_base_decorations SET definition_key=p_after,revision=p_expected+1,decay_deadline_ms=deadline,last_transaction_id=receipt
@@ -120,26 +139,24 @@ CREATE OR REPLACE FUNCTION game_house_base_decoration_recover_fenced(
 RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE replay TEXT;
 BEGIN
- replay:=game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent);
- IF replay IS NOT NULL THEN
-  IF NOT game_node_lock_current_registration(p_node,p_node_revision)
-   OR NOT game_item_action_observe_house_current(p_session,p_character,p_connection,p_lease,p_scope,
-   p_node,p_node_revision,p_world,p_house) THEN RETURN 'stale'; END IF;
-  RETURN replay;
- END IF;
+ replay:=game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent,
+  p_connection,p_lease,p_scope);
+ IF replay IS NOT NULL THEN RETURN replay; END IF;
  IF NOT game_node_lock_current_registration(p_node,p_node_revision)
   OR NOT game_item_action_house_current(p_session,p_character,p_connection,p_lease,p_scope,
   p_node,p_node_revision,p_world,p_house) THEN RETURN 'stale'; END IF;
  PERFORM pg_advisory_xact_lock(hashtextextended('oteryn:house-base:'||p_world::text||':'||p_house,0));
- RETURN game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent);
+ RETURN game_house_base_decoration_receipt(p_session,p_command,p_character,p_world,p_house,p_bundle,p_intent,
+  p_connection,p_lease,p_scope);
 END $$;
 
 DO $migration$
 DECLARE signature TEXT;
 BEGIN
  FOREACH signature IN ARRAY ARRAY[
+  'game_cake_bite_bind_original_fence()',
   'game_item_action_observe_house_current(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)',
-  'game_house_base_decoration_receipt(UUID,NUMERIC,UUID,UUID,TEXT,BYTEA,BYTEA)',
+  'game_house_base_decoration_receipt(UUID,NUMERIC,UUID,UUID,TEXT,BYTEA,BYTEA,NUMERIC,NUMERIC,NUMERIC)',
   'game_house_base_decoration_replay_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,BYTEA)',
   'game_house_base_decoration_set_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,NUMERIC,NUMERIC,TEXT,TEXT,BYTEA,BYTEA)',
   'game_house_base_decoration_recover_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,BYTEA)'
@@ -155,6 +172,7 @@ GRANT EXECUTE ON FUNCTION
  game_house_base_decoration_set_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,NUMERIC,NUMERIC,TEXT,TEXT,BYTEA,BYTEA)
  TO oteryn_game_runtime;
 GRANT EXECUTE ON FUNCTION
+ game_house_base_decoration_receipt(UUID,NUMERIC,UUID,UUID,TEXT,BYTEA,BYTEA,NUMERIC,NUMERIC,NUMERIC),
  game_house_base_decoration_recover_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA,NUMERIC,BYTEA)
  TO oteryn_game_runtime,oteryn_game_control;
 -- Furniture wrap and destroy retain exact command outcomes through their other

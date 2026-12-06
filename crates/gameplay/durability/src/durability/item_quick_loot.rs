@@ -137,29 +137,99 @@ pub struct QuickLootCommand<'a> {
     pub selected_corpse: Option<[u8; 16]>,
 }
 
+// These receipt rows predate storage of the original writer fence. New writes
+// bind the original generations and scope, while retained rows keep their
+// existing session, command, character and request binding.
+pub(in crate::durability) fn quick_loot_receipt_fence(fence: CurrentCharacterItemFence) -> Vec<u8> {
+    use crate::foundation::RuntimeScopeRefV1;
+    let mut binding = Vec::with_capacity(57);
+    binding.extend_from_slice(fence.runtime_scope.world_id().as_bytes());
+    match fence.runtime_scope {
+        RuntimeScopeRefV1::Channel { channel_id, .. } => {
+            binding.push(1);
+            binding.extend_from_slice(channel_id.as_bytes());
+        }
+        RuntimeScopeRefV1::Instance { instance_id, .. } => {
+            binding.push(2);
+            binding.extend_from_slice(&instance_id);
+        }
+    }
+    binding.extend_from_slice(&fence.connection_generation.get().to_le_bytes());
+    binding.extend_from_slice(&fence.character_lease_generation.to_le_bytes());
+    binding.extend_from_slice(&fence.scope_ownership_generation.get().to_le_bytes());
+    binding
+}
+
 pub(in crate::durability) async fn read_quick_loot_receipt(
     tx: &mut sqlx::PgConnection,
     command: CommandRef,
-    character: CharacterId,
+    fence: CurrentCharacterItemFence,
     binding: &[u8],
 ) -> std::result::Result<Option<std::result::Result<Vec<u8>, LoopMoveRefusal>>, DurabilityError> {
     let row = super::super::db::read_command_receipt(
         tx,
-        "SELECT uuid_send(character_id) AS character, request, result FROM game_quick_loot_receipts
+        "SELECT uuid_send(character_id) AS character, request, result, original_fence FROM game_quick_loot_receipts
          WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
         command,
-        character,
+        fence.character_id,
     ).await?;
     row.map(|(matches_character, row)| {
-        if matches_character && row.try_get::<Vec<u8>, _>("request")? == binding {
+        let original: Option<Vec<u8>> = row.try_get("original_fence")?;
+        if matches_character
+            && row.try_get::<Vec<u8>, _>("request")? == binding
+            && original.is_none_or(|stored| stored == quick_loot_receipt_fence(fence))
+        {
             Ok(Ok(row.try_get("result")?))
         } else {
             Ok(Err(LoopMoveRefusal::Rejected))
         }
-    }).transpose()
+    })
+    .transpose()
+}
+
+fn quick_loot_binding(input: &QuickLootInput<'_>) -> std::result::Result<Vec<u8>, DurabilityError> {
+    match input {
+        QuickLootInput::Legacy(request) => wire::encode_quick_loot_request(request)
+            .map_err(|_| DurabilityError::InvalidStoredState),
+        QuickLootInput::Managed {
+            command_type,
+            payload,
+            ..
+        } => {
+            let mut encoded = command_type.to_le_bytes().to_vec();
+            encoded.extend_from_slice(payload);
+            Ok(encoded)
+        }
+    }
 }
 
 impl DurabilityRoot {
+    /// Probe the original wire binding before resolving the current actor or item view.
+    pub async fn replay_quick_loot(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        input: &QuickLootInput<'_>,
+    ) -> std::result::Result<Option<std::result::Result<Vec<u8>, LoopMoveRefusal>>, DurabilityError>
+    {
+        if command.game_session_id() != fence.game_session_id {
+            return Ok(Some(Err(LoopMoveRefusal::Rejected)));
+        }
+        let binding = quick_loot_binding(input)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let receipt =
+                        read_quick_loot_receipt(&mut tx, command, fence, &binding).await?;
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(receipt)
+                })
+            })
+            .await
+    }
+
     /// Command 114: replay, settings and all accepted transfers share one fenced item transaction.
     pub async fn commit_quick_loot<C: ItemLoopContent>(
         &self,
@@ -169,33 +239,40 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         content: &C,
         input: QuickLootCommand<'_>,
-    ) -> std::result::Result<std::result::Result<Vec<u8>, LoopMoveRefusal>, DurabilityError>
-    {
-        let QuickLootCommand { command, cell, loop_map_revision, premium, input, selected_corpse } = input;
-        permit.check_scope(fence.runtime_scope)?;
+    ) -> std::result::Result<std::result::Result<Vec<u8>, LoopMoveRefusal>, DurabilityError> {
+        let QuickLootCommand {
+            command,
+            cell,
+            loop_map_revision,
+            premium,
+            input,
+            selected_corpse,
+        } = input;
+        if command.game_session_id() != fence.game_session_id {
+            return Ok(Err(LoopMoveRefusal::Rejected));
+        }
         let record = recovery
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         // Command 114 uses the managed path only for a Click resolved from an item handle.
-        let item_click = matches!(input, QuickLootInput::Managed {
-            command_type: wire::COMMAND_TYPE_QUICK_LOOT, ..
-        });
-        let (encoded, request, legacy) = match input {
-            QuickLootInput::Legacy(request) => (
-                wire::encode_quick_loot_request(&request).map_err(|_| DurabilityError::InvalidStoredState)?,
-                Some(request),
-                true,
-            ),
-            QuickLootInput::Managed { command_type, payload, request } => {
-                let mut encoded = command_type.to_le_bytes().to_vec();
-                encoded.extend_from_slice(payload);
-                (encoded, request, false)
+        let item_click = matches!(
+            input,
+            QuickLootInput::Managed {
+                command_type: wire::COMMAND_TYPE_QUICK_LOOT,
+                ..
             }
+        );
+        let encoded = quick_loot_binding(&input)?;
+        let (request, legacy) = match input {
+            QuickLootInput::Legacy(request) => (Some(request), true),
+            QuickLootInput::Managed { request, .. } => (request, false),
         };
         let has_corpse = request.is_some_and(|request| {
-            matches!(request.action, QuickLootAction::Click | QuickLootAction::LootAll)
-                && request.corpse.is_some()
+            matches!(
+                request.action,
+                QuickLootAction::Click | QuickLootAction::LootAll
+            ) && request.corpse.is_some()
         });
         if selected_corpse.is_some() != has_corpse {
             return Err(DurabilityError::InvalidStoredState);
@@ -204,19 +281,14 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
             let (permit, content) = *context;
             let mut tx = super::super::db::begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &record).await?;
-            let mut receipt = read_quick_loot_receipt(&mut tx, command, fence.character_id, &encoded).await?;
+            let mut receipt = read_quick_loot_receipt(&mut tx, command, fence, &encoded).await?;
             if receipt.is_none() {
+                permit.check_scope(fence.runtime_scope)?;
+                assert_recovery_fence(&mut tx, &record).await?;
                 lock_loop_command(&mut tx, command).await?;
-                receipt = read_quick_loot_receipt(&mut tx, command, fence.character_id, &encoded).await?;
+                receipt = read_quick_loot_receipt(&mut tx, command, fence, &encoded).await?;
             }
             if let Some(result) = receipt {
-                if !legacy && let Err(error) = super::super::character_equipment::observe_equipment_replay(
-                    &mut tx, &node, &fence, command, content.loop_content_digest(),
-                ).await {
-                    tx.rollback().await?;
-                    return loop_error(error.into()).map(Err);
-                }
                 super::super::db::commit_semantic_read(tx, deadline).await?;
                 return Ok(result);
             }
@@ -430,8 +502,8 @@ impl DurabilityRoot {
             match attempt {
                 Ok(result) => {
                     if request.action != QuickLootAction::ReviewDestinations {
-                        sqlx::query("INSERT INTO game_quick_loot_receipts(game_session_id,command_id,character_id,request,result) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5)")
-                        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(encoded).bind(&result).execute(&mut *tx).await?;
+                        sqlx::query("INSERT INTO game_quick_loot_receipts(game_session_id,command_id,character_id,request,result,original_fence) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6)")
+                        .bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(fence.character_id.as_bytes().as_slice()).bind(encoded).bind(&result).bind(quick_loot_receipt_fence(fence)).execute(&mut *tx).await?;
                     }
                     super::super::db::commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(result))
@@ -503,7 +575,9 @@ fn assignment(request: QuickLootRequest) -> LoopResult<Recipient<[u8; 16]>> {
     }
 }
 
-fn destination_row((category, target): (Option<LootCategory>, Recipient<[u8; 16]>)) -> QuickLootDestination {
+fn destination_row(
+    (category, target): (Option<LootCategory>, Recipient<[u8; 16]>),
+) -> QuickLootDestination {
     let category = category.map(|key| QuickLootCategory::ALL[key as usize]);
     let (recipient, recipient_id) = match target {
         Recipient::MainContainer => (QuickLootRecipient::MainContainer, None),

@@ -10,7 +10,50 @@ pub struct StashRowRequest {
     pub steward: Option<(crate::foundation::ChannelId, [u8; 16])>,
 }
 
+fn row_binding(intent: StashRowIntent) -> Result<Vec<u8>, DurabilityError> {
+    let mut binding = b"oteryn.stash.row.v1".to_vec();
+    binding
+        .extend(encode_stash_row_intent(intent).map_err(|_| DurabilityError::InvalidStoredState)?);
+    Ok(binding)
+}
+
 impl DurabilityRoot {
+    /// A conflict is a terminal receipt match with no result.
+    pub async fn replay_stash_loot_list(
+        &self,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        intent: StashRowIntent,
+    ) -> Result<Option<Option<NonZeroU32>>, DurabilityError> {
+        if !intent.action.changes_loot_list() || command.game_session_id() != fence.game_session_id
+        {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let binding = row_binding(intent)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx =
+                        super::super::db::begin_semantic_transaction(holder, deadline).await?;
+                    let receipt = super::super::item_loop_move::read_quick_loot_receipt(
+                        &mut tx, command, fence, &binding,
+                    )
+                    .await?;
+                    let reply = match receipt {
+                        Some(Ok(bytes)) => Some(Some(
+                            decode_stash_row_result(&bytes)
+                                .map_err(|_| DurabilityError::InvalidStoredState)?,
+                        )),
+                        Some(Err(_)) => Some(None),
+                        None => None,
+                    };
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(reply)
+                })
+            })
+            .await
+    }
+
     pub async fn stash_row_action(
         &self,
         permit: &super::super::spell_owner_commit::SpellLanePermit,
@@ -23,43 +66,32 @@ impl DurabilityRoot {
         if request.command.game_session_id() != fence.game_session_id {
             return Err(DurabilityError::InvalidStoredState);
         }
-        let record = recovery.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
-        let mut binding = b"oteryn.stash.row.v1".to_vec();
-        binding.extend(encode_stash_row_intent(request.intent)
-            .map_err(|_| DurabilityError::InvalidStoredState)?);
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let binding = row_binding(request.intent)?;
         let mut context = (permit, node, native);
         self.try_issue_semantic_pass()?.run_with_context(&mut context,move |holder,deadline,context| Box::pin(async move {
             let (permit, node, native) = *context;
             let mut tx=super::super::db::begin_semantic_transaction(holder,deadline).await?;
-            assert_recovery_fence(&mut tx,&record).await?;
             let changes_list=request.intent.action.changes_loot_list();
             if changes_list {
                 use super::super::item_loop_move::read_quick_loot_receipt;
-                let mut receipt = read_quick_loot_receipt(&mut tx, request.command, fence.character_id, &binding).await?;
+                let mut receipt = read_quick_loot_receipt(&mut tx, request.command, fence, &binding).await?;
                 if receipt.is_none() {
+                    assert_recovery_fence(&mut tx,&record).await?;
                     super::super::item_loop_move::lock_loop_command(&mut tx,request.command).await?;
-                    receipt = read_quick_loot_receipt(&mut tx, request.command, fence.character_id, &binding).await?;
+                    receipt = read_quick_loot_receipt(&mut tx, request.command, fence, &binding).await?;
                 }
                 if let Some(previous) = receipt {
-                    if let Some((channel, id)) = request.steward {
-                        permit.check_channel(fence.runtime_scope.world_id(), channel)?;
-                        if !super::super::house_hireling::fence::observe_house_inventory_replay(
-                            &mut tx, node, &fence, *channel.as_bytes(),
-                        ).await? || !super::super::house_hireling::food::service_in_transaction(&mut tx,&fence,id,Some(1003)).await? {
-                            return Ok(None);
-                        }
-                    } else {
-                        permit.check_scope(fence.runtime_scope)?;
-                        super::super::character_equipment::observe_equipment_replay(
-                            &mut tx, node, &fence, request.command, native.source_digest(),
-                        ).await.map_err(|_| DurabilityError::Unavailable)?;
-                    }
                     let Ok(previous) = previous else { return Ok(None); };
                     let result = decode_stash_row_result(&previous)
                         .map_err(|_| DurabilityError::InvalidStoredState)?;
                     super::super::db::commit_semantic_read(tx,deadline).await?;
                     return Ok(Some(result));
                 }
+            } else {
+                assert_recovery_fence(&mut tx,&record).await?;
             }
             let world = fence.runtime_scope.world_id();
             let character = fence.character_id.as_bytes().as_slice();
@@ -101,10 +133,11 @@ impl DurabilityRoot {
                 ).await? {
                     return Ok(None);
                 }
-                sqlx::query("INSERT INTO game_quick_loot_receipts(game_session_id,command_id,character_id,request,result)
-                  VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5)")
+                sqlx::query("INSERT INTO game_quick_loot_receipts(game_session_id,command_id,character_id,request,result,original_fence)
+                  VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$4,$5,$6)")
                     .bind(session).bind(command_id).bind(character).bind(binding)
-                    .bind(encode_stash_row_result(reference)).execute(&mut *tx).await?;
+                    .bind(encode_stash_row_result(reference))
+                    .bind(super::super::item_loop_move::quick_loot_receipt_fence(fence)).execute(&mut *tx).await?;
             }
             super::super::db::commit_semantic_transaction(tx,deadline).await?;
             Ok(Some(reference))

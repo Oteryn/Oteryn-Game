@@ -180,12 +180,16 @@ pub(super) async fn execute(
                 target: None,
                 intent,
             };
-            owner.mark_item_mutation(request.command, ItemMutationReceipt::HouseItemRotation {
-                house: context.house().clone(),
-                request: request.clone(),
-                reply: RotationReply::House,
-            });
-            let reply = owner
+            owner.mark_item_mutation(
+                request.command,
+                ItemMutationReceipt::HouseItemRotation {
+                    house: context.house().clone(),
+                    request: request.clone(),
+                    reply: RotationReply::House,
+                },
+            );
+            let reference = request.command;
+            match owner
                 .root
                 .consume_transform_in_house(
                     owner.holder,
@@ -194,8 +198,18 @@ pub(super) async fn execute(
                     native,
                 )
                 .await
-                .ok()?;
-            Some(wire::Reply::Applied(reply.disposition))
+            {
+                Ok(reply) => Some(wire::Reply::Applied(reply.disposition)),
+                Err(
+                    crate::durability::DurabilityError::CommitOutcomeUnknown
+                    | crate::durability::DurabilityError::CommitTransactionTimeout,
+                ) => {
+                    owner.states.command_ingress.wait_for_use_receipt(reference);
+                    refuse(UseDisposition::Rejected)
+                }
+                // The routing layer encodes the typed refusal through the sequencer.
+                Err(_) => None,
+            }
         }
         wire::Request::Rotate(wire::Target::Base(_)) => None,
     }

@@ -500,22 +500,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let candidate = self.immutable_cake_candidate(target);
-        let permit = self.spell_lane_permit().await?;
-        let (at, generation) = {
-            let runtime = self.runtime.lock().await;
-            if !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-                || super::item_ref_admission::pinned_index(&runtime, self.active_generation)
-                    .is_none()
-            {
-                return Some(outcome(UseDisposition::StaleState));
-            }
-            (
-                runtime.read_actor_position(actor).ok()?.position(),
-                runtime.content_pin().client_artifact_digest(),
-            )
-        };
         let intent = oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok()?;
         let reference = CommandRef::new(
             command.game_session_id,
@@ -536,11 +520,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(disposition)) => return Some(outcome(disposition)),
             Ok(None) => {}
-            Err(_) => return Some(outcome(UseDisposition::NotPossible)),
+            Err(_) => return Some(outcome(UseDisposition::Exhausted)),
         }
         if !candidate {
             return None;
         }
+        let Some(permit) = self.spell_lane_permit().await else {
+            return Some(outcome(UseDisposition::Exhausted));
+        };
+        let (at, generation) = {
+            let runtime = self.runtime.lock().await;
+            if !runtime
+                .player_control_facts(actor, command.game_session_id)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+                || super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    .is_none()
+            {
+                return Some(outcome(UseDisposition::StaleState));
+            }
+            (
+                runtime.read_actor_position(actor).ok()?.position(),
+                runtime.content_pin().client_artifact_digest(),
+            )
+        };
         if !self.refresh_cake_world_map().await {
             return Some(outcome(UseDisposition::NotPossible));
         }
