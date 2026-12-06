@@ -992,3 +992,6 @@ fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), Stri
     assert!(view.death_modal_notice().is_none());
     Ok(())
 }
+
+#[path = "audit_cases.rs"]
+mod audit_cases;

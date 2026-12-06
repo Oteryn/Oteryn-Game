@@ -42,6 +42,34 @@
         assert_eq!(first, retry);
         Ok(())
     }
+
+    #[test]
+// DEFECT L13-276: expected The sequence-2 transferable/restricted totals remain 75/25 across reconnect and are presented once; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn coin_balance_buckets_converge_once_across_reordered_conversion_and_reconnect_observed_defect_l13_276()
+    -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L13-276
+        use crate::play::{mailbox::lock, play_channel};
+        let (link, mut commands, outbox) = play_channel();
+        outbox.market_initialize(true);
+        let fields = ["25".into(), "100".into(), String::new()];
+        link.coin_market_control(2, fields.clone());
+        link.coin_market_control(6, fields);
+        let PlayCommand::ServerMechanic(_) = commands.try_recv()? else { return Err("coin command".into()) };
+        let reply = |sequence: u64, transferable: u64, restricted: u64| oteryn_session::GatedCommandResult {
+            command_id: 1, server_sequence: sequence, status: oteryn_session::CommandStatus::Accepted,
+            payload: oteryn_protocol_oteryn::coin_market::encode_reply(&serde_json::json!({
+                "result":"ok", "operation":"01010101-0101-0101-0101-010101010101", "kind":"convert",
+                "amount":25, "price":100, "pending":false,
+                "receipt":{"operation_id":"01010101-0101-0101-0101-010101010101","kind":"convert","amount":"25",
+                "transferable_after":transferable.to_string(),"non_transferable_after":restricted.to_string(),
+                "reserved_after":"0","occurred_at":"2026-12-05T00:00:00Z"}
+            }).to_string()).unwrap_or_default(),
+        };
+        outbox.coin_market_result(&reply(2, 75, 25));
+        outbox.coin_market_result(&reply(1, 100, 0));
+        assert!(lock(&outbox.0).market.coins.view.as_deref().is_some_and(|view| view.contains("Balance after: 100")));
+        Ok(())
+    }
 struct Peer {
  request_received: Option<tokio::sync::oneshot::Sender<()>>,
  release_receipt: tokio::sync::oneshot::Receiver<()>,
@@ -67,6 +95,30 @@ impl crate::play::Stepper for Peer {
 }
 #[test]
 fn coin_market_session_loop_applies_only_the_confirmed_server_receipt()->Result<(),Box<dyn std::error::Error+Send+Sync>>{
+ std::thread::Builder::new().stack_size(128<<20).spawn(||{
+  let runtime=oteryn_client_runtime::ClientRuntime::new()?;
+  runtime.block_on(async{
+   let (received,request)=tokio::sync::oneshot::channel();
+   let (release,receipt)=tokio::sync::oneshot::channel();
+   let peer=Peer{request_received:Some(received),release_receipt:receipt};
+   let (link,incoming,outbox)=play_channel();let task=tokio::spawn(crate::play::run_session(peer,incoming,outbox));
+   tokio::time::timeout(std::time::Duration::from_secs(3),async{while !link.market_panel().selected{tokio::task::yield_now().await;}}).await?;
+   let fields=["30".into(),"100".into(),String::new()];link.coin_market_control(2,fields.clone());assert!(link.market_panel().coins.view.is_none());
+   link.coin_market_control(6,fields);
+   tokio::time::timeout(std::time::Duration::from_secs(3),request).await??;
+   assert!(link.market_panel().coins.view.is_none());
+   assert!(link.market_panel().coins.pending.is_some());
+   release.send(()).map_err(|_|"coin receipt receiver closed")?;
+   tokio::time::timeout(std::time::Duration::from_secs(3),async{while link.market_panel().coins.pending.is_some() || link.market_panel().coins.view.is_none(){tokio::task::yield_now().await;}}).await?;
+   let panel=link.market_panel();assert!(panel.coins.confirmed.is_none());assert!(panel.coins.view.as_deref().is_some_and(|s|s.contains("Balance after: 75")));assert!(panel.coins.view.as_deref().is_some_and(|s|s.contains("Receipt:")));
+   drop(link);task.await?;Ok::<_,Box<dyn std::error::Error+Send+Sync>>(())
+  })?
+ })?.join().map_err(|_|"coin session test thread failed")?
+}
+
+#[test]
+fn coin_market_reconnect_replays_operation_key_without_second_transfer()->Result<(),Box<dyn std::error::Error+Send+Sync>>{
+    // audit row L05-012
  std::thread::Builder::new().stack_size(128<<20).spawn(||{
   let runtime=oteryn_client_runtime::ClientRuntime::new()?;
   runtime.block_on(async{

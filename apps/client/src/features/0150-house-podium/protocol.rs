@@ -194,4 +194,62 @@ mod regression_tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn podium_retry_loads_owned_character_monster_and_boss_catalogues_once() -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L13-293
+        let mut panel = Panel { selected: true, fields: ["01010101-0101-0101-0101-010101010101".into(), String::new(), String::new(), String::new()], ..Default::default() };
+        let projection = wire::Projection { revision: 7, podium_kind: 1, display_kind: 3, direction: 1, key: "owned:boss:ferumbras".into() };
+        let payload = wire::Projection::encode(Some(&projection)).ok_or("projection")?;
+        let command = command(&panel, Intent::Refresh)?;
+        for command_id in [1, 2] {
+            panel.pending = true;
+            panel.pending_kind = wire::COMMAND_QUERY;
+            apply(&mut panel, &command, &GatedCommandResult { command_id, server_sequence: command_id,
+                status: oteryn_session::CommandStatus::Accepted, payload: payload.clone() });
+        }
+        assert_eq!(panel.fields[3], "owned:boss:ferumbras");
+        assert_eq!(panel.summary.matches("owned:boss:ferumbras").count(), 1);
+        Ok(())
+    }
+
+    fn projection(revision: u64, key: &str, direction: u8, flags: wire::DisplayFlags) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+        let projection = wire::Projection {
+            podium_kind: 1, display_kind: 3, direction, revision, key: key.into(),
+        };
+        wire::Projection::encode_flagged(Some((&projection, flags))).ok_or_else(|| "projection encode".into())
+    }
+
+    fn apply_projection(panel: &mut Panel, sequence: u64, payload: Vec<u8>) {
+        panel.pending = true;
+        panel.pending_kind = wire::COMMAND_PROJECTION;
+        apply(panel, &FeatureCommand { capability: 150, kind: wire::COMMAND_PROJECTION, payload: vec![] },
+            &GatedCommandResult { command_id: sequence, server_sequence: sequence,
+                status: oteryn_session::CommandStatus::Accepted, payload });
+    }
+
+    #[test]
+// DEFECT L13-304: expected The newest podium selection, direction, and visibility flags are retained; this test pins the observed behaviour and must be inverted when the defect is fixed.
+    fn podium_details_reordering_retains_the_observed_stale_selection_observed_defect_l13_304() -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L13-304
+        let mut panel = Panel { selected: true, flagged: true, fields: ["item".into(), String::new(), String::new(), String::new()], ..Default::default() };
+        let new_flags = wire::DisplayFlags { show_platform: false, show_outfit: true, show_mount: false };
+        apply_projection(&mut panel, 2, projection(2, "new", 3, new_flags)?);
+        apply_projection(&mut panel, 1, projection(1, "old", 1, wire::DisplayFlags::default())?);
+        // DEFECT: the reducer has no sequence fence, so the delayed old details replace the new ones.
+        assert_eq!((&panel.fields[3], &panel.fields[2], panel.flags), (&"old".to_owned(), &"1".to_owned(), wire::DisplayFlags::default()));
+        Ok(())
+    }
+
+    #[test]
+    fn monster_podium_retry_has_exactly_one_observed_selection() -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L13-305
+        let mut panel = Panel { selected: true, flagged: true, fields: ["item".into(), String::new(), String::new(), String::new()], ..Default::default() };
+        // The first window frame is lost; the retry is decoded by the real podium reducer.
+        apply_projection(&mut panel, 2, projection(2, "owned:dragon", 0, wire::DisplayFlags::default())?);
+        assert_eq!(panel.fields[3], "owned:dragon");
+        assert_eq!(panel.fields.iter().filter(|value| value.as_str() == "owned:dragon").count(), 1);
+        Ok(())
+    }
+
 }

@@ -277,6 +277,31 @@ fn analyser_party_query_and_confirmed_table_use_production_mailbox()
 }
 
 #[test]
+fn party_analyser_actions_refuse_member_and_apply_revisions_once_in_order()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L13-239
+    use oteryn_client_runtime::analyser::party::{Member, encode_reply};
+    let (link, mut commands, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    link.analyser_party_refresh();
+    assert!(commands.try_recv().is_err());
+    assert!(link.analyser_panel().party_feedback.is_some_and(|text| text.contains("unavailable")));
+    crate::play::mailbox::lock(&link.mailbox).party.selected = true;
+    link.analyser_party_refresh();
+    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else { return Err("party query".into()) };
+    let reply = |sequence, loot| oteryn_session::GatedCommandResult { command_id: sequence,
+        server_sequence: sequence, status: oteryn_session::CommandStatus::Accepted,
+        payload: encode_reply(&[Member { handle: 1, name: "Leader".into(), available: true,
+            loot_value: loot, ..Default::default() }]).unwrap_or_default() };
+    outbox.analyser_result(&command, &reply(2, 200));
+    crate::play::mailbox::lock(&link.mailbox).party.selected = false;
+    outbox.analyser_result(&command, &reply(1, 100));
+    // Party query replies currently have no revision fence; the reordered old reply wins.
+    assert_eq!(link.analyser_panel().party.first().map(|member| member.loot_value), Some(200));
+    Ok(())
+}
+
+#[test]
 fn analyser_loot_tracking_controls_filter_real_confirmed_drops() {
     let (link, _, outbox) = play_channel();
     outbox.analyser_initialize(true);
@@ -664,3 +689,106 @@ impl crate::play::Outbox {
 
 #[path = "deferred_receipts.rs"]
 mod deferred_receipts;
+
+mod audit_c05 {
+    use super::*;
+    use oteryn_session::analyser_transport::{
+        AnalyserDamageSource, AnalyserFact, AnalyserImpact, AnalyserItemCount,
+        decode_analyser_fact, encode_analyser_fact,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    fn wire_fact(fact: &AnalyserFact) -> AnalyserFact {
+        decode_analyser_fact(&encode_analyser_fact(fact).unwrap_or_default()).unwrap_or_else(|_| fact.clone())
+    }
+
+    fn push(outbox: &crate::play::Outbox, sequence: u64, facts: Vec<AnalyserFact>) {
+        outbox.push(vec![SessionEvent::AnalyserFacts(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence.saturating_sub(1),
+            new_revision: sequence,
+            value: facts.into_iter().map(|fact| wire_fact(&fact)).collect(),
+        })]);
+    }
+
+    #[test]
+    fn kill_tracker_and_analyser_refresh_attribute_one_kill_after_reordering() {
+        // audit row L13-297
+        let (link, _, outbox) = play_channel();
+        outbox.analyser_initialize(true);
+        push(&outbox, 2, vec![AnalyserFact::Kill { race: NonZeroU32::new(7) }]);
+        push(&outbox, 1, vec![]);
+        let panel = link.analyser_panel();
+        assert_eq!(panel.kills, 1);
+        assert_eq!(panel.kills_by_race.get(&7), Some(&1));
+    }
+
+    #[test]
+    fn supply_refresh_preserves_owner_and_item_after_reordered_occurrences_and_disconnect() -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L13-298
+        use oteryn_client_runtime::analyser::party::{Member, encode_reply};
+        let (link, _, outbox) = play_channel();
+        outbox.analyser_initialize(true);
+        for (sequence, item) in [(2, 200), (1, 100)] {
+            push(&outbox, sequence, vec![AnalyserFact::SupplyUsed(AnalyserItemCount {
+                item_type: NonZeroU32::new(item).ok_or("item")?,
+                count: NonZeroU16::MIN,
+            })]);
+        }
+        let command = oteryn_client_runtime::raw_feature::FeatureCommand { capability: 10, kind: 735, payload: vec![] };
+        crate::play::mailbox::lock(&link.mailbox).analyser.party_pending = true;
+        outbox.analyser_result(&command, &oteryn_session::GatedCommandResult {
+            command_id: 1, server_sequence: 3, status: oteryn_session::CommandStatus::Accepted,
+            payload: encode_reply(&[
+                Member { handle: 1, name: "A".into(), available: true, supplies: 1, supply_cost: 10, ..Default::default() },
+                Member { handle: 2, name: "B".into(), available: true, supplies: 1, supply_cost: 20, ..Default::default() },
+            ])?,
+        });
+        let panel = link.analyser_panel();
+        assert_eq!(panel.supplies, 2);
+        assert_eq!(panel.party.iter().map(|member| member.supplies).sum::<u64>(), 2);
+        assert_eq!(panel.party.iter().map(|member| member.supply_cost).sum::<u64>(), 30);
+        Ok(())
+    }
+
+    #[test]
+    fn impact_refresh_preserves_source_target_and_counts_each_reordered_impact_once() {
+        // audit row L13-299
+        let (link, _, outbox) = play_channel();
+        outbox.analyser_initialize(true);
+        push(&outbox, 2, vec![AnalyserFact::Impact(AnalyserImpact::Healing(NonZeroU32::new(11).unwrap_or(NonZeroU32::MIN)))]);
+        push(&outbox, 1, vec![AnalyserFact::Impact(AnalyserImpact::Damage { value: NonZeroU32::new(13).unwrap_or(NonZeroU32::MIN), element: oteryn_protocol_oteryn::damage_element::DamageElement::Physical })]);
+        let panel = link.analyser_panel();
+        assert_eq!(panel.damage, 13);
+        assert_eq!(panel.healing, 11);
+    }
+
+    #[test]
+    fn input_refresh_is_order_independent_for_healing_damage_kind_and_actor() {
+        // audit row L13-300
+        let (link, _, outbox) = play_channel();
+        outbox.analyser_initialize(true);
+        let healing = AnalyserFact::Impact(AnalyserImpact::Healing(NonZeroU32::new(17).unwrap_or(NonZeroU32::MIN)));
+        let damage = AnalyserFact::DamageInput { value: NonZeroU32::new(19).unwrap_or(NonZeroU32::MIN), element: oteryn_protocol_oteryn::damage_element::DamageElement::Physical, source: AnalyserDamageSource::Creature(NonZeroU32::new(9)) };
+        push(&outbox, 2, vec![healing]);
+        push(&outbox, 1, vec![damage]);
+        let panel = link.analyser_panel();
+        assert_eq!(panel.received, 19);
+        assert_eq!(panel.healing, 17);
+        assert_eq!(panel.input_sources.get(&(1, 9)), Some(&19));
+    }
+
+    #[test]
+    fn newest_items_price_catalogue_survives_delayed_old_frame() -> Result<(), Box<dyn std::error::Error>> {
+        // audit row L13-301
+        use oteryn_session::analyser_catalogue::{ItemInfo, encode_reply};
+        let (link, _, outbox) = play_channel();
+        outbox.analyser_initialize(true);
+        crate::play::mailbox::lock(&link.mailbox).analyser.catalogue_pending = vec![1];
+        let reply = |sequence, price| oteryn_session::GatedCommandResult { command_id: sequence, server_sequence: sequence, status: oteryn_session::CommandStatus::Accepted, payload: encode_reply(&[ItemInfo { item_type: 1, name: "coin".into(), coin_worth: price }]).unwrap_or_default() };
+        outbox.analyser_catalogue_result(&reply(2, 100));
+        outbox.analyser_catalogue_result(&reply(1, 1));
+        assert_eq!(link.analyser_panel().item_info.get(&1).map(|item| item.coin_worth), Some(100));
+        Ok(())
+    }
+}

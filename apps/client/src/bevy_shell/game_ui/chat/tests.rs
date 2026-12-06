@@ -822,5 +822,44 @@ fn console_font_size_option_sizes_the_transcript_rows() -> Result<(), Box<dyn st
     Ok(())
 }
 
+#[test]
+fn private_channel_reentry_deduplicates_membership_and_replayed_message()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L12-183
+    use oteryn_session::ChatLine;
+    let (link, _commands, outbox) = play_channel();
+    let room = ChatRoom::World;
+    let mut rooms = ChatRoomSet::default();
+    rooms.insert(room);
+    let line = ChatLine::Room {
+        room,
+        speaker_name: "Audit".into(),
+        text: "replayed once".into(),
+    };
+    crate::play::feature_0007_chat::protocol::bevy_chat_fixture(&outbox, rooms, vec![line.clone()]);
+    // Lost acknowledgement and disconnect are represented by a fresh authoritative re-entry
+    // snapshot followed by the server replaying the retained line.
+    crate::play::feature_0007_chat::protocol::bevy_chat_fixture(&outbox, rooms, vec![line]);
+    let panel = link.chat_panel();
+    assert_eq!(
+        panel
+            .lines
+            .iter()
+            .filter(|line| matches!(line, ChatLine::Room { text, .. } if text == "replayed once"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        panel
+            .console
+            .channels
+            .iter()
+            .filter(|tab| matches!(tab, ChannelTab::Room(r) if r == &room))
+            .count(),
+        1
+    );
+    Ok(())
+}
+
 #[path = "tests/export.rs"]
 mod export;
