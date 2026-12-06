@@ -3,13 +3,8 @@
 use super::fixture::{Harness, debug, id, run};
 use super::fresh_fixture::fresh::Source;
 use super::{Dependencies, TestResult, prepare_current_session, track};
-use crate::durability::admission_authority_guards::{
-    AdmissionGuardStore, GuardPublicationDisposition,
-};
+use crate::durability::admission_authority_guards::AdmissionGuardStore;
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::foundation::admission_authority_publication::{
-    AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
-};
 use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
 use crate::foundation::{CharacterId, GameSessionState};
 use crate::gameplay_transport::canonical_uuid;
@@ -59,16 +54,40 @@ fn scenario() -> TestResult {
             ControlLossResult::Recorded
         );
 
-        // Another owner has the only holder when the real grace-expiry release reaches its
-        // generation-fenced commit. Returning it inside the command budget must wake that
-        // release instead of turning the already-fenced actor into logout_unknown.
-        let holder =
-            crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())
-                .map_err(debug)?;
-        let (released, ()) = tokio::join!(owner.release_after_grace(deps.admitted), async {
-            tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        // Stop after the staff poll and all release preparation, then take the only holder for
+        // the release commit. The retry barrier proves that exact commit observed HolderBusy.
+        use crate::gameplay_transport::last_position::PRE_FINAL_POSITION_RELEASE;
+        use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
+        let released = {
+            let before_commit = RetryBarrier::default();
+            let retry = RetryBarrier::default();
+            let release = PRE_FINAL_POSITION_RELEASE.scope(
+                std::cell::Cell::new(Some(before_commit.clone())),
+                DURABILITY_RETRY_BARRIER.scope(
+                    ("release_commit", std::cell::Cell::new(Some(retry.clone()))),
+                    owner.release_after_grace(deps.admitted),
+                ),
+            );
+            tokio::pin!(release);
+            tokio::select! {
+                result = &mut release => return Err(format!("grace expiry completed before its release commit: {result:?}").into()),
+                () = before_commit.0.notified() => {}
+            }
+            let holder =
+                crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())
+                    .map_err(debug)?;
+            before_commit.1.notify_one();
+            tokio::select! {
+                result = &mut release => {
+                    drop(holder);
+                    return Err(format!("release commit did not retry HolderBusy: {result:?}").into());
+                }
+                () = retry.0.notified() => {}
+            }
             drop(holder);
-        });
+            retry.1.notify_one();
+            release.await
+        };
         assert_eq!(released, GraceExpiryResult::Released);
 
         let store = FreshAdmissionStore::from_root(h.root.clone());
@@ -86,19 +105,12 @@ fn scenario() -> TestResult {
                 .await?;
         let account = canonical_uuid(&id(40));
         let character = CharacterId::decode(&id(41)).map_err(debug)?;
-        let mut next = Source::appearance_observer(now, account.clone(), character)?;
-        let mut publication = Source::appearance_observer(now, account, character)?;
-        publication
-            .rows
-            .retain(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Character(_)));
-        let publication =
-            AdmissionAuthorityPublicationV1::prepare(&publication, now).map_err(debug)?;
-        assert!(matches!(
-            AdmissionGuardStore::from_root(h.root.clone())
-                .publish(&publication)
-                .await?,
-            GuardPublicationDisposition::Applied | GuardPublicationDisposition::Existing
-        ));
+        let mut next = Source::appearance_observer(now, account, character)?;
+        next.current.character_lease_generation = store
+            .current_session(deps.admitted.game_session_id)
+            .await?
+            .current_character_lease()
+            .generation();
         let keys: Vec<_> = next.rows.iter().map(|row| row.key.clone()).collect();
         next.rows = AdmissionGuardStore::from_root(h.root.clone())
             .load(&keys)
@@ -106,7 +118,7 @@ fn scenario() -> TestResult {
             .into_iter()
             .collect::<Option<Vec<_>>>()
             .ok_or("missing current admission guard")?;
-        let request = next.appearance_observer_request(&canonical_uuid(&id(101)), now)?;
+        let request = next.appearance_observer_request(&canonical_uuid(&id(41)), now)?;
         assert!(matches!(
             store.commit(&request).await?,
             FreshAdmissionDurableOutcomeV1::Committed(_)
