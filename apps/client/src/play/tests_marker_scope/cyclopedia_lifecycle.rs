@@ -183,6 +183,24 @@ pub(super) fn destination(generation: u8) -> Destination {
     }
 }
 
+pub(super) fn queue_scope_replacement(peer: &mut Destination) -> Result<(), Error> {
+    // Session replacement emits this record in addition to exposing the scope snapshot.
+    peer.events
+        .push(SessionEvent::GatedSnapshotReplaced(AppliedDelta {
+            server_sequence: 1,
+            base_revision: 0,
+            new_revision: 1,
+            value: oteryn_session::GatedSnapshot {
+                domain_id: 99,
+                snapshot_type: 1,
+                revision: 1,
+                payload: encode_activity_scope(&peer.scope)
+                    .map_err(|error| format!("{error:?}"))?,
+            },
+        }));
+    Ok(())
+}
+
 type Failures = BTreeMap<&'static str, (usize, Vec<Event>, String)>;
 
 fn record(failures: &mut Failures, key: &'static str, events: &[Event], detail: String) {
@@ -529,15 +547,47 @@ fn actor_reply(outbox: &Outbox, exchange: ActorExchange, result: &GatedCommandRe
     }
 }
 
-fn actor_trace(read: ActorRead, interrupted: bool, accepted: bool) -> Result<(), Error> {
+fn actor_trace(
+    read: ActorRead,
+    interrupted: bool,
+    accepted: bool,
+    replacement: bool,
+) -> Result<(), Error> {
     use oteryn_session::cyclopedia_character::{GeneralStats, TabExtension};
 
     let (link, commands, outbox) = play_channel();
     let receiver = Arc::new(Mutex::new(commands));
     outbox.scope_receiver(&receiver);
+    let mut origin = destination(1);
+    if replacement {
+        assert!(outbox.scope_publish(&mut origin));
+        link.scope_presented(origin.scope.session);
+        crate::play::session_initialize::initialize_scope(&origin, &outbox)?;
+    }
     outbox.cyclopedia_character_initialize(true);
-    outbox.cyclopedia_character_extensions(true, false);
     outbox.hud_stamina_initialize(true);
+    if replacement {
+        // Populate confirmed stamina before interrupting its next refresh.
+        let stats = TabView::GeneralStats(GeneralStats {
+            stamina_minutes: 124,
+            ..Default::default()
+        });
+        let mut result = reply(CharacterTab::GeneralStats, true)?;
+        result.payload = if read == ActorRead::HudStamina {
+            outbox.cyclopedia_character_extensions(true, false);
+            stats.encode_extended(&TabExtension {
+                vocation_id: Some(7),
+                deaths: None,
+            })
+        } else {
+            stats.encode()
+        }
+        .map_err(|error| format!("{error:?}"))?;
+        assert!(link.request_hud_stamina());
+        let initial = actor_exchange(&outbox, outbox.scope_command(&receiver)?, read)?;
+        actor_reply(&outbox, initial, &result);
+    }
+    outbox.cyclopedia_character_extensions(true, false);
     #[cfg(bevy_shell)]
     let mut app = lifecycle_app(&link, true)?;
     #[cfg(bevy_shell)]
@@ -582,6 +632,10 @@ fn actor_trace(read: ActorRead, interrupted: bool, accepted: bool) -> Result<(),
 
     let mut peer = destination(2);
     peer.scope.selection.extend([449, 487]);
+    if replacement {
+        peer.scope.source_session = origin.scope.session;
+        queue_scope_replacement(&mut peer)?;
+    }
     assert!(outbox.scope_publish(&mut peer));
     link.scope_presented(peer.scope.session);
     assert!(outbox.scope_needs_initialize());
@@ -599,6 +653,14 @@ fn actor_trace(read: ActorRead, interrupted: bool, accepted: bool) -> Result<(),
         // The old outcome must leave the new exchange and its Journal join intact.
         let refused = reply(CharacterTab::GeneralStats, false)?;
         actor_reply(&outbox, source, &refused);
+        if replacement {
+            let mut view = crate::play::tests::view()?;
+            view.sync_resource_hud(&link);
+            assert!(view.resource_status().contains("Stamina: 02:04"));
+            if read == ActorRead::HudStamina {
+                assert_eq!(link.cyclopedia_character_panel().own_vocation_id, Some(7));
+            }
+        }
         #[cfg(bevy_shell)]
         if read != ActorRead::HudStamina {
             open_journal(&mut app, &outbox, &receiver)?;
@@ -653,7 +715,7 @@ fn actor_read_lifecycle_matches_model_at_handoff() {
     ] {
         for interrupted in [true, false] {
             for accepted in [true, false] {
-                if let Err(error) = actor_trace(read, interrupted, accepted) {
+                if let Err(error) = actor_trace(read, interrupted, accepted, false) {
                     failures.push(format!(
                         "{read:?}, started exchange, {}, handoff, init, {}: {error}",
                         if interrupted {
@@ -668,6 +730,14 @@ fn actor_read_lifecycle_matches_model_at_handoff() {
         }
     }
     assert!(failures.is_empty(), "{failures:#?}");
+}
+
+#[test]
+fn cyclo4_hud_and_joined_vocation_replay_after_domain_99_replacement() -> Result<(), Error> {
+    for read in [ActorRead::HudStamina, ActorRead::JournalJoinsHud] {
+        actor_trace(read, true, true, true)?;
+    }
+    Ok(())
 }
 
 #[cfg(bevy_shell)]

@@ -21,6 +21,8 @@ enum Kind {
     BadgeVisibility(u8),
     KillCredits(oteryn_client_ui::combat_occurrences::Page),
     SpellAugments(Discriminant<oteryn_client_ui::cyclopedia_character::AugmentIntent>),
+    #[cfg(bevy_shell)]
+    OutfitGalleryPage(Discriminant<Intent>),
     Character(Discriminant<Intent>),
 }
 
@@ -104,8 +106,11 @@ pub(in crate::play) struct PendingRequest {
 
 impl PendingRequest {
     fn uses_window_queue(&self) -> bool {
-        self.opening.is_some_and(|opening| {
-            matches!(opening.window, Window::Character | Window::Inbox)
+        self.opening.is_some_and(|opening| match opening.window {
+            Window::Character | Window::Inbox => true,
+            #[cfg(bevy_shell)]
+            Window::Outfit => matches!(self.kind, Kind::OutfitGalleryPage(_)),
+            _ => false,
         })
     }
 
@@ -633,7 +638,13 @@ impl PlayLink {
         }) {
             return;
         }
-        submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
+        submit_request(
+            &mut mailbox,
+            &self.commands,
+            Kind::OutfitGalleryPage(discriminant(&intent)),
+            Some(opening),
+            prepared,
+        );
     }
 
     #[cfg(bevy_shell)]

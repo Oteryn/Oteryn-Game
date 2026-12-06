@@ -518,6 +518,76 @@ fn sweep_store_browse_paging_ignores_unrelated_feedback() -> Result<(), Error> {
 }
 
 #[test]
+fn cyclo4_store_refused_next_leaves_previous_pointing_to_page_one() -> Result<(), Error> {
+    use oteryn_client_runtime::{cui3::store::browse, server_mechanic};
+
+    let case = Case::new();
+    let cursor = || -> Result<String, Error> {
+        let PlayCommand::ServerMechanic(request) = case.command()? else {
+            return Err("expected Store browse command".into());
+        };
+        assert_eq!(request.command_type, browse::COMMAND_TYPE);
+        Ok(browse::Query::decode(&request.payload)
+            .map_err(dbg_error)?
+            .cursor)
+    };
+    let reply = |status, next: &str| -> Result<(), Error> {
+        case.outbox
+            .store_result(&server_mechanic::ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status,
+                payload: if status == server_mechanic::CommandStatus::Accepted {
+                    browse::Page {
+                        categories: vec![],
+                        products: vec![],
+                        next: next.into(),
+                        total: 0,
+                        transferable: 0,
+                        transferable_known: true,
+                    }
+                    .encode()
+                    .map_err(dbg_error)?
+                } else {
+                    Vec::new()
+                },
+            });
+        Ok(())
+    };
+
+    case.outbox.store_initialize(true, false);
+    case.link.store_set_open(true);
+    assert_eq!(cursor()?, "");
+    reply(server_mechanic::CommandStatus::Accepted, "page-two")?;
+    let first = case.link.store_panel().browser;
+    let mut app = case.app("store")?;
+    let next = control(&mut app, "Next page")?;
+    press(&mut app, next, false);
+    assert_eq!(cursor()?, "page-two");
+    reply(server_mechanic::CommandStatus::Rejected, "")?;
+    let refused = case.link.store_panel().browser;
+    assert_eq!(refused.page, first.page);
+    app.update();
+    let retry = control(&mut app, "Next page")?;
+    press(&mut app, retry, false);
+    assert_eq!(cursor()?, "page-two");
+    reply(server_mechanic::CommandStatus::Accepted, "")?;
+    app.update();
+    let previous = control(&mut app, "Previous page")?;
+    press(&mut app, previous, false);
+    assert_eq!(
+        cursor()?,
+        "",
+        "Previous must request page one after the retry"
+    );
+    reply(server_mechanic::CommandStatus::Accepted, "page-two")?;
+    assert_eq!(case.link.store_panel().browser.page, first.page);
+    assert_eq!(refused.cursors, first.cursors);
+    assert_eq!(case.link.store_panel().browser.cursors, first.cursors);
+    Ok(())
+}
+
+#[test]
 fn sweep_house_catalogue_paging_preserves_drafts() -> Result<(), Error> {
     use oteryn_session::property_services::house;
     for accepted in [false, true] {
@@ -751,6 +821,76 @@ fn sweep_outfit_gallery_next_keeps_the_displayed_offset() -> Result<(), Error> {
             "Outfit Next duplicated its rendered page: {duplicate:?}"
         );
     }
+    Ok(())
+}
+
+#[test]
+fn cyclo4_outfit_replays_the_in_flight_gallery_offset_once_after_init() -> Result<(), Error> {
+    use oteryn_client_runtime::cyclopedia_character::gallery as wire;
+
+    let case = Case::new();
+    case.outbox.cyclopedia_character_initialize(true);
+    let offset = wire::PAGE_SIZE as u16;
+    {
+        let mut mailbox = lock(&case.link.mailbox);
+        mailbox.properties.appearance.open = true;
+        mailbox.cyclopedia_character.gallery.page = Some(wire::Page {
+            offset: 0,
+            total: offset + 1,
+            entries: vec![],
+        });
+    }
+    let mut app = case.app("outfit")?;
+    let next = control(&mut app, "Next gallery page")?;
+    press(&mut app, next, false);
+    let source = case.feature()?;
+    assert_eq!(source.payload, wire::request(offset));
+    let _source_exchange = case
+        .outbox
+        .start_cyclopedia_exchange(&source)
+        .ok_or("source exchange")?;
+
+    let mut destination = super::cyclopedia_lifecycle::destination(2);
+    super::cyclopedia_lifecycle::queue_scope_replacement(&mut destination)?;
+    assert!(case.outbox.scope_publish(&mut destination));
+    case.link.scope_presented(destination.scope.session);
+    case.idle("Outfit replay before destination initialization");
+    crate::play::session_initialize::initialize_scope(&destination, &case.outbox)?;
+    let replay = case
+        .feature()
+        .map_err(|_| "missing Outfit gallery replay")?;
+    assert_eq!(replay, source);
+    let exchange = case
+        .outbox
+        .start_cyclopedia_exchange(&replay)
+        .ok_or("destination exchange")?;
+    case.outbox.cyclopedia_reply(
+        exchange,
+        &response(
+            true,
+            wire::Page {
+                offset,
+                total: offset + 1,
+                entries: vec![wire::Entry {
+                    kind: wire::Kind::Familiar,
+                    key: "destination-familiar".into(),
+                    look_type: 1,
+                }],
+            }
+            .encode()
+            .map_err(dbg_error)?,
+        ),
+    );
+    assert_eq!(
+        case.link
+            .outfit_gallery()
+            .0
+            .page
+            .ok_or("destination page")?
+            .offset,
+        offset
+    );
+    case.idle("Outfit replay must run once");
     Ok(())
 }
 
