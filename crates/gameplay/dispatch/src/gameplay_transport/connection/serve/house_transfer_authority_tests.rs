@@ -1037,6 +1037,7 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
     struct Authority {
         commands: SessionCommands,
         approach_at: Cell<Option<Instant>>,
+        unexpected_rotation: Cell<Option<u64>>,
     }
 
     impl FreshAdmissionAuthority for Authority {
@@ -1069,7 +1070,10 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
             match command.command_id {
                 2 => Err(DurabilityError::Unavailable),
                 3 => Ok(Some(CommandReceipt::Committed)),
-                id => panic!("unexpected rotation command {id}"),
+                id => {
+                    self.unexpected_rotation.set(Some(id));
+                    Err(DurabilityError::InvalidStoredState)
+                }
             }
         }
     }
@@ -1220,6 +1224,9 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
         })
         .await
         .map_err(|e| e.to_string())?;
+        if let Some(id) = authority.unexpected_rotation.get() {
+            return Err(format!("unexpected rotation command {id}"));
+        }
         result
     })
 }
