@@ -3,7 +3,7 @@ use super::*;
 use crate::gameplay_transport::house_podium::Approach;
 use crate::gameplay_transport::raid_notices::ServerMessageConnection;
 use crate::gameplay_transport::{PendingCommand, ReceiptReadFailure, WriteState};
-use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY, decode_item};
+use oteryn_protocol_oteryn::house_podium::{COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
     COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
 };
@@ -413,13 +413,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             walk.finish(stream, &mut admitted, &mut commands, dispatch)
                                 .await?;
                         }
-                        PodiumTurn::ReadFailed => {
-                            return Err(cancel_podium_read(
-                                &mut commands,
-                                &admitted,
-                                walk.command_id,
-                            ));
-                        }
                     }
                     continue;
                 }
@@ -517,7 +510,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
-            let mut input_expired = expired;
             let mut permit = if limited || receipt_result {
                 None
             } else {
@@ -528,10 +520,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await
                 {
                     Ok(permit) if Instant::now() < deadline => permit,
-                    Ok(_) | Err(_) => {
-                        input_expired = true;
-                        None
-                    }
+                    Ok(_) | Err(_) => None,
                 }
             };
             let mut write = write;
@@ -617,27 +606,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             }
             let podium_query = command.command_type == COMMAND_QUERY
                 && selected.command_selected(command.command_type);
-            let podium_read = podium_query
-                || (command.command_type == COMMAND_PROJECTION
-                    && selected.command_selected(command.command_type));
-            if (guard_deferred || input_expired)
+            if guard_deferred
                 && replayed.is_none()
-                && podium_read
+                && podium_query
                 && write.is_not_issued()
+                && decode_item(command.payload).is_none()
             {
-                if guard_deferred && podium_query && decode_item(command.payload).is_none() {
-                    return Err(close(
-                        stream,
-                        admitted,
-                        FoundationProtocolError::MalformedEnvelope,
-                    )
-                    .await);
-                }
-                return Err(cancel_podium_read(
-                    &mut commands,
-                    &admitted,
-                    command.command_id,
-                ));
+                return Err(
+                    close(stream, admitted, FoundationProtocolError::MalformedEnvelope).await,
+                );
             }
             let activity_at = authority.gameplay_idle_now();
             let gameplay_activity = permit.is_some()
@@ -854,14 +831,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             )
                             .await
                             {
-                                Ok(Ok(dispatch)) => dispatch,
-                                Ok(Err(_)) | Err(_) => {
-                                    return Err(cancel_podium_read(
-                                        &mut commands,
-                                        &admitted,
-                                        command.command_id,
-                                    ));
-                                }
+                                Ok(dispatch) => dispatch?,
+                                Err(_deadline) => Dispatch::Interrupted(
+                                    WriteState::ReceiptReadFailed(ReceiptReadFailure::Deadline),
+                                ),
                             }
                         }
                         Ok(Approach::Walk(steps)) => {
@@ -878,13 +851,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         Ok(Approach::NoPath) => {
                             Dispatch::Reply(CommandStatus::Rejected, Vec::new())
                         }
-                        Ok(Approach::Unavailable) | Err(_) => {
-                            return Err(cancel_podium_read(
-                                &mut commands,
-                                &admitted,
-                                command.command_id,
-                            ));
-                        }
+                        Ok(Approach::Unavailable) => Dispatch::Interrupted(
+                            WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
+                        ),
+                        Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                            ReceiptReadFailure::Deadline,
+                        )),
                     }
                 } else {
                     // These routes may issue a durable mutation. Bound checkout and waits,
@@ -913,13 +885,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .await;
                     write = routed_write;
                     match dispatch {
-                        Ok(Err(_)) if podium_read && write.is_not_issued() => {
-                            return Err(cancel_podium_read(
-                                &mut commands,
-                                &admitted,
-                                command.command_id,
-                            ));
-                        }
                         Ok(dispatch) => dispatch?,
                         Err(busy) => {
                             queue.park(super::command::park_retry(
@@ -1115,24 +1080,6 @@ enum PodiumTurn {
         deadline: Instant,
     },
     Finish(Dispatch),
-    ReadFailed,
-}
-
-fn cancel_podium_read(
-    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
-    admitted: &AdmittedSession,
-    command_id: u64,
-) -> ServeEnd {
-    // Autonomous steps have their own effects. The reserved Podium command only reads.
-    match commands.cancel_undispatched(
-        command_id,
-        admitted.continuity.connection_generation,
-        admitted.continuity.server_sequence,
-        &[],
-    ) {
-        Some(()) => ServeEnd::Disconnected,
-        None => ServeEnd::ControlLost("podium_read_cancellation"),
-    }
 }
 
 async fn with_issued_command<F: std::future::Future>(
@@ -1197,6 +1144,11 @@ impl PodiumWalk {
             return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
         }
         let Some(&direction) = self.steps.front() else {
+            let command = oteryn_protocol_oteryn::ClientCommandView {
+                command_id: self.command_id,
+                command_type: COMMAND_QUERY,
+                payload: &self.item,
+            };
             let dispatch = match crate::gameplay_transport::within_operation(
                 limit,
                 authority.house_podium_approach(*admitted, self.item),
@@ -1204,31 +1156,33 @@ impl PodiumWalk {
             .await
             {
                 Ok(Approach::Ready) => {
-                    let command = oteryn_protocol_oteryn::ClientCommandView {
-                        command_id: self.command_id,
-                        command_type: COMMAND_QUERY,
-                        payload: &self.item,
-                    };
-                    let read = crate::gameplay_transport::within_operation(
+                    match crate::gameplay_transport::within_operation(
                         limit,
                         services.route(authority, admitted, command),
                     )
-                    .await;
-                    let Ok(Ok(dispatch)) = read else {
-                        return Ok(PodiumTurn::ReadFailed);
-                    };
-                    super::wake_exit::finish(
-                        admitted,
-                        command,
-                        dispatch,
-                        crate::gameplay_transport::WriteState::not_issued(),
-                        None,
-                    )?
+                    .await
+                    {
+                        Ok(dispatch) => dispatch?,
+                        Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                            ReceiptReadFailure::Deadline,
+                        )),
+                    }
                 }
                 Ok(Approach::Walk(_) | Approach::NoPath) => self.refusal(admitted)?,
-                Ok(Approach::Unavailable) | Err(_) => return Ok(PodiumTurn::ReadFailed),
+                Ok(Approach::Unavailable) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::Unavailable,
+                )),
+                Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::Deadline,
+                )),
             };
-            return Ok(PodiumTurn::Finish(dispatch));
+            return Ok(PodiumTurn::Finish(super::wake_exit::finish(
+                admitted,
+                command,
+                dispatch,
+                WriteState::not_issued(),
+                None,
+            )?));
         };
         let payload = oteryn_protocol_oteryn::world_spatial::encode_step_intent(direction);
         let command = oteryn_protocol_oteryn::ClientCommandView {

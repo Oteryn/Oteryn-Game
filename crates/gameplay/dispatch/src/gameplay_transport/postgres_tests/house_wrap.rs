@@ -35,6 +35,7 @@ enum WrapFault {
     CommitRollback,
     CommitAckLost,
     PreflightRead,
+    ContendedReceipt,
 }
 
 #[test]
@@ -65,6 +66,11 @@ fn house_wrap_unreadable_preflight_settles_on_resume_postgres() -> TestResult {
 #[test]
 fn house_wrap_lost_ack_and_unreadable_receipt_settles_on_resume_postgres() -> TestResult {
     run_wrap_case(false, false, WrapFault::CommitAckLost)
+}
+
+#[test]
+fn house_wrap_receipt_waits_for_brief_admission_lock_and_keeps_socket_postgres() -> TestResult {
+    run_wrap_case(false, false, WrapFault::ContendedReceipt)
 }
 
 fn run_wrap_case(snowman: bool, handles: bool, fault: WrapFault) -> TestResult {
@@ -435,6 +441,9 @@ async fn scenario(
     }
     if matches!(fault, WrapFault::CommitAckLost | WrapFault::PreflightRead) {
         return Box::pin(resume_lost_wrap(h, &owner, admitted, request, fault)).await;
+    }
+    if matches!(fault, WrapFault::ContendedReceipt) {
+        return Box::pin(wrap_while_receipt_contended(h, &owner, admitted, request)).await;
     }
     if matches!(fault, WrapFault::CommitRollback) {
         sqlx::raw_sql(
@@ -814,18 +823,95 @@ async fn read_wrap_result(
     client: &mut tokio::io::DuplexStream,
     command: u64,
 ) -> TestResult<(CommandStatus, wire::Reply)> {
+    let (status, payload) = read_command_result(client, command).await?;
+    Ok((status, wire::Reply::decode(&payload).ok_or("wrap reply")?))
+}
+
+async fn read_command_result(
+    client: &mut tokio::io::DuplexStream,
+    command: u64,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
     loop {
         let bytes = super::item_look_fixtures::read_frame(client).await?;
         let envelope = decode_wire_envelope(&bytes)?;
         if envelope.message_type() == MessageType::CommandResult {
             let result = decode_command_result(envelope.payload())?;
             assert_eq!(result.command_id, command);
-            return Ok((
-                result.status,
-                wire::Reply::decode(result.payload).ok_or("wrap reply")?,
-            ));
+            return Ok((result.status, result.payload.to_vec()));
         }
     }
+}
+
+async fn wrap_while_receipt_contended(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    request: wire::Request,
+) -> TestResult {
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async {
+        let end = Box::pin(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)).await;
+        drop(server);
+        end
+    };
+    let driving = async {
+        // Mark first House input before taking a lock also used by that guard.
+        send_wrap_command(&mut client, admitted, 1, &[]).await?;
+        assert_eq!(
+            read_command_result(&mut client, 1).await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
+
+        let mut blocker = h.pool.begin().await?;
+        let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *blocker)
+            .await?;
+        sqlx::query("LOCK TABLE game_durability_admission_lifecycle_receipts IN ROW SHARE MODE")
+            .execute(&mut *blocker)
+            .await?;
+        send_wrap_command(&mut client, admitted, 2, &request.encode()).await?;
+        tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {
+            loop {
+                let blocked: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted
+                     AND relation='game_durability_admission_lifecycle_receipts'::regclass
+                     AND mode='ExclusiveLock' AND $1=ANY(pg_blocking_pids(pid)))",
+                )
+                .bind(pid)
+                .fetch_one(&h.pool)
+                .await?;
+                if blocked {
+                    break Ok::<_, sqlx::Error>(());
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .map_err(|_| "wrap receipt never waited for the admission lock")??;
+        blocker.rollback().await?;
+
+        assert_eq!(
+            read_wrap_result(&mut client, 2).await?,
+            (CommandStatus::Accepted, wire::Reply::Committed(2))
+        );
+        send_wrap_command(&mut client, admitted, 3, &[]).await?;
+        assert_eq!(
+            read_command_result(&mut client, 3).await?,
+            (CommandStatus::Rejected, Vec::new())
+        );
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(serving, driving)
+    })
+    .await?;
+    result?;
+    let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+        return Err(format!("House wrap ended with {end:?}").into());
+    };
+    assert_eq!(ended.continuity.next_command_id, 4);
+    assert_custody(h, "oteryn:item.tibia.i6371", false).await
 }
 
 async fn snowman_unwraps(

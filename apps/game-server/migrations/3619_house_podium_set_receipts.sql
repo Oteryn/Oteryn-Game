@@ -1,16 +1,18 @@
 -- A Podium SET and its original wire result share one COMMIT.
-CREATE TABLE game_house_podium_set_receipts(
+CREATE TABLE IF NOT EXISTS game_house_podium_set_receipts(
  game_session_id UUID NOT NULL,
  command_id NUMERIC(20,0) NOT NULL CHECK(command_id BETWEEN 1 AND 18446744073709551615),
- character_id UUID NOT NULL,
+ character_id UUID NOT NULL REFERENCES game_character_roots,
  original_fence BYTEA NOT NULL CHECK(octet_length(original_fence)=57),
  request BYTEA NOT NULL CHECK(octet_length(request) BETWEEN 28 AND 512),
  revision NUMERIC(20,0) NOT NULL CHECK(revision BETWEEN 1 AND 18446744073709551615),
  PRIMARY KEY(game_session_id,command_id)
 );
+CREATE INDEX IF NOT EXISTS game_house_podium_set_receipts_character
+ ON game_house_podium_set_receipts(character_id);
 REVOKE ALL ON game_house_podium_set_receipts FROM PUBLIC,oteryn_game_runtime,oteryn_game_control;
 
-CREATE FUNCTION game_house_podium_set_receipt(
+CREATE OR REPLACE FUNCTION game_house_podium_set_receipt(
  p_session UUID,p_command NUMERIC,p_character UUID,p_fence BYTEA,p_request BYTEA)
 RETURNS TEXT LANGUAGE plpgsql SECURITY DEFINER AS $$
 DECLARE receipt game_house_podium_set_receipts%ROWTYPE;
@@ -27,7 +29,7 @@ BEGIN
  RETURN receipt.revision::text;
 END $$;
 
-CREATE FUNCTION game_house_podium_set_receipted(
+CREATE OR REPLACE FUNCTION game_house_podium_set_receipted(
  p_session UUID,p_character UUID,p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC,
  p_node UUID,p_node_revision NUMERIC,p_world UUID,p_house TEXT,p_item UUID,p_kind SMALLINT,
  p_key TEXT,p_variant JSONB,p_expected NUMERIC,p_command NUMERIC,p_fence BYTEA,p_request BYTEA)

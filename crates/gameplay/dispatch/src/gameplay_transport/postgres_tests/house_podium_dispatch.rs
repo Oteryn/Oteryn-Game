@@ -105,7 +105,7 @@ fn house_podium_dispatch_walks_before_querying_distant_podium() -> TestResult {
 }
 
 #[test]
-fn house_podium_projection_read_failure_after_walk_allows_resume_postgres() -> TestResult {
+fn house_podium_projection_read_failure_after_walk_rejects_and_allows_resume_postgres() -> TestResult {
     postgres_case("house_podium_walk_read_failure", Case::WalkReadFailed)
 }
 
@@ -128,7 +128,7 @@ fn house_podium_dispatch_malformed_query_closes_connection() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_unavailable_target_sends_no_result() -> TestResult {
+fn house_podium_dispatch_unavailable_target_sequences_refusal_and_successor() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -137,7 +137,7 @@ fn house_podium_dispatch_unavailable_target_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
+fn house_podium_dispatch_busy_query_guard_sequences_refusal_and_successor() -> TestResult {
     postgres_case(
         "house_podium_guard_busy",
         Case::GuardBusy(wire::COMMAND_QUERY),
@@ -145,7 +145,7 @@ fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_projection_result() -> TestResult {
+fn house_podium_dispatch_busy_projection_guard_sequences_refusal_and_successor() -> TestResult {
     postgres_case(
         "house_podium_projection_guard_busy",
         Case::GuardBusy(wire::COMMAND_PROJECTION),
@@ -505,6 +505,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         assert!(matches!(approach, crate::gameplay_transport::house_podium::Approach::Walk(steps) if !steps.is_empty()));
     }
     let command = admitted.continuity.next_command_id;
+    let finish = match case {
+        Case::CancelWalk => FinishConversation::AfterManualStep,
+        Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed =>
+            FinishConversation::AfterSuccessor,
+        _ => FinishConversation::AfterResult,
+    };
     let result = conversation(
         &owner,
         &mut admitted,
@@ -514,7 +520,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             _ => wire::COMMAND_QUERY,
         },
         payload,
-        matches!(case, Case::CancelWalk),
+        finish,
         matches!(case, Case::GuardBusy(_) | Case::GuardBusyResume).then_some(h),
     )
     .await?;
@@ -537,7 +543,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 ConnectionEnd::AdmittedThenDisconnected(_)
             ));
             assert!(!result.protocol_error);
-            assert!(result.replies.is_empty());
+            assert_eq!(
+                result.replies,
+                [
+                    (command, CommandStatus::Rejected, Vec::new()),
+                    (command + 1, CommandStatus::Rejected, Vec::new())
+                ],
+            );
             if matches!(case, Case::WalkReadFailed) {
                 assert_eq!(
                     result.steps, 2,
@@ -577,7 +589,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     })?;
                 assert_eq!(resumed.game_session_id, session);
                 assert_eq!(resumed.continuity.connection_generation, generation + 1);
-                assert_eq!(resumed.continuity.next_command_id, command + 1);
+                assert_eq!(resumed.continuity.next_command_id, command + 2);
             }
             return Ok(());
         }
@@ -759,7 +771,8 @@ async fn resume_lost_podium_set(
         .scope(
             Arc::clone(&reached),
             Box::pin(conversation(
-                owner, &mut admitted, command, wire::COMMAND_SET, set, false, None,
+                owner, &mut admitted, command, wire::COMMAND_SET, set,
+                FinishConversation::AfterResult, None,
             )),
         )
         .await?;
@@ -1061,7 +1074,7 @@ async fn exchange(
         command_id,
         command_type,
         payload,
-        false,
+        FinishConversation::AfterResult,
         None,
     )
     .await?
@@ -1079,13 +1092,20 @@ struct Conversation {
     post_move_probe: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FinishConversation {
+    AfterResult,
+    AfterManualStep,
+    AfterSuccessor,
+}
+
 async fn conversation(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     command_id: u64,
     command_type: u32,
     payload: &[u8],
-    interrupt: bool,
+    finish: FinishConversation,
     guard_fixture: Option<&Harness>,
 ) -> TestResult<Conversation> {
     let generation = admitted.continuity.connection_generation;
@@ -1151,7 +1171,7 @@ async fn conversation(
                         .map_err(debug)?;
                     if delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
                         steps += 1;
-                        if interrupt && steps == 1 {
+                        if finish == FinishConversation::AfterManualStep && steps == 1 {
                             let manual = encode_client_command(
                                 generation,
                                 &ClientCommandValue {
@@ -1169,13 +1189,30 @@ async fn conversation(
                 MessageType::CommandResult => {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     replies.push((result.command_id, result.status, result.payload.to_vec()));
-                    if !interrupt || steps == 0 {
-                        client.shutdown().await?;
-                    }
-                    if interrupt && result.command_id == command_id + 1 {
-                        // Keep the socket live through the next ready probe, past the
-                        // canceled retry, to detect late movement or a second result.
-                        manual_finished = true;
+                    match finish {
+                        FinishConversation::AfterSuccessor if result.command_id == command_id => {
+                            if let Some(tx) = guard_lock.take() {
+                                tx.rollback().await?;
+                            }
+                            let successor = encode_client_command(
+                                generation,
+                                &ClientCommandValue {
+                                    command_id: command_id + 1,
+                                    command_type: u32::MAX,
+                                    payload: &[],
+                                },
+                            )
+                            .map_err(debug)?;
+                            write_frame(&mut client, &successor).await?;
+                        }
+                        FinishConversation::AfterManualStep if steps != 0 => {
+                            if result.command_id == command_id + 1 {
+                                // Keep the socket live through the next ready probe, past the
+                                // canceled retry, to detect late movement or a second result.
+                                manual_finished = true;
+                            }
+                        }
+                        _ => client.shutdown().await?,
                     }
                 }
                 _ => {}

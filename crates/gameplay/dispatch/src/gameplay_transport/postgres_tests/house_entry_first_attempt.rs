@@ -37,6 +37,14 @@ fn house_entry_rejection_carries_reason_postgres() -> TestResult {
 }
 
 #[test]
+fn house_entry_refusal_with_failed_source_readback_sequences_unavailable_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    scenario(admin, EntryCase::NoAccessReadFailed)
+}
+
+#[test]
 fn house_transfer_commit_unknown_with_current_source_sequences_unavailable_postgres()
 -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
@@ -65,6 +73,7 @@ fn house_exit_rolled_back_with_unreadable_source_settles_on_resume_postgres() ->
 enum EntryCase {
     BusyHolder,
     NoAccess,
+    NoAccessReadFailed,
     CommitUnknown,
     RolledBack,
     ExitRolledBack,
@@ -94,7 +103,7 @@ fn scenario(admin: String, case: EntryCase) -> TestResult {
 }
 
 async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
-    let is_owner = !matches!(case, EntryCase::NoAccess);
+    let is_owner = !matches!(case, EntryCase::NoAccess | EntryCase::NoAccessReadFailed);
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
     let seal = h.recovery.seal_current().map_err(debug)?;
@@ -146,6 +155,7 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
 
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let barrier = Arc::new(HouseCheckoutBarrier::default());
+    let source_read = Arc::new(std::sync::atomic::AtomicBool::new(true));
     let serving = async {
         let serve = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
         let end = match case {
@@ -155,6 +165,17 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
                     .await
             }
             EntryCase::NoAccess | EntryCase::RolledBack | EntryCase::ExitRolledBack => serve.await,
+            EntryCase::NoAccessReadFailed => {
+                HOUSE_TRANSFER_LOST_RESPONSES
+                    .scope(
+                        HouseTransferLostResponses {
+                            commit: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+                            source_read: Arc::clone(&source_read),
+                        },
+                        serve,
+                    )
+                    .await
+            }
             EntryCase::CommitUnknown => {
                 HOUSE_TRANSFER_COMMIT_UNKNOWN
                     .scope(std::cell::Cell::new(true), serve)
@@ -167,13 +188,19 @@ async fn exercise(h: &Harness, case: EntryCase) -> TestResult {
     let commands = async {
         read_message(&mut client, MessageType::SnapshotCommit).await?;
         let generation = admitted.continuity.connection_generation;
-        let command_id = if matches!(case, EntryCase::CommitUnknown) {
+        let command_id = if matches!(case, EntryCase::CommitUnknown | EntryCase::NoAccessReadFailed) {
             let (status, payload) = entry_status(&mut client, generation, 1).await?;
             assert_eq!(status, CommandStatus::Rejected);
             assert_eq!(
                 wire::decode_house_transfer_refusal(&payload),
                 Some(wire::HouseTransferRefusal::Unavailable)
             );
+            if matches!(case, EntryCase::NoAccessReadFailed) {
+                assert!(
+                    !source_read.load(std::sync::atomic::Ordering::Acquire),
+                    "the semantic refusal must reach the injected source read failure"
+                );
+            }
             // The next ordinal must still dispatch on the same connection.
             2
         } else {

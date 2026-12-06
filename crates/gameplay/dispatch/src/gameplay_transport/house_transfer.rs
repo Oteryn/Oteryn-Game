@@ -483,15 +483,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (ack, payload)
             }
             result => {
-                let commit_unknown = matches!(
-                    result,
+                let definite_refusal = match result {
+                    Ok(HouseTransferOutcome::Refused(reason)) => Some(match reason {
+                        HouseEntryRefusal::NoAccess => Refusal::NoAccess,
+                        HouseEntryRefusal::InCombat => Refusal::InCombat,
+                        HouseEntryRefusal::Busy => Refusal::Busy,
+                        HouseEntryRefusal::HouseClosed => Refusal::HouseClosed,
+                        HouseEntryRefusal::NoRoom => Refusal::NoRoom,
+                    }),
                     Ok(HouseTransferOutcome::Failed(
-                        crate::durability::DurabilityError::CommitOutcomeUnknown
-                    ))
-                );
-                if commit_unknown {
-                    super::record_unresolved();
-                }
+                        crate::durability::DurabilityError::CommitOutcomeUnknown,
+                    )) => {
+                        super::record_unresolved();
+                        None
+                    }
+                    _ => None,
+                };
                 let store = FreshAdmissionStore::from_root(self.root.clone());
                 let readback = super::AdmissionRetryBudget::for_command(self.root)
                     .retry_command_guard(async || {
@@ -507,39 +514,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         read.await
                     })
                     .await;
-                let (source, _) = match readback {
-                    Ok(source) => source,
+                let reason = match readback {
+                    Ok((source, _)) => {
+                        if source.session_state() != crate::foundation::GameSessionState::Active
+                            || super::item_fence_of(source) != Some(fence)
+                            || source.current_transport() != Some(controller.transport)
+                        {
+                            return None;
+                        }
+                        match definite_refusal {
+                            Some(reason) => reason,
+                            None => Refusal::Unavailable,
+                        }
+                    }
                     Err(error) => {
                         super::report_checkout_failure(&error);
-                        return None;
+                        // PREPARE refused before APPLY and COMMIT. The exact local
+                        // fence can be lifted even without a source readback.
+                        definite_refusal?;
+                        Refusal::Unavailable
                     }
                 };
-                if source.session_state() != crate::foundation::GameSessionState::Active
-                    || super::item_fence_of(source) != Some(fence)
-                    || source.current_transport() != Some(controller.transport)
-                {
-                    return None;
-                }
                 let _lane = self.optional_spell_lane_permit().await?;
                 let mut runtime = self.runtime.lock().await;
-                if intent.exit {
-                    runtime
-                        .lift_house_player_fence(actor, session, transition)
-                        .ok()?;
+                let lifted = if intent.exit {
+                    runtime.lift_house_player_fence(actor, session, transition)
                 } else {
-                    runtime.lift_player_fence(actor, session, transition).ok()?;
-                }
-                // The original controller and fence are still current; settle this ordinal.
-                let reason = match result {
-                    Ok(HouseTransferOutcome::Refused(reason)) => match reason {
-                        HouseEntryRefusal::NoAccess => Refusal::NoAccess,
-                        HouseEntryRefusal::InCombat => Refusal::InCombat,
-                        HouseEntryRefusal::Busy => Refusal::Busy,
-                        HouseEntryRefusal::HouseClosed => Refusal::HouseClosed,
-                        HouseEntryRefusal::NoRoom => Refusal::NoRoom,
-                    },
-                    _ => Refusal::Unavailable,
+                    runtime.lift_player_fence(actor, session, transition)
                 };
+                if let Err(error) = lifted {
+                    super::operator_event(&format!(
+                        "event=house_transfer_source_fence_lift_failed error={error:?}"
+                    ));
+                    return None;
+                }
                 return refusal(reason);
             }
         };

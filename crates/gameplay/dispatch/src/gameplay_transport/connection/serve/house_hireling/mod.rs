@@ -79,9 +79,17 @@ impl State {
                 | oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
         ) {
             self.stash_rows = None;
-            return routing::house_podium::route(authority, admitted, command)
-                .await
-                .ok_or(ServeEnd::Disconnected);
+            return match routing::house_podium::route(authority, admitted, command).await {
+                Some(dispatch) => Ok(dispatch),
+                None if command.command_type
+                    == oteryn_protocol_oteryn::house_podium::COMMAND_SET =>
+                {
+                    Err(ServeEnd::Disconnected)
+                }
+                None => Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::Unavailable,
+                ))),
+            };
         }
         Ok(self
             .route_selected(authority, admitted, command)

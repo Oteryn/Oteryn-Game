@@ -64,7 +64,9 @@ impl DurabilityRoot {
         let node_for_replay = node.clone();
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            super::db::try_lock_admission_relations(&mut tx).await?;
+            // Match the writer's bounded lock so a brief conflict does not make
+            // the live probe fail and a recovery miss still fences the writer.
+            lock_admission_relations(&mut tx).await?;
             let fact = node_for_replay.fact();
             let receipt: Option<String> = match sqlx::query_scalar("SELECT game_house_furniture_wrap_replay(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9,$10::text::numeric,encode($11,'hex')::uuid,$12::text::numeric,$13::smallint,$14)::text")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice())

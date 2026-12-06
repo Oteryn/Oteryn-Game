@@ -371,8 +371,8 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OpaqueExit {
     Pending,
-    Cancelled { approach_ready: bool },
     Rejected,
+    RejectedAfterApproach,
 }
 
 fn assert_opaque_house_failure(
@@ -414,10 +414,7 @@ fn assert_opaque_house_failure(
                 assert!(selected.command_selected(command_type));
                 let admitted = admitted_for_matrix(selected)?;
                 let authority = Authority {
-                    podium_approach_ready: expected
-                        == (OpaqueExit::Cancelled {
-                            approach_ready: true,
-                        }),
+                    podium_approach_ready: expected == OpaqueExit::RejectedAfterApproach,
                     ..Authority::default()
                 };
                 authority.commands.admit(admitted.game_session_id);
@@ -433,7 +430,10 @@ fn assert_opaque_house_failure(
                 write_frame(&mut client, &frame).await?;
                 let receive = async {
                     let reply = read_result(&mut client).await?;
-                    if expected == OpaqueExit::Rejected {
+                    if matches!(
+                        expected,
+                        OpaqueExit::Rejected | OpaqueExit::RejectedAfterApproach
+                    ) {
                         assert_eq!(reply, Some((1, CommandStatus::Rejected, Vec::new())));
                         let successor = encode_client_command(
                             1,
@@ -476,7 +476,7 @@ fn assert_opaque_house_failure(
                     admitted.game_session_id,
                     crate::foundation::CommandId::new(1).map_err(|error| format!("{error:?}"))?,
                 );
-                if matches!(expected, OpaqueExit::Cancelled { .. }) {
+                if expected != OpaqueExit::Pending {
                     assert!(!authority.commands.pending_reconciliation(reference));
                 }
                 Ok(())
@@ -530,21 +530,19 @@ fn house_podium_set_opaque_mutation_failure_disconnects_without_result() -> Test
 }
 
 #[test]
-fn house_podium_query_unavailable_approach_disconnects_without_result() -> TestResult {
+fn house_podium_query_unavailable_approach_sequences_refusal_and_successor() -> TestResult {
     use oteryn_protocol_oteryn::house_podium::{CAPABILITY_HOUSE_PODIUM_V1, COMMAND_QUERY};
     assert_opaque_house_failure(
         CAPABILITY_HOUSE_PODIUM_V1,
         COMMAND_QUERY,
         vec![7; 16],
         true,
-        OpaqueExit::Cancelled {
-            approach_ready: false,
-        },
+        OpaqueExit::Rejected,
     )
 }
 
 #[test]
-fn house_podium_unreadable_query_or_projection_does_not_strand_ordinal() -> TestResult {
+fn house_podium_unreadable_query_or_projection_sequences_refusal_and_successor() -> TestResult {
     use oteryn_protocol_oteryn::house_podium::{
         CAPABILITY_HOUSE_PODIUM_V1, COMMAND_PROJECTION, COMMAND_QUERY,
     };
@@ -554,9 +552,7 @@ fn house_podium_unreadable_query_or_projection_does_not_strand_ordinal() -> Test
             command,
             vec![7; 16],
             true,
-            OpaqueExit::Cancelled {
-                approach_ready: true,
-            },
+            OpaqueExit::RejectedAfterApproach,
         )?;
     }
     Ok(())
