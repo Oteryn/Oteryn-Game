@@ -13,7 +13,7 @@
       "GatedSnapshotReplaced"
     ],
     "reducer": "features/0287-actor-spell-catalog/protocol.rs::reduce",
-    "test": "features/local-spell-action-bar/tests/target_or_direction.rs::spell_cursor_aim_uses_negotiated_target_or_direction",
+    "test": "features/local-spell-action-bar/tests/target_or_direction.rs::spell_catalog_replacement_updates_an_assigned_spells_cursor_route",
     "not_applicable": {
       "settings": "The existing slot stores the selected aim mode.",
       "state": "Uses the existing actor spell catalog state.",
