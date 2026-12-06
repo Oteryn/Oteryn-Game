@@ -19,6 +19,7 @@ use crate::map::{
     boot::{BootPins, boot, tests::bundle_with_item_ids},
     facts::ItemDefinition,
 };
+use oteryn_gameplay_durability::GAME_MIGRATOR;
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, MessageType, container_tree as tree, decode_command_result,
     decode_state_delta, decode_wire_envelope, encode_client_command,
@@ -28,15 +29,44 @@ use std::time::Duration;
 use tokio::io::{AsyncWriteExt, DuplexStream};
 
 const HOUSE: &str = "oteryn:content.house.rent_warning_text";
+const OTHER_HOUSE: &str = "oteryn:content.house.rent_warning_other";
+const HOUSE_NAME: &str = "Admiral's Avenue 1";
+
+#[derive(Clone, Copy)]
+enum Case {
+    Fresh,
+    DetachedInbox,
+    LegacyInscription,
+    ClosingCatalogue,
+}
 
 #[test]
 fn owner_opens_monthly_rent_warning_in_inbox_postgres() -> TestResult {
+    run_case(Case::Fresh)
+}
+
+#[test]
+fn rent_warning_upgrade_skips_detached_inbox_postgres() -> TestResult {
+    run_case(Case::DetachedInbox)
+}
+
+#[test]
+fn owner_opens_backfilled_rent_warning_in_inbox_postgres() -> TestResult {
+    run_case(Case::LegacyInscription)
+}
+
+#[test]
+fn rent_warning_catalogue_refresh_skips_closing_house_postgres() -> TestResult {
+    run_case(Case::ClosingCatalogue)
+}
+
+fn run_case(case: Case) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
+        .spawn(move || {
             run(async |admin| {
                 let h = Harness::create_with_admission_seed(
                     admin,
@@ -45,7 +75,7 @@ fn owner_opens_monthly_rent_warning_in_inbox_postgres() -> TestResult {
                     false,
                 )
                 .await?;
-                let result = exercise(&h).await;
+                let result = exercise(&h, case).await;
                 let cleanup = h.cleanup().await;
                 result.and(cleanup)
             })
@@ -56,8 +86,10 @@ fn owner_opens_monthly_rent_warning_in_inbox_postgres() -> TestResult {
     Ok(())
 }
 
-async fn exercise(h: &Harness) -> TestResult {
-    prepare_current_session(h).await?;
+async fn exercise(h: &Harness, case: Case) -> TestResult {
+    if !matches!(case, Case::ClosingCatalogue) {
+        prepare_current_session(h).await?;
+    }
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -155,71 +187,140 @@ async fn exercise(h: &Harness) -> TestResult {
         .bind(world.as_bytes().as_slice())
         .execute(&h.pool)
         .await?;
+    let catalogue = |houses| PublicHouseCatalogue {
+        world,
+        channel,
+        generation: 1,
+        reset_epoch: 0,
+        map_revision: map_revision.clone(),
+        houses: Some(houses),
+    };
+    let house = |key: &str, name: &str| PublicHouseMetadata {
+        house_key: key.into(),
+        name: name.into(),
+        kind: "private_house".into(),
+        town: "oteryn:content.area.city.thais".into(),
+        size_sqm: 35,
+        beds: 1,
+        rent_gold: 100,
+        content_digest: "01".repeat(32),
+    };
+    let mut houses = vec![house(HOUSE, HOUSE_NAME)];
+    if matches!(case, Case::ClosingCatalogue) {
+        houses.push(house(OTHER_HOUSE, "Old Shop Name"));
+    }
     h.root
-        .admit_world_house_properties(
-            &authority,
-            &h.node,
-            PublicHouseCatalogue {
-                world,
-                channel,
-                generation: 1,
-                reset_epoch: 0,
-                map_revision,
-                houses: Some(vec![PublicHouseMetadata {
-                    house_key: HOUSE.into(),
-                    name: "Admiral's Avenue 1".into(),
-                    kind: "private_house".into(),
-                    town: "oteryn:content.area.city.thais".into(),
-                    size_sqm: 35,
-                    beds: 1,
-                    rent_gold: 100,
-                    content_digest: "01".repeat(32),
-                }]),
-            },
-        )
+        .admit_world_house_properties(&authority, &h.node, catalogue(houses.clone()))
         .await
         .map_err(debug)?;
+    seed_owner(h).await?;
 
-    // Only ownership and the already-due cycle are fixtures. The actual tick mints and delivers.
-    let mut tx = h.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query(
-        "WITH owned AS (UPDATE game_house_properties p SET state=3, owner_character_id=r.character_id, \
-          owner_account_id=r.account_id, ownership_generation=2, revision=revision+1, \
-          acquisition_receipt_ref=game_character_uuid_v7(), paid_until=statement_timestamp()-interval '1 second' \
-          FROM game_character_roots r WHERE r.character_id=encode($2,'hex')::uuid AND r.world_id=p.world_id \
-          AND p.house_key=$1 RETURNING p.*), \
-         ownership AS (UPDATE game_house_ownership o SET owner_character_id=p.owner_character_id, \
-          ownership_revision=p.ownership_generation, acquisition_receipt_ref=p.acquisition_receipt_ref \
-          FROM owned p WHERE o.world_id=p.world_id AND o.house_key=p.house_key), \
-         slot AS (INSERT INTO game_account_housing_slots(account_id,world_id,house_key) \
-          SELECT owner_account_id,world_id,house_key FROM owned) \
-         INSERT INTO game_house_rent_state(world_id,house_key,warnings,next_rent_at) \
-         SELECT world_id,house_key,0,paid_until FROM owned",
-    ).bind(HOUSE).bind(id(41).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
+    if matches!(case, Case::ClosingCatalogue) {
+        seed_closure(h, false).await?;
+        let before = house_name_and_revision(h, HOUSE).await?;
+        let neighbor = house_name_and_revision(h, OTHER_HOUSE).await?;
+        houses[0].name = "Frozen House Renamed".into();
+        houses[1].name = "New Shop Name".into();
+        h.root
+            .admit_world_house_properties(&authority, &h.node, catalogue(houses))
+            .await
+            .map_err(|error| format!("refresh beside a closing house: {error:?}"))?;
+        assert_eq!(house_name_and_revision(h, HOUSE).await?, before);
+        assert_eq!(
+            house_name_and_revision(h, OTHER_HOUSE).await?,
+            ("New Shop Name".to_owned(), neighbor.1 + 1),
+        );
+        eprintln!("catalogue refresh preserved the closing owner's house and renamed its neighbor");
+        return Ok(());
+    }
+
+    if !matches!(case, Case::Fresh) {
+        h.root
+            .sync_public_house_catalogue(&authority, &h.node, catalogue(houses))
+            .await
+            .map_err(debug)?;
+        rewind_rent_warning_schema(h).await?;
+    }
+    if matches!(case, Case::LegacyInscription) {
+        // Seed a third warning two days overdue. Using current property rent (changed
+        // after the mint) or starting the deadline at upgrade would both read wrong.
+        sqlx::query("UPDATE game_house_rent_state SET warnings=2, next_rent_at=statement_timestamp()-interval '2 days 1 second' WHERE house_key=$1")
+            .bind(HOUSE).execute(&h.pool).await?;
+    }
     let scope = RuntimeScopeRefV1::channel(world, channel);
     assert!(
         h.root
             .advance_house_rent(&authority, &h.node, scope, 1)
             .await?
     );
+    let warning = if matches!(case, Case::LegacyInscription) {
+        3_i16
+    } else {
+        1
+    };
     let delivered: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_house_rent_inbox_letters r \
          JOIN game_item_character_inbox_locations i ON i.item_instance_id=r.letter_id \
            AND i.world_id=r.world_id AND i.character_id=r.owner_character_id \
-         WHERE r.world_id=encode($1,'hex')::uuid AND r.house_key=$2 AND r.warning=1)",
+         WHERE r.world_id=encode($1,'hex')::uuid AND r.house_key=$2 AND r.warning=$3)",
     )
     .bind(world.as_bytes().as_slice())
     .bind(HOUSE)
+    .bind(warning)
     .fetch_one(&h.pool)
     .await?;
     assert!(
         delivered,
-        "the tick delivered the first warning to the owner's Inbox"
+        "the tick delivered the warning to the owner's Inbox"
     );
+
+    if matches!(case, Case::DetachedInbox) {
+        let ended = sqlx::query(
+            "UPDATE game_durability_reconnect_sessions
+             SET session_state=3,current_transport_ref=NULL,prepared_attempt_ref=NULL
+             WHERE game_session_id=encode($1,'hex')::uuid AND session_state IN (1,2)",
+        )
+        .bind(deps.admitted.game_session_id.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+        assert_eq!(
+            ended.rows_affected(),
+            1,
+            "end the owner session before detaching custody"
+        );
+        seed_closure(h, true).await?;
+        let before = legacy_custody(h).await?;
+        assert_eq!(before.2, "house-rent-warning");
+        apply_warning_migration(h).await?;
+        assert_eq!(legacy_custody(h).await?, before);
+        let texts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_text_revisions")
+            .fetch_one(&h.pool)
+            .await?;
+        assert_eq!(texts, 0, "the upgrade must not write frozen text custody");
+        eprintln!("warning upgrade preserved detached Inbox custody");
+        return Ok(());
+    }
+
+    let days = if matches!(case, Case::LegacyInscription) {
+        assert_eq!(legacy_custody(h).await?.2, "house-rent-warning");
+        let texts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_texts")
+            .fetch_one(&h.pool)
+            .await?;
+        assert_eq!(
+            texts, 0,
+            "the old tick minted a letter without an inscription"
+        );
+        sqlx::query(
+            "UPDATE game_house_properties SET rent_gold=250,revision=revision+1 WHERE house_key=$1",
+        )
+        .bind(HOUSE)
+        .execute(&h.pool)
+        .await?;
+        apply_warning_migration(h).await?;
+        148
+    } else {
+        210
+    };
 
     sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)")
         .bind(id(41).as_slice()).execute(&h.pool).await?;
@@ -275,14 +376,118 @@ async fn exercise(h: &Harness) -> TestResult {
         ],
     )
     .ok_or("Inbox and inscription capabilities")?;
-    read_inbox_letter(&owner, admitted).await?;
+    let expected = format!(
+        "Warning! \nThe monthly rent of 100 gold for your house \"{HOUSE_NAME}\" is payable. Have it within {days} days or you will lose this house."
+    );
+    read_inbox_letter(&owner, admitted, &expected).await?;
     eprintln!("house rent warning opened through the Inbox and inscription commands");
     Ok(())
+}
+
+async fn seed_owner(h: &Harness) -> TestResult {
+    // Only ownership and the already-due cycle are fixtures. The actual tick mints and delivers.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "WITH owned AS (UPDATE game_house_properties p SET state=3, owner_character_id=r.character_id, \
+          owner_account_id=r.account_id, ownership_generation=2, revision=revision+1, \
+          acquisition_receipt_ref=game_character_uuid_v7(), paid_until=statement_timestamp()-interval '1 second' \
+          FROM game_character_roots r WHERE r.character_id=encode($2,'hex')::uuid AND r.world_id=p.world_id \
+          AND p.house_key=$1 RETURNING p.*), \
+         ownership AS (UPDATE game_house_ownership o SET owner_character_id=p.owner_character_id, \
+          ownership_revision=p.ownership_generation, acquisition_receipt_ref=p.acquisition_receipt_ref \
+          FROM owned p WHERE o.world_id=p.world_id AND o.house_key=p.house_key), \
+         slot AS (INSERT INTO game_account_housing_slots(account_id,world_id,house_key) \
+          SELECT owner_account_id,world_id,house_key FROM owned) \
+         INSERT INTO game_house_rent_state(world_id,house_key,warnings,next_rent_at) \
+         SELECT world_id,house_key,0,paid_until FROM owned",
+    ).bind(HOUSE).bind(id(41).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn house_name_and_revision(h: &Harness, house: &str) -> TestResult<(String, i64)> {
+    Ok(sqlx::query_as(
+        "SELECT display_name, revision::bigint FROM game_house_properties WHERE house_key=$1",
+    )
+    .bind(house)
+    .fetch_one(&h.pool)
+    .await?)
+}
+
+async fn seed_closure(h: &Harness, detached: bool) -> TestResult {
+    sqlx::query(
+        "WITH closed AS (
+             INSERT INTO game_account_closures(account_id,termination_id,close_operation_id,lifecycle_generation,
+                 close_generation,state,recovery_generation,closed_at)
+             SELECT account_id,game_character_uuid_v7(),game_character_uuid_v7(),1,1,
+                 CASE WHEN $2 THEN 'CLOSED_DETACHED' ELSE 'CLOSING' END,1,game_account_closure_now()
+             FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid
+             RETURNING account_id,close_operation_id
+         )
+         INSERT INTO game_account_closure_members(close_operation_id,character_id,account_id,root_revision,step)
+         SELECT c.close_operation_id,r.character_id,c.account_id,r.character_revision,CASE WHEN $2 THEN 1 ELSE 0 END
+         FROM closed c JOIN game_character_roots r USING(account_id)
+         WHERE r.character_id=encode($1,'hex')::uuid",
+    ).bind(id(41).as_slice()).bind(detached).execute(&h.pool).await?;
+    let state: (bool, bool) = sqlx::query_as(
+        "SELECT game_account_closure_closed(account_id),game_account_closure_detached(character_id)
+         FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(state, (true, detached));
+    Ok(())
+}
+
+async fn rewind_rent_warning_schema(h: &Harness) -> TestResult {
+    // The fixture starts fully migrated. Restore exactly the old tick and
+    // remove the new property column before minting the legacy letter.
+    let old = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../apps/game-server/migrations/0941_house_rent_parity.sql"
+    ));
+    let start = old
+        .find("CREATE OR REPLACE FUNCTION game_house_rent_tick")
+        .ok_or("old rent tick")?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("ALTER TABLE game_house_properties DROP COLUMN display_name")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::raw_sql(&old[start..]).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn apply_warning_migration(h: &Harness) -> TestResult {
+    let migration = GAME_MIGRATOR
+        .iter()
+        .find(|m| m.version == 3611)
+        .ok_or("rent warning migration 3611")?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::raw_sql(migration.sql.clone())
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn legacy_custody(h: &Harness) -> TestResult<(String, String, String)> {
+    Ok(sqlx::query_as(
+        "SELECT i.item_instance_id::text,to_jsonb(l)::text,i.definition_revision_ref
+         FROM game_house_rent_inbox_letters r JOIN game_item_instances i ON i.item_instance_id=r.letter_id
+         JOIN game_item_character_inbox_locations l USING(item_instance_id)
+         WHERE r.house_key=$1",
+    ).bind(HOUSE).fetch_one(&h.pool).await?)
 }
 
 async fn read_inbox_letter(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
+    expected: &str,
 ) -> TestResult {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -353,10 +558,7 @@ async fn read_inbox_letter(
         .await?;
         let letter =
             inscription::LegacyReply::decode(&response).ok_or("rent warning inscription")?;
-        assert_eq!(
-            letter.text,
-            "Warning! \nThe monthly rent of 100 gold for your house \"Admiral's Avenue 1\" is payable. Have it within 210 days or you will lose this house."
-        );
+        assert_eq!(letter.text, expected);
         assert!(!letter.writable);
         client.shutdown().await?;
         Ok(())
