@@ -1,33 +1,86 @@
 """Offline tests for the weekly dependency scanner."""
 
+from http.client import IncompleteRead
+from pathlib import Path
+import tempfile
 import unittest
+from unittest.mock import patch
 
-from deps_scan import classify_version, exact_pin, lock_duplicates, parse_pins, render_report
+from deps_scan import (CratesClient, cargo_documents, classify_version, exact_pin,
+                       load_toml, lock_duplicates, parse_pins, render_report)
 
 
 class DependencyScanTests(unittest.TestCase):
+    def test_workflow_handles_advisory_errors_and_reuses_closed_issue(self):
+        workflow = (Path(__file__).parents[2] / ".github/workflows/weekly-deps-scan.yml").read_text()
+        self.assertIn("cargo audit fetch", workflow)
+        self.assertIn("cargo deny fetch", workflow)
+        self.assertIn("json.load", workflow)
+        self.assertIn("state=all", workflow)
+        self.assertNotIn("--slurp", workflow)
+        self.assertNotIn("mapfile", workflow)
+        self.assertIn("cfdb7ed4ccc7c7dce37759eae89dc5674b469b39", workflow)
+
     def test_version_classification(self):
         self.assertEqual(classify_version("1.2.3", "1.2.3"), "current")
         self.assertEqual(classify_version("1.2.3", "2.0.0"), "major")
         self.assertEqual(classify_version("1.2.3", "1.3.0"), "minor")
         self.assertEqual(classify_version("1.2.3", "1.2.4"), "patch")
 
-    def test_exact_pin_parsing(self):
+    def test_only_explicit_registry_pins_are_scanned_and_alias_is_resolved(self):
         self.assertEqual(exact_pin("=1.2.3"), "1.2.3")
-        self.assertEqual(exact_pin({"version": "1.2.3", "features": ["x"]}), "1.2.3")
-        self.assertIsNone(exact_pin("^1.2"))
-        self.assertIsNone(exact_pin({"path": "local"}))
-        document = {"workspace": {"dependencies": {"one": "1.2.3", "two": "1"}},
-                    "dependencies": {"three": "=3.2.1"},
-                    "target": {"cfg(unix)": {"dev-dependencies": {"four": "4.0.0"}}}}
-        self.assertEqual(parse_pins(document),
-                         {"one": "1.2.3", "three": "3.2.1", "four": "4.0.0"})
+        self.assertIsNone(exact_pin("1.2.3"))
+        document = {"dependencies": {
+            "webpki": {"package": "rustls-webpki", "version": "=0.103.16"},
+            "local": {"version": "=0.1.0", "path": "../local"},
+            "num-bigint": "0.5.1",
+        }}
+        self.assertEqual(parse_pins(document), {"rustls-webpki": "0.103.16"})
 
-    def test_duplicate_detection(self):
-        lock = {"package": [{"name": "a", "version": "1.0.0"},
-                            {"name": "a", "version": "2.0.0"},
+    def test_cargo_multiline_inline_table_fallback_parses_exact_sqlx_snippet(self):
+        snippet = '''[workspace.dependencies]
+sqlx = {
+    version = "=0.9.0",
+    default-features = false,
+    features = [
+        "runtime-tokio",
+        "tls-rustls-aws-lc-rs",
+        "postgres",
+        "migrate",
+        "macros",
+        "uuid",
+    ],
+}
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "Cargo.toml"
+            path.write_text(snippet)
+            self.assertEqual(parse_pins(load_toml(path)), {"sqlx": "0.9.0"})
+
+    def test_workspace_manifest_discovery_includes_tests_and_tools(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests/member").mkdir(parents=True)
+            (root / "tools/member").mkdir(parents=True)
+            (root / "Cargo.toml").write_text('[workspace]\nmembers = ["tests/*", "tools/*"]\n')
+            (root / "tests/member/Cargo.toml").write_text('[package]\nname="test"\nversion="0.1.0"\n')
+            (root / "tools/member/Cargo.toml").write_text('[package]\nname="tool"\nversion="0.1.0"\n')
+            paths = {path.relative_to(root).as_posix() for path, _ in cargo_documents(root)}
+            self.assertEqual(paths, {"Cargo.toml", "tests/member/Cargo.toml",
+                                     "tools/member/Cargo.toml"})
+
+    def test_network_budget_stops_requests_and_incomplete_reads_propagate(self):
+        with self.assertRaisesRegex(TimeoutError, "budget exhausted"):
+            CratesClient(budget=0).latest("serde")
+        with patch("deps_scan.urlopen", side_effect=IncompleteRead(b"x")):
+            with self.assertRaises(IncompleteRead):
+                CratesClient(budget=1).latest("serde")
+
+    def test_duplicate_detection_sorts_prereleases(self):
+        lock = {"package": [{"name": "a", "version": "2.0.0-rc.1"},
+                            {"name": "a", "version": "1.0.0"},
                             {"name": "b", "version": "1.0.0"}]}
-        self.assertEqual(lock_duplicates(lock), {"a": ["1.0.0", "2.0.0"]})
+        self.assertEqual(lock_duplicates(lock), {"a": ["1.0.0", "2.0.0-rc.1"]})
 
     def test_report_rendering(self):
         report = render_report([("serde", "1.0.0", "1.1.0", "minor")],

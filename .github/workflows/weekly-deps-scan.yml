@@ -23,16 +23,26 @@ jobs:
         with:
           persist-credentials: false
       - name: Install dependency audit tools
-        uses: taiki-e/install-action@d6912b47771be2c443ec90dbb3d28e023987e6d9 # v2
+        uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
         with:
           tool: cargo-audit,cargo-deny
       - name: Capture advisory checks
         shell: bash
         run: |
-          set +e
-          cargo audit >cargo-audit.txt 2>&1
-          cargo deny check advisories >cargo-deny.txt 2>&1
-          exit 0
+          set -euo pipefail
+          # Fetch separately so an unavailable advisory database is an operational
+          # failure, while exit 1 from a completed check remains an informational finding.
+          cargo audit fetch
+          cargo deny fetch
+          audit_status=0
+          deny_status=0
+          cargo audit --json >cargo-audit.txt 2>&1 || audit_status=$?
+          cargo deny check advisories >cargo-deny.txt 2>&1 || deny_status=$?
+          # Findings produce valid JSON with status 1; malformed/non-JSON output
+          # means cargo-audit itself failed and must stop publication.
+          python3 -c 'import json; json.load(open("cargo-audit.txt"))'
+          (( audit_status <= 1 )) || exit "$audit_status"
+          (( deny_status <= 1 )) || exit "$deny_status"
       - name: Build dependency report
         run: python3 tools/ci/deps_scan.py --out report.md
       - name: Create or update dependency issue
@@ -41,9 +51,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          issue="$(gh api --paginate --slurp \
-            "repos/${GITHUB_REPOSITORY}/issues?state=open&per_page=100" \
-            --jq '[.[][] | select(.pull_request == null and .title == "Weekly dependency scan")][0].number // empty')"
+          issue_numbers="$(gh api --paginate \
+            "repos/${GITHUB_REPOSITORY}/issues?state=all&per_page=100" \
+            --jq '.[] | select(.pull_request == null and .title == "Weekly dependency scan") | .number')"
+          issue="${issue_numbers%%$'\n'*}"
           if [[ -n "$issue" ]]; then
             gh api --method PATCH "repos/${GITHUB_REPOSITORY}/issues/${issue}" -F body=@report.md
           else

@@ -3,24 +3,24 @@
 
 import argparse
 from collections import defaultdict
+from http.client import IncompleteRead
+import json
 from pathlib import Path
 import time
 import tomllib
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request, urlopen
-import json
-
 
 ROOT = Path(__file__).resolve().parents[2]
 USER_AGENT = "oteryn-deps-scan"
+NETWORK_BUDGET_SECONDS = 600
+REQUEST_TIMEOUT_SECONDS = 5
 
 
 def version_tuple(version):
-    """Return the numeric core of a stable semantic version."""
-    core = version.strip().lstrip("v").split("+", 1)[0]
-    if "-" in core:
-        raise ValueError(f"not a stable version: {version}")
+    """Return the numeric core of a semantic version, including prereleases."""
+    core = version.strip().lstrip("v").split("+", 1)[0].split("-", 1)[0]
     parts = core.split(".")
     if len(parts) != 3 or not all(part.isdigit() for part in parts):
         raise ValueError(f"not a semantic version: {version}")
@@ -28,7 +28,6 @@ def version_tuple(version):
 
 
 def classify_version(current, latest):
-    """Classify the largest stable semver component that changed."""
     old, new = version_tuple(current), version_tuple(latest)
     if old == new:
         return "current"
@@ -39,20 +38,28 @@ def classify_version(current, latest):
     return "patch"
 
 
-def exact_pin(value):
-    """Extract an exact x.y.z pin from a Cargo dependency value."""
+def dependency_pin(name, value):
+    """Return a registry crate name and explicitly exact Cargo requirement."""
     if isinstance(value, dict):
+        if "path" in value:
+            return None
+        registry_name = value.get("package", name)
         value = value.get("version")
-    if not isinstance(value, str):
+    else:
+        registry_name = name
+    if not isinstance(value, str) or not value.strip().startswith("="):
         return None
-    value = value.strip()
-    if value.startswith("="):
-        value = value[1:].strip()
+    version = value.strip()[1:].strip()
     try:
-        version_tuple(value)
+        version_tuple(version)
     except ValueError:
         return None
-    return value
+    return registry_name, version
+
+
+def exact_pin(value):
+    result = dependency_pin("dependency", value)
+    return result[1] if result else None
 
 
 def parse_pins(document):
@@ -64,8 +71,9 @@ def parse_pins(document):
                         for section in ("dependencies", "dev-dependencies", "build-dependencies"))
     pins = {}
     for dependencies in sections:
-        pins.update({name: pin for name, value in dependencies.items()
-                     if (pin := exact_pin(value)) is not None})
+        for name, value in dependencies.items():
+            if pin := dependency_pin(name, value):
+                pins[pin[0]] = pin[1]
     return pins
 
 
@@ -73,49 +81,91 @@ def lock_duplicates(document):
     versions = defaultdict(set)
     for package in document.get("package", []):
         versions[package["name"]].add(package["version"])
-    return {name: sorted(found, key=version_tuple) for name, found in versions.items()
-            if len(found) > 1}
+    return {name: sorted(found, key=lambda version: (version_tuple(version), version))
+            for name, found in versions.items() if len(found) > 1}
+
+
+def collapse_multiline_inline_tables(contents):
+    """Collapse newlines inside inline tables accepted by Cargo but not TOML 1.0."""
+    output, braces, quote_char, escaped = [], 0, None, False
+    for character in contents:
+        if quote_char:
+            output.append(character)
+            if quote_char == '"' and character == "\\" and not escaped:
+                escaped = True
+            elif character == quote_char and not escaped:
+                quote_char = None
+            else:
+                escaped = False
+        elif character in ('"', "'"):
+            quote_char = character
+            output.append(character)
+        elif character == "{":
+            braces += 1
+            output.append(character)
+        elif character == "}":
+            if braces:
+                index = len(output) - 1
+                while index >= 0 and output[index].isspace():
+                    index -= 1
+                if index >= 0 and output[index] == ",":
+                    del output[index]
+            braces -= 1
+            output.append(character)
+        elif character == "\n" and braces:
+            output.append(" ")
+        else:
+            output.append(character)
+    return "".join(output)
+
+
+def load_toml(path):
+    contents = path.read_text()
+    try:
+        return tomllib.loads(contents)
+    except tomllib.TOMLDecodeError:
+        return tomllib.loads(collapse_multiline_inline_tables(contents))
 
 
 def cargo_documents(root):
-    paths = [root / "Cargo.toml"]
-    paths.extend(sorted((root / "apps").glob("*/Cargo.toml")))
-    paths.extend(sorted((root / "crates").glob("**/Cargo.toml")))
-    return [(path, tomllib.loads(path.read_text())) for path in paths]
+    workspace = load_toml(root / "Cargo.toml")
+    paths = {root / "Cargo.toml"}
+    for member in workspace.get("workspace", {}).get("members", []):
+        paths.update(path / "Cargo.toml" for path in root.glob(member) if path.is_dir())
+    return [(path, load_toml(path)) for path in sorted(paths)]
 
 
 class CratesClient:
-    def __init__(self):
-        self.last_request = None
+    def __init__(self, budget=NETWORK_BUDGET_SECONDS):
+        self.deadline = time.monotonic() + budget
 
     def latest(self, name):
-        if self.last_request is not None:
-            time.sleep(max(0, 1 - (time.monotonic() - self.last_request)))
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("dependency lookup time budget exhausted")
         request = Request(f"https://crates.io/api/v1/crates/{quote(name, safe='')}",
                           headers={"User-Agent": USER_AGENT})
-        self.last_request = time.monotonic()
-        with urlopen(request, timeout=20) as response:
+        with urlopen(request, timeout=min(REQUEST_TIMEOUT_SECONDS, remaining)) as response:
             return json.load(response)["crate"]["max_stable_version"]
 
 
 def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny):
     lines = ["# Weekly dependency scan", "",
              "This report is informational; available updates and advisories do not fail the job.", "",
-             "## Exact Cargo pins", "",
-             "| Crate | Pinned | Latest stable | Status |", "|---|---:|---:|---|"]
-    if dependencies:
-        lines.extend(f"| `{name}` | `{current}` | `{latest}` | {status} |"
-                     for name, current, latest, status in dependencies)
-    else:
+             "## Exact Cargo pins", "", "| Crate | Pinned | Latest stable | Status |",
+             "|---|---:|---:|---|"]
+    lines.extend(f"| `{name}` | `{current}` | `{latest}` | {status} |"
+                 for name, current, latest, status in dependencies)
+    if not dependencies:
         lines.append("| _None_ | | | current |")
     lines.extend(["", "## Duplicate Cargo.lock packages", ""])
     lines.extend(f"- `{name}`: {', '.join(f'`{v}`' for v in versions)}"
                  for name, versions in sorted(duplicates.items()))
     if not duplicates:
         lines.append("- None.")
-    lines.extend(["", "## Rust toolchain", "",
-                  f"- Pinned: `{rust[0]}`", f"- Latest stable: `{rust[1]}`",
-                  f"- Status: {rust[2]}", "", "## Vendored forks", ""])
+    lines.extend(["", "## Rust toolchain", "", f"- Pinned: `{rust[0]}`",
+                  f"- Latest stable: `{rust[1]}`", f"- Status: {rust[2]}",
+                  "", "## Vendored forks", ""])
     lines.extend(f"- `{name}` `{current}` → `{latest}` ({status})"
                  for name, current, latest, status in vendors)
     if not vendors:
@@ -129,26 +179,29 @@ def render_report(dependencies, duplicates, rust, vendors, errors, audit, deny):
     return "\n".join(lines) + "\n"
 
 
-def latest_rust():
+def latest_rust(timeout=REQUEST_TIMEOUT_SECONDS):
     request = Request("https://static.rust-lang.org/dist/channel-rust-stable.toml",
                       headers={"User-Agent": USER_AGENT})
-    with urlopen(request, timeout=20) as response:
+    with urlopen(request, timeout=timeout) as response:
         return tomllib.load(response)["pkg"]["rust"]["version"].split()[0]
+
+
+NETWORK_ERRORS = (HTTPError, URLError, TimeoutError, OSError, IncompleteRead,
+                  KeyError, ValueError, json.JSONDecodeError)
 
 
 def scan(root):
     pins = {}
-    for path, document in cargo_documents(root):
+    for _path, document in cargo_documents(root):
         for name, version in parse_pins(document).items():
             pins.setdefault(name, version)
-    client, errors, dependencies = CratesClient(), [], []
-    cache = {}
+    client, errors, dependencies, cache = CratesClient(), [], [], {}
 
     def query(name):
         if name not in cache:
             try:
                 cache[name] = client.latest(name)
-            except (HTTPError, URLError, TimeoutError, OSError, KeyError, ValueError) as error:
+            except NETWORK_ERRORS as error:
                 errors.append((name, str(error)))
                 cache[name] = None
         return cache[name]
@@ -158,23 +211,20 @@ def scan(root):
             dependencies.append((name, current, latest, classify_version(current, latest)))
         else:
             dependencies.append((name, current, "unavailable", "unknown"))
-
     vendors = []
     for manifest in sorted((root / "vendor").glob("*/Cargo.toml")):
-        package = tomllib.loads(manifest.read_text())["package"]
+        package = load_toml(manifest)["package"]
         current, name = package["version"], package["name"]
         if latest := query(name):
             vendors.append((name, current, latest, classify_version(current, latest)))
-
-    pinned_rust = tomllib.loads((root / "rust-toolchain.toml").read_text())["toolchain"]["channel"]
+    pinned_rust = load_toml(root / "rust-toolchain.toml")["toolchain"]["channel"]
     try:
         stable_rust = latest_rust()
         rust = (pinned_rust, stable_rust, classify_version(pinned_rust, stable_rust))
-    except (HTTPError, URLError, TimeoutError, OSError, KeyError, ValueError) as error:
+    except NETWORK_ERRORS as error:
         errors.append(("rust stable channel", str(error)))
         rust = (pinned_rust, "unavailable", "unknown")
-    lock = tomllib.loads((root / "Cargo.lock").read_text())
-    return dependencies, lock_duplicates(lock), rust, vendors, errors
+    return dependencies, lock_duplicates(load_toml(root / "Cargo.lock")), rust, vendors, errors
 
 
 def main():
