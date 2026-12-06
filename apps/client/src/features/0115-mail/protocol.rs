@@ -114,6 +114,7 @@ impl Outbox {
         };
         shared.properties.appearance = oteryn_client_ui::appearance::Panel {
             selected: session.feature_selected(25),
+            open: shared.properties.appearance.open,
             ..Default::default()
         };
         shared.properties.charm_progression = oteryn_client_ui::charm_progression::Panel {

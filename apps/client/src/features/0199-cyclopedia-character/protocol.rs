@@ -27,9 +27,13 @@ impl Outbox {
         owned_selected: bool,
     ) {
         let mut mailbox = lock(&self.0);
+        // A bound scope carries its opening into destination initialization.
+        let blessings_open =
+            mailbox.scope_session.is_some() && mailbox.cyclopedia_character.blessings.open;
         let panel = &mut mailbox.cyclopedia_character;
         panel.selected = selected;
         panel.blessings = Default::default();
+        panel.blessings.open = blessings_open;
         panel.gallery = Default::default();
         panel.gallery.owned_selected = owned_selected;
     }

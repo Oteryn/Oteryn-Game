@@ -73,9 +73,11 @@ impl Mailbox {
         self.cyclopedia_character.movement_speed = None;
         self.cyclopedia_character.own_vocation_id = None;
         self.cyclopedia_character.augments = Default::default();
+        let blessings_open = self.cyclopedia_character.blessings.open;
         let blessing_details = self.cyclopedia_character.blessings.details_selected;
         let blessing_holdings = self.cyclopedia_character.blessings.holdings_selected;
         self.cyclopedia_character.blessings = Default::default();
+        self.cyclopedia_character.blessings.open = blessings_open;
         self.cyclopedia_character.blessings.details_selected = blessing_details;
         self.cyclopedia_character.blessings.holdings_selected = blessing_holdings;
         self.properties.cyclopedia_map.atlas = None;

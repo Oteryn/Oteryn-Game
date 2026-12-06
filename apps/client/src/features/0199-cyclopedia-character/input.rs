@@ -536,7 +536,13 @@ impl PlayLink {
 
     pub(in crate::play) fn pump_store_inbox_refresh(&self) {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.store_inbox_query_queued && !mailbox.store.pending {
+        if mailbox.store_inbox_query_queued
+            && mailbox.store.selected
+            && !mailbox.store.pending
+            && !mailbox.scope_pending
+            && !mailbox.scope_initialize
+            && !mailbox.activity_reset_commands
+        {
             mailbox.store_inbox_query_queued = false;
             if mailbox.cyclopedia_character.inbox_items.open {
                 self.store_inbox_refresh_locked(&mut mailbox);
@@ -634,15 +640,15 @@ impl PlayLink {
 #[cfg(bevy_shell)]
 fn holdings_input(mailbox: &Mailbox) -> (String, Option<Location>) {
     let items = &mailbox.cyclopedia_character.items;
-    if let Some((search, location)) = mailbox
-        .cyclopedia_requests
-        .iter()
-        .rev()
-        .filter(|entry| entry.kind == Kind::HoldingsFilter)
-        .find_map(|entry| entry.prepared.holdings_input())
-    {
-        return (search.to_owned(), location);
-    }
-    let (search, location) = items.filter_input();
+    let input = Window::Character.opening(mailbox).and_then(|opening| {
+        mailbox
+            .cyclopedia_requests
+            .iter()
+            .rev()
+            .chain(mailbox.cyclopedia_active.iter().map(|active| &active.entry))
+            .filter(|entry| entry.kind == Kind::HoldingsFilter && entry.opening == Some(opening))
+            .find_map(|entry| entry.prepared.holdings_input())
+    });
+    let (search, location) = input.unwrap_or((&items.search, items.location));
     (search.to_owned(), location)
 }

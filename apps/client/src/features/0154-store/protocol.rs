@@ -14,7 +14,7 @@ impl Outbox {
     pub(in crate::play) fn store_initialize(&self, selected: bool, hireling_modal_selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.store.selected = selected;
-        mailbox.store_inbox_query_queued = false;
+        mailbox.store_inbox_query_queued &= selected;
         mailbox.store_inbox_request_opening = None;
         mailbox.store.inbox = Default::default();
         mailbox.store.inbox_page_cursor = None;

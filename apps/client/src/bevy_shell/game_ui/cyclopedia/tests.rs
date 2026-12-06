@@ -38,6 +38,11 @@ fn fixture_with(configure: impl FnOnce(&mut App)) -> Result<Fixture, Box<dyn std
     cyclopedia::install(&mut app);
     configure(&mut app);
     app.update();
+    open_cyclopedia(&mut app)?;
+    Ok((app, commands, outbox))
+}
+
+fn open_cyclopedia(app: &mut App) -> TestResult {
     let event = oteryn_input_actions::NormalizedInputEvent::Key {
         code: oteryn_input_actions::KeyCode::new(24)?,
         state: oteryn_input_actions::ButtonState::Pressed,
@@ -48,7 +53,7 @@ fn fixture_with(configure: impl FnOnce(&mut App)) -> Result<Fixture, Box<dyn std
         .non_send_mut::<HostOwner>()
         .route_input(&[event], false);
     app.update();
-    Ok((app, commands, outbox))
+    Ok(())
 }
 fn command(
     commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
@@ -752,6 +757,9 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
     }
     Ok(())
 }
+
+#[path = "opening_cases.rs"]
+mod opening_cases;
 
 #[path = "report_cases.rs"]
 mod report_cases;

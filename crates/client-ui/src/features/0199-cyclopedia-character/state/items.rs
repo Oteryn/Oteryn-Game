@@ -16,7 +16,7 @@ pub struct ItemSummary {
     pub(super) pending_filters: Option<(String, Option<Location>)>,
 }
 impl ItemSummary {
-    pub fn filter_input(&self) -> (&str, Option<Location>) {
+    pub(super) fn filter_input(&self) -> (&str, Option<Location>) {
         self.pending_filters.as_ref().map_or(
             (self.search.as_str(), self.location),
             |(search, location)| (search.as_str(), *location),

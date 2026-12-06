@@ -308,7 +308,7 @@ pub(super) type SharedMailbox = Arc<Mutex<Mailbox>>;
 impl Mailbox {
     pub(super) fn reset_scope_state(&mut self) {
         self.server_modal.clear();
-        *self = Self {
+        let mut destination = Self {
             connection: std::mem::take(&mut self.connection),
             player_typing_shutdown: self.player_typing_shutdown,
             server_modal: std::mem::take(&mut self.server_modal),
@@ -317,8 +317,20 @@ impl Mailbox {
             cyclopedia_request_id: self.cyclopedia_request_id,
             cyclopedia_openings: std::mem::take(&mut self.cyclopedia_openings),
             cyclopedia_commands: self.cyclopedia_commands.take(),
+            #[cfg(bevy_shell)]
+            cyclopedia_visible_tab: self.cyclopedia_visible_tab,
+            store_inbox_query_queued: self.store_inbox_query_queued,
             ..Default::default()
         };
+        // Window openings belong to the shell across activity scopes.
+        destination.cyclopedia_character.open = self.cyclopedia_character.open;
+        destination.cyclopedia_character.inbox_items.open =
+            self.cyclopedia_character.inbox_items.open;
+        destination.cyclopedia_character.blessings.open = self.cyclopedia_character.blessings.open;
+        destination.properties.appearance.open = self.properties.appearance.open;
+        destination.discovery.inspection.catalogue_open = self.discovery.inspection.catalogue_open;
+        destination.market.open = self.market.open;
+        *self = destination;
         #[cfg(bevy_shell)]
         self.bind_analyser_dismissals();
     }
