@@ -421,11 +421,12 @@ impl ProductionProficiencyCatalogue {
                 "alpha_strike_damage" => AttackFraction::Alpha,
                 "omega_strike_damage" => AttackFraction::Omega,
                 "boss_damage" => AttackFraction::Boss,
-                _ => identity
-                    .strip_prefix("bestiary_class_damage:")
-                    .and_then(|suffix| suffix.split(':').next())
-                    .and_then(|id| id.parse().ok())
-                    .map(AttackFraction::Bestiary)?,
+                identity if identity.starts_with("bestiary_class_damage:") => {
+                    let (_, suffix) = identity.split_once(':')?;
+                    let (id, _) = suffix.split_once(':')?;
+                    AttackFraction::Bestiary(id.parse().ok()?)
+                }
+                _ => continue,
             };
             if unit != ImportedShapingUnit::Percent {
                 return None;
@@ -567,9 +568,8 @@ pub struct ProficiencyAttackEffects {
     pub denominator: i64,
     pub alpha_numerator: i64,
     pub omega_numerator: i64,
-    pub bestiary_class_id: u16,
-    pub bestiary_numerator: i64,
-    pub boss_numerator: i64,
+    pub(super) bestiary_numerators: [i64; 21],
+    pub(super) boss_numerator: i64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -598,7 +598,9 @@ impl ProficiencyAttackEffects {
         self.damage_numerator = self.damage_numerator.checked_mul(denominator)?;
         self.alpha_numerator = self.alpha_numerator.checked_mul(denominator)?;
         self.omega_numerator = self.omega_numerator.checked_mul(denominator)?;
-        self.bestiary_numerator = self.bestiary_numerator.checked_mul(denominator)?;
+        for numerator in &mut self.bestiary_numerators {
+            *numerator = numerator.checked_mul(denominator)?;
+        }
         self.boss_numerator = self.boss_numerator.checked_mul(denominator)?;
         let scaled = value.numerator.checked_mul(self.denominator)?;
         match target {
@@ -609,11 +611,9 @@ impl ProficiencyAttackEffects {
                 self.omega_numerator = self.omega_numerator.checked_add(scaled)?
             }
             AttackFraction::Bestiary(class_id) => {
-                if self.bestiary_class_id != 0 && self.bestiary_class_id != class_id {
-                    return None;
-                }
-                self.bestiary_class_id = class_id;
-                self.bestiary_numerator = self.bestiary_numerator.checked_add(scaled)?;
+                let index = usize::from(class_id.checked_sub(1)?);
+                let numerator = self.bestiary_numerators.get_mut(index)?;
+                *numerator = numerator.checked_add(scaled)?;
             }
             AttackFraction::Boss => {
                 self.boss_numerator = self.boss_numerator.checked_add(scaled)?
@@ -646,6 +646,12 @@ impl ProficiencyAttackEffects {
             .max(0)
     }
 
+    pub(super) fn has_bestiary_bonus(&self) -> bool {
+        self.bestiary_numerators
+            .iter()
+            .any(|&numerator| numerator > 0)
+    }
+
     pub(super) fn apply_target_percent(
         self,
         base_damage: i64,
@@ -655,7 +661,7 @@ impl ProficiencyAttackEffects {
         boss_or_forged: bool,
     ) -> i64 {
         if base_damage <= 0 || self.denominator <= 0 {
-            return self.apply_percent(base_damage, target_health, target_max_health);
+            return base_damage;
         }
         let ceil_bonus = |value: i64, numerator: i64| {
             value.saturating_add(
@@ -666,10 +672,13 @@ impl ProficiencyAttackEffects {
             )
         };
         let mut damage = base_damage;
-        if bestiary_class_id == Some(self.bestiary_class_id) && self.bestiary_class_id != 0 {
-            damage = ceil_bonus(damage, self.bestiary_numerator);
+        if let Some(numerator) = bestiary_class_id
+            .and_then(|id| id.checked_sub(1))
+            .and_then(|index| self.bestiary_numerators.get(usize::from(index)))
+        {
+            damage = ceil_bonus(damage, *numerator);
         }
-        if boss_or_forged {
+        if boss_or_forged && self.boss_numerator > 0 {
             damage = ceil_bonus(damage, self.boss_numerator);
         }
         self.apply_percent(damage, target_health, target_max_health)
@@ -680,7 +689,10 @@ impl ProficiencyAttackEffects {
             && self.damage_numerator >= 0
             && self.alpha_numerator >= 0
             && self.omega_numerator >= 0
-            && self.bestiary_numerator >= 0
+            && self
+                .bestiary_numerators
+                .iter()
+                .all(|&numerator| numerator >= 0)
             && self.boss_numerator >= 0
     }
 }
@@ -1111,15 +1123,16 @@ mod tests {
     #[test]
     fn bestiary_and_boss_damage_only_apply_to_matching_targets() {
         let catalogue = ProductionProficiencyCatalogue::embedded().expect("catalogue");
-        let effects = |key: &str, level: usize, perk| {
+        let effects = |key: &str, selections: &[(usize, u8)]| {
             let mut track = catalogue.empty_track(key).expect("track");
             track.progress = track.shape.track_shape().final_progress();
-            track.selections[level] = Some(perk);
+            for &(level, perk) in selections {
+                track.selections[level] = Some(perk);
+            }
             catalogue.refresh_effects(key, &mut track).expect("effects");
             track.effects
         };
-        let bestiary = effects("oteryn:item.tibia.i7408", 3, 0);
-        assert_eq!(bestiary.bestiary_class_id, 6);
+        let bestiary = effects("oteryn:item.tibia.i7408", &[(3, 0)]);
         assert_eq!(
             bestiary.apply_target_percent(101, 100, 100, Some(6), false),
             104
@@ -1128,8 +1141,21 @@ mod tests {
             bestiary.apply_target_percent(101, 100, 100, Some(5), false),
             101
         );
-        let boss = effects("oteryn:item.tibia.i27449", 2, 0);
+        let boss = effects("oteryn:item.tibia.i27449", &[(2, 0)]);
         assert_eq!(boss.apply_target_percent(101, 100, 100, None, true), 105);
         assert_eq!(boss.apply_target_percent(101, 100, 100, None, false), 101);
+        let multiple = effects("oteryn:item.tibia.i3278", &[(1, 0), (3, 0)]);
+        assert_eq!(
+            multiple.apply_target_percent(101, 100, 100, Some(5), false),
+            112
+        );
+        assert_eq!(
+            multiple.apply_target_percent(101, 100, 100, Some(9), false),
+            112
+        );
+        assert_eq!(
+            multiple.apply_target_percent(101, 100, 100, Some(6), false),
+            101
+        );
     }
 }

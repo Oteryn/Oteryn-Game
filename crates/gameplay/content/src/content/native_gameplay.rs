@@ -659,8 +659,8 @@ impl NativeGameplayState {
                 == 1
             && self.creatures.records.iter().any(|r| &r.profile == profile)
     }
-    /// The source Bestiary class of an admitted creature, using Crystal's numeric race ids.
-    pub fn creature_bestiary_class_id(&self, creature_key: &str) -> Option<u16> {
+    /// Target facts for weapon proficiency from the admitted Crystal creature profile.
+    pub fn creature_proficiency_target(&self, creature_key: &str) -> Option<(Option<u16>, bool)> {
         let record = self
             .creatures
             .records
@@ -669,31 +669,39 @@ impl NativeGameplayState {
         let ProjectV2AuthoringProfileData::Creature(creature) = &record.profile.data else {
             return None;
         };
-        let class = &creature.details.as_ref()?.bestiary.as_ref()?.class;
-        match class.as_str() {
-            "Amphibic" => Some(1),
-            "Aquatic" => Some(2),
-            "Bird" => Some(3),
-            "Construct" => Some(4),
-            "Demon" => Some(5),
-            "Dragon" => Some(6),
-            "Elemental" => Some(7),
-            "Fey" => Some(8),
-            "Giant" => Some(9),
-            "Human" => Some(10),
-            "Humanoid" => Some(11),
-            "Lycanthrope" => Some(12),
-            "Magical" => Some(13),
-            "Mammal" => Some(14),
-            "Plant" => Some(15),
-            "Reptile" => Some(16),
-            "Slime" => Some(17),
-            "Undead" => Some(18),
-            "Vermin" => Some(19),
-            "Extra Dimensional" => Some(20),
-            "Inkborn" => Some(21),
-            _ => None,
-        }
+        let details = creature.details.as_ref()?;
+        let class_id =
+            details
+                .bestiary
+                .as_ref()
+                .and_then(|bestiary| match bestiary.class.as_str() {
+                    "Amphibic" => Some(1),
+                    "Aquatic" => Some(2),
+                    "Bird" => Some(3),
+                    "Construct" => Some(4),
+                    "Demon" => Some(5),
+                    "Dragon" => Some(6),
+                    "Elemental" => Some(7),
+                    "Fey" => Some(8),
+                    "Giant" => Some(9),
+                    "Human" => Some(10),
+                    "Humanoid" => Some(11),
+                    "Lycanthrope" => Some(12),
+                    "Magical" => Some(13),
+                    "Mammal" => Some(14),
+                    "Plant" => Some(15),
+                    "Reptile" => Some(16),
+                    "Slime" => Some(17),
+                    "Undead" => Some(18),
+                    "Vermin" => Some(19),
+                    "Extra Dimensional" => Some(20),
+                    "Inkborn" => Some(21),
+                    _ => None,
+                });
+        Some((
+            class_id,
+            details.bosstiary.is_some() || creature.bosstiary.is_some(),
+        ))
     }
     /// The decoded artifact, not the caller, supplies the expected source-membership digest.
     /// Bind the entire consumed closure, including children, heals, callbacks and provenance.
