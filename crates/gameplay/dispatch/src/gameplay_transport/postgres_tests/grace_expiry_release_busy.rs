@@ -11,6 +11,7 @@ use crate::gameplay_transport::canonical_uuid;
 use crate::gameplay_transport::connection::{
     ControlLossResult, FreshAdmissionAuthority, GraceExpiryResult,
 };
+use std::sync::atomic::Ordering;
 
 #[test]
 fn grace_expiry_releases_after_busy_holder_and_allows_same_character_join_postgres() -> TestResult {
@@ -47,6 +48,19 @@ fn scenario() -> TestResult {
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
         track(&owner, &deps)?;
+        let released_position = owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(deps.actor)
+            .map_err(debug)?
+            .position();
+        let store = FreshAdmissionStore::from_root(h.root.clone());
+        let released_generation = store
+            .current_session(deps.admitted.game_session_id)
+            .await?
+            .current_character_lease()
+            .generation();
         assert_eq!(
             owner
                 .lose_control(deps.admitted, std::time::Duration::ZERO, None)
@@ -54,18 +68,32 @@ fn scenario() -> TestResult {
             ControlLossResult::Recorded
         );
 
-        // Stop after the staff poll and all release preparation, then take the only holder for
-        // the release commit. The retry barrier proves that exact commit observed HolderBusy.
+        // Stop after all release preparation, then take the only holder. Contention occurs at
+        // current_session_at inside the release commit; both barriers prove the same
+        // retry_durability call observed HolderBusy and started its second attempt.
         use crate::gameplay_transport::last_position::PRE_FINAL_POSITION_RELEASE;
-        use crate::gameplay_transport::logout::{DURABILITY_RETRY_BARRIER, RetryBarrier};
+        use crate::gameplay_transport::logout::{
+            DURABILITY_RETRY_ATTEMPTS, DURABILITY_RETRY_BARRIER, DurabilityRetryAttempts,
+            RetryBarrier,
+        };
+        let retry_barrier = RetryBarrier::default();
+        let retry = std::sync::Arc::new(DurabilityRetryAttempts {
+            second_attempt_started: tokio::sync::Notify::new(),
+            attempts: std::sync::atomic::AtomicUsize::new(0),
+        });
         let released = {
             let before_commit = RetryBarrier::default();
-            let retry = RetryBarrier::default();
             let release = PRE_FINAL_POSITION_RELEASE.scope(
                 std::cell::Cell::new(Some(before_commit.clone())),
                 DURABILITY_RETRY_BARRIER.scope(
-                    ("release_commit", std::cell::Cell::new(Some(retry.clone()))),
-                    owner.release_after_grace(deps.admitted),
+                    (
+                        "release_commit",
+                        std::cell::Cell::new(Some(retry_barrier.clone())),
+                    ),
+                    DURABILITY_RETRY_ATTEMPTS.scope(
+                        ("release_commit", retry.clone()),
+                        owner.release_after_grace(deps.admitted),
+                    ),
                 ),
             );
             tokio::pin!(release);
@@ -82,15 +110,19 @@ fn scenario() -> TestResult {
                     drop(holder);
                     return Err(format!("release commit did not retry HolderBusy: {result:?}").into());
                 }
-                () = retry.0.notified() => {}
+                () = retry_barrier.0.notified() => {}
             }
             drop(holder);
-            retry.1.notify_one();
+            retry_barrier.1.notify_one();
+            tokio::select! {
+                result = &mut release => return Err(format!("release completed before retry attempt 2 started: {result:?}").into()),
+                () = retry.second_attempt_started.notified() => {}
+            }
             release.await
         };
         assert_eq!(released, GraceExpiryResult::Released);
+        assert_eq!(retry.attempts.load(Ordering::SeqCst), 2);
 
-        let store = FreshAdmissionStore::from_root(h.root.clone());
         assert_eq!(
             store
                 .current_session(deps.admitted.game_session_id)
@@ -98,6 +130,44 @@ fn scenario() -> TestResult {
                 .session_state(),
             GameSessionState::Terminal
         );
+        let saved: (i32, i32, i16, i64) = sqlx::query_as(
+            "SELECT tile_x,tile_y,tile_floor,character_lease_generation::bigint FROM game_character_last_positions WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            (saved.0, saved.1, saved.2),
+            (released_position.x, released_position.y, released_position.floor)
+        );
+        assert_eq!(saved.3, i64::try_from(released_generation)?);
+        let release_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_session_ends WHERE game_session_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid",
+        )
+        .bind(deps.admitted.game_session_id.as_bytes().as_slice())
+        .bind(id(41).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(release_count, 1);
+        let saved_release: serde_json::Value = sqlx::query_scalar(
+            "SELECT to_jsonb(p) FROM game_character_last_positions p WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            owner.release_after_grace(deps.admitted).await,
+            GraceExpiryResult::NotApplicable
+        );
+        let replayed: (serde_json::Value, i64) = sqlx::query_as(
+            "SELECT (SELECT to_jsonb(p) FROM game_character_last_positions p WHERE character_id=encode($1,'hex')::uuid),(SELECT count(*) FROM game_character_session_ends WHERE game_session_id=encode($2,'hex')::uuid AND character_id=encode($1,'hex')::uuid)",
+        )
+        .bind(id(41).as_slice())
+        .bind(deps.admitted.game_session_id.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(replayed.0, saved_release);
+        assert_eq!(replayed.1, 1);
 
         let now: i64 =
             sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
