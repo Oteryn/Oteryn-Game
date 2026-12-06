@@ -298,10 +298,7 @@ impl Queue {
             let (frame, arrived_while_buffered, buffered_original, received_at) = match ready {
                 Ready::Probe => return Ok(Event::Probe),
                 Ready::Services => return Ok(Event::Services),
-                Ready::PodiumWalk => {
-                    self.podium_due = None;
-                    return Ok(Event::PodiumWalk);
-                }
+                Ready::PodiumWalk => return Ok(Event::PodiumWalk),
                 Ready::Due => {
                     let step = self.buffered.take().ok_or(ServeEnd::Disconnected)?;
                     (step.frame, false, true, step.received_at)

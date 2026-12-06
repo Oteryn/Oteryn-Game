@@ -302,7 +302,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     priority_reply = routing::receipt::replay(authority, &admitted, command).await;
                 }
                 if priority_reply.is_some() {
-                    deferred_timer = Some(event);
+                    // Periodic ticks were already consumed by the queue. A walk stays
+                    // scheduled there until it runs or a successor command cancels it.
+                    if matches!(
+                        event,
+                        house_hireling::step::Event::Probe | house_hireling::step::Event::Services
+                    ) {
+                        deferred_timer = Some(event);
+                    }
                     house_hireling::step::Event::Input(input)
                 } else {
                     queue.return_input(input);
@@ -350,6 +357,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     continue;
                 }
                 house_hireling::step::Event::PodiumWalk => {
+                    queue.set_podium_due(None);
                     let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
                     match walk
                         .advance(stream, authority, &mut services, &mut admitted)
