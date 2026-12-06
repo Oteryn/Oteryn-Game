@@ -81,7 +81,7 @@ fn death_occurrence_failure_is_visible_after_respawn() -> Result<(), String> {
 }
 
 #[test]
-fn death_protection_refusal_replaces_previous_receipt_until_refresh() -> Result<(), String> {
+fn death_protection_refresh_clears_refusal_and_hides_prior_receipt() -> Result<(), String> {
     let (link, mut commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
     outbox.death_protection_initialize(true);
@@ -121,7 +121,82 @@ fn death_protection_refusal_replaces_previous_receipt_until_refresh() -> Result<
     outbox.death_protection_result(&result(CommandStatus::Accepted, receipt));
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     assert!(!view.hud_status().contains(feedback));
+    assert!(!view.hud_status().contains("Twist Of Fate"));
+    Ok(())
+}
+
+#[test]
+fn death_report_empty_or_refused_keeps_acknowledgement_without_loss_lines() -> Result<(), String> {
+    use oteryn_session::{CommandStatus, GatedCommandResult, death_protection::DeathReportReply};
+
+    for status in [CommandStatus::Accepted, CommandStatus::Rejected] {
+        let (link, mut commands, outbox) = play_channel();
+        let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+        outbox.death_protection_initialize(true);
+        outbox.death_report_extensions(true, false, false);
+        for health in [0, 150] {
+            outbox.vitals(Some(ActorVitals {
+                health,
+                max_health: 150,
+                ..Default::default()
+            }));
+        }
+        assert!(outbox.death_command(&mut commands).is_ok());
+        outbox.death_report_result(&GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status,
+            payload: DeathReportReply(None).encode().ok_or("empty reply")?,
+        });
+        view.tick(&link).map_err(|e| format!("{e:?}"))?;
+        let notice = view.death_modal_notice().ok_or("notice")?;
+        assert!(notice.contains("Press Enter"));
+        let notice = notice.to_ascii_lowercase();
+        for field in ["experience", "skill", "item", "consumed", "death type"] {
+            assert!(!notice.contains(field), "{notice}");
+        }
+        assert!(view.acknowledge_death(&link));
+    }
+    Ok(())
+}
+
+#[test]
+fn refused_death_report_does_not_restore_prior_receipt_after_continue() -> Result<(), String> {
+    use oteryn_session::death_protection::COMMAND_TYPE_DEATH_REPORT_QUERY;
+
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    outbox.death_protection_initialize(true);
+    outbox.death_report_extensions(true, false, false);
+    assert!(outbox.death_command(&mut commands).is_ok());
+    let prior_receipt = DeathProtectionReply(Some(DeathProtection {
+        occurrence: [1; 16],
+        consumed: vec!["oteryn:blessing.twist_of_fate".into()],
+    }))
+    .encode()
+    .ok_or("encode prior death receipt")?;
+    outbox.death_protection_result(&result(CommandStatus::Accepted, prior_receipt));
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
     assert!(view.hud_status().contains("Twist Of Fate"));
+
+    respawn(&outbox);
+    assert!(matches!(
+        outbox.death_command(&mut commands),
+        Ok(PlayCommand::Feature(command)) if command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
+    ));
+    outbox.death_report_result(&result(CommandStatus::Rejected, vec![]));
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
+    let feedback = "The server refused the death report query.";
+    let notice = view.death_modal_notice().ok_or("death notice")?;
+    assert!(notice.contains(feedback), "{notice}");
+    assert!(!notice.contains("Twist Of Fate"), "{notice}");
+
+    // The Continue button invokes this same acknowledgement.
+    assert!(view.acknowledge_death(&link));
+    assert!(view.death_modal_notice().is_none());
+    let hud = view.hud_status();
+    assert!(hud.contains(feedback), "{hud}");
+    assert!(!hud.contains("Twist Of Fate"), "{hud}");
     Ok(())
 }
 

@@ -323,8 +323,8 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     assert!(view.acknowledge_death(&link));
     assert!(
-        view.hud_status().contains("Twist Of Fate"),
-        "malformed reply must not invent consumption"
+        !view.hud_status().contains("Twist Of Fate"),
+        "malformed reply must not restore the prior death receipt"
     );
     Ok(())
 }
@@ -628,41 +628,6 @@ fn death_report_renders_server_values_once_per_death() -> Result<(), String> {
             outbox.death_command(&mut commands).is_err(),
             "living vitals must not repeat the query for this death"
         );
-        assert!(view.acknowledge_death(&link));
-    }
-    Ok(())
-}
-
-#[test]
-fn death_report_empty_or_refused_keeps_acknowledgement_without_loss_lines() -> Result<(), String> {
-    use oteryn_session::{CommandStatus, GatedCommandResult, death_protection::DeathReportReply};
-
-    for status in [CommandStatus::Accepted, CommandStatus::Rejected] {
-        let (link, mut commands, outbox) = play_channel();
-        let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
-        outbox.death_protection_initialize(true);
-        outbox.death_report_extensions(true, false, false);
-        for health in [0, 150] {
-            outbox.vitals(Some(ActorVitals {
-                health,
-                max_health: 150,
-                ..Default::default()
-            }));
-        }
-        assert!(outbox.death_command(&mut commands).is_ok());
-        outbox.death_report_result(&GatedCommandResult {
-            command_id: 1,
-            server_sequence: 1,
-            status,
-            payload: DeathReportReply(None).encode().ok_or("empty reply")?,
-        });
-        view.tick(&link).map_err(|e| format!("{e:?}"))?;
-        let notice = view.death_modal_notice().ok_or("notice")?;
-        assert!(notice.contains("Press Enter"));
-        let notice = notice.to_ascii_lowercase();
-        for field in ["experience", "skill", "item", "consumed", "death type"] {
-            assert!(!notice.contains(field), "{notice}");
-        }
         assert!(view.acknowledge_death(&link));
     }
     Ok(())
@@ -993,8 +958,8 @@ fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), Stri
     Ok(())
 }
 
-#[path = "reply_feedback.rs"]
-mod reply_feedback;
-
 #[path = "audit_cases.rs"]
 mod audit_cases;
+
+#[path = "reply_feedback.rs"]
+mod reply_feedback;
