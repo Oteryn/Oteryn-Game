@@ -87,8 +87,15 @@ impl<S: SessionStream> Session<S> {
         &self,
         payload: &'a [u8],
     ) -> Result<(&'a [u8], Option<RefusalDetail>), SessionError> {
-        if self.is_selected(66) {
-            refusal_detail::split_refusal_detail(payload).map_err(SessionError::ItemView)
+        if self.is_selected(refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1) {
+            let (payload, detail) =
+                refusal_detail::split_refusal_detail(payload).map_err(SessionError::ItemView)?;
+            if detail == Some(RefusalDetail::HouseItemMoveDenied)
+                && !self.is_selected(refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1)
+            {
+                return Err(SessionError::ItemView(wire::ItemViewWireError::Malformed));
+            }
+            Ok((payload, detail))
         } else {
             Ok((payload, None))
         }

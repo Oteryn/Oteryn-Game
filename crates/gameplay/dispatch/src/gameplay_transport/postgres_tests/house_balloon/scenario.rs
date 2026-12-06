@@ -51,7 +51,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             "oteryn:item.tibia.i10210".to_owned(),
             "oteryn:item.tibia.i10210".to_owned(),
         ),
-        Case::Container | Case::ContainerMove(_) => (
+        Case::Container | Case::ContainerAccess(..) | Case::ContainerMove(_) => (
             "oteryn:item.tibia.i34276".to_owned(),
             "oteryn:item.tibia.i34276".to_owned(),
         ),
@@ -81,6 +81,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::TimedNearExpiry
             | Case::TimedWrap
             | Case::Container
+            | Case::ContainerAccess(..)
             | Case::ContainerMove(_)
             | Case::ContainerCapacity
             | Case::CarpetTile { .. }
@@ -380,6 +381,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         | Case::TimedNearExpiry
         | Case::TimedWrap => &[4, 6, 11, 15, 18, 49, 86, 445],
         Case::Container => &[4, 6, 11, 12, 14, 15, 18, 49, 86],
+        Case::ContainerAccess(capabilities, _) => capabilities,
         Case::ContainerMove(_) => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 510],
         Case::ContainerCapacity => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 446],
         Case::BedKit(_) => &[4, 6, 11, 15, 18, 49, 86],
@@ -411,11 +413,20 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let offered = crate::gameplay_transport::server_info::offered(&offered, true);
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offered, capabilities).ok_or("House USE offers")?;
+    if matches!(case, Case::ContainerAccess(..)) {
+        assert_eq!(
+            admitted.continuity.selected_capabilities.as_slice(),
+            capabilities
+        );
+    }
     let contents = if matches!(case, Case::CarpetTile { .. } | Case::CarpetWire { .. }) {
         vec![(before_key, 1), (other_key.as_str(), 1)]
     } else if matches!(
         case,
-        Case::Container | Case::ContainerMove(_) | Case::ContainerCapacity
+        Case::Container
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(_)
+            | Case::ContainerCapacity
     ) {
         vec![(before_key, 1), (INNER, 1), ("oteryn:item.tibia.i3031", 10)]
     } else if case == Case::Nested {
@@ -425,7 +436,11 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     };
     if matches!(
         case,
-        Case::Nested | Case::Container | Case::ContainerMove(_) | Case::ContainerCapacity
+        Case::Nested
+            | Case::Container
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(_)
+            | Case::ContainerCapacity
     ) {
         // Capability 12 reads the existing equipment owner even with no worn items.
         // Its independent activation fact must agree with the live runtime pin.
@@ -463,6 +478,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::Lantern { .. }
             | Case::NativeNoop(_)
             | Case::Container
+            | Case::ContainerAccess(..)
             | Case::ContainerMove(_)
             | Case::ContainerCapacity
             | Case::StaticAqueduct
@@ -849,6 +865,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     if case == Case::ContainerCapacity {
         return super::container::capacity_scenario(&owner, h, admitted).await;
+    }
+    if let Case::ContainerAccess(_, expected) = case {
+        return super::container::access_scenario(&owner, h, admitted, before_ref, expected).await;
     }
     if case == Case::Container {
         return super::container::scenario(&owner, h, admitted).await;

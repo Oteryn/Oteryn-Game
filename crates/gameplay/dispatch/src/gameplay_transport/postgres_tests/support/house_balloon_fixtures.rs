@@ -67,6 +67,10 @@ const MAP_OFFERS: &[OfferedCapability] = &[
         requires: &[],
     },
     OfferedCapability {
+        id: oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
+        requires: &[],
+    },
+    OfferedCapability {
         id: 86,
         requires: &[],
     },
@@ -81,6 +85,13 @@ const MAP_OFFERS: &[OfferedCapability] = &[
     OfferedCapability {
         id: 510,
         requires: &[14],
+    },
+    OfferedCapability {
+        id: oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+        requires: &[
+            4,
+            oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
+        ],
     },
 ];
 
@@ -196,6 +207,7 @@ pub(super) enum Case {
     BedKit(u32),
     NativeNoop(u32),
     Container,
+    ContainerAccess(&'static [u32], &'static [u8]),
     ContainerMove(Option<crate::gameplay_transport::loop_move::HouseMoveCommitFault>),
     ContainerCapacity,
     CarpetTile {

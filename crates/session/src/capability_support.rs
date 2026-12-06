@@ -259,6 +259,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     task_board::full::CAPABILITY_TASK_BOARD_MARKERS_V1,
     atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
     spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
+    oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

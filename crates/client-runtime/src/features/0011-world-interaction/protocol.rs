@@ -486,7 +486,13 @@ mod refusal_tests {
 
     #[test]
     fn use_flow_presents_every_negotiated_refusal_detail() {
-        for detail in oteryn_session::refusal_detail::RefusalDetail::ALL {
+        use oteryn_session::refusal_detail::RefusalDetail;
+        for detail in RefusalDetail::ALL {
+            let expected = if detail == RefusalDetail::HouseItemMoveDenied {
+                RefusalDetail::NotPossible
+            } else {
+                detail
+            };
             let mut payload = vec![8, 5];
             oteryn_session::refusal_detail::append_refusal_detail(
                 &mut payload,
@@ -495,7 +501,7 @@ mod refusal_tests {
             );
             assert_eq!(
                 refusal_message(&payload, true),
-                Some(detail.reference_message())
+                Some(expected.reference_message())
             );
             assert_eq!(refusal_message(&payload, false), None);
         }

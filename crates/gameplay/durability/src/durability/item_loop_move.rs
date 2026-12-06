@@ -171,6 +171,8 @@ pub enum LoopMoveRefusal {
     Overweight,
     WeightUnknown,
     NotPickupable,
+    /// The current House ACL denies the actor access to move items.
+    HouseAccess,
     Rejected,
 }
 

@@ -60,10 +60,15 @@ pub(super) async fn current(
     let origin: [u8; 16] = origin
         .try_into()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
-    if !super::super::house_hireling::fence::assert_house_inventory_fence(tx, node, &fence, origin)
-        .await?
-    {
+    use super::super::house_hireling::fence::{
+        assert_house_custody_fence, lock_house_inventory_access,
+    };
+    let current = assert_house_custody_fence(tx, node, &fence, origin).await?;
+    if current.as_ref() != Some(context.house()) {
         return Ok(false);
+    }
+    if !lock_house_inventory_access(tx, node, &fence, context.house()).await? {
+        return refuse(LoopMoveRefusal::HouseAccess);
     }
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:house-items:'||encode($1,'hex')::uuid::text||':'||$2,0))")
         .bind(context.house().world_id().as_bytes().as_slice())

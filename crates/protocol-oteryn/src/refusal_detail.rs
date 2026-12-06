@@ -12,6 +12,9 @@ use crate::world_spatial::StepDisposition;
 
 /// Registered capability `REFUSAL_DETAIL_V1`; offered only by a node serving a bundle World.
 pub const CAPABILITY_REFUSAL_DETAIL_V1: u32 = 66;
+
+/// Allows the House item move denial detail on command 9.
+pub const CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1: u32 = 740;
 /// The result field that carries the detail.
 pub const REFUSAL_DETAIL_FIELD: u64 = 15;
 /// `REFUSAL-DETAIL-RL-01`: field 15 is one tag byte and one value byte.
@@ -29,10 +32,12 @@ pub enum RefusalDetail {
     FirstGoUpstairs = 6,
     FirstGoDownstairs = 7,
     DoorLocked = 8,
+    /// The actor is not invited to move items owned by this House tile.
+    HouseItemMoveDenied = 9,
 }
 
 impl RefusalDetail {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::NotPossible,
         Self::TooFarAway,
         Self::NotEnoughRoom,
@@ -41,6 +46,7 @@ impl RefusalDetail {
         Self::FirstGoUpstairs,
         Self::FirstGoDownstairs,
         Self::DoorLocked,
+        Self::HouseItemMoveDenied,
     ];
 
     pub const fn from_wire(value: u64) -> Option<Self> {
@@ -53,6 +59,7 @@ impl RefusalDetail {
             6 => Self::FirstGoUpstairs,
             7 => Self::FirstGoDownstairs,
             8 => Self::DoorLocked,
+            9 => Self::HouseItemMoveDenied,
             _ => return None,
         })
     }
@@ -69,6 +76,7 @@ impl RefusalDetail {
             Self::FirstGoUpstairs => "First go upstairs.",
             Self::FirstGoDownstairs => "First go downstairs.",
             Self::DoorLocked => "It is locked.",
+            Self::HouseItemMoveDenied => "You are not invited to move items in this house.",
         }
     }
 
@@ -124,7 +132,8 @@ impl RefusalDetail {
     }
 }
 
-/// Appends field 15 when the session selected capability 66 and there is a detail.
+/// Appends field 15 for capability 66, using its generic denial unless the House extension
+/// is also selected.
 pub fn append_refusal_detail(
     output: &mut Vec<u8>,
     selected_capabilities: &[u32],
@@ -133,6 +142,13 @@ pub fn append_refusal_detail(
     if let Some(detail) = detail
         && selected_capabilities.contains(&CAPABILITY_REFUSAL_DETAIL_V1)
     {
+        let detail = if detail == RefusalDetail::HouseItemMoveDenied
+            && !selected_capabilities.contains(&CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1)
+        {
+            RefusalDetail::NotPossible
+        } else {
+            detail
+        };
         push_varint_field(output, REFUSAL_DETAIL_FIELD, detail as u64);
     }
 }

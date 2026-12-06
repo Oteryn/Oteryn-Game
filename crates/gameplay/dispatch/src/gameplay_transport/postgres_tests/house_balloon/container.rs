@@ -5,6 +5,131 @@ use crate::gameplay_transport::container_view::ContainerObservation;
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
 use crate::gameplay_transport::item_view::ItemKey;
 
+pub(super) async fn access_scenario(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: AdmittedSession,
+    cupboard: std::num::NonZeroU32,
+    expected: &[u8],
+) -> TestResult {
+    use crate::gameplay_transport::{
+        connection::{IDLE_LIVENESS, serve_admitted},
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_snapshot_chunk, decode_wire_envelope, encode_client_command, item_view as item,
+        world_map as map,
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let receipts = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_loop_move_receipts")
+            .fetch_one(&h.pool)
+            .await
+    };
+    let before = receipts().await?;
+    let before_custody = super::scenario::custody(h).await?;
+    let command_id = admitted.continuity.next_command_id;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let client_flow = async move {
+        let mut source = None;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            match envelope.message_type() {
+                MessageType::SnapshotCommit => break,
+                MessageType::SnapshotChunk => {
+                    for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                        if domain.domain_id == map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                            source = map::decode_world_map_snapshot(domain.payload)
+                                .map_err(debug)?
+                                .tiles
+                                .into_iter()
+                                .flat_map(|tile| tile.items)
+                                .find_map(|entry| match (entry.definition, entry.origin) {
+                                    (
+                                        map::MapDefinition::Item(definition),
+                                        map::MapOrigin::Handle(handle),
+                                    ) if definition == cupboard => Some(handle),
+                                    _ => None,
+                                })
+                                .or(source);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let source = source.ok_or("House tile cupboard handle")?;
+        // Change only the ACL fixture. The move itself uses production ingress and SQL guards.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let removed = sqlx::query("DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key='guest' AND character_id=encode($3,'hex')::uuid")
+            .bind(id(42).as_slice())
+            .bind(HOUSE)
+            .bind(id(41).as_slice())
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        assert_eq!(
+            removed.rows_affected(),
+            1,
+            "revoke the admitted guest's ACL after the snapshot"
+        );
+        let payload = item::encode_item_move_intent_for(
+            &item::ItemMoveIntent {
+                source,
+                destination: item::ItemMoveDestination::MainBackpack,
+            },
+            item::ItemMoveSelection {
+                equip_drop: true,
+                container_tree: true,
+                world_interaction: true,
+                manual_sort: false,
+            },
+        )
+        .map_err(debug)?;
+        let command = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: item::COMMAND_TYPE_ITEM_MOVE_INTENT,
+                payload: &payload,
+            },
+        )?;
+        write_frame(&mut client, &command).await?;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload())?;
+                assert_eq!(reply.command_id, command_id);
+                assert_eq!(reply.status, CommandStatus::Accepted);
+                assert_eq!(reply.payload, expected, "House ACL denial wire payload");
+                break;
+            }
+        }
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let server_flow = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(server_flow, client_flow)
+    })
+    .await?;
+    result?;
+    assert_eq!(
+        receipts().await?,
+        before,
+        "an ACL refusal writes no move receipt"
+    );
+    assert_eq!(super::scenario::custody(h).await?, before_custody);
+    Ok(())
+}
+
 pub(super) async fn scenario(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,

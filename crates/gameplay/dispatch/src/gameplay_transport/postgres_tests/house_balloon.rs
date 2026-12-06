@@ -33,6 +33,49 @@ fn w18_house_container_opens_nested_moves_replay_and_fences_actual_owner() -> Te
 }
 
 #[test]
+fn house_tile_acl_denial_preserves_legacy_move_bytes_and_requires_negotiation() -> TestResult {
+    use oteryn_protocol_oteryn::refusal_detail::{
+        CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+    };
+
+    run_case(Case::ContainerAccess(
+        &[4, 6, 11, 12, 14, 15, 18, 49, 86],
+        &[0x08, 0x09],
+    ))?;
+    run_case(Case::ContainerAccess(
+        &[
+            4,
+            6,
+            11,
+            12,
+            14,
+            15,
+            18,
+            49,
+            CAPABILITY_REFUSAL_DETAIL_V1,
+            86,
+        ],
+        &[0x08, 0x09, 0x78, 0x01],
+    ))?;
+    run_case(Case::ContainerAccess(
+        &[
+            4,
+            6,
+            11,
+            12,
+            14,
+            15,
+            18,
+            49,
+            CAPABILITY_REFUSAL_DETAIL_V1,
+            86,
+            CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+        ],
+        &[0x08, 0x09, 0x78, 0x09],
+    ))
+}
+
+#[test]
 fn house_container_slotted_move_over_connection_postgres() -> TestResult {
     run_case(Case::ContainerMove(None))
 }
