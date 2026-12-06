@@ -330,6 +330,7 @@ enum Mode {
     CrossTown,
     CrossTownFull,
     StashEligibility,
+    StashStackMaximum,
     StashSuspendedCapacity,
     ManagedContainerMove,
     ManagedArmor,
@@ -347,6 +348,25 @@ enum Mode {
     ManualSort,
     Retrieve,
     StashActions(stash_cases::ActionCase),
+}
+
+#[test]
+fn stash_stack_maximum_matches_withdraw_limit_and_preserves_legacy_wire() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stash-stack-maximum",
+        256 << 20,
+        || {
+            scenario_with_premium(
+                true,
+                false,
+                false,
+                false,
+                false,
+                None,
+                Mode::StashStackMaximum,
+            )
+        },
+    )
 }
 
 #[test]
@@ -792,7 +812,10 @@ fn scenario_with_premium(
         } else {
             None
         };
-        let armor = if matches!(mode, Mode::ManagedArmor | Mode::StashEligibility) {
+        let armor = if matches!(
+            mode,
+            Mode::ManagedArmor | Mode::StashEligibility | Mode::StashStackMaximum
+        ) {
             let reference = index
                 .definition_ref("Item", "oteryn:item.tibia.i811", "definition-r1")
                 .ok_or("armor reference")?;
@@ -829,7 +852,11 @@ fn scenario_with_premium(
                 } else {
                     None
                 })
-                .or(if ordinal >= 3 { armor.as_ref() } else { None });
+                .or(if ordinal >= 3 && mode != Mode::StashStackMaximum {
+                    armor.as_ref()
+                } else {
+                    None
+                });
             let bag = ordinal == 0
                 || (ground_container && ordinal <= 2)
                 || (contents && ordinal == 2)
@@ -1036,6 +1063,15 @@ fn scenario_with_premium(
             None,
         )
         .map_err(debug)?;
+        if mode == Mode::StashStackMaximum {
+            let (_, armor_facts) = armor.as_ref().ok_or("non-stackable fixture")?;
+            stash_cases::stack_maximum(&owner, admitted, &harness.pool, [&coin_facts, armor_facts])
+                .await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let Mode::StashActions(case) = mode {
             let selected = if contents { stacks[1] } else { stacks[0] };
             let handle = view

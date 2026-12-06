@@ -62,6 +62,138 @@ async fn result(client: &mut DuplexStream, id: u64, deltas: &mut usize) -> TestR
     }
 }
 
+pub(super) async fn stack_maximum(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    pool: &sqlx::PgPool,
+    items: [&crate::durability::item_transfer::ItemDefinitionFacts; 2],
+) -> TestResult {
+    use super::write_text_depot_session::exchange;
+    use oteryn_gameplay_items::stacking::stack_maximum;
+
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let mut cases = Vec::new();
+    for (index, item) in items.into_iter().enumerate() {
+        let (maximum, stackable) = stack_maximum(item.stack).map_err(debug)?;
+        assert_eq!(stackable, index == 0);
+        let excessive = MAX_STASH_OUTPUTS * maximum + 1;
+        let handle = id(85 + u8::try_from(index)?);
+        sqlx::query("INSERT INTO game_character_stash_balances(character_id,world_id,definition_key,definition_revision,quantity,last_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3,$4,$5,encode($6,'hex')::uuid)")
+            .bind(id(41).as_slice()).bind(id(42).as_slice())
+            .bind(&item.definition.production_key).bind(&item.definition.revision_ref)
+            .bind(i64::from(excessive)).bind(handle.as_slice()).execute(&mut *tx).await?;
+        cases.push((handle, maximum, excessive));
+    }
+    tx.commit().await?;
+    runtime_role(owner.root).await?;
+    let browse_intent = StashIntent {
+        page: 0,
+        action: StashAction::Browse,
+    };
+    let browse = encode_stash_intent(browse_intent).map_err(debug)?;
+    let mut legacy = Vec::new();
+    exchange(owner, &mut admitted, async |client| {
+        send_bytes(client, 1, COMMAND_TYPE_STASH_INTENT, &browse).await?;
+        legacy = raw_result(client, 1, CommandStatus::Accepted).await?;
+        let reply = decode_stash_reply(&legacy).map_err(debug)?;
+        assert_eq!(reply.outcome, StashOutcome::Opened);
+        assert_eq!(reply.rows.len(), cases.len());
+        assert!(reply.rows.iter().all(|row| row.stack_maximum.is_none()));
+        assert_eq!(stash_delta(client).await?, reply);
+        Ok(())
+    })
+    .await?;
+
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[
+            4,
+            6,
+            18,
+            37,
+            CAPABILITY_STASH_V1,
+            CAPABILITY_STASH_STACK_MAXIMUM_V1,
+        ],
+    )
+    .ok_or("stash maximum selection")?;
+    exchange(owner, &mut admitted, async |client| {
+        send_bytes(client, 2, COMMAND_TYPE_STASH_INTENT, &browse).await?;
+        let payload = raw_result(client, 2, CommandStatus::Accepted).await?;
+        assert_ne!(payload, legacy, "735 must extend the stash reply");
+        let opened = decode_stash_reply(&payload).map_err(debug)?;
+        assert_eq!(opened.outcome, StashOutcome::Opened);
+        assert_eq!(stash_delta(client).await?, opened);
+        let mut without_maximum = opened.clone();
+        for row in &mut without_maximum.rows {
+            row.stack_maximum = None;
+        }
+        assert_eq!(legacy, encode_stash_reply(&without_maximum).map_err(debug)?);
+
+        let filtered =
+            encode_stash_query(browse_intent, Some(&StashFilter::default())).map_err(debug)?;
+        send_bytes(client, 3, COMMAND_TYPE_STASH_INTENT, &filtered).await?;
+        let filtered = decode_stash_reply(&raw_result(client, 3, CommandStatus::Accepted).await?)
+            .map_err(debug)?;
+        assert_eq!(stash_delta(client).await?, filtered);
+        for (index, &(handle, maximum, excessive)) in cases.iter().enumerate() {
+            let row = filtered
+                .rows
+                .iter()
+                .find(|row| row.handle == handle)
+                .ok_or("stash row")?;
+            assert_eq!(row.stack_maximum, Some(maximum));
+            assert_eq!(row.withdraw_maximum(), excessive - 1);
+            let command = 4 + 2 * u64::try_from(index)?;
+            let refusal = conversion_result(
+                client,
+                command,
+                StashAction::Withdraw {
+                    row: handle,
+                    amount: excessive,
+                },
+                CommandStatus::Accepted,
+            )
+            .await?;
+            assert_eq!(refusal.outcome, StashOutcome::AmountLimit);
+            assert_eq!(refusal.rows, opened.rows);
+            let at_limit = conversion_result(
+                client,
+                command + 1,
+                StashAction::Withdraw {
+                    row: handle,
+                    amount: row.withdraw_maximum(),
+                },
+                CommandStatus::Accepted,
+            )
+            .await?;
+            // Twenty output slots are needed and the fixture already carries items.
+            assert_eq!(at_limit.outcome, StashOutcome::NoRoom);
+            assert_eq!(at_limit.rows, opened.rows);
+        }
+        eprintln!("stash stack maximum: verified both PostgreSQL balances through the wire route");
+        Ok(())
+    })
+    .await
+}
+
+async fn stash_delta(client: &mut DuplexStream) -> TestResult<StashReply> {
+    loop {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(client).await?;
+        let wire = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+        if wire.message_type() == MessageType::StateDelta {
+            let delta =
+                oteryn_protocol_oteryn::decode_state_delta(wire.payload()).map_err(debug)?;
+            if delta.domain_id == DOMAIN_STASH {
+                assert_eq!(delta.delta_type, 1);
+                return decode_stash_reply(delta.payload).map_err(debug);
+            }
+        }
+    }
+}
+
 pub(super) async fn stackable_only(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,

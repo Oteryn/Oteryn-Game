@@ -25,6 +25,7 @@ message StashRowV1 {
   string definition_revision = 3; // 1..512 UTF-8 bytes
   uint32 quantity = 4; // 1..1,000,000,000
   bool migration_required = 5;
+  optional uint32 stack_maximum = 6; // capability 735 only; 1..100 units per output stack
 }
 message StashReplyV1 {
   uint32 outcome = 1; // 1 opened, 2 committed, 3 no locker, 4 stale, 5 no room,

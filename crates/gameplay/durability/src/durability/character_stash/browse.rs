@@ -57,15 +57,7 @@ impl DurabilityRoot {
                 LIMIT 33 OFFSET $2
             "#).bind(character.as_bytes().as_slice()).bind(i64::from(page)*32).bind(metadata).bind(restrictive).bind(stock).bind(key_fallback).bind(search).bind(excluded_keys).fetch_all(&mut *tx).await?;
             let more = rows.len() > 32;
-            let rows = rows.into_iter().take(32).map(|row| {
-                let definition = definition(&row)?;
-                Ok(StashRow {
-                    handle: row.try_get::<Vec<u8>, _>("handle")?.try_into().map_err(|_| DurabilityError::InvalidStoredState)?,
-                    migration_required: !stowable(native, &definition),
-                    definition_key: definition.production_key, definition_revision: definition.revision_ref,
-                    quantity: u32::try_from(row.try_get::<i64,_>("quantity")?).map_err(|_| DurabilityError::InvalidStoredState)?,
-                })
-            }).collect::<Result<Vec<_>, DurabilityError>>()?;
+            let rows = rows.into_iter().take(32).map(|row| stash_row(native, row)).collect::<Result<Vec<_>, DurabilityError>>()?;
             super::super::db::commit_semantic_read(tx, deadline).await?;
             Ok((rows, more))
         })).await

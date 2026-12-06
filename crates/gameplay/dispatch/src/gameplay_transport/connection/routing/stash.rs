@@ -30,7 +30,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         StashAction::Browse => false,
         _ => open_rows.is_some(),
     };
-    let reply = authority
+    let mut reply = authority
         .stash_filtered(
             actor,
             UseCommand {
@@ -44,6 +44,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             row_open,
         )
         .await?;
+    if !admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_STASH_STACK_MAXIMUM_V1)
+    {
+        for row in &mut reply.rows {
+            row.stack_maximum = None;
+        }
+    }
     *open_rows = (!matches!(
         reply.outcome,
         StashOutcome::NoLocker | StashOutcome::Rejected

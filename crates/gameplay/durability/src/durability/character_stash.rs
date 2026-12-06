@@ -4,13 +4,15 @@ use super::character_equipment::assert_current_equipment_in_transaction;
 use super::item_loop_move::{ItemLoopContent, carried_weight};
 use super::item_mint::{TypedDefinitionRef, uuid_text};
 use super::item_transfer::{
-    CurrentCharacterItemFence, read_derived_transfer_capacity_centi_oz, scope_of, stack_maximum,
+    CurrentCharacterItemFence, ItemDefinitionFacts, read_derived_transfer_capacity_centi_oz,
+    scope_of, stack_maximum,
 };
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
 use oteryn_gameplay_content::content::ReferenceItemField::Known;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
+use oteryn_gameplay_items::item_ref_admission::generation_item_facts;
 use oteryn_protocol_oteryn::stash::*;
 use serde_json::{Value, json};
 use sqlx::{Postgres, Row, Transaction};
@@ -70,6 +72,41 @@ fn definition(row: &sqlx::postgres::PgRow) -> Result<TypedDefinitionRef, Durabil
     })
 }
 
+fn stash_stack(definition: &TypedDefinitionRef, facts: &ItemDefinitionFacts) -> Option<(u32, bool)> {
+    if facts.definition != *definition || facts.container_capacity.is_some() {
+        return None;
+    }
+    stack_maximum(facts.stack).ok()
+}
+
+fn stash_row(
+    native: &NativeGameplayState,
+    row: sqlx::postgres::PgRow,
+) -> Result<StashRow, DurabilityError> {
+    let definition = definition(&row)?;
+    let migration_required = !stowable(native, &definition);
+    let stack_maximum = if migration_required {
+        None
+    } else {
+        generation_item_facts(native, &definition)
+            .ok()
+            .and_then(|facts| stash_stack(&definition, &facts))
+            .map(|(maximum, _)| maximum)
+    };
+    Ok(StashRow {
+        handle: row
+            .try_get::<Vec<u8>, _>("handle")?
+            .try_into()
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        definition_key: definition.production_key,
+        definition_revision: definition.revision_ref,
+        quantity: u32::try_from(row.try_get::<i64, _>("quantity")?)
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        migration_required,
+        stack_maximum,
+    })
+}
+
 impl DurabilityRoot {
     /// One bounded page, including incompatible revisions so stored value never disappears.
     pub async fn read_stash_page(
@@ -92,12 +129,7 @@ impl DurabilityRoot {
             let rows=sqlx::query("SELECT uuid_send(b.last_entry_id) AS handle,b.definition_key,b.definition_revision,b.quantity FROM game_character_stash_balances b JOIN game_character_roots r USING(character_id,world_id) WHERE b.character_id=encode($1,'hex')::uuid AND b.quantity>0 AND r.lifecycle=1 ORDER BY b.definition_key COLLATE \"C\",b.definition_revision COLLATE \"C\" LIMIT 33 OFFSET $2")
                 .bind(character.as_bytes().as_slice()).bind(i64::from(page)*32).fetch_all(&mut *tx).await?;
             let more=rows.len()>32;
-            let rows=rows.into_iter().take(32).map(|row| {
-                let definition=definition(&row)?;
-                Ok(StashRow {handle:row.try_get::<Vec<u8>,_>("handle")?.try_into().map_err(|_|DurabilityError::InvalidStoredState)?,
-                    migration_required:!stowable(native,&definition), definition_key:definition.production_key,definition_revision:definition.revision_ref,
-                    quantity:u32::try_from(row.try_get::<i64,_>("quantity")?).map_err(|_|DurabilityError::InvalidStoredState)?})
-            }).collect::<Result<Vec<_>,DurabilityError>>()?;
+            let rows=rows.into_iter().take(32).map(|row| stash_row(native, row)).collect::<Result<Vec<_>, DurabilityError>>()?;
             super::db::commit_semantic_read(tx,deadline).await?;
             Ok((rows,more))
         })).await
@@ -389,13 +421,10 @@ async fn plan<C: ItemLoopContent>(
     let Some(facts) = content.loop_facts(&definition) else {
         refuse!(Unsupported)
     };
-    if facts.definition != definition {
-        refuse!(Unsupported);
-    }
-    let Ok((maximum, stackable)) = stack_maximum(facts.stack) else {
+    let Some((maximum, stackable)) = stash_stack(&definition, &facts) else {
         refuse!(Unsupported);
     };
-    if (stow && !stackable) || facts.container_capacity.is_some() {
+    if stow && !stackable {
         refuse!(Unsupported);
     }
     if (stow && amount > maximum) || (!stow && amount > MAX_STASH_OUTPUTS * maximum) {
