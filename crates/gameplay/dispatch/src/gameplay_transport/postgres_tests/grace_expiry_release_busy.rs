@@ -67,6 +67,21 @@ fn scenario() -> TestResult {
                 .await,
             ControlLossResult::Recorded
         );
+        sqlx::query(
+            "CREATE TABLE grace_expiry_position_writes (character_id uuid PRIMARY KEY, write_count bigint NOT NULL)",
+        )
+        .execute(&h.pool)
+        .await?;
+        sqlx::query(
+            "CREATE FUNCTION count_grace_expiry_position_write() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER AS $$ BEGIN INSERT INTO grace_expiry_position_writes (character_id, write_count) VALUES (NEW.character_id, 1) ON CONFLICT (character_id) DO UPDATE SET write_count = grace_expiry_position_writes.write_count + 1; RETURN NEW; END $$",
+        )
+        .execute(&h.pool)
+        .await?;
+        sqlx::query(
+            "CREATE TRIGGER count_grace_expiry_position_write AFTER INSERT OR UPDATE ON game_character_last_positions FOR EACH ROW EXECUTE FUNCTION count_grace_expiry_position_write()",
+        )
+        .execute(&h.pool)
+        .await?;
 
         // Stop after all release preparation, then take the only holder. Contention occurs at
         // current_session_at inside the release commit; both barriers prove the same
@@ -122,6 +137,13 @@ fn scenario() -> TestResult {
         };
         assert_eq!(released, GraceExpiryResult::Released);
         assert_eq!(retry.attempts.load(Ordering::SeqCst), 2);
+        let position_write_count: i64 = sqlx::query_scalar(
+            "SELECT write_count FROM grace_expiry_position_writes WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(position_write_count, 1);
 
         assert_eq!(
             store
@@ -165,6 +187,13 @@ fn scenario() -> TestResult {
             owner.release_after_grace(deps.admitted).await,
             GraceExpiryResult::Released
         );
+        let replayed_position_write_count: i64 = sqlx::query_scalar(
+            "SELECT write_count FROM grace_expiry_position_writes WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(41).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(replayed_position_write_count, 1);
         let replayed: (serde_json::Value, String, i64) = sqlx::query_as(
             "SELECT (SELECT to_jsonb(p) FROM game_character_last_positions p WHERE character_id=encode($1,'hex')::uuid),(SELECT p.xmin::text FROM game_character_last_positions p WHERE character_id=encode($1,'hex')::uuid),(SELECT count(*) FROM game_character_session_ends WHERE game_session_id=encode($2,'hex')::uuid AND character_id=encode($1,'hex')::uuid)",
         )
