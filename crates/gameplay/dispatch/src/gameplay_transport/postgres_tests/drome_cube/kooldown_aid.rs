@@ -9,12 +9,45 @@ use std::num::NonZeroU64;
 
 const TEXT: &str = "Your spells are no longer on cooldown.";
 
+pub(super) async fn interrupted_commit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    let open = encode_use_item_intent(NonZeroU64::new(2).ok_or("bag handle")?);
+    let used = encode_use_item_intent(NonZeroU64::new(3).ok_or("concoction handle")?);
+    ComposedFreshAdmission::interrupt_next_kooldown_commit();
+    let result = wire::exchange(
+        owner,
+        cases::admitted(owner, actor, session)?,
+        &[open, used.clone(), used],
+    )
+    .await?;
+    assert_eq!(
+        result.results,
+        [
+            UseDisposition::Committed,
+            UseDisposition::Rejected,
+            UseDisposition::Committed,
+        ]
+    );
+    assert_eq!(result.retained.continuity.next_command_id, 4);
+    assert_eq!(harness.count("game_character_concoction_effects").await?, 1);
+    assert_eq!(
+        result.notices,
+        vec![TutorialNotice::StatusText(TEXT.into())]
+    );
+    Ok(())
+}
+
 pub(super) async fn run(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     actor: ExactActorRef,
     session: GameSessionId,
     index: &ItemDefinitionIndex,
+    hold_after_receipt: bool,
 ) -> TestResult {
     let before = armed(owner.owner_now())?;
     install(owner, actor, session, before.clone()).await?;
@@ -58,7 +91,7 @@ pub(super) async fn run(
     let lost = wire::exchange(
         owner,
         cases::admitted(owner, actor, session)?,
-        &[open, used.clone()],
+        &[open.clone(), used.clone()],
     )
     .await?;
     assert_eq!(lost.results, vec![UseDisposition::Committed]);
@@ -89,6 +122,20 @@ pub(super) async fn run(
             .is_err()
     );
     assert_eq!(snapshot(owner, actor, session).await?, before);
+
+    if hold_after_receipt {
+        ComposedFreshAdmission::hold_next_kooldown_finish();
+        let replayed = wire::exchange(owner, lost.retained, &[used.clone(), open]).await?;
+        assert_eq!(
+            replayed.results,
+            [UseDisposition::Committed, UseDisposition::StaleState]
+        );
+        assert_eq!(replayed.retained.continuity.next_command_id, 4);
+        assert_eq!(replayed.notices, [TutorialNotice::StatusText(TEXT.into())]);
+        assert_eq!(source_quantity(harness).await?, 0);
+        assert_eq!(harness.count("game_item_use_records").await?, 1);
+        return Ok(());
+    }
 
     let replayed = wire::exchange(owner, lost.retained, std::slice::from_ref(&used)).await?;
     assert_eq!(replayed.results, vec![UseDisposition::Committed]);

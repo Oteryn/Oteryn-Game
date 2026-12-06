@@ -38,6 +38,8 @@ enum Case {
     ConcurrentLastUnit,
     KooldownAid,
     ActionBarCooldown,
+    KooldownAidBusyReceipt,
+    KooldownAidInterruptedCommit,
 }
 
 fn scenario(case: Case) -> TestResult {
@@ -80,6 +82,16 @@ fn drome_cube_two_commands_compete_for_the_last_unit_without_a_second_reward() -
 #[test]
 fn kooldown_aid_lost_ack_replays_once_and_keeps_its_durable_cooldown() -> TestResult {
     scenario(Case::KooldownAid)
+}
+
+#[test]
+fn kooldown_aid_busy_after_receipt_returns_sequenced_committed_result() -> TestResult {
+    scenario(Case::KooldownAidBusyReceipt)
+}
+
+#[test]
+fn kooldown_aid_unconfirmed_write_rejects_and_serves_the_next_command() -> TestResult {
+    scenario(Case::KooldownAidInterruptedCommit)
 }
 
 struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
@@ -144,7 +156,9 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         command_id: u64,
         definitions: Vec<u32>,
     ) -> Option<Vec<u8>> {
-        self.0.action_bar_cooldowns_query(admitted, command_id, definitions).await
+        self.0
+            .action_bar_cooldowns_query(admitted, command_id, definitions)
+            .await
     }
 
     async fn use_drome_cube(

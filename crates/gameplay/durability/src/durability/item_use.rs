@@ -675,6 +675,43 @@ impl DurabilityRoot {
 
 /// The recorded result of an exact replay, a conflict for a CommandRef or TransactionId
 /// committed by another request, or `None` for a new command.
+/// Observe the original transaction after its pass has finished. The same
+/// Character lock used by the writer orders the receipt read after a COMMIT in flight.
+async fn read_fenced_use<T: Send>(
+    root: &DurabilityRoot,
+    authority: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterItemFence,
+    read: impl for<'a> FnOnce(
+        &'a mut PgConnection,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<T>> + Send + 'a>>
+    + Send + 'static,
+) -> Result<T> {
+    let recovery = authority
+        .record_for(root)
+        .map_err(|_| ItemUseError::AuthorityRejected)?;
+    let node = node.clone();
+    root.try_issue_semantic_pass()?.run(move |holder, deadline| {
+        Box::pin(async move {
+            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            match assert_item_only_fence(&mut tx, &fence, &node).await? {
+                Ok(_) => {}
+                Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
+                Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+            }
+            match read(&mut tx).await {
+                Err(ItemUseError::Unavailable(error)) => Err(error),
+                result => {
+                    super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(result)
+                }
+            }
+        })
+    }).await?
+}
+
 async fn replay(
     connection: &mut PgConnection,
     fence: &CurrentCharacterItemFence,

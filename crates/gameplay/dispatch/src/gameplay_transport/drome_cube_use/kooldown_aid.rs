@@ -4,6 +4,7 @@
 
 use super::super::*;
 use crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY;
+use crate::durability::spell_owner_commit::SpellLanePermit;
 
 const RESET_TEXT: &str = "Your spells are no longer on cooldown.";
 
@@ -11,6 +12,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(in crate::gameplay_transport) fn lose_next_kooldown_ack() {
         test_faults::lose_next_ack();
+    }
+
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn hold_next_kooldown_finish() {
+        test_faults::HOLD_FINISH.set(true);
+    }
+
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn interrupt_next_kooldown_commit() {
+        test_faults::INTERRUPT_COMMIT.set(true);
     }
 
     pub(in crate::gameplay_transport) async fn use_kooldown_aid_impl(
@@ -42,7 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let binding: [u8; 32] =
             Sha256::digest(encode_item_use_intent(intent).map_err(|_| ())?).into();
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.spell_lane_permit().await else {
             return self.drome_preflight_unavailable(actor, command).await;
         };
         let pending = {
@@ -53,23 +64,69 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .gate(&runtime, actor, command.game_session_id)
                 .and_then(|gate| gate.cube_pending.clone())
         };
-        let retry = AdmissionRetryBudget::for_command(self.root);
-        match retry_cube_read(&retry, "kooldown_aid_receipt", || async {
-            self.root
-                .read_kooldown_aid_receipt(self.character, fence, command_ref, binding)
-                .await
-        })
-        .await
+        // A typed rejection can leave an unresolved earlier activation. Its exact
+        // PREPARE still owns the reservation until a later receipt read can settle it.
+        let pending = if let Some(old) = pending.as_ref()
+            && old.request.kind == ItemUseKind::Concoction
+            && old.request.command_id < command.command_id
+            && let Some(old_binding) = old.binding()
         {
+            let old_command = UseCommand {
+                command_id: old.request.command_id,
+                ..command
+            };
+            let old_ref = CommandRef::new(
+                old_command.game_session_id,
+                CommandId::new(old_command.command_id).map_err(|_| ())?,
+            );
+            let retry = AdmissionRetryBudget::for_command(self.root);
+            let committed = match self
+                .current_kooldown_aid_receipt(&retry, fence, old_ref, old_binding)
+                .await
+            {
+                Ok(committed) => committed,
+                Err(ItemUseError::Unavailable(_)) => return Ok(Some(reject_unavailable_use())),
+                Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
+            };
+            let disposition = if committed {
+                UseDisposition::Committed
+            } else {
+                UseDisposition::Rejected
+            };
+            // This later command can release the reservation, but its historical
+            // receipt cannot reset cooldowns armed since the original USE.
+            self.finish_cube(actor, old_command, disposition).await;
+            None
+        } else {
+            pending
+        };
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        let retained = pending.as_ref().is_some_and(|pending| {
+            pending.request.kind == ItemUseKind::Concoction
+                && pending.request.command_id == command.command_id
+                && pending.binding() == Some(binding)
+        });
+        let receipt = if retained {
+            self.current_kooldown_aid_receipt(&retry, fence, command_ref, binding)
+                .await
+        } else {
+            retry_cube_read(&retry, "kooldown_aid_receipt", || {
+                self.root
+                    .read_kooldown_aid_receipt(self.character, fence, command_ref, binding)
+            })
+            .await
+        };
+        match receipt {
             Ok(true) => {
                 self.finish_kooldown_aid(actor, command, binding, UseDisposition::Committed)
-                    .await?;
+                    .await;
                 return Ok(Some(outcome(UseDisposition::Committed)));
             }
             Ok(false) => {}
             Err(ItemUseError::Unavailable(_)) => {
                 return self.drome_preflight_unavailable(actor, command).await;
             }
+            Err(ItemUseError::AuthorityRejected) if retained => return Err(()),
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         }
         if let Some(pending) = pending.as_ref()
@@ -83,9 +140,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(());
             }
             return self
-                .commit_kooldown_attempt(actor, command, pending.request.clone(), binding)
+                .commit_kooldown_attempt(actor, command, pending.request.clone(), binding, permit)
                 .await
-                .map(|result| Some(outcome(result)));
+                .map(Some);
         }
         let native = match self
             .active_generation
@@ -224,9 +281,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(refusal)));
             }
         }
-        self.commit_kooldown_attempt(actor, command, request, binding)
+        self.commit_kooldown_attempt(actor, command, request, binding, permit)
             .await
-            .map(|result| Some(outcome(result)))
+            .map(Some)
+    }
+
+    async fn current_kooldown_aid_receipt(
+        &self,
+        retry: &AdmissionRetryBudget<'_>,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        command: CommandRef,
+        binding: [u8; 32],
+    ) -> Result<bool, ItemUseError> {
+        retry_cube_read(retry, "kooldown_aid_current_receipt", || {
+            self.root.read_current_kooldown_aid_receipt(
+                self.character,
+                self.holder,
+                fence,
+                command,
+                binding,
+            )
+        })
+        .await
     }
 
     async fn commit_kooldown_attempt(
@@ -235,19 +311,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         request: ItemUseRequest,
         binding: [u8; 32],
-    ) -> Result<UseDisposition, ()> {
+        permit: SpellLanePermit,
+    ) -> Result<UseOutcome, ()> {
         let fence = command.item_fence.ok_or(())?;
         let command_ref = CommandRef::new(
             command.game_session_id,
             CommandId::new(command.command_id).map_err(|_| ())?,
         );
         let retry = AdmissionRetryBudget::for_command(self.root);
-        let written = retry_item_use_holder(&retry, async || {
+        let commit = retry_item_use_holder(&retry, async || {
             self.root
                 .commit_kooldown_aid(self.character, self.holder, fence, request.clone(), binding)
                 .await
-        })
-        .await;
+        });
+        #[cfg(test)]
+        let commit = async {
+            if test_faults::INTERRUPT_COMMIT.replace(false) {
+                let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+                return crate::durability::with_commit_transport_loss(armed, commit).await;
+            }
+            commit.await
+        };
+        let written = commit.await;
         #[cfg(test)]
         if matches!(
             &written,
@@ -257,31 +342,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.mark_cube_unknown(actor, command).await;
             return Err(());
         }
-        let disposition = match written {
-            Ok(_) => UseDisposition::Committed,
-            Err(error) => {
+        let mut permit = Some(permit);
+        let reply = match written {
+            Ok(_) => outcome(UseDisposition::Committed),
+            Err(error) if item_use_commit_unknown(&error) => {
+                drop(permit.take());
+                let retry = AdmissionRetryBudget::for_command(self.root);
                 match self
-                    .root
-                    .read_kooldown_aid_receipt(self.character, fence, command_ref, binding)
+                    .current_kooldown_aid_receipt(&retry, fence, command_ref, binding)
                     .await
                 {
-                    Ok(true) => UseDisposition::Committed,
-                    _ if item_use_commit_unknown(&error) => {
-                        // The write may have committed even when its receipt is unavailable.
-                        self.mark_cube_unknown(actor, command).await;
-                        return Err(());
+                    Ok(true) => {
+                        permit = self.spell_lane_permit().await;
+                        outcome(UseDisposition::Committed)
                     }
-                    _ => match error {
-                        ItemUseError::Cooldown => UseDisposition::Exhausted,
-                        ItemUseError::StaleState => UseDisposition::StaleState,
-                        _ => UseDisposition::Rejected,
-                    },
+                    Ok(false) => reject_unavailable_use(),
+                    Err(_) => {
+                        self.mark_cube_unknown(actor, command).await;
+                        return Ok(reject_unavailable_use());
+                    }
                 }
             }
+            Err(ItemUseError::Unavailable(_)) => reject_unavailable_use(),
+            Err(ItemUseError::Cooldown) => outcome(UseDisposition::Exhausted),
+            Err(ItemUseError::StaleState) => outcome(UseDisposition::StaleState),
+            Err(_) => outcome(UseDisposition::Rejected),
         };
-        self.finish_kooldown_aid(actor, command, binding, disposition)
-            .await?;
-        Ok(disposition)
+        if reply.disposition != UseDisposition::Committed || permit.is_some() {
+            self.finish_kooldown_aid(actor, command, binding, reply.disposition)
+                .await;
+        }
+        Ok(reply)
     }
 
     /// No await between applying the runtime effect and releasing its retained PREPARE.
@@ -292,7 +383,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         binding: [u8; 32],
         disposition: UseDisposition,
-    ) -> Result<(), ()> {
+    ) {
         {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -306,21 +397,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && pending.binding() == Some(binding)
                 });
             if !ours {
-                return Ok(());
+                return;
             }
         }
         if disposition != UseDisposition::Committed {
             self.finish_cube(actor, command, disposition).await;
-            return Ok(());
+            return;
         }
-        let fence = command.item_fence.ok_or(())?;
-        // Re-prove the current item fence even when the receipt's source is consumed.
-        // Fresh-admission reconciliation also requires admission-origin receipts;
-        // it is not the item-only continuation contract.
-        self.root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .map_err(|_| ())?;
+        #[cfg(test)]
+        let held = if test_faults::HOLD_FINISH.replace(false) {
+            let checkout = crate::gameplay_transport::fixture_checkout(self.root.checkout_ready());
+            assert!(
+                checkout.is_ok(),
+                "hold the ready slot after reading the receipt"
+            );
+            checkout.ok()
+        } else {
+            None
+        };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         let applied = self.apply_kooldown_aid(
@@ -329,13 +423,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             actor,
             command.game_session_id,
             command.command_id,
-        )?;
+        );
         drop(states);
         drop(runtime);
-        if applied {
+        #[cfg(test)]
+        if let Some(mut holder) = held {
+            holder
+                .return_to_pool_observed_until(
+                    std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+                )
+                .await;
+        }
+        if matches!(applied, Ok(true)) {
             self.kooldown_aid_notice(command.game_session_id);
         }
-        Ok(())
+        if applied.is_err() {
+            crate::gameplay_transport::operator_event(
+                "event=kooldown_aid_live_effect_deferred reason=actor_fence",
+            );
+        }
     }
 
     pub(in crate::gameplay_transport) fn finish_resumed_kooldown_aid(
@@ -413,18 +519,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 }
 
-#[cfg(test)]
-pub(in crate::gameplay_transport) mod test_faults {
-    use std::cell::Cell;
-    thread_local! { static LOSE_ACK: Cell<bool> = const { Cell::new(false) }; }
-    pub(crate) fn lose_next_ack() {
-        LOSE_ACK.set(true);
-    }
-    pub(super) fn take_lost_ack() -> bool {
-        LOSE_ACK.replace(false)
-    }
-}
-
 /// Crystal 201189f8 player.cpp:10468-10487 expires individual and group spell
 /// conditions without a book/Harmony filter. It does not remove other conditions.
 /// Preserve the map entries and expire them at the current semantic time; movement
@@ -440,6 +534,23 @@ fn clear_kooldown_cooldowns(
         if key != crate::spell::STAIRHOP_COOLDOWN_KEY {
             *deadline = now;
         }
+    }
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) mod test_faults {
+    use std::cell::Cell;
+    thread_local! { static LOSE_ACK: Cell<bool> = const { Cell::new(false) }; }
+    thread_local! {
+        pub(super) static HOLD_FINISH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+        pub(super) static INTERRUPT_COMMIT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    pub(crate) fn lose_next_ack() {
+        LOSE_ACK.set(true);
+    }
+    pub(super) fn take_lost_ack() -> bool {
+        LOSE_ACK.replace(false)
     }
 }
 

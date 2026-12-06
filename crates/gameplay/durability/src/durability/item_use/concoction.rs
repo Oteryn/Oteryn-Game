@@ -21,6 +21,25 @@ pub const WEALTH_DUPLEX_KEY: &str = "oteryn:item.tibia.i36727";
 pub const WEALTH_DUPLEX_ONLINE_MICROS: i64 = 3_600_000_000;
 
 impl DurabilityRoot {
+    /// Reconcile a Wealth Duplex activation by the original burn's command and transaction.
+    pub async fn read_wealth_duplex_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: ItemUseRequest,
+    ) -> Result<bool> {
+        if request.kind != ItemUseKind::Concoction
+            || request.source_definition.production_key != WEALTH_DUPLEX_KEY
+        {
+            return Err(ItemUseError::InvalidInput);
+        }
+        request.validate()?;
+        read_fenced_use(self, authority, node, fence, move |connection| {
+            Box::pin(async move { Ok(replay(connection, &fence, &request).await?.is_some()) })
+        }).await
+    }
+
     /// Remaining wall-clock activation cooldown for one concoction kind.
     pub async fn concoction_cooldown_remaining_ms(
         &self,

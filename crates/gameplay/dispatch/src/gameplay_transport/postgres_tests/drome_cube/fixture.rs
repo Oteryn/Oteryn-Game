@@ -8,6 +8,8 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         Case::ExistingStack => "drome_cube_stack",
         Case::ConcurrentLastUnit => "drome_cube_concurrent",
         Case::KooldownAid => "kooldown_aid",
+        Case::KooldownAidBusyReceipt => "kooldown_busy_receipt",
+        Case::KooldownAidInterruptedCommit => "kooldown_interrupted_commit",
         Case::ActionBarCooldown => "concoction_action_bar",
     };
     let action_bar = matches!(case, Case::ActionBarCooldown);
@@ -48,7 +50,10 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         .execute(&mut *tx)
         .await?;
     let source_key = match case {
-        Case::KooldownAid | Case::ActionBarCooldown => {
+        Case::KooldownAid
+        | Case::ActionBarCooldown
+        | Case::KooldownAidBusyReceipt
+        | Case::KooldownAidInterruptedCommit => {
             crate::durability::item_use::concoction::kooldown_aid::KOOLDOWN_AID_KEY
         }
         _ => DROME_CUBE_KEY,
@@ -151,12 +156,19 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         .checked_sub(Duration::from_secs(60))
         .ok_or("owner clock")?;
     let (facts, monk) = if action_bar {
-        use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
-        let facts = match load_character_cast_facts(&harness.root, &authority, fence.character_id).await {
+        use crate::gameplay_transport::spell_character_facts::{
+            CastFactsLoad, load_character_cast_facts,
+        };
+        let facts = match load_character_cast_facts(&harness.root, &authority, fence.character_id)
+            .await
+        {
             CastFactsLoad::Ready { facts, .. } | CastFactsLoad::NoVocation { facts, .. } => facts,
             CastFactsLoad::Unavailable => return Err("action-bar character facts".into()),
         };
-        let monk = owner.load_monk_state(fence.character_id).await.ok_or("action-bar monk state")?;
+        let monk = owner
+            .load_monk_state(fence.character_id)
+            .await
+            .ok_or("action-bar monk state")?;
         (facts, monk)
     } else {
         (crate::gameplay_transport::actor_spell::tests::FACTS, (0, 0))
@@ -169,24 +181,26 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
                 .spell_states
                 .lock()
                 .await
-                .initialize(
-                    &runtime,
-                    actor,
-                    session,
-                    facts,
-                    monk,
-                    owner.owner_now()
-                )
+                .initialize(&runtime, actor, session, facts, monk, owner.owner_now())
                 .is_some()
         );
     }
     super::runtime_role(&harness.root).await?;
     let result = match case {
         Case::KooldownAid => {
-            super::kooldown_aid::run(&owner, &harness, actor, session, index).await
+            super::kooldown_aid::run(&owner, &harness, actor, session, index, false).await
+        }
+        Case::KooldownAidBusyReceipt => {
+            super::kooldown_aid::run(&owner, &harness, actor, session, index, true).await
+        }
+        Case::KooldownAidInterruptedCommit => {
+            super::kooldown_aid::interrupted_commit(&owner, &harness, actor, session).await
         }
         Case::ActionBarCooldown => {
-            super::concoction_action_bar_cooldown::action_bar(&owner, &harness, actor, session, index).await
+            super::concoction_action_bar_cooldown::action_bar(
+                &owner, &harness, actor, session, index,
+            )
+            .await
         }
         Case::FullRetry => super::run(&owner, &harness, actor, session, index).await,
         Case::HandleReplay => super::cases::handle_replay(&owner, &harness, actor, session).await,

@@ -445,10 +445,16 @@ impl<S> ConditionProvenance<S> {
     /// A restored condition has no attacker or retained attack authority. Its
     /// target still requires the current actor/session fence at every damage write.
     pub fn is_unattributed(&self) -> bool {
-        self.source_kind == ConditionSourceKind::Restored
-            && self.source.is_none()
-            && self.lineage.is_none()
-            && self.historical_source.is_none()
+        self.source_kind == ConditionSourceKind::Restored && self.has_no_attacker()
+    }
+
+    /// Source-free damage an actor inflicted on itself through its own item or spell.
+    pub fn is_self_inflicted(&self) -> bool {
+        self.source_kind == ConditionSourceKind::SelfUse && self.has_no_attacker()
+    }
+
+    fn has_no_attacker(&self) -> bool {
+        self.source.is_none() && self.lineage.is_none() && self.historical_source.is_none()
     }
 }
 

@@ -9,7 +9,7 @@ use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::drome_cube::DromeCubeError;
 use crate::durability::item_use::{ItemUseError, ItemUseFlaskPlan, ItemUseKind, ItemUseRequest};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
-use crate::gameplay_transport::connection::{UseCommand, UseOutcome};
+use crate::gameplay_transport::connection::{UseCommand, UseOutcome, reject_unavailable_use};
 use crate::gameplay_transport::item_craft::retry_item_use_holder;
 use crate::gameplay_transport::item_ref_admission::{NativeItemWeights, pinned_index};
 use crate::gameplay_transport::item_view::ItemKey;
@@ -97,15 +97,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .item_uses
             .gate(&runtime, actor, command.game_session_id)
             .ok_or(())?;
-        if gate
-            .cube_pending
-            .as_ref()
-            .is_some_and(|pending| pending.request.command_id == command.command_id)
-            || gate.last.is_some_and(|(id, _)| id >= command.command_id)
+        if let Some(pending) = &gate.cube_pending
+            && pending.request.command_id == command.command_id
         {
+            return if pending.request.kind == ItemUseKind::Concoction {
+                Ok(Some(reject_unavailable_use()))
+            } else {
+                Err(())
+            };
+        }
+        if gate.last.is_some_and(|(id, _)| id >= command.command_id) {
             return Err(());
         }
-        Ok(Some(UseOutcome::rejected()))
+        Ok(Some(reject_unavailable_use()))
     }
 
     /// None delegates an ordinary item. Errors leave the command open for receipt replay.

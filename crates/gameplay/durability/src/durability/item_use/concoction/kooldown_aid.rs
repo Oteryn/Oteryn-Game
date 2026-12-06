@@ -18,6 +18,31 @@ impl DurabilityRoot {
         command: CommandRef,
         binding: [u8; 32],
     ) -> Result<bool> {
+        self.find_kooldown_aid_receipt(authority, fence, command, binding, None)
+            .await
+    }
+
+    /// Live settlement proves the receipt and current item authority in the same pass.
+    pub async fn read_current_kooldown_aid_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        binding: [u8; 32],
+    ) -> Result<bool> {
+        self.find_kooldown_aid_receipt(authority, fence, command, binding, Some(node.clone()))
+            .await
+    }
+
+    async fn find_kooldown_aid_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        binding: [u8; 32],
+        live_node: Option<NodeIncarnationProof>,
+    ) -> Result<bool> {
         if command.game_session_id() != fence.game_session_id {
             return Err(ItemUseError::InvalidInput);
         }
@@ -29,6 +54,16 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    if let Some(node) = live_node {
+                        lock_admission_relations(&mut tx).await?;
+                        match assert_item_only_fence(&mut tx, &fence, &node).await? {
+                            Ok(_) => {}
+                            Err(CharacterProgressionError::Unavailable(error)) => {
+                                return Err(error);
+                            }
+                            Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                        }
+                    }
                     let row = sqlx::query(
                         "SELECT e.wire_binding, uuid_send(u.character_id) AS character, \
                                 uuid_send(u.world_id) AS world, uuid_send(u.channel_id) AS channel \
@@ -102,6 +137,16 @@ impl DurabilityRoot {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
+                    let root = match assert_item_only_fence(&mut tx, &fence, &node).await? {
+                        Ok(root) => root,
+                        Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
+                        Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
+                    };
+                    if root.content_revision != request.content_revision
+                        || root.ruleset_revision != request.ruleset_revision
+                    {
+                        return Ok(Err(ItemUseError::StaleState));
+                    }
                     match replay(&mut tx, &fence, &request).await {
                         Ok(Some(outcome)) => {
                             let old: Option<Vec<u8>> = sqlx::query_scalar(
@@ -122,16 +167,6 @@ impl DurabilityRoot {
                         Ok(None) => {}
                         Err(ItemUseError::Unavailable(error)) => return Err(error),
                         Err(error) => return Ok(Err(error)),
-                    }
-                    let root = match assert_item_only_fence(&mut tx, &fence, &node).await? {
-                        Ok(root) => root,
-                        Err(CharacterProgressionError::Unavailable(error)) => return Err(error),
-                        Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
-                    };
-                    if root.content_revision != request.content_revision
-                        || root.ruleset_revision != request.ruleset_revision
-                    {
-                        return Ok(Err(ItemUseError::StaleState));
                     }
                     let cooling: bool = sqlx::query_scalar(
                         "SELECT EXISTS(SELECT 1 FROM game_character_concoction_effects \

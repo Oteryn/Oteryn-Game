@@ -87,6 +87,44 @@ impl ItemFluidRequest {
 }
 
 impl DurabilityRoot {
+    /// Reconcile a fluid change from its original transaction and exact container transitions.
+    pub async fn read_item_fluid_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: ItemFluidRequest,
+    ) -> Result<bool> {
+        request.validate()?;
+        read_fenced_use(self, authority, node, fence, move |connection| {
+            Box::pin(async move {
+                Ok(replay(connection, &fence, &request, fence.character_id.as_bytes())
+                    .await?.is_some())
+            })
+        }).await
+    }
+
+    /// Poison drinks use the Character's current hometown to select the Dawnport schedule.
+    pub async fn read_poison_drink_home_town(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+    ) -> Result<Option<u32>> {
+        read_fenced_use(self, authority, node, fence, move |connection| {
+            Box::pin(async move {
+                let town = sqlx::query_scalar::<_, i32>(
+                    "SELECT town_id FROM game_character_home_towns \
+                      WHERE character_id = encode($1, 'hex')::uuid",
+                )
+                .bind(fence.character_id.as_bytes().as_slice())
+                .fetch_optional(connection).await?;
+                town.map(u32::try_from).transpose()
+                    .map_err(|_| DurabilityError::InvalidStoredState.into())
+            })
+        }).await
+    }
+
     /// Map/object-view read of the active splash objects for this Channel.
     pub async fn refresh_item_fluid_splashes(
         &self,
