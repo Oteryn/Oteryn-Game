@@ -4,9 +4,6 @@ use crate::play::feature_0287_actor_spell_catalog::view::{
 };
 use oteryn_client_ui::quest_log::{self, QuestLogQuery, QuestSort};
 
-pub(super) const WAITING_FOR_VOCATION: &str =
-    "Waiting for character vocation. Try again after character stats arrive.";
-
 #[derive(Default)]
 pub(super) struct Values {
     pub search: String,
@@ -51,7 +48,7 @@ pub(super) fn perform(
     if !visible {
         return false;
     }
-    state.feedback.clear();
+    state.validation_error = None;
     let displayed_spell = |id| {
         book.visible_entries()
             .any(|(_, entry)| entry.spell.cast_index == id)
@@ -179,7 +176,7 @@ pub(super) fn perform(
             Kind::Refresh => link.quest_request(&QuestLogQuery::ListOnly),
             Kind::Search | Kind::Sort => {
                 if values.search.len() > 512 || values.search.contains('\0') {
-                    state.feedback = "Search is too long.".into();
+                    state.validation_error = Some(ValidationError::SearchTooLong);
                     return false;
                 }
                 let sort = if matches!(action.kind, Kind::Sort) {
@@ -200,20 +197,13 @@ pub(super) fn perform(
     let own_vocation = if matches!(action.kind, Kind::MyVocation) {
         let panel = link.cyclopedia_character_panel();
         if !panel.selected || !panel.extensions.vocation {
-            state.feedback = "Character vocation is unavailable in this session.".into();
+            state.validation_error = Some(ValidationError::VocationUnavailable);
             return false;
         }
         let Some(id) = panel.own_vocation_id else {
-            let sent = link.cyclopedia_character_request(
+            link.cyclopedia_character_request(
                 oteryn_client_ui::cyclopedia_character::Intent::OwnVocation,
             );
-            if !sent && !panel.own_statistics.journal_pending() {
-                state.feedback = link
-                    .cyclopedia_character_panel()
-                    .feedback
-                    .unwrap_or("Character statistics could not be requested. Try again.")
-                    .into();
-            }
             return false;
         };
         Some(id)
@@ -276,11 +266,11 @@ pub(super) fn perform(
         );
     }
     let Some(minimum) = number(&values.minimum) else {
-        state.feedback = "Enter a valid minimum level.".into();
+        state.validation_error = Some(ValidationError::MinimumLevel);
         return false;
     };
     let Some(maximum) = number(&values.maximum) else {
-        state.feedback = "Enter a valid maximum level.".into();
+        state.validation_error = Some(ValidationError::MaximumLevel);
         return false;
     };
     let mut filter = SpellbookFilter {
@@ -292,7 +282,7 @@ pub(super) fn perform(
     match action.kind {
         Kind::Castable => {
             let Some(level) = link.spellbook_actor_level() else {
-                state.feedback = "Actor level has not been received.".into();
+                state.validation_error = Some(ValidationError::ActorLevelUnavailable);
                 return false;
             };
             filter.min_level = 0;
@@ -323,7 +313,7 @@ pub(super) fn perform(
         _ => return false,
     }
     if !filter.valid() {
-        state.feedback = "Check the search and level range.".into();
+        state.validation_error = Some(ValidationError::InvalidSpellFilter);
         return false;
     }
     link.spellbook_request(filter, 0)

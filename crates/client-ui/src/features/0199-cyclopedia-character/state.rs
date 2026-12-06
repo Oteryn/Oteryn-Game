@@ -108,7 +108,24 @@ pub struct OwnStatistics {
     request_id: u64,
     // Keep routing the Cyclopedia reply even when a HUD request supersedes its outcome.
     pending: Option<StatisticsRequest>,
-    refusal: Option<&'static str>,
+    refusal: Option<OwnStatisticsRefusal>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnStatisticsStatus {
+    Ready,
+    Pending,
+    Refused {
+        request_id: u64,
+        reason: OwnStatisticsRefusal,
+    },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OwnStatisticsRefusal {
+    Rejected,
+    Expired,
+    InvalidVocation,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -122,12 +139,17 @@ impl OwnStatistics {
         self.pending.map(|request| request.id)
     }
 
-    pub fn journal_pending(self) -> bool {
-        self.journal_request_id() == Some(self.request_id)
-    }
-
-    pub fn refusal(self) -> Option<&'static str> {
-        self.refusal
+    pub fn status(self, hud_request: Option<u64>) -> OwnStatisticsStatus {
+        if let Some(reason) = self.refusal {
+            OwnStatisticsStatus::Refused {
+                request_id: self.request_id,
+                reason,
+            }
+        } else if [self.pending_id(), hud_request].contains(&Some(self.request_id)) {
+            OwnStatisticsStatus::Pending
+        } else {
+            OwnStatisticsStatus::Ready
+        }
     }
 
     pub fn cancel_pending(&mut self) {
@@ -152,9 +174,9 @@ impl OwnStatistics {
             .map(|request| request.id)
     }
 
-    pub(super) fn refuse(&mut self, request_id: u64, message: &'static str) {
+    pub(super) fn refuse(&mut self, request_id: u64, reason: OwnStatisticsRefusal) {
         if self.request_id == request_id {
-            self.refusal = Some(message);
+            self.refusal = Some(reason);
         }
     }
 }

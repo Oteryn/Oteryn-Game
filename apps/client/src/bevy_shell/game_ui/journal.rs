@@ -16,7 +16,11 @@ use bevy::{
     ui::Checked,
     ui_widgets::Activate,
 };
+use oteryn_client_ui::cyclopedia_character::{OwnStatisticsRefusal, OwnStatisticsStatus};
 use oteryn_client_ui_bevy as source;
+
+const WAITING_FOR_VOCATION: &str =
+    "Waiting for character vocation. Try again after character stats arrive.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tab {
@@ -86,6 +90,29 @@ struct Detail;
 struct Status;
 #[derive(Component)]
 struct Validation;
+
+enum ValidationError {
+    SearchTooLong,
+    VocationUnavailable,
+    MinimumLevel,
+    MaximumLevel,
+    ActorLevelUnavailable,
+    InvalidSpellFilter,
+}
+
+impl ValidationError {
+    fn message(&self) -> &'static str {
+        match self {
+            Self::SearchTooLong => "Search is too long.",
+            Self::VocationUnavailable => "Character vocation is unavailable in this session.",
+            Self::MinimumLevel => "Enter a valid minimum level.",
+            Self::MaximumLevel => "Enter a valid maximum level.",
+            Self::ActorLevelUnavailable => "Actor level has not been received.",
+            Self::InvalidSpellFilter => "Check the search and level range.",
+        }
+    }
+}
+
 #[derive(Component)]
 struct Tracker;
 #[derive(Component)]
@@ -107,7 +134,7 @@ struct State {
     selected_spell: Option<u32>,
     rows: Vec<model::Row>,
     missions: Vec<model::Row>,
-    feedback: String,
+    validation_error: Option<ValidationError>,
     quest_page: usize,
     hide_completed: bool,
     pending: Option<submission::Pending>,
@@ -243,7 +270,7 @@ fn project(
         state.rows.clear();
         state.missions.clear();
         state.quest_page = 0;
-        state.feedback.clear();
+        state.validation_error = None;
         let built = widgets::build(
             &mut commands,
             &skin,
@@ -310,24 +337,31 @@ fn project(
         state.missions.clone_from(&projection.missions);
     }
     let vocation_status = if tab == Tab::Spells {
-        let statistics = play.link.own_statistics();
-        statistics.refusal().or_else(|| {
-            statistics
-                .journal_pending()
-                .then_some(actions::WAITING_FOR_VOCATION)
-        })
+        match play.link.own_vocation_status() {
+            OwnStatisticsStatus::Ready => None,
+            OwnStatisticsStatus::Pending => Some(WAITING_FOR_VOCATION),
+            OwnStatisticsStatus::Refused { reason, .. } => Some(match reason {
+                OwnStatisticsRefusal::Rejected => {
+                    "The server refused the character statistics request."
+                }
+                OwnStatisticsRefusal::Expired => "The character statistics request expired.",
+                OwnStatisticsRefusal::InvalidVocation => {
+                    "The server response did not contain a valid character vocation."
+                }
+            }),
+        }
     } else {
         None
     };
-    let status_text = vocation_status.unwrap_or_else(|| {
-        if state.feedback.is_empty() {
-            projection.status.as_str()
-        } else {
-            state.feedback.as_str()
-        }
-    });
+    let validation = state
+        .validation_error
+        .as_ref()
+        .map(ValidationError::message);
+    let status_text = vocation_status
+        .or(validation)
+        .unwrap_or(projection.status.as_str());
     let validation_text = if vocation_status.is_some() {
-        state.feedback.as_str()
+        validation.unwrap_or_default()
     } else {
         ""
     };

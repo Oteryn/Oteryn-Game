@@ -246,12 +246,10 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         p.own_statistics.refuse(
             request_id,
             match r.status {
-                CommandStatus::Rejected => "The server refused the character statistics request.",
-                CommandStatus::DuplicateOutcomeExpired => {
-                    "The character statistics request expired."
-                }
+                CommandStatus::Rejected => super::OwnStatisticsRefusal::Rejected,
+                CommandStatus::DuplicateOutcomeExpired => super::OwnStatisticsRefusal::Expired,
                 CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
-                    "The server response did not contain a valid character vocation."
+                    super::OwnStatisticsRefusal::InvalidVocation
                 }
             },
         );

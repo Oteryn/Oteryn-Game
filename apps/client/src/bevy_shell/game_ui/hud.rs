@@ -489,7 +489,7 @@ pub(super) fn install_blessings_for_test(app: &mut App) {
 
 #[cfg(test)]
 #[path = "hud/tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[derive(Component)]
 struct VipNameLabel {

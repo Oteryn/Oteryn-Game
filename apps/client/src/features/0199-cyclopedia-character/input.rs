@@ -10,11 +10,6 @@ impl PlayLink {
         lock(&self.mailbox).cyclopedia_character.badge_filter = filter;
     }
 
-    #[cfg(bevy_shell)]
-    pub(crate) fn own_statistics(&self) -> oteryn_client_ui::cyclopedia_character::OwnStatistics {
-        lock(&self.mailbox).cyclopedia_character.own_statistics
-    }
-
     /// True when a command was sent; false when the builder refused (for example, while pending).
     pub fn cyclopedia_character_request(&self, intent: Intent) -> bool {
         let mut mailbox = lock(&self.mailbox);

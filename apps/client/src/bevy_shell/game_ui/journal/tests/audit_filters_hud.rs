@@ -64,23 +64,40 @@ impl Stepper for HudPeer {
 
 #[test]
 fn spell_list_reopened_after_newer_hud_stats_success_has_no_stale_refusal() -> Result {
+    run_hud_test(|| {
+        check_hud_refresh(JournalReply::BeforeHover)?;
+        check_hud_refresh(JournalReply::AfterHover)
+    })
+}
+
+#[test]
+fn spell_list_reopened_my_vocation_waiting_clears_after_hud_success() -> Result {
+    run_hud_test(|| check_hud_refresh(JournalReply::AfterReclick))
+}
+
+fn run_hud_test(check: fn() -> Result) -> Result {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
-            check_hud_refresh(false)
-                .and_then(|()| check_hud_refresh(true))
-                .map_err(|error| error.to_string())
-        })?
+        .spawn(move || check().map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "HUD statistics test panicked")??;
     Ok(())
 }
 
-fn check_hud_refresh(refusal_arrives_after_hud_request: bool) -> Result {
-    let (mut app, commands, outbox, original_id) = start_vocation_lookup()?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum JournalReply {
+    BeforeHover,
+    AfterHover,
+    AfterReclick,
+}
+
+fn check_hud_refresh(timing: JournalReply) -> Result {
+    let (app, commands, outbox) =
+        crate::bevy_shell::game_ui::hud::tests::unstarted_app(false, None)?;
+    let (mut app, commands, outbox, original_id) = start_vocation_lookup_in(app, commands, outbox)?;
     activate_spell_control(&mut app, |kind| matches!(kind, Kind::Close))?;
     app.update();
-    if !refusal_arrives_after_hud_request {
+    if timing == JournalReply::BeforeHover {
         refuse_statistics(&outbox, original_id);
     }
     let (ready, started) = oneshot::channel();
@@ -95,8 +112,9 @@ fn check_hud_refresh(refusal_arrives_after_hud_request: bool) -> Result {
         .block_on(async {
             let task = tokio::spawn(crate::play::run_session(peer, commands, outbox.clone()));
             tokio::time::timeout(Duration::from_secs(5), started).await??;
-            journal_play_link(&app)?.refresh_skills_character();
-            if refusal_arrives_after_hud_request {
+            hover_skills_summary(&mut app)?;
+            assert!(journal_play_link(&app)?.own_hud_vocation().1);
+            if timing == JournalReply::AfterHover {
                 refuse_statistics(&outbox, original_id);
                 assert!(
                     !journal_play_link(&app)?
@@ -107,6 +125,15 @@ fn check_hud_refresh(refusal_arrives_after_hud_request: bool) -> Result {
             open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
             app.update();
             app.update();
+            if timing == JournalReply::AfterReclick {
+                activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
+                app.update();
+                assert!(
+                    journal_status_is(&mut app, "Waiting for the server")
+                        || journal_status_is(&mut app, WAITING_FOR_VOCATION)
+                );
+                refuse_statistics(&outbox, original_id);
+            }
             let refusal_while_pending = journal_status_is(&mut app, STATS_REFUSAL);
             send.send(GatedCommandResult {
                 command_id: 3,
@@ -142,6 +169,11 @@ fn check_hud_refresh(refusal_arrives_after_hud_request: bool) -> Result {
                 !journal_status_is(&mut app, STATS_REFUSAL),
                 "The newer HUD statistics success must clear the old Journal refusal"
             );
+            assert!(
+                !journal_status_is(&mut app, "Waiting for the server")
+                    && !journal_status_is(&mut app, WAITING_FOR_VOCATION),
+                "The HUD confirmed the vocation but the Journal still displays a waiting message"
+            );
             assert_eq!(
                 journal_play_link(&app)?
                     .cyclopedia_character_panel()
@@ -154,4 +186,23 @@ fn check_hud_refresh(refusal_arrives_after_hud_request: bool) -> Result {
             );
             Ok(())
         })
+}
+
+fn hover_skills_summary(app: &mut App) -> Result {
+    let world = app.world_mut();
+    world
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .tooltips_enabled = true;
+    let summary = world
+        .query::<(Entity, &Name)>()
+        .iter(world)
+        .find_map(|(entity, name)| (name.as_str() == "Skills base").then_some(entity))
+        .ok_or("Skills summary")?;
+    world
+        .entity_mut(summary)
+        .insert(bevy::picking::hover::Hovered(true));
+    app.update();
+    Ok(())
 }

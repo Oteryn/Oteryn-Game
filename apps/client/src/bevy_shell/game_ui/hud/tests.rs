@@ -32,7 +32,7 @@ fn row(generation: u64) -> WorldSpatialEntity {
         },
     }
 }
-type AppResult = Result<
+pub(in crate::bevy_shell::game_ui) type AppResult = Result<
     (
         App,
         tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
@@ -60,7 +60,10 @@ fn app_with(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
     app.update();
     Ok((app, commands, outbox))
 }
-fn unstarted_app(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
+pub(in crate::bevy_shell::game_ui) fn unstarted_app(
+    overlay: bool,
+    vitals: Option<ActorVitals>,
+) -> AppResult {
     let mut app = App::new();
     app.insert_resource(DevOverlay(overlay));
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))

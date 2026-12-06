@@ -36,7 +36,8 @@ pub use protocol::{
     BlessingsPanel, Intent, apply_blessing_holdings, apply_result, request, request_blessings,
 };
 pub use state::{
-    BadgeFilter, BadgeRow, CyclopediaCharacterPanel, HistoryRow, OwnStatistics, TabExtensions,
+    BadgeFilter, BadgeRow, CyclopediaCharacterPanel, HistoryRow, OwnStatistics,
+    OwnStatisticsRefusal, OwnStatisticsStatus, TabExtensions,
 };
 pub use view::{
     CombatRow, badge_rows, badge_text, blessings_text, combat_detail, combat_rows, history_rows,

@@ -651,10 +651,24 @@ type VocationLookup = (
 );
 
 fn start_vocation_lookup() -> std::result::Result<VocationLookup, Box<dyn std::error::Error>> {
-    let (mut owner, mut commands, outbox) = host()?;
+    let (owner, commands, outbox) = host()?;
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(owner)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    start_vocation_lookup_in(app, commands, outbox)
+}
+
+fn start_vocation_lookup_in(
+    mut app: App,
+    mut commands: tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    outbox: crate::play::Outbox,
+) -> std::result::Result<VocationLookup, Box<dyn std::error::Error>> {
     outbox.bevy_cyclopedia_initialize(true, true, false);
     outbox.bevy_journal_spellbook_select();
-    open_spells(&mut owner);
+    open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
     commands.try_recv()?;
     outbox.bevy_journal_spellbook_result(&result(
         Page {
@@ -665,14 +679,8 @@ fn start_vocation_lookup() -> std::result::Result<VocationLookup, Box<dyn std::e
         .encode()
         .ok_or("page")?,
     ));
-    let mut app = App::new();
-    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
-        .init_asset::<Image>()
-        .init_asset::<Font>()
-        .init_resource::<InputFocus>()
-        .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .insert_non_send(owner)
-        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    app.init_resource::<InputFocus>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>();
     install(&mut app);
     super::super::super::cyclopedia::install(&mut app);
     app.update();
@@ -691,7 +699,7 @@ fn start_vocation_lookup() -> std::result::Result<VocationLookup, Box<dyn std::e
         .bevy_own_statistics_request_id(&request)
         .ok_or("pending vocation request")?;
     app.update();
-    assert!(journal_status_is(&mut app, actions::WAITING_FOR_VOCATION));
+    assert!(journal_status_is(&mut app, WAITING_FOR_VOCATION));
     Ok((app, commands, outbox, request_id))
 }
 
