@@ -348,6 +348,18 @@ pub(super) async fn execute(
         )
     };
     let native = owner.active_generation?.native_gameplay()?.clone();
+    let command_ref = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(command).ok()?,
+    );
+    owner.mark_item_mutation(
+        command_ref,
+        super::session_ingress::ItemMutationReceipt::HouseWrap {
+            house: house.clone(),
+            fence,
+            request,
+        },
+    );
     let reply = owner
         .root
         .wrap_house_furniture(
@@ -387,6 +399,15 @@ pub(super) async fn execute(
             },
         )
         .await
+        .inspect_err(|error| {
+            if matches!(
+                error,
+                crate::durability::DurabilityError::CommitOutcomeUnknown
+                    | crate::durability::DurabilityError::CommitTransactionTimeout
+            ) {
+                super::record_unresolved();
+            }
+        })
         .ok()?;
     // Keep durable replay and current authority outcomes intact. Only the
     // fresh pair rejected for our live placement check receives Blocked.

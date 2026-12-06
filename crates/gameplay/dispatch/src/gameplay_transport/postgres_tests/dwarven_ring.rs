@@ -396,7 +396,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-    ) -> Option<crate::gameplay_transport::item_move::EquipmentMoveReplay> {
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
         self.0.committed_equipment_move(actor, command).await
     }
     async fn move_equipment(

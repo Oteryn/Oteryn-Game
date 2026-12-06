@@ -3,6 +3,7 @@ use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
 use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
 use crate::foundation::{CommandId, CommandRef, CommandStatus, GameSessionId};
+use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure};
 use oteryn_protocol_oteryn::{
     ClientCommandView, house_rotation,
     world_object::{
@@ -71,13 +72,13 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
     authority: &'a impl FreshAdmissionAuthority,
     admitted: &'a AdmittedSession,
     command: ClientCommandView<'a>,
-) -> std::pin::Pin<Box<impl Future<Output = Option<Dispatch>> + 'a>> {
+) -> std::pin::Pin<Box<impl Future<Output = ReceiptOutcome<Dispatch>> + 'a>> {
     Box::pin(async move {
         let selected = admitted.continuity.selected_capabilities;
         if !ReceiptKey::covers(command.command_type)
             || !selected.command_selected(command.command_type)
         {
-            return None;
+            return ReceiptOutcome::not_issued();
         }
         let result = tokio::time::timeout(
             crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
@@ -85,34 +86,30 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
         )
         .await;
         match result {
-            Ok(Ok(Some(CommandReceipt::Stale))) => Some(match command.command_type {
-                house_rotation::COMMAND => Dispatch::Reply(
-                    CommandStatus::Accepted,
+            Ok(Ok(Some(CommandReceipt::Stale))) => match command.command_type {
+                house_rotation::COMMAND => encoded_receipt(
                     house_rotation::Reply::Applied(UseDisposition::StaleState)
                         .encode()
-                        .unwrap_or_default(),
+                        .ok_or(ReceiptReadFailure::Unavailable),
                 ),
                 oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
-                | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => Dispatch::Reply(
-                    CommandStatus::Accepted,
-                    oteryn_protocol_oteryn::world_object::encode_use_result(
+                | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
+                    encoded_receipt(oteryn_protocol_oteryn::world_object::encode_use_result(
                         UseDisposition::StaleState,
-                    )
-                    .unwrap_or_default(),
-                ),
-                _ => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
-            }),
+                    ))
+                }
+                _ => {
+                    ReceiptOutcome::Committed(Dispatch::Reply(CommandStatus::Rejected, Vec::new()))
+                }
+            },
             Ok(Ok(Some(CommandReceipt::Payload(payload)))) => {
-                Some(Dispatch::Reply(CommandStatus::Accepted, payload))
+                ReceiptOutcome::Committed(Dispatch::Reply(CommandStatus::Accepted, payload))
             }
-            Ok(Ok(Some(_))) if command.command_type == house_rotation::COMMAND => {
-                Some(Dispatch::Reply(
-                    CommandStatus::Accepted,
-                    house_rotation::Reply::Applied(UseDisposition::Committed)
-                        .encode()
-                        .unwrap_or_default(),
-                ))
-            }
+            Ok(Ok(Some(_))) if command.command_type == house_rotation::COMMAND => encoded_receipt(
+                house_rotation::Reply::Applied(UseDisposition::Committed)
+                    .encode()
+                    .ok_or(ReceiptReadFailure::Unavailable),
+            ),
             Ok(Ok(Some(receipt))) => {
                 let utterance = match receipt {
                     CommandReceipt::ConditionPotion(potion)
@@ -124,16 +121,24 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
                     }
                     _ => None,
                 };
-                Some(Dispatch::Reply(
-                    CommandStatus::Accepted,
-                    encode_use_result_with_utterance(UseDisposition::Committed, None, utterance)
-                        .unwrap_or_default(),
+                encoded_receipt(encode_use_result_with_utterance(
+                    UseDisposition::Committed,
+                    None,
+                    utterance,
                 ))
             }
-            Ok(Ok(None)) => None,
-            Ok(Err(_)) | Err(_) => Some(Dispatch::ReceiptReadUnavailable),
+            Ok(Ok(None)) => ReceiptOutcome::not_issued(),
+            Ok(Err(_)) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
+            Err(_) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Deadline),
         }
     })
+}
+
+fn encoded_receipt<E>(payload: Result<Vec<u8>, E>) -> ReceiptOutcome<Dispatch> {
+    match payload {
+        Ok(payload) => ReceiptOutcome::Committed(Dispatch::Reply(CommandStatus::Accepted, payload)),
+        Err(_) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
+    }
 }
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {

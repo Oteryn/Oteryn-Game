@@ -12,23 +12,6 @@ use oteryn_protocol_oteryn::{
     pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
 };
 
-pub(crate) enum CommandExitState {
-    NotIssued,
-    ReceiptReadFailed,
-    IssuedUnknown,
-    Committed,
-}
-
-impl From<WriteState> for CommandExitState {
-    fn from(write: WriteState) -> Self {
-        match write {
-            WriteState::Absent => Self::NotIssued,
-            WriteState::Unresolved => Self::IssuedUnknown,
-            WriteState::Committed => Self::Committed,
-        }
-    }
-}
-
 pub(crate) enum ParkedCommandExit {
     Reply(CommandStatus, Vec<u8>),
     Step(StepOutcome),
@@ -42,16 +25,16 @@ pub(crate) enum ParkedCommandExit {
 pub(crate) fn reject_parked_command(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
-    state: impl Into<CommandExitState>,
+    state: WriteState,
     channel_step_expiry: bool,
 ) -> Result<ParkedCommandExit, &'static str> {
     use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY};
     let selected = admitted.continuity.selected_capabilities;
     let command_type = command.command_type;
-    match state.into() {
+    match state {
         // A receipt or an acknowledged writer establishes Moved before
         // projection and other post-commit work can time out.
-        CommandExitState::Committed
+        WriteState::Committed(())
             if matches!(
                 command_type,
                 COMMAND_TYPE_ITEM_MOVE_INTENT | COMMAND_TYPE_HOTKEY_EQUIP
@@ -59,13 +42,24 @@ pub(crate) fn reject_parked_command(
         {
             return Ok(ParkedCommandExit::Moved);
         }
-        CommandExitState::Committed | CommandExitState::IssuedUnknown => {
+        WriteState::IssuedUnknown(pending) => {
+            if !pending.matches(admitted.game_session_id, command) {
+                return Err("command_receipt_identity_mismatch");
+            }
+            return Ok(ParkedCommandExit::RecoverReceipt);
+        }
+        WriteState::Committed(()) => {
             // The protocol has no terminal status for an uncertain write.
             return Ok(ParkedCommandExit::RecoverReceipt);
         }
-        CommandExitState::NotIssued | CommandExitState::ReceiptReadFailed => {}
+        WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}
     }
-    if !selected.command_selected(command_type) && command_type != COMMAND_TYPE_HOUSE_TRANSFER {
+    if !selected.command_selected(command_type)
+        && !matches!(
+            command_type,
+            COMMAND_TYPE_HOUSE_TRANSFER | COMMAND_TYPE_FORGE_WORLD_OPEN
+        )
+    {
         return Ok(ParkedCommandExit::Reply(
             CommandStatus::Rejected,
             Vec::new(),
@@ -147,7 +141,7 @@ pub(crate) fn reject_parked_command(
 pub(super) fn resolve(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
-    state: impl Into<CommandExitState>,
+    state: WriteState,
     channel_step_expiry: bool,
     item_view: Option<&mut SessionItemView>,
 ) -> Result<Dispatch, ServeEnd> {
@@ -178,12 +172,10 @@ pub(super) fn finish(
     write: WriteState,
     item_view: Option<&mut SessionItemView>,
 ) -> Result<Dispatch, ServeEnd> {
-    let state = match result {
-        Dispatch::ReceiptReadUnavailable if write == WriteState::Absent => {
-            CommandExitState::ReceiptReadFailed
+    match result {
+        Dispatch::Interrupted(state) => {
+            resolve(admitted, command, write.observe(state), false, item_view)
         }
-        Dispatch::WakeUnavailable | Dispatch::ReceiptReadUnavailable => write.into(),
-        result => return Ok(result),
-    };
-    resolve(admitted, command, state, false, item_view)
+        result => Ok(result),
+    }
 }

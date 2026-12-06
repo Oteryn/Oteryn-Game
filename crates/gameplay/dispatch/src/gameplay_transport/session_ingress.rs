@@ -359,6 +359,14 @@ impl SessionCommands {
         self.complete_reconciled(command, rejected, &payload)
     }
 
+    pub(super) fn complete_house_wrap(
+        &self,
+        command: crate::foundation::CommandRef,
+        reply: oteryn_protocol_oteryn::house_wrap::Reply,
+    ) -> Option<()> {
+        self.complete_reconciled(command, false, &reply.encode())
+    }
+
     pub(super) fn complete_item_move(
         &self,
         command: crate::foundation::CommandRef,

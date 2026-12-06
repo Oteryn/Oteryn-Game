@@ -665,6 +665,12 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             .bind(id(72).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(id(101).as_slice()).bind(id(75).as_slice()).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    if matches!(case, Case::Lantern { lost_ack: true, .. }) {
+        lantern_lost_ack(&owner, admitted, before_ref).await?;
+        assert_eq!(item(h).await?["definition_production_key"], after_key);
+        assert_eq!(receipts(h).await?, 1);
+        return Ok(());
+    }
     if let Case::Lantern { definition, .. } = case {
         if placed {
             use oteryn_protocol_oteryn::house_rotation as wire;
@@ -756,7 +762,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             if attempt == 1 {
                 super::super::set_receipt_replay_generation(&h.pool, fence, generation + 1).await?;
             }
-            let result = use_lantern().await.map_err(|()| "House lantern USE")?;
+            let result = use_lantern().await.map_err(|_| "House lantern USE")?;
             if attempt == 1 {
                 super::super::set_receipt_replay_generation(&h.pool, fence, generation).await?;
             }
@@ -1076,6 +1082,75 @@ async fn assert_house_equipment_observation(
         .await
         .ok_or("House equipment projection under the actual resident is unavailable")?;
     assert!(projected.is_empty(), "the valid fixture has no worn items");
+    Ok(())
+}
+
+async fn lantern_lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    lantern: std::num::NonZeroU32,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::house_item_use::LANTERN_LOST_ACK;
+    use crate::gameplay_transport::session_ingress::UseReceipt;
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+
+    let wire = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(lantern),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }).map_err(debug)?;
+    let command_id = admitted.continuity.next_command_id;
+    let frame = encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue {
+        command_id,
+        command_type: COMMAND_TYPE_USE_INTENT,
+        payload: &wire,
+    }).map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        LANTERN_LOST_ACK.scope((), serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)).await
+    };
+    let reading = async {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        write_frame(&mut client, &frame).await?;
+        loop {
+            match read_frame(&mut client).await {
+                Ok(frame) => {
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    assert_ne!(
+                        envelope.message_type(), MessageType::CommandResult,
+                        "a House USE whose COMMIT acknowledgement was lost must await recovery"
+                    );
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok::<_, Box<dyn std::error::Error>>(()),
+                Err(error) => return Err(error.into()),
+            }
+        }
+    };
+    let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(12), async {
+        tokio::join!(serving, reading)
+    }).await?;
+    result?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("House USE connection ended with {end:?}").into());
+    };
+    let reference = CommandRef::new(lost.game_session_id, CommandId::new(command_id).map_err(debug)?);
+    let ingress = &owner.states.command_ingress;
+    assert!(ingress.pending_reconciliation(reference));
+    let (pending, original, receipt) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten().ok_or("pending House USE receipt")?;
+    assert_eq!(pending, reference);
+    assert_eq!(original, wire);
+    assert!(matches!(receipt, UseReceipt::House));
+    owner.recover_pending_use_receipt(&lost).await.ok_or("recover House USE")?;
+    assert!(ingress.original_terminalized(reference));
     Ok(())
 }
 

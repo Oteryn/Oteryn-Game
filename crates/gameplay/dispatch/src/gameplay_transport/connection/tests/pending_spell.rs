@@ -447,7 +447,7 @@ impl FreshAdmissionAuthority for HandoffBootstrap {
         _: u64,
         _: &[u8],
     ) -> crate::gameplay_transport::house_transfer::TransferResult {
-        Some((Some(self.destination), vec![1]))
+        crate::gameplay_transport::ReceiptOutcome::Committed((Some(self.destination), vec![1]))
     }
 
     async fn observe_join_vitals(

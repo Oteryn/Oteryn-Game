@@ -285,7 +285,7 @@ fn house_query_mount_and_inscription_routes_return_owner_results() -> Result<(),
                 payload,
             };
             assert!(matches!(state.route(&owner, &mut admitted, command).await,
-                Some(Dispatch::Reply(CommandStatus::Accepted, reply)) if reply == expected));
+                Dispatch::Reply(CommandStatus::Accepted, reply) if reply == expected));
         }
         Ok(())
     })
@@ -309,13 +309,13 @@ fn house_live_state_reports_own_shield_and_no_follow() -> Result<(), String> {
                 payload: &[],
             };
             assert!(matches!(state.route(&owner, &mut admitted, command).await,
-                Some(Dispatch::Reply(CommandStatus::Accepted, reply)) if reply == expected));
+                Dispatch::Reply(CommandStatus::Accepted, reply) if reply == expected));
             let invalid = oteryn_protocol_oteryn::ClientCommandView {
                 payload: &[0],
                 ..command
             };
             assert!(matches!(state.route(&owner, &mut admitted, invalid).await,
-                Some(Dispatch::Reply(CommandStatus::Rejected, reply)) if reply.is_empty()));
+                Dispatch::Reply(CommandStatus::Rejected, reply) if reply.is_empty()));
         }
         Ok(())
     })
@@ -354,10 +354,7 @@ fn house_slotted_move_reaches_owner_with_or_without_hirelings() -> Result<(), St
                 command_id: 1,
                 payload: &payload,
             };
-            let dispatch = state
-                .route(&owner, &mut admitted, command)
-                .await
-                .ok_or("move dispatch")?;
+            let dispatch = state.route(&owner, &mut admitted, command).await;
             assert!(matches!(
                 dispatch,
                 Dispatch::ItemMove(ItemMoveOutcome::Moved, _, _)
@@ -406,7 +403,7 @@ fn counted_move_checks_trade_reservation_before_reaching_writer() -> Result<(), 
         .await;
         assert!(matches!(
             dispatch,
-            Some(Dispatch::ItemMove(ItemMoveOutcome::Rejected, _, _))
+            Dispatch::ItemMove(ItemMoveOutcome::Rejected, _, _)
         ));
         assert!(owner.move_seen.get().is_none());
         Ok(())
@@ -1402,7 +1399,7 @@ fn first_podium_step_bounds_input_before_publication() -> Result<(), String> {
 
 // Slice B (#3760) B.4: a House STEP parked on a busy holder retries on each Turn and wakes
 // Expired once its wait reaches `deadline - PARK_RESERVE`. House input carries
-// `WriteState::Absent`, so the command is answered Rejected and the connection stays up.
+// `WriteState::not_issued()`, so the command is answered Rejected and the connection stays up.
 #[derive(Default)]
 struct ParkedStepAuthority {
     steps: Cell<u32>,
@@ -1871,12 +1868,28 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
             command_type: id,
             payload: &[],
         };
-        let dispatch =
-            super::super::wake_exit::resolve(&admitted, command, WriteState::Absent, false, None)
-                .map_err(|_| format!("guarded command {id} has no exit"))?;
-        let (status, _) = house_hireling::result(selected, &dispatch)
+        let dispatch = super::super::wake_exit::resolve(
+            &admitted,
+            command,
+            WriteState::not_issued(),
+            false,
+            None,
+        )
+        .map_err(|_| format!("guarded command {id} has no exit"))?;
+        let (status, payload) = house_hireling::result(selected, &dispatch)
             .map_err(|_| format!("guarded command {id} has no wire rejection"))?;
-        assert_eq!(status, CommandStatus::Rejected, "guarded command {id}");
+        match integrity::refusal(&selected, id) {
+            Dispatch::Reply(CommandStatus::Accepted, expected)
+                if crate::durability::command_replay::ReceiptKey::covers(id) =>
+            {
+                assert_eq!(
+                    (status, payload),
+                    (CommandStatus::Accepted, expected),
+                    "guarded command {id}"
+                );
+            }
+            _ => assert_eq!(status, CommandStatus::Rejected, "guarded command {id}"),
+        }
         if matches!(
             id,
             COMMAND_TYPE_ITEM_MOVE_INTENT | COMMAND_TYPE_HOTKEY_EQUIP
@@ -1885,7 +1898,7 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
                 super::super::wake_exit::resolve(
                     &admitted,
                     command,
-                    WriteState::Committed,
+                    WriteState::Committed(()),
                     false,
                     None
                 ),

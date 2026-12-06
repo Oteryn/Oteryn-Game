@@ -256,7 +256,7 @@ impl Queue {
             received_at,
             deadline,
             holder_waiter: None,
-            write: crate::gameplay_transport::WriteState::Absent,
+            write: crate::gameplay_transport::WriteState::not_issued(),
             paced,
             eof_recovery: paced,
         });
@@ -291,7 +291,7 @@ impl Queue {
             deadline: received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
             holder_waiter: None,
             park: None,
-            write: crate::gameplay_transport::WriteState::Absent,
+            write: crate::gameplay_transport::WriteState::not_issued(),
         })
     }
 
@@ -430,7 +430,7 @@ impl Queue {
                         timing,
                         None,
                         None,
-                        crate::gameplay_transport::WriteState::Absent,
+                        crate::gameplay_transport::WriteState::not_issued(),
                     )
                 }
                 Ready::Frame(frame) => {
@@ -456,7 +456,7 @@ impl Queue {
                         ),
                         None,
                         None,
-                        crate::gameplay_transport::WriteState::Absent,
+                        crate::gameplay_transport::WriteState::not_issued(),
                     )
                 }
             };

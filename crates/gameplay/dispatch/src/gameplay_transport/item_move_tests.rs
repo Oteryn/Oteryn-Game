@@ -423,8 +423,22 @@ impl FreshAdmissionAuthority for MoveAuthority {
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> Option<EquipmentMoveReplay> {
-        self.equip_replay
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
+        match self.equip_replay {
+            Some(EquipmentMoveReplay::Moved) => {
+                crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)
+            }
+            Some(EquipmentMoveReplay::Conflicting) => {
+                crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Rejected)
+            }
+            Some(EquipmentMoveReplay::Absent) => {
+                crate::gameplay_transport::ReceiptOutcome::not_issued()
+            }
+            None => crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ),
+        }
     }
 
     async fn move_equipment(
@@ -447,8 +461,20 @@ impl FreshAdmissionAuthority for MoveAuthority {
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> Option<LoopMoveReplay> {
-        self.loop_replay
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
+        match self.loop_replay {
+            Some(LoopMoveReplay::Moved) => {
+                crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)
+            }
+            Some(LoopMoveReplay::Conflicting) => {
+                crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Rejected)
+            }
+            Some(LoopMoveReplay::Absent) => crate::gameplay_transport::ReceiptOutcome::not_issued(),
+            None => crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ),
+        }
     }
 
     async fn move_loop_item(

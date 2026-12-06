@@ -66,7 +66,9 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                 })
                 .await
                 else {
-                    return StepAction::Dispatch(Dispatch::WakeUnavailable);
+                    return StepAction::Dispatch(Dispatch::Interrupted(
+                        crate::gameplay_transport::WriteState::not_issued(),
+                    ));
                 };
                 if let Some(due) = wait {
                     return StepAction::Wait(due);
@@ -143,6 +145,12 @@ where
         if decode_logout_intent(command.payload).is_err() {
             Dispatch::Unregistered
         } else {
+            let Some(original) = crate::gameplay_transport::PendingCommand::from_wire(
+                session.admitted.game_session_id,
+                command,
+            ) else {
+                return Ok(Dispatch::Unregistered);
+            };
             // A paced step can already have held the frames that follow this logout; a
             // second logout among them was read before this result too (#2127 Codex P2
             // 4279788741).
@@ -177,17 +185,7 @@ where
                     Err(Err(_)) => outcome.lost_while_logging_out = true,
                 }
             };
-            match reply {
-                LogoutReply::NoLogout => Dispatch::NoLogout,
-                LogoutReply::Result(result) => Dispatch::Logout(result),
-                // The shared exit leaves the reserved result for release reconciliation.
-                LogoutReply::Unknown => {
-                    crate::gameplay_transport::advance_write(
-                        crate::gameplay_transport::WriteState::Unresolved,
-                    );
-                    Dispatch::WakeUnavailable
-                }
-            }
+            Dispatch::logout(reply, original)
         },
     )
 }

@@ -333,7 +333,11 @@ use crate::foundation::{
     ControlLossOutcomeV1, ControlLossSourceV1, ReconnectDurabilityErrorV1,
     RecoveryProtectionContinuityV1, RecoveryProtectionRearmV1, RecoveryProtectionUseV1,
 };
-pub(crate) use command_write::{WriteState, advance_write, current_write, with_command_write};
+pub use command_write::{PendingCommand, ReceiptOutcome, ReceiptReadFailure};
+pub(crate) use command_write::{
+    WriteState, current_write, record_committed, record_unresolved, unresolved_write,
+    with_command_identity, with_command_write, with_wire_identity,
+};
 use connection::{
     AccountAchievementsReply, AdmissionRefusal, AdmittedSession, ConnectionIdentifiers,
     ControlLossResult, ControllerBinding, FirstEntryOutcome, FreshAdmissionAttempt,

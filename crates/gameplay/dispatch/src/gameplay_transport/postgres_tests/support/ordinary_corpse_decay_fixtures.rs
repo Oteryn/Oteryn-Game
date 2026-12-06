@@ -370,7 +370,7 @@ async fn assert_corpse_drag(
             },
         ))
         .await,
-        Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved),
+        crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved),
     );
     assert!(
         owner
@@ -507,7 +507,7 @@ async fn drag_with_busy_corpse_publication(
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{
         COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED, detect_parked_command,
-        item_move::{LoopMoveReplay, LoopMoveResult},
+        item_move::LoopMoveResult,
         loop_move::{BEFORE_FRESH_CORPSE_PUBLICATION, committed_loop_move, move_loop_item},
     };
     use std::sync::Arc;
@@ -518,7 +518,7 @@ async fn drag_with_busy_corpse_publication(
     // Keep the command state out of the nested task-local and select frames.
     let moving = Box::pin(move_loop_item(owner, actor, command, request));
     let moving = Box::pin(crate::gameplay_transport::with_command_write(
-        crate::gameplay_transport::WriteState::Absent,
+        crate::gameplay_transport::WriteState::not_issued(),
         detect_parked_command(moving),
     ));
     let mut moving = Box::pin(DurabilityRoot::with_holder_owner(
@@ -565,11 +565,11 @@ async fn drag_with_busy_corpse_publication(
     if exhaust_budget {
         let (result, write) = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving).await?;
         assert!(result.is_err());
-        assert_eq!(write, crate::gameplay_transport::WriteState::Committed);
+        assert_eq!(write, crate::gameplay_transport::WriteState::Committed(()));
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert_eq!(
             Box::pin(committed_loop_move(owner, command)).await,
-            Some(LoopMoveReplay::Moved)
+            crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
         );
     } else {
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;

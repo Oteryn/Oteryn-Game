@@ -47,9 +47,8 @@ tokio::task_local! {
     pub(super) static RECOVERED_HOUSE_TEST_BARRIER: std::sync::Arc<RecoveredHouseTestBarrier>;
 }
 
-/// A refusal carries an empty payload. None requires recovery because the source
-/// or the outcome of the handoff can no longer be proved.
-pub(super) type TransferResult = Option<(Option<AdmittedSession>, Vec<u8>)>;
+/// Transport-visible result of the handoff after the source checks.
+pub(super) type TransferResult = super::ReceiptOutcome<(Option<AdmittedSession>, Vec<u8>)>;
 
 #[cfg(test)]
 #[derive(Default)]
@@ -89,7 +88,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         command: u64,
         body: &[u8],
-    ) -> TransferResult {
+    ) -> Option<(Option<AdmittedSession>, Vec<u8>)> {
         let refusal = |reason: Refusal| Some((None, reason.encode().to_vec()));
         let refuse = || refusal(Refusal::Unavailable);
         let Ok(intent) = wire::decode_house_transfer_intent(body) else {
@@ -440,7 +439,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(HouseTransferOutcome::Committed(ack, payload)) => {
                 // Until custody publication has the successor session, keep the
                 // reservation recoverable if the authority cannot finish the handoff.
-                super::advance_write(super::WriteState::Unresolved);
+                super::record_unresolved();
                 (ack, payload)
             }
             result => {
@@ -448,7 +447,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .as_ref()
                     .is_err_and(|error| !error.is_holder_unavailable())
                 {
-                    super::advance_write(super::WriteState::Unresolved);
+                    super::record_unresolved();
                 }
                 let store = FreshAdmissionStore::from_root(self.root.clone());
                 let (source, _) = super::AdmissionRetryBudget::for_command(self.root)

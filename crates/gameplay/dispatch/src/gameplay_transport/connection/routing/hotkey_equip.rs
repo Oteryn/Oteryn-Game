@@ -1,3 +1,4 @@
+use crate::gameplay_transport::{ReceiptOutcome, WriteState};
 use super::super::{
     AdmittedSession, ContainerViewState, ExactActorRef, FreshAdmissionAuthority, SessionItemView,
     UseCommand,
@@ -43,7 +44,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         ));
     };
     if !super::item_move::bind_recovery(authority, admitted, command) {
-        return Ok(Dispatch::WakeUnavailable);
+        return Ok(Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued()));
     }
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
@@ -65,8 +66,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     } else {
         authority.hotkey_equip(actor, command, request).await?
     };
-    let Some(outcome) = outcome else {
-        return Ok(Dispatch::ReceiptReadUnavailable);
+    let outcome = match outcome {
+        ReceiptOutcome::Committed(outcome) => outcome,
+        ReceiptOutcome::NotIssued => return Ok(Dispatch::Interrupted(WriteState::not_issued())),
+        ReceiptOutcome::ReceiptReadFailed(error) => {
+            return Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(error)));
+        }
+        ReceiptOutcome::IssuedUnknown(pending) => {
+            return Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(pending)));
+        }
     };
     let mut deltas = Vec::new();
     if outcome == ItemMoveOutcome::Moved {

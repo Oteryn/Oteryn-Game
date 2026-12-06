@@ -2,6 +2,7 @@
 //! House movement retains native House custody and the existing STEP pacing.
 use super::*;
 use crate::gameplay_transport::appearance_change::observation::ObservationError;
+use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, WriteState};
 mod map;
 mod reply;
 mod snapshot;
@@ -45,7 +46,7 @@ impl State {
         authority: &A,
         admitted: &mut AdmittedSession,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    ) -> Result<Option<Dispatch>, ()> {
+    ) -> ReceiptOutcome<Dispatch> {
         routing::item_move::replay(
             authority,
             self.actor,
@@ -62,29 +63,44 @@ impl State {
         authority: &A,
         admitted: &mut AdmittedSession,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    ) -> Option<Dispatch> {
+    ) -> Dispatch {
+        match self.route_selected(authority, admitted, command).await {
+            Ok(dispatch) => dispatch,
+            Err(exit) => Dispatch::Interrupted(exit),
+        }
+    }
+
+    async fn route_selected<A: FreshAdmissionAuthority>(
+        &mut self,
+        authority: &A,
+        admitted: &mut AdmittedSession,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Result<Dispatch, WriteState> {
         use oteryn_protocol_oteryn::{hireling, stash, world_object};
+        let unavailable = WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
         if !admitted
             .continuity
             .selected_capabilities
             .command_selected(command.command_type)
         {
-            return Some(Dispatch::Unregistered);
+            return Ok(Dispatch::Unregistered);
         }
         if matches!(
             command.command_type,
             oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
                 | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
         ) {
-            return Some(routing::server_modal::route(authority, admitted, command).await);
+            return Ok(routing::server_modal::route(authority, admitted, command).await);
         }
         if routing::store::handles_command(command.command_type) {
             self.stash_rows = None;
-            return Some(routing::store::route(authority, admitted, command).await);
+            return Ok(routing::store::route(authority, admitted, command).await);
         }
         if command.command_type == oteryn_protocol_oteryn::house_sale::COMMAND {
             self.stash_rows = None;
-            return routing::house_sale::route(authority, admitted, command).await;
+            return routing::house_sale::route(authority, admitted, command)
+                .await
+                .ok_or(unavailable);
         }
         // Podiums use capability 150 independently of hirelings (Crystal game.cpp:4603-4636).
         if matches!(
@@ -94,21 +110,27 @@ impl State {
                 | oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
         ) {
             self.stash_rows = None;
-            return routing::house_podium::route(authority, admitted, command).await;
+            return routing::house_podium::route(authority, admitted, command)
+                .await
+                .ok_or(unavailable);
         }
         // W18 rotation has its own capability445 and current named-House owner,
         // independently of the hireling service. The registered route retains
         // command selection, exact DTO decoding and the owner generation fence.
         if command.command_type == oteryn_protocol_oteryn::house_rotation::COMMAND {
             self.stash_rows = None;
-            return routing::house_rotation::route(authority, admitted, command).await;
+            return routing::house_rotation::route(authority, admitted, command)
+                .await
+                .ok_or(unavailable);
         }
         match command.command_type {
             oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING => {
-                return Some(
-                    routing::mana_shield_remaining::route(authority, *admitted, command.payload)
-                        .await,
-                );
+                return Ok(routing::mana_shield_remaining::route(
+                    authority,
+                    *admitted,
+                    command.payload,
+                )
+                .await);
             }
             oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE => {
                 let status = if command.payload.is_empty() {
@@ -117,21 +139,24 @@ impl State {
                     CommandStatus::Rejected
                 };
                 // The House step owner has no FOLLOW route.
-                return Some(Dispatch::Reply(status, Vec::new()));
+                return Ok(Dispatch::Reply(status, Vec::new()));
             }
             oteryn_protocol_oteryn::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ
             | oteryn_protocol_oteryn::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_ATTRIBUTION =>
             {
-                return Some(
-                    routing::item_inscription::route(authority, admitted, command, &self.items)
-                        .await,
-                );
+                return Ok(routing::item_inscription::route(
+                    authority,
+                    admitted,
+                    command,
+                    &self.items,
+                )
+                .await);
             }
             oteryn_protocol_oteryn::server_info::COMMAND_TYPE_SERVER_INFO_QUERY => {
-                return Some(routing::server_info::route(authority, admitted, command).await);
+                return Ok(routing::server_info::route(authority, admitted, command).await);
             }
             oteryn_protocol_oteryn::actor_motion::COMMAND_TYPE_MOUNT => {
-                return Some(routing::mount::route(authority, self.actor, admitted, command).await);
+                return Ok(routing::mount::route(authority, self.actor, admitted, command).await);
             }
             _ => {}
         }
@@ -142,7 +167,8 @@ impl State {
             )
         {
             return routing::mail::route(authority, self.actor, admitted, command, &self.items)
-                .await;
+                .await
+                .ok_or(unavailable);
         }
         // Ordinary item USE and container views keep their existing capability gates
         // in a House without requiring the independent hireling mechanic.
@@ -155,7 +181,7 @@ impl State {
                         | oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
                 ))
         {
-            return Some(Dispatch::Unregistered);
+            return Ok(Dispatch::Unregistered);
         }
         if !matches!(
             command.command_type,
@@ -183,7 +209,7 @@ impl State {
                 {
                     // Static beds have a base ordinal, not an inventory handle. Only
                     // the bed rule is admitted here; other House world USE stays closed.
-                    return Some(Dispatch::Use(
+                    return Ok(Dispatch::Use(
                         authority
                             .server_modal_offer_bed(*admitted, intent.target, None)
                             .await
@@ -215,7 +241,7 @@ impl State {
                         && intent.use_with_position.is_none()
                 });
                 if !plain {
-                    return Some(Dispatch::Use(UseOutcome::rejected()));
+                    return Ok(Dispatch::Use(UseOutcome::rejected()));
                 }
                 routing::use_item::route(
                     authority,
@@ -229,10 +255,14 @@ impl State {
                 .await
             }
             hireling::COMMAND_TYPE_HIRELING => {
-                routing::hireling::route(authority, admitted, command).await
+                routing::hireling::route(authority, admitted, command)
+                    .await
+                    .ok_or(unavailable)
             }
             hireling::management::COMMAND_TYPE_HIRELING_MANAGEMENT => {
-                routing::hireling_management::route(authority, admitted, command).await
+                routing::hireling_management::route(authority, admitted, command)
+                    .await
+                    .ok_or(unavailable)
             }
             oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT => {
                 let mut buffered = None;
@@ -246,15 +276,17 @@ impl State {
                     &mut relocation,
                 )
                 .await
+                .ok_or(unavailable)
             }
             // Existing native commands: NPC-TRADE-2, BAGS-WIRE-1 and NPC-TRADE-SELLALL-1.
             8 => {
                 routing::npc_trade::route(authority, self.actor, admitted, command, &mut self.items)
                     .await
+                    .ok_or(unavailable)
             }
             oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT => {
                 let selected = admitted.continuity.selected_capabilities;
-                routing::item_move::route(
+                Ok(routing::item_move::route(
                     authority,
                     self.actor,
                     admitted,
@@ -263,45 +295,43 @@ impl State {
                     &mut self.containers,
                     selected,
                 )
-                .await
+                .await)
             }
-            21 => {
-                routing::container_view::route(
-                    authority,
-                    self.actor,
-                    admitted,
-                    command,
-                    &mut self.containers,
-                    &mut self.items,
-                )
-                .await
-            }
+            21 => routing::container_view::route(
+                authority,
+                self.actor,
+                admitted,
+                command,
+                &mut self.containers,
+                &mut self.items,
+            )
+            .await
+            .ok_or(unavailable),
             97 => {
                 routing::npc_shop::route(authority, self.actor, admitted, command, &mut self.items)
                     .await
+                    .ok_or(unavailable)
             }
-            stash::COMMAND_TYPE_STASH_INTENT => {
-                routing::stash::route(
-                    authority,
-                    self.actor,
-                    admitted,
-                    command,
-                    &self.items,
-                    &mut self.stash_rows,
-                )
-                .await
-            }
-            stash::COMMAND_TYPE_STASH_ROW_ACTION => {
-                routing::stash::row_action(
-                    authority,
-                    self.actor,
-                    admitted,
-                    command,
-                    self.stash_rows.as_deref(),
-                )
-                .await
-            }
-            _ => Some(Dispatch::Unregistered),
+            stash::COMMAND_TYPE_STASH_INTENT => routing::stash::route(
+                authority,
+                self.actor,
+                admitted,
+                command,
+                &self.items,
+                &mut self.stash_rows,
+            )
+            .await
+            .ok_or(unavailable),
+            stash::COMMAND_TYPE_STASH_ROW_ACTION => routing::stash::row_action(
+                authority,
+                self.actor,
+                admitted,
+                command,
+                self.stash_rows.as_deref(),
+            )
+            .await
+            .ok_or(unavailable),
+            _ => Ok(Dispatch::Unregistered),
         }
     }
 

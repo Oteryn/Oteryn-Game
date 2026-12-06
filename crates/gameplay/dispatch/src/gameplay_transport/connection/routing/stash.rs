@@ -98,7 +98,7 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
                     error,
                     crate::durability::DurabilityError::Unavailable
                         | crate::durability::DurabilityError::RootPassDeadlineExceeded,
-                )) => Some(Dispatch::WakeUnavailable),
+                )) => Some(Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued())),
         Err(_) => None,
     }
 }

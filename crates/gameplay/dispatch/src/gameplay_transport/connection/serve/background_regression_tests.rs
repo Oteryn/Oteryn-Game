@@ -186,7 +186,7 @@ impl FreshAdmissionAuthority for MoveOwner {
         &self,
         _: ExactActorRef,
         _: UseCommand,
-    ) -> Option<crate::durability::character_equipment::EquipmentMoveReplay> {
+    ) -> crate::gameplay_transport::ReceiptOutcome<ItemMoveOutcome> {
         if matches!(
             self.failed_receipt_reader,
             Some(FailedReceiptReader::Equipment)
@@ -194,28 +194,32 @@ impl FreshAdmissionAuthority for MoveOwner {
         {
             self.receipt_read_failures
                 .set(self.receipt_read_failures.get() + 1);
-            return None;
+            return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            );
         }
-        Some(if self.holder_released.get() {
-            crate::durability::character_equipment::EquipmentMoveReplay::Moved
+        if self.holder_released.get() {
+            crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)
         } else {
-            crate::durability::character_equipment::EquipmentMoveReplay::Absent
-        })
+            crate::gameplay_transport::ReceiptOutcome::not_issued()
+        }
     }
 
     async fn committed_loop_move(
         &self,
         _: ExactActorRef,
         _: UseCommand,
-    ) -> Option<crate::gameplay_transport::item_move::LoopMoveReplay> {
+    ) -> crate::gameplay_transport::ReceiptOutcome<ItemMoveOutcome> {
         if matches!(self.failed_receipt_reader, Some(FailedReceiptReader::Loop))
             && !self.guard_busy.get()
         {
             self.receipt_read_failures
                 .set(self.receipt_read_failures.get() + 1);
-            return None;
+            return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            );
         }
-        Some(crate::gameplay_transport::item_move::LoopMoveReplay::Absent)
+        crate::gameplay_transport::ReceiptOutcome::not_issued()
     }
 
     async fn hotkey_equip(
@@ -224,25 +228,33 @@ impl FreshAdmissionAuthority for MoveOwner {
         _: UseCommand,
         _: oteryn_protocol_oteryn::hotkey_equip::Request,
     ) -> Result<
-        Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
+        crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
         crate::durability::HolderBusy,
     > {
         self.hotkey_calls.set(self.hotkey_calls.get() + 1);
         if self.hotkey_ack_lost {
-            crate::gameplay_transport::advance_write(
-                crate::gameplay_transport::WriteState::Unresolved,
-            );
-            return Ok(None);
+            crate::gameplay_transport::record_unresolved();
+            return Ok(crate::gameplay_transport::current_write()
+                .observe(crate::gameplay_transport::WriteState::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                ))
+                .map(|()| ItemMoveOutcome::Moved));
         }
         if self.hotkey_read_failed {
             self.receipt_read_failures
                 .set(self.receipt_read_failures.get() + 1);
-            return Ok(None);
+            return Ok(crate::gameplay_transport::current_write()
+                .observe(crate::gameplay_transport::WriteState::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                ))
+                .map(|()| ItemMoveOutcome::Moved));
         }
         if self.hotkey_busy.get() {
             return Err(crate::durability::HolderBusy::for_test());
         }
-        Ok(Some(
+        Ok(crate::gameplay_transport::ReceiptOutcome::Committed(
             oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
         ))
     }
@@ -395,9 +407,7 @@ impl FreshAdmissionAuthority for MoveOwner {
         }
         self.moved.set(true);
         if self.park_committed_move {
-            crate::gameplay_transport::advance_write(
-                crate::gameplay_transport::WriteState::Committed,
-            );
+            crate::gameplay_transport::record_committed();
             crate::gameplay_transport::park_command(
                 crate::gameplay_transport::HolderBusy::for_test(),
             );
@@ -945,7 +955,7 @@ fn expired_parked_step_without_write_is_refused_in_sequence() -> TestResult {
                             deadline,
                             holder_waiter: None,
                             park: None,
-                            write: crate::gameplay_transport::WriteState::Absent,
+                            write: crate::gameplay_transport::WriteState::not_issued(),
                         },
                     )
                     .await
@@ -974,7 +984,10 @@ fn expired_parked_step_without_write_is_refused_in_sequence() -> TestResult {
                         .map_err(|_| "receive expired STEP")?
                         .ok_or("expired STEP input")?;
                     assert_eq!(input.park, Some(ParkWake::Expired));
-                    assert_eq!(input.write, crate::gameplay_transport::WriteState::Absent);
+                    assert_eq!(
+                        input.write,
+                        crate::gameplay_transport::WriteState::not_issued()
+                    );
                     let sequence = session.sequence;
                     command::execute(&mut stream, &authority, &mut session, input)
                         .await
@@ -1054,7 +1067,7 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
                                 + std::time::Duration::from_secs(30),
                             holder_waiter: None,
                             park: None,
-                            write: crate::gameplay_transport::WriteState::Absent,
+                            write: crate::gameplay_transport::WriteState::not_issued(),
                         },
                     )
                     .await
@@ -1467,7 +1480,7 @@ fn holder_parked_step(retry: bool) -> TestResult {
                                 + std::time::Duration::from_secs(30),
                             holder_waiter: None,
                             park: None,
-                            write: crate::gameplay_transport::WriteState::Absent,
+                            write: crate::gameplay_transport::WriteState::not_issued(),
                         },
                     )
                     .await

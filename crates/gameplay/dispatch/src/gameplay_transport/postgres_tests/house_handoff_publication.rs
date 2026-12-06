@@ -62,7 +62,7 @@ async fn exercise(h: &Harness, check_clocks: bool) -> TestResult {
         owner.house_transfer(source, source.continuity.next_command_id, &body),
     )
     .await?
-    .ok_or("House entry reply")?;
+    .into_result().map_err(|_| "House entry reply")?;
     let inside = inside.ok_or_else(|| format!("House entry refused: {reply:?}"))?;
     let actor = inside.runtime_actor.ok_or("resident")?;
     let exit = owner
@@ -130,7 +130,7 @@ async fn exercise(h: &Harness, check_clocks: bool) -> TestResult {
 
         let (outside, _) = tokio::time::timeout(Duration::from_secs(8), transfer)
             .await?
-            .ok_or("House exit reply")?;
+            .into_result().map_err(|_| "House exit reply")?;
         let destination = outside.ok_or("House exit")?.game_session_id;
         let clocks = timed.sessions.lock().await;
         assert_eq!(
@@ -186,7 +186,7 @@ async fn exercise(h: &Harness, check_clocks: bool) -> TestResult {
         barrier.attempt.notify_one();
         let (outside, _) = tokio::time::timeout(Duration::from_secs(8), transfer)
             .await?
-            .ok_or("House exit reply")?;
+            .into_result().map_err(|_| "House exit reply")?;
         let outside = outside.ok_or("House exit")?;
         let runtime = owner.runtime.lock().await;
         let observed = runtime

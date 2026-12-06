@@ -148,7 +148,7 @@ where
                     timing,
                     None,
                     None,
-                    crate::gameplay_transport::WriteState::Absent,
+                    crate::gameplay_transport::WriteState::not_issued(),
                 )
             }
             Next::ServerMessage => {
@@ -247,7 +247,7 @@ where
                     ),
                     None,
                     None,
-                    crate::gameplay_transport::WriteState::Absent,
+                    crate::gameplay_transport::WriteState::not_issued(),
                 )
             }
             Next::Frame(Err(_)) => {

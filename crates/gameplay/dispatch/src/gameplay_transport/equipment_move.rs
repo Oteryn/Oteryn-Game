@@ -465,11 +465,13 @@ pub(super) async fn committed_equipment_move(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     command: UseCommand,
-) -> Option<EquipmentMoveReplay> {
+) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
     let Some(fence) = command.item_fence else {
-        return Some(EquipmentMoveReplay::Absent);
+        return crate::gameplay_transport::ReceiptOutcome::not_issued();
     };
-    let command_id = CommandId::new(command.command_id).ok()?;
+    let Ok(command_id) = CommandId::new(command.command_id) else {
+        return super::ReceiptOutcome::not_issued();
+    };
     use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
     let budget = AdmissionRetryBudget::for_item_command(admission.root);
     loop {
@@ -484,14 +486,23 @@ pub(super) async fn committed_equipment_move(
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(EquipmentMoveReplay::Moved) => break,
-            CheckoutOutcome::Acquired(replay) => return Some(replay),
+            CheckoutOutcome::Acquired(EquipmentMoveReplay::Absent) => {
+                return super::ReceiptOutcome::not_issued();
+            }
+            CheckoutOutcome::Acquired(EquipmentMoveReplay::Conflicting) => {
+                return super::ReceiptOutcome::Committed(
+                    oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+                );
+            }
             CheckoutOutcome::Busy(busy) => {
                 if !budget
                     .retries_unavailable(AdmissionRefusal::Unavailable)
                     .await
                 {
                     super::park_command(busy);
-                    return None;
+                    return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                        crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                    );
                 }
             }
             CheckoutOutcome::Failed(error)
@@ -502,11 +513,13 @@ pub(super) async fn committed_equipment_move(
             }
             CheckoutOutcome::Failed(error) => {
                 super::report_checkout_failure(&error);
-                return None;
+                return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                );
             }
         }
     }
-    super::advance_write(super::WriteState::Committed);
+    super::record_committed();
     let session = command.game_session_id;
     if !admission
         .states
@@ -517,17 +530,23 @@ pub(super) async fn committed_equipment_move(
         .get(&session)
         .is_some_and(|clock| clock.equipment_move_refresh_pending)
     {
-        return Some(EquipmentMoveReplay::Moved);
+        return crate::gameplay_transport::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+        );
     }
     let _permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
         CheckoutOutcome::Acquired(permit) => permit,
         CheckoutOutcome::Busy(busy) => {
             super::park_command(busy);
-            return None;
+            return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            );
         }
         CheckoutOutcome::Failed(error) => {
             super::report_checkout_failure(&error);
-            return None;
+            return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            );
         }
     };
     let house = admission
@@ -537,14 +556,20 @@ pub(super) async fn committed_equipment_move(
         .house_actor_state(actor, session)
         .is_ok();
     match settle_equipment_move(admission, &budget, actor, fence, house).await {
-        CheckoutOutcome::Acquired(()) => Some(EquipmentMoveReplay::Moved),
+        CheckoutOutcome::Acquired(()) => crate::gameplay_transport::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+        ),
         CheckoutOutcome::Busy(busy) => {
             super::park_command(busy);
-            None
+            crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            )
         }
         CheckoutOutcome::Failed(error) => {
             error.report();
-            None
+            crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            )
         }
     }
 }
@@ -814,7 +839,7 @@ async fn move_equipment_inner(
         commit().await.checkout_outcome()
     };
     if let super::CheckoutOutcome::Acquired(Ok(receipt)) = &committed {
-        super::advance_write(super::WriteState::Committed);
+        super::record_committed();
         admission.commit_moved_imbuements(session, &receipt.removed_from_equipment);
     }
     // ATTACK-2: the swing weapon read before this move is no longer the equipment's, whatever
@@ -853,7 +878,7 @@ async fn move_equipment_inner(
                 error,
                 crate::durability::DurabilityError::CommitOutcomeUnknown
             ) {
-                super::advance_write(super::WriteState::Unresolved);
+                super::record_unresolved();
                 EquipmentMoveResult::Unknown
             } else {
                 refused(RejectionStage::EquipmentCommit)

@@ -185,12 +185,24 @@ fn w18_house_container_capacity_v2_retains_legacy_bound_and_preserves_graph() ->
 }
 
 #[test]
+fn house_lantern_lost_ack_preserves_wire_and_pending_receipt() -> TestResult {
+    run_case(Case::Lantern {
+        equipped: false,
+        lost_ack: true,
+        placed: false,
+        definition: true,
+        source: 23734,
+    })
+}
+
+#[test]
 fn house_lantern_uses_all_three_sources() -> TestResult {
     let modes = [(false, false), (false, true), (true, false)];
     for source in [23734, 23738] {
         for (placed, definition) in modes {
             run_case(Case::Lantern {
                 equipped: false,
+                lost_ack: false,
                 placed,
                 definition,
                 source,
@@ -205,6 +217,7 @@ fn house_equipped_lantern_preserves_extra_slot() -> TestResult {
     for (source, definition) in [(23734, true), (23738, false)] {
         run_case(Case::Lantern {
             equipped: true,
+            lost_ack: false,
             placed: false,
             definition,
             source,

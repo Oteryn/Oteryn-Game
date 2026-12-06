@@ -2,7 +2,7 @@
 use super::item_view::{ItemKey, SessionItemView};
 use super::world_map::{HouseMapEntry, MapUpdate, MapViewError, MapViewSource, SessionMapView};
 use super::{
-    ComposedFreshAdmission,
+    ComposedFreshAdmission, PendingCommand, ReceiptReadFailure, WriteState,
     connection::{AdmittedSession, UseCommand, UseOutcome},
 };
 use crate::durability::consume_transform::{
@@ -18,6 +18,7 @@ mod presentation;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static LANTERN_LOST_ACK: ();
     pub(super) static LANTERN_COMMITTED: std::sync::Arc<tokio::sync::Notify>;
 }
 
@@ -39,7 +40,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         intent: &UseIntent,
         source: Option<ItemKey>,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, WriteState> {
+        let read_failed = WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
         let refuse = |disposition| {
             Some(UseOutcome {
                 disposition,
@@ -51,14 +53,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let reference = CommandRef::new(
             command.game_session_id,
-            CommandId::new(command.command_id).map_err(|_| ())?,
+            CommandId::new(command.command_id).map_err(|_| WriteState::not_issued())?,
         );
         let command_type = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
         let encoded = match super::connection::original_wire(reference, command_type) {
             Some(wire) => wire,
             None => oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
-                .map_err(|_| ())?,
+                .map_err(|_| read_failed)?,
         };
+        let original = PendingCommand::from_wire(
+            command.game_session_id,
+            oteryn_protocol_oteryn::ClientCommandView {
+                command_id: command.command_id,
+                command_type,
+                payload: &encoded,
+            },
+        )
+        .ok_or_else(WriteState::not_issued)?;
+        let issued_unknown = WriteState::IssuedUnknown(original);
         let mut request = ConsumeTransformRequest {
             command: reference,
             source: match source {
@@ -80,7 +92,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(refuse(UseDisposition::StaleState));
             }
             Ok(_) => {}
-            Err(_) => return Ok(refuse(UseDisposition::Exhausted)),
+            Err(_) => return Err(read_failed),
         }
         if !matches!(
             intent.target,
@@ -110,7 +122,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(None);
             };
             let applicable = if intent.use_with_map_item.is_some() {
-                HouseActionContext::is_bed_kit(key).map_err(|_| ())?
+                HouseActionContext::is_bed_kit(key).map_err(|_| read_failed)?
             } else {
                 novelty_items::is_ghostsilver_lantern(key) || super::novelty_item_use::is_watch(key)
             };
@@ -167,7 +179,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *self.channel_id.as_bytes(),
             )
             .await
-            .map_err(|_| ())?;
+            .map_err(|_| read_failed)?;
         if let Some(definition) = definition {
             let states = self.states.spell_states.lock().await;
             let reserved = states
@@ -199,8 +211,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.root
                 .read_house_action_items(self.holder, context.clone())
                 .await
-                .map_err(|_| ())?
-                .ok_or(())?
+                .map_err(|_| read_failed)?
+                .ok_or(read_failed)?
                 .items
                 .into_iter()
                 .find(|item| {
@@ -208,7 +220,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && super::novelty_item_use::is_watch(&item.definition.production_key)
                 })
                 .map(|item| {
-                    HouseActionContext::decode_spatial_position(&item.spatial_position).ok_or(())
+                    HouseActionContext::decode_spatial_position(&item.spatial_position)
+                        .ok_or(read_failed)
                 })
                 .transpose()?
         } else {
@@ -238,7 +251,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Ok(refuse(UseDisposition::TooFar));
                 }
             }
-            self.publish_watch_time(command)?;
+            self.publish_watch_time(command).map_err(|()| read_failed)?;
             return Ok(refuse(UseDisposition::Committed));
         }
         if let Some(target) = bed_target {
@@ -246,7 +259,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .root
                 .house_source_is_bed_kit(self.holder, &context, request.source)
                 .await
-                .map_err(|_| ())?
+                .map_err(|_| read_failed)?
             {
                 return Ok(None);
             }
@@ -261,13 +274,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let changes = self
                 .house_base_decoration_facts(&context, map.overlay.base().digest())
                 .await
-                .ok_or(())?;
+                .ok_or(read_failed)?;
             let base = map.facts.base_only();
             let facts = super::world_map::DecoratedFacts {
                 base: &base,
                 changes: &changes,
             };
-            let index = native.item_index().ok_or(())?;
+            let index = native.item_index().ok_or(read_failed)?;
             let at = context.position();
             let mut base_items = Vec::new();
             for dx in -1..=1 {
@@ -290,7 +303,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         position,
                         &mut entries,
                     )
-                    .map_err(|_| ())?;
+                    .map_err(|_| read_failed)?;
                     for (ordinal, entry) in entries.iter().enumerate() {
                         if entry.facts.terrain_kind.is_some() {
                             continue;
@@ -300,8 +313,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         else {
                             continue;
                         };
-                        let definition =
-                            super::item_look::typed_definition(index, reference).ok_or(())?;
+                        let definition = super::item_look::typed_definition(index, reference)
+                            .ok_or(read_failed)?;
                         base_items.push(
                             crate::durability::consume_transform::HouseDecorationBaseItem {
                                 position: [i32::from(x), i32::from(y), at[2]],
@@ -322,7 +335,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let position = MovementLocalPosition {
                 x,
                 y,
-                floor: i16::try_from(floor).map_err(|_| ())?,
+                floor: i16::try_from(floor).map_err(|_| read_failed)?,
             };
             let mut states = self.states.spell_states.lock().await;
             if !states.pending_house_clues.iter().any(|memo| {
@@ -354,8 +367,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(
                 crate::durability::DurabilityError::CommitOutcomeUnknown
                 | crate::durability::DurabilityError::CommitTransactionTimeout,
-            ) => return Err(()),
-            Err(_) => return Ok(refuse(UseDisposition::Exhausted)),
+            ) => {
+                return Err(issued_unknown);
+            }
+            Err(_) => return Err(read_failed),
         };
         #[cfg(test)]
         if result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
@@ -364,6 +379,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .is_ok()
         {
             std::future::pending::<()>().await;
+        }
+        #[cfg(test)]
+        if result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
+            && LANTERN_LOST_ACK.try_with(|_| ()).is_ok()
+        {
+            return Err(issued_unknown);
         }
         if result.fresh
             && result
@@ -386,7 +407,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         }
         if bed_target.is_none() {
-            self.finish_house_clue(actor, &request, &result).await?;
+            self.finish_house_clue(actor, &request, &result)
+                .await
+                .map_err(|()| issued_unknown)?;
         }
         // A current House source that disappeared or changed custody has a
         // definite refusal. Do not fall through to Channel-only item handlers.

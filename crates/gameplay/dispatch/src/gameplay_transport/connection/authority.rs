@@ -294,7 +294,7 @@ pub trait FreshAdmissionAuthority {
         _command: u64,
         _body: &[u8],
     ) -> impl Future<Output = super::super::house_transfer::TransferResult> {
-        async { Some((None, Vec::new())) }
+        async { crate::gameplay_transport::ReceiptOutcome::Committed((None, Vec::new())) }
     }
     fn gameplay_idle_policy(&self) -> super::GameplayIdlePolicy {
         super::GameplayIdlePolicy::default()
@@ -349,6 +349,12 @@ pub trait FreshAdmissionAuthority {
         &self,
         _session: GameSessionId,
     ) -> impl Future<Output = Option<InputPermit<'_>>> {
+        async { Some(InputPermit::ungated()) }
+    }
+
+    /// Drain an original command under the shutdown gate without admitting its replacement
+    /// as gameplay input or running the replacement's callback reconciliation.
+    fn enter_receipt_recovery(&self) -> impl Future<Output = Option<InputPermit<'_>>> {
         async { Some(InputPermit::ungated()) }
     }
 
@@ -808,7 +814,8 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _visible_target: bool,
-    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+    ) -> impl Future<Output = Result<Option<UseOutcome>, crate::gameplay_transport::ReceiptOutcome>>
+    {
         async { Ok(None) }
     }
 
@@ -1080,13 +1087,17 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// EQUIP-WIRE-1 replay first: the equipment receipt of this command 9's CommandRef, read
-    /// after the TRANSFER replay and before its handle is resolved. `None` reports a failed read.
+    /// after the TRANSFER replay and before its handle is resolved.
     fn committed_equipment_move(
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> impl Future<Output = Option<EquipmentMoveReplay>> {
-        async { Some(EquipmentMoveReplay::Absent) }
+    ) -> impl Future<
+        Output = crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+    > {
+        async { crate::gameplay_transport::ReceiptOutcome::not_issued() }
     }
 
     /// EQUIP-WIRE-1 (ITEM-MOVE-WIRE-1 §4): one equip or unequip through the equipment owner,
@@ -1189,13 +1200,17 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// ITEM-LOOP-1 replay: the item loop receipt of this command 9's CommandRef, read after the
-    /// equipment replay and before its handle is resolved. `None` reports a failed read.
+    /// equipment replay and before its handle is resolved.
     fn committed_loop_move(
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> impl Future<Output = Option<LoopMoveReplay>> {
-        async { Some(LoopMoveReplay::Absent) }
+    ) -> impl Future<
+        Output = crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+    > {
+        async { crate::gameplay_transport::ReceiptOutcome::not_issued() }
     }
 
     /// ITEM-LOOP-1 (CP D1438): one move, merge, drop or pickup of the carried tree through the

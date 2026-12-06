@@ -122,9 +122,7 @@ pub(super) async fn move_map_item(
     {
         super::super::CheckoutOutcome::Acquired(receipt) => {
             if receipt.is_some() {
-                crate::gameplay_transport::advance_write(
-                    crate::gameplay_transport::WriteState::Committed,
-                );
+                crate::gameplay_transport::record_committed();
             }
             receipt
         }
@@ -162,9 +160,7 @@ pub(super) async fn move_map_item(
             .checkout_outcome()
         {
             super::super::CheckoutOutcome::Acquired(Some(_)) => {
-                crate::gameplay_transport::advance_write(
-                    crate::gameplay_transport::WriteState::Committed,
-                );
+                crate::gameplay_transport::record_committed();
             }
             super::super::CheckoutOutcome::Acquired(None) => {
                 // A prior unknown attempt may have reserved but not committed its MINT.
@@ -319,7 +315,7 @@ pub(super) async fn move_map_item(
             .await;
         let result = match result {
             Err(MapItemLoopDropError::CommitUncertain(_)) => {
-                super::super::advance_write(super::super::WriteState::Unresolved);
+                super::super::record_unresolved();
                 return LoopMoveResult::Unknown;
             }
             Err(MapItemLoopDropError::NotCommitted(error)) => Err(error),
@@ -329,9 +325,7 @@ pub(super) async fn move_map_item(
         pending_origin(ground_cache, placement_key, None);
         return match result {
             Ok(Ok(_)) => {
-                crate::gameplay_transport::advance_write(
-                    crate::gameplay_transport::WriteState::Committed,
-                );
+                crate::gameplay_transport::record_committed();
                 admission
                     .states
                     .attack
@@ -388,9 +382,7 @@ pub(super) async fn move_map_item(
                 MapItemMintOutcome::Committed(minted)
                 | MapItemMintOutcome::AlreadyCommitted(minted),
             ) => {
-                crate::gameplay_transport::advance_write(
-                    crate::gameplay_transport::WriteState::Committed,
-                );
+                crate::gameplay_transport::record_committed();
                 super::super::CheckoutOutcome::Acquired(Some(minted))
             }
             Err(MapItemMintError::Unavailable(error))
@@ -409,7 +401,7 @@ pub(super) async fn move_map_item(
             }
             // An uncertain commit keeps the origin hidden until reconciliation proves its state.
             Err(MapItemMintError::Unavailable(_)) => {
-                super::super::advance_write(super::super::WriteState::Unresolved);
+                super::super::record_unresolved();
                 admission
                     .root
                     .checkout_map_item_mint_receipt(admission.character, &mut candidate)
@@ -440,9 +432,7 @@ pub(super) async fn move_map_item(
     };
     let minted = match committed {
         super::super::CheckoutOutcome::Acquired(Some(minted)) => {
-            crate::gameplay_transport::advance_write(
-                crate::gameplay_transport::WriteState::Committed,
-            );
+            crate::gameplay_transport::record_committed();
             let _ = pickup::settle_origin(
                 &mut overlay,
                 placement_key,

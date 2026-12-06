@@ -85,6 +85,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Option<()> {
         let ingress = &self.states.command_ingress;
         let (disposition, reply) = match receipt {
+            ItemMutationReceipt::HouseWrap {
+                house,
+                fence: original,
+                request,
+            } => {
+                if *original != fence {
+                    return None;
+                }
+                return match self
+                    .root
+                    .read_house_wrap_receipt(
+                        self.holder,
+                        fence,
+                        house.clone(),
+                        reference.command_id().get(),
+                        *request,
+                    )
+                    .await
+                {
+                    Ok(Some(reply @ oteryn_protocol_oteryn::house_wrap::Reply::Committed(_))) => {
+                        ingress.complete_house_wrap(reference, reply)
+                    }
+                    Ok(Some(oteryn_protocol_oteryn::house_wrap::Reply::Refused(_)) | None)
+                    | Err(_) => None,
+                };
+            }
             ItemMutationReceipt::Move => {
                 return self.recover_item_move(lost, reference, fence).await;
             }
@@ -252,23 +278,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command_id: reference.command_id().get(),
             item_fence: Some(fence),
         };
-        use super::item_move::{EquipmentMoveReplay, LoopMoveReplay};
-        let collect_receipt = if self
-            .read_committed_item_move(actor, command)
-            .await
-            .ok()?
-            .is_some()
-        {
-            Some(RecoverableCollectReceipt::Transfer)
-        } else {
-            // Match live Command 9: transfer, equipment, then the inventory loop.
-            match super::equipment_move::committed_equipment_move(self, actor, command).await? {
-                EquipmentMoveReplay::Moved => None,
-                EquipmentMoveReplay::Conflicting => return Some(()),
-                EquipmentMoveReplay::Absent => {
-                    match super::loop_move::committed_loop_move(self, command).await? {
-                        LoopMoveReplay::Moved => Some(RecoverableCollectReceipt::LoopMove),
-                        LoopMoveReplay::Absent | LoopMoveReplay::Conflicting => return Some(()),
+        use super::ReceiptOutcome;
+        use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+        let collect_receipt = match self.read_committed_item_move(actor, command).await {
+            Ok(Some(_)) => Some(RecoverableCollectReceipt::Transfer),
+            Err(_) => return None,
+            Ok(None) => {
+                // Match live Command 9: transfer, equipment, then the inventory loop.
+                match super::equipment_move::committed_equipment_move(self, actor, command).await {
+                    ReceiptOutcome::Committed(ItemMoveOutcome::Moved) => None,
+                    ReceiptOutcome::Committed(_) => return Some(()),
+                    ReceiptOutcome::ReceiptReadFailed(_) | ReceiptOutcome::IssuedUnknown(_) => {
+                        return None;
+                    }
+                    ReceiptOutcome::NotIssued => {
+                        match super::loop_move::committed_loop_move(self, command).await {
+                            ReceiptOutcome::Committed(ItemMoveOutcome::Moved) => {
+                                Some(RecoverableCollectReceipt::LoopMove)
+                            }
+                            ReceiptOutcome::NotIssued | ReceiptOutcome::Committed(_) => {
+                                return Some(());
+                            }
+                            ReceiptOutcome::ReceiptReadFailed(_)
+                            | ReceiptOutcome::IssuedUnknown(_) => return None,
+                        }
                     }
                 }
             }

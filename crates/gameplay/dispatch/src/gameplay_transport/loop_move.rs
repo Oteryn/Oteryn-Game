@@ -1094,28 +1094,41 @@ tokio::task_local! {
 pub(super) async fn committed_loop_move(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
-) -> Option<LoopMoveReplay> {
+) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
     let Some(fence) = command.item_fence else {
-        return Some(LoopMoveReplay::Absent);
+        return crate::gameplay_transport::ReceiptOutcome::not_issued();
     };
-    let command_id = CommandId::new(command.command_id).ok()?;
+    let Ok(command_id) = CommandId::new(command.command_id) else {
+        return super::ReceiptOutcome::not_issued();
+    };
     let command = CommandRef::new(command.game_session_id, command_id);
     let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
     let (replay, corpse) = match read_loop_move_receipt(admission, &budget, fence, command).await {
-        Ok(receipt) => receipt?,
+        Ok(super::ReceiptOutcome::Committed(receipt)) => receipt,
+        Ok(super::ReceiptOutcome::NotIssued) => return super::ReceiptOutcome::not_issued(),
+        Ok(super::ReceiptOutcome::ReceiptReadFailed(error)) => {
+            return super::ReceiptOutcome::ReceiptReadFailed(error);
+        }
+        Ok(super::ReceiptOutcome::IssuedUnknown(pending)) => {
+            return super::ReceiptOutcome::IssuedUnknown(pending);
+        }
         Err(busy) => {
             super::park_command(busy);
-            return None;
+            return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            );
         }
     };
     if replay == LoopMoveReplay::Moved {
-        super::advance_write(super::WriteState::Committed);
+        super::record_committed();
     }
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await
     {
-        return None;
+        return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+        );
     }
     if let Some(item) = corpse {
         match retry_corpse_custody_publication(admission, &budget, fence, item).await {
@@ -1123,11 +1136,21 @@ pub(super) async fn committed_loop_move(
             Ok(None) => super::operator_event("event=item_move_projection_failed stage=corpse"),
             Err(busy) => {
                 super::park_command(busy);
-                return None;
+                return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                );
             }
         }
     }
-    Some(replay)
+    match replay {
+        LoopMoveReplay::Moved => super::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+        ),
+        LoopMoveReplay::Conflicting => super::ReceiptOutcome::Committed(
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+        ),
+        LoopMoveReplay::Absent => super::ReceiptOutcome::not_issued(),
+    }
 }
 
 async fn read_loop_move_receipt(
@@ -1135,7 +1158,7 @@ async fn read_loop_move_receipt(
     budget: &super::AdmissionRetryBudget<'_>,
     fence: CurrentCharacterItemFence,
     command: CommandRef,
-) -> Result<Option<(LoopMoveReplay, Option<[u8; 16]>)>, super::HolderBusy> {
+) -> Result<super::ReceiptOutcome<(LoopMoveReplay, Option<[u8; 16]>)>, super::HolderBusy> {
     loop {
         match admission
             .root
@@ -1147,7 +1170,12 @@ async fn read_loop_move_receipt(
             .await
             .checkout_outcome()
         {
-            super::CheckoutOutcome::Acquired(receipt) => return Ok(Some(receipt)),
+            super::CheckoutOutcome::Acquired((LoopMoveReplay::Absent, _)) => {
+                return Ok(super::ReceiptOutcome::not_issued());
+            }
+            super::CheckoutOutcome::Acquired(receipt) => {
+                return Ok(super::ReceiptOutcome::Committed(receipt));
+            }
             super::CheckoutOutcome::Busy(_)
                 if budget
                     .retries_unavailable(super::connection::AdmissionRefusal::Unavailable)
@@ -1157,7 +1185,11 @@ async fn read_loop_move_receipt(
                 if retryable_move_error(&error) && budget.retries_changed_snapshot().await => {}
             super::CheckoutOutcome::Failed(error) => {
                 super::report_checkout_failure(&error);
-                return Ok(None);
+                return Ok(
+                    crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                        crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                    ),
+                );
             }
         }
     }
@@ -1968,7 +2000,7 @@ async fn move_loop_item_attempt(
         Err(error) => Err(error),
     };
     if matches!(committed, Ok(Ok(_))) {
-        super::advance_write(super::WriteState::Committed);
+        super::record_committed();
     }
     #[cfg(test)]
     if ring_opened
@@ -2050,11 +2082,19 @@ async fn move_loop_item_attempt(
     // keep the original command outstanding so replay reads the committed receipt.
     let publication = if replayed_ground {
         match read_loop_move_receipt(admission, budget, fence, command_ref).await {
-            Ok(Some((LoopMoveReplay::Moved, Some(item)))) => {
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, Some(item)))) => {
                 retry_corpse_custody_publication(admission, budget, fence, item).await
             }
-            Ok(Some((LoopMoveReplay::Moved, None))) => Ok(Some(())),
-            Ok(_) => Ok(None),
+            Ok(super::ReceiptOutcome::Committed((LoopMoveReplay::Moved, None))) => Ok(Some(())),
+            Ok(
+                super::ReceiptOutcome::NotIssued
+                | super::ReceiptOutcome::ReceiptReadFailed(_)
+                | super::ReceiptOutcome::IssuedUnknown(_)
+                | super::ReceiptOutcome::Committed((
+                    LoopMoveReplay::Absent | LoopMoveReplay::Conflicting,
+                    _,
+                )),
+            ) => Ok(None),
             Err(busy) => Err(busy),
         }
     } else if let Some(busy) = fresh_corpse_busy {

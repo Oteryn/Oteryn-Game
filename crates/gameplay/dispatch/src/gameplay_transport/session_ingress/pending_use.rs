@@ -30,6 +30,11 @@ pub(in crate::gameplay_transport) enum RotationReply {
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     Move,
     HouseMove(crate::durability::house_scope_handoff::HouseId),
+    HouseWrap {
+        house: crate::durability::house_scope_handoff::HouseId,
+        fence: CurrentCharacterItemFence,
+        request: oteryn_protocol_oteryn::house_wrap::Request,
+    },
     MailboxPost {
         item: [u8; 16],
         mailbox: u64,

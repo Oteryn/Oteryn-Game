@@ -1,4 +1,5 @@
 //! Item move command body; predicate and connection control flow stay in `connection.rs`.
+use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
 
 use super::super::super as transport;
 use super::super::{
@@ -28,9 +29,12 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     item_view: &mut Option<SessionItemView>,
     container_views: &mut Option<ContainerViewState>,
-) -> Result<Option<Dispatch>, ()> {
+) -> ReceiptOutcome<Dispatch> {
     let Some(view) = item_view.as_mut() else {
-        return Ok(None);
+        return ReceiptOutcome::not_issued();
+    };
+    let Some(original) = PendingCommand::from_wire(admitted.game_session_id, command) else {
+        return ReceiptOutcome::not_issued();
     };
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
@@ -39,16 +43,34 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
     };
     let deadline = transport::item_command_retry_deadline();
     loop {
-        let Some(step) = Box::pin(item_move::replay(authority, actor, command, view)).await else {
-            return Ok(None);
-        };
-        if matches!(step, ItemMoveStep::RetryReceiptSql) && retry_sql_until(deadline).await {
-            continue;
+        match Box::pin(item_move::replay(authority, actor, command, view)).await {
+            Ok(ReceiptOutcome::NotIssued) => return ReceiptOutcome::not_issued(),
+            Ok(ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetrySql))
+                if retry_sql_until(deadline).await => {}
+            Ok(ReceiptOutcome::ReceiptReadFailed(failure)) => {
+                return ReceiptOutcome::ReceiptReadFailed(failure);
+            }
+            Ok(ReceiptOutcome::IssuedUnknown(pending)) => {
+                return ReceiptOutcome::IssuedUnknown(pending);
+            }
+            Ok(ReceiptOutcome::Committed(step)) => {
+                let dispatch = finish(
+                    authority,
+                    actor,
+                    admitted,
+                    view,
+                    container_views,
+                    original,
+                    step,
+                )
+                .await;
+                return ReceiptOutcome::Committed(dispatch);
+            }
+            Err(busy) => {
+                transport::park_command(busy);
+                return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
+            }
         }
-        return finish(authority, actor, admitted, view, container_views, step)
-            .await
-            .map(Some)
-            .ok_or(());
     }
 }
 
@@ -57,9 +79,9 @@ pub(super) fn bind_recovery(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> bool {
-    authority.session_commands().is_none_or(|ledger| {
-        ledger.bind_item_move(admitted, command).is_some()
-    })
+    authority
+        .session_commands()
+        .is_none_or(|ledger| ledger.bind_item_move(admitted, command).is_some())
 }
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -70,11 +92,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     item_view: &mut Option<SessionItemView>,
     container_views: &mut Option<ContainerViewState>,
     selected_capabilities: SelectedCapabilities,
-) -> Option<Dispatch> {
+) -> Dispatch {
+    let Some(original) = PendingCommand::from_wire(admitted.game_session_id, command) else {
+        return Dispatch::Interrupted(WriteState::not_issued());
+    };
     if !bind_recovery(authority, admitted, command) {
-        return Some(Dispatch::WakeUnavailable);
+        return Dispatch::Interrupted(WriteState::not_issued());
     }
-    Some({
+    {
         // ITEM-MOVE-1 (WIRE-0 §5): replay first, then an entry of the open corpse into the
         // main backpack. An unknown outcome ends the connection before the CommandId is
         // sequenced, so the resent command is answered by replay.
@@ -95,7 +120,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     .contains(oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_STACK_COUNT_V1);
                 if let Ok((intent, _)) =
                     item_move::decode_move(command.payload, selection, stack_count)
-                    && !authority
+                {
+                    let available = authority
                         .player_trade_item_available(
                             actor,
                             UseCommand {
@@ -105,32 +131,37 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                             },
                             view.resolve(intent.source),
                         )
-                        .await?
-                {
-                    return Some(Dispatch::ItemMove(
-                        ItemMoveOutcome::Rejected,
-                        Vec::new(),
-                        None,
-                    ));
+                        .await;
+                    match available {
+                        Some(true) => {}
+                        Some(false) => {
+                            return Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None);
+                        }
+                        None => {
+                            return Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                                ReceiptReadFailure::Unavailable,
+                            ));
+                        }
+                    }
                 }
                 let sql_retry_until = transport::item_command_retry_deadline();
                 let mut holder_budget = None;
                 let step = loop {
                     let result = Box::pin(item_move::item_move_with_house_capacity(
-                    authority,
-                    actor,
-                    UseCommand {
-                        game_session_id: admitted.game_session_id,
-                        command_id: command.command_id,
-                        item_fence: admitted.item_fence,
-                    },
-                    command.payload,
-                    selection,
-                    stack_count,
-                    selected_capabilities.contains(CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
-                    view,
-                ))
-                .await;
+                        authority,
+                        actor,
+                        UseCommand {
+                            game_session_id: admitted.game_session_id,
+                            command_id: command.command_id,
+                            item_fence: admitted.item_fence,
+                        },
+                        command.payload,
+                        selection,
+                        stack_count,
+                        selected_capabilities.contains(CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2),
+                        view,
+                    ))
+                    .await;
                     match result {
                         ItemMoveStep::HolderBusy(busy) => {
                             let Some(root) = authority.item_move_holder_root() else {
@@ -154,11 +185,20 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                         _ => break result,
                     }
                 };
-                return finish(authority, actor, admitted, view, container_views, step).await;
+                return finish(
+                    authority,
+                    actor,
+                    admitted,
+                    view,
+                    container_views,
+                    original,
+                    step,
+                )
+                .await;
             }
             None => Dispatch::Unregistered,
         }
-    })
+    }
 }
 
 async fn finish<A: FreshAdmissionAuthority>(
@@ -167,10 +207,11 @@ async fn finish<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     view: &mut SessionItemView,
     container_views: &mut Option<ContainerViewState>,
+    original: PendingCommand,
     step: ItemMoveStep,
-) -> Option<Dispatch> {
+) -> Dispatch {
     admitted.continuity.item_view = view.continuity();
-    Some(match step {
+    match step {
         ItemMoveStep::Result(outcome, mut deltas) => {
             if let (ItemMoveOutcome::Moved, Some(views)) = (outcome, container_views.as_mut()) {
                 deltas.extend(refresh_projection(authority, actor, admitted, views, view).await);
@@ -183,17 +224,14 @@ async fn finish<A: FreshAdmissionAuthority>(
         }
         ItemMoveStep::HolderBusy(busy) => {
             transport::park_command(busy);
-            return None;
+            Dispatch::Interrupted(transport::current_write())
         }
-        ItemMoveStep::RetryPrecommitSql => Dispatch::WakeUnavailable,
-        ItemMoveStep::RetryReceiptSql | ItemMoveStep::ReceiptUnavailable => {
-            Dispatch::ReceiptReadUnavailable
-        }
-        ItemMoveStep::IssuedUnknown => {
-            transport::advance_write(transport::WriteState::Unresolved);
-            Dispatch::WakeUnavailable
-        }
-    })
+        ItemMoveStep::RetryPrecommitSql => Dispatch::Interrupted(WriteState::not_issued()),
+        ItemMoveStep::RetryReceiptSql | ItemMoveStep::ReceiptUnavailable => Dispatch::Interrupted(
+            WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
+        ),
+        ItemMoveStep::IssuedUnknown => Dispatch::Interrupted(WriteState::IssuedUnknown(original)),
+    }
 }
 
 pub(super) async fn refresh_projection<A: FreshAdmissionAuthority>(

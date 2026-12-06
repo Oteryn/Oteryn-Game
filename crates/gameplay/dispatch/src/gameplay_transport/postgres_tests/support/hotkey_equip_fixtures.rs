@@ -641,7 +641,7 @@ pub(super) fn scenario_options_impl(
                         None,
                     )
                     .await,
-                    Ok(Some(ItemMoveOutcome::Moved)),
+                    Ok(crate::gameplay_transport::ReceiptOutcome::Committed(ItemMoveOutcome::Moved)),
                 );
             }
             let source_main: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid")

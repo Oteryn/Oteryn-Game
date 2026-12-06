@@ -36,6 +36,8 @@ mod spell_catalog;
 mod spell_repair;
 mod target_move;
 mod wake_exit;
+#[cfg(test)]
+mod wake_exit_matrix;
 use command::CommandOutcome;
 pub(crate) use wake_exit::reject_parked_command;
 mod cooldowns;
@@ -604,7 +606,7 @@ where
                 {
                     priority_reply = command::probe_ready_frame(authority, &session, &frame)
                         .await
-                        .flatten();
+                        .filter(|receipt| !receipt.is_not_issued());
                     if priority_reply.is_some() {
                         // Give a ready receipt one turn without skipping the
                         // timer or opening the live mutation path early.
@@ -652,7 +654,7 @@ where
             // still crosses the ordinary staff refresh and activity barrier.
             let staff_due = tokio::time::Instant::now() >= next_staff_refresh;
             let replayed = if priority_reply.is_some() {
-                Some(priority_reply)
+                priority_reply
             } else if staff_due {
                 match &next {
                     poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, _, _) => {
@@ -663,7 +665,11 @@ where
             } else {
                 None
             };
-            if staff_due && !matches!(replayed, Some(Some(_))) {
+            if staff_due
+                && !replayed
+                    .as_ref()
+                    .is_some_and(|receipt| !receipt.is_not_issued())
+            {
                 match observed(
                     "staff_refresh",
                     Box::pin(activity_transfer::refresh_staff(

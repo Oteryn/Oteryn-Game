@@ -8,18 +8,20 @@ fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
     let compact = route.split_whitespace().collect::<String>();
     // Only a command with no durable write may be refused; after a committed MINT the
     // retry resumes from the receipt (#3760 slice D).
-    assert!(compact.contains("ItemMoveStep::RetryPrecommitSql=>Dispatch::WakeUnavailable"));
     assert!(compact.contains(
-        "ItemMoveStep::RetryReceiptSql|ItemMoveStep::ReceiptUnavailable=>{Dispatch::ReceiptReadUnavailable}"
+        "ItemMoveStep::RetryPrecommitSql=>Dispatch::Interrupted(WriteState::not_issued())"
     ));
+    assert!(compact.contains(concat!(
+        "ItemMoveStep::RetryReceiptSql|ItemMoveStep::ReceiptUnavailable=>Dispatch::Interrupted(",
+        "WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable)"
+    )));
     assert!(compact.contains(
-        "ItemMoveStep::IssuedUnknown=>{transport::advance_write(transport::WriteState::Unresolved);Dispatch::WakeUnavailable}"
+        "ItemMoveStep::IssuedUnknown=>Dispatch::Interrupted(WriteState::IssuedUnknown(original))"
     ));
     let exit = include_str!("connection/serve/wake_exit.rs");
-    assert!(
-        exit.contains("CommandExitState::NotIssued | CommandExitState::ReceiptReadFailed => {}")
-    );
-    assert!(exit.contains("CommandExitState::Committed | CommandExitState::IssuedUnknown =>"));
+    assert!(exit.contains("WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}"));
+    assert!(exit.contains("WriteState::IssuedUnknown(pending) =>"));
+    assert!(exit.contains("pending.matches(admitted.game_session_id, command)"));
     assert!(exit.contains("ServeEnd::CommandRecovery(\"command_receipt_unresolved\")"));
 }
 
@@ -1077,7 +1079,7 @@ fn scenario_after_mint(
 
                 let barrier = Arc::new((Notify::new(), Notify::new()));
                 let retry = crate::gameplay_transport::with_command_write(
-                    crate::gameplay_transport::WriteState::Absent,
+                    crate::gameplay_transport::WriteState::not_issued(),
                     AFTER_MAP_MINT.scope(
                         std::cell::RefCell::new(Some(Arc::clone(&barrier))),
                         item_move(
@@ -1106,7 +1108,7 @@ fn scenario_after_mint(
                     ItemMoveStep::RetryReceiptSql,
                     "a committed MINT must not be refused as a precommit failure"
                 );
-                assert_eq!(write, crate::gameplay_transport::WriteState::Committed);
+                assert_eq!(write, crate::gameplay_transport::WriteState::Committed(()));
                 assert_eq!(mint_and_move_counts(&harness.pool).await?, (1, 0, 1));
                 println!("map pickup slice D: committed MINT retried from its receipt");
             }
@@ -1311,7 +1313,7 @@ async fn refuse_ground_drop_checkout(
         .await?;
     super::maintain_ready(owner.root).await?;
     let operation = DurabilityRoot::with_holder_owner(with_command_write(
-        WriteState::Absent,
+        WriteState::not_issued(),
         item_move(owner, actor, command, payload, SELECTION, false, items),
     ));
     tokio::pin!(operation);
@@ -1330,7 +1332,11 @@ async fn refuse_ground_drop_checkout(
     gate.commit().await?;
     let (outcome, write) = operation.await;
     assert!(matches!(outcome, ItemMoveStep::HolderBusy(_)));
-    assert_eq!(write, WriteState::Absent, "refused checkout issued no MINT");
+    assert_eq!(
+        write,
+        WriteState::not_issued(),
+        "refused checkout issued no MINT"
+    );
     drop(waiter);
     super::maintain_ready(owner.root).await
 }

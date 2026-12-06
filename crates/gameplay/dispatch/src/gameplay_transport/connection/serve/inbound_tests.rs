@@ -870,7 +870,7 @@ fn activity_successor_rejects_already_queued_old_move_before_counter() -> TestRe
                                 + std::time::Duration::from_secs(30),
                             holder_waiter: None,
                             park: None,
-                            write: crate::gameplay_transport::WriteState::Absent,
+                            write: crate::gameplay_transport::WriteState::not_issued(),
                             buffered_original: false,
                             received_at: tokio::time::Instant::now(),
                             dispatched_at: tokio::time::Instant::now(),

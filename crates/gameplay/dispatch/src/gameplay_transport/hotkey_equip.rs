@@ -2,7 +2,7 @@
 use super::ComposedFreshAdmission;
 use super::connection::UseCommand;
 use super::equipment_move::{self, read_current_equipment};
-use super::item_move::{EquipmentMove, EquipmentMoveReplay, EquipmentMoveResult, LoopMoveReplay};
+use super::item_move::{EquipmentMove, EquipmentMoveResult};
 use super::item_ref_admission::NativeItemWeights;
 use super::item_ref_admission::pinned_index;
 use super::item_view::ItemKey;
@@ -99,9 +99,9 @@ macro_rules! authority_methods {
             _actor: $crate::foundation::ExactActorRef,
             command: $crate::gameplay_transport::connection::UseCommand,
             _request: oteryn_protocol_oteryn::hotkey_equip::Request,
-        ) -> impl std::future::Future<Output = Result<Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy>> {
+        ) -> impl std::future::Future<Output = Result<$crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy>> {
             async move {
-                Ok(Some(
+                Ok($crate::gameplay_transport::ReceiptOutcome::Committed(
                     $crate::gameplay_transport::hotkey_equip::RejectionStage::AuthorityUnavailable
                         .outcome(command),
                 ))
@@ -114,9 +114,9 @@ macro_rules! authority_methods {
             command: $crate::gameplay_transport::connection::UseCommand,
             _request: oteryn_protocol_oteryn::hotkey_equip::Request,
             _upgrade_tier: u8,
-        ) -> impl std::future::Future<Output = Result<Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy>> {
+        ) -> impl std::future::Future<Output = Result<$crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy>> {
             async move {
-                Ok(Some(
+                Ok($crate::gameplay_transport::ReceiptOutcome::Committed(
                     $crate::gameplay_transport::hotkey_equip::RejectionStage::AuthorityUnavailable
                         .outcome(command),
                 ))
@@ -127,9 +127,9 @@ macro_rules! authority_methods {
             _actor: $crate::foundation::ExactActorRef,
             command: $crate::gameplay_transport::connection::UseCommand,
             _request: oteryn_protocol_oteryn::hotkey_equip::Request,
-        ) -> impl std::future::Future<Output = Result<Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy>> {
+        ) -> impl std::future::Future<Output = Result<$crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy>> {
             async move {
-                Ok(Some(
+                Ok($crate::gameplay_transport::ReceiptOutcome::Committed(
                     $crate::gameplay_transport::hotkey_equip::RejectionStage::AuthorityUnavailable
                         .outcome(command),
                 ))
@@ -157,7 +157,7 @@ macro_rules! composed_methods {
             actor: $crate::foundation::ExactActorRef,
             command: $crate::gameplay_transport::connection::UseCommand,
             request: oteryn_protocol_oteryn::hotkey_equip::Request,
-        ) -> Result<Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy> {
+        ) -> Result<$crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy> {
             $crate::gameplay_transport::hotkey_equip::execute(
                 self, actor, command, request, true, None,
             )
@@ -169,7 +169,7 @@ macro_rules! composed_methods {
             command: $crate::gameplay_transport::connection::UseCommand,
             request: oteryn_protocol_oteryn::hotkey_equip::Request,
             upgrade_tier: u8,
-        ) -> Result<Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy> {
+        ) -> Result<$crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy> {
             $crate::gameplay_transport::hotkey_equip::execute(
                 self,
                 actor,
@@ -185,7 +185,7 @@ macro_rules! composed_methods {
             actor: $crate::foundation::ExactActorRef,
             command: $crate::gameplay_transport::connection::UseCommand,
             request: oteryn_protocol_oteryn::hotkey_equip::Request,
-        ) -> Result<Option<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy> {
+        ) -> Result<$crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>, $crate::durability::HolderBusy> {
             $crate::gameplay_transport::hotkey_equip::execute(
                 self, actor, command, request, false, None,
             )
@@ -282,10 +282,15 @@ pub(super) async fn execute(
     request: Request,
     carried: bool,
     upgrade_tier: Option<u8>,
-) -> Result<Option<ItemMoveOutcome>, super::HolderBusy> {
+) -> Result<super::ReceiptOutcome<ItemMoveOutcome>, super::HolderBusy> {
     match execute_inner(owner, actor, command, request, carried, upgrade_tier).await {
-        Ok(outcome) => Ok(Some(outcome)),
-        Err(HotkeyError::Unavailable) => Ok(None),
+        Ok(outcome) => Ok(super::ReceiptOutcome::Committed(outcome)),
+        Err(HotkeyError::Unavailable) => Ok(super::current_write()
+            .observe(super::WriteState::ReceiptReadFailed(super::ReceiptReadFailure::Unavailable))
+            .map(|()| ItemMoveOutcome::Moved)) ,
+        Err(HotkeyError::ReadFailed(error)) => Ok(super::current_write()
+            .observe(super::WriteState::ReceiptReadFailed(error)).map(|()| ItemMoveOutcome::Moved)),
+        Err(HotkeyError::IssuedUnknown(pending)) => Ok(super::ReceiptOutcome::IssuedUnknown(pending)),
         Err(HotkeyError::Busy(busy)) => Err(busy),
     }
 }
@@ -293,6 +298,8 @@ pub(super) async fn execute(
 #[derive(Clone, Copy)]
 enum HotkeyError {
     Unavailable,
+    ReadFailed(super::ReceiptReadFailure),
+    IssuedUnknown(super::PendingCommand),
     Busy(super::HolderBusy),
 }
 
@@ -310,19 +317,27 @@ async fn execute_inner(
     }
     // Foundation binds command id, type and payload before this route. Replay must precede
     // lookup: the selected item has already left its original location after a commit.
-    match Box::pin(equipment_move::committed_equipment_move(owner, actor, command)).await.ok_or(HotkeyError::Unavailable)? {
-        EquipmentMoveReplay::Moved => return Ok(ItemMoveOutcome::Moved),
-        EquipmentMoveReplay::Conflicting => {
-            return Ok(RejectionStage::EquipmentReplayConflict.outcome(command));
+    let equipment_receipt = Box::pin(equipment_move::committed_equipment_move(owner, actor, command)).await;
+    let probe = if equipment_receipt.is_not_issued() {
+        Box::pin(super::loop_move::committed_loop_move(owner, command)).await
+    } else {
+        equipment_receipt
+    };
+    use super::ReceiptOutcome;
+    match probe {
+        ReceiptOutcome::NotIssued => {}
+        ReceiptOutcome::ReceiptReadFailed(error) => return Err(HotkeyError::ReadFailed(error)),
+        ReceiptOutcome::IssuedUnknown(pending) => return Err(HotkeyError::IssuedUnknown(pending)),
+        ReceiptOutcome::Committed(outcome) => {
+            if outcome == ItemMoveOutcome::Rejected {
+                if equipment_receipt.is_not_issued() {
+                    RejectionStage::ContainerReplayConflict.log(command.command_id);
+                } else {
+                    RejectionStage::EquipmentReplayConflict.log(command.command_id);
+                }
+            }
+            return Ok(outcome);
         }
-        EquipmentMoveReplay::Absent => {}
-    }
-    match Box::pin(super::loop_move::committed_loop_move(owner, command)).await.ok_or(HotkeyError::Unavailable)? {
-        LoopMoveReplay::Moved => return Ok(ItemMoveOutcome::Moved),
-        LoopMoveReplay::Conflicting => {
-            return Ok(RejectionStage::ContainerReplayConflict.outcome(command));
-        }
-        LoopMoveReplay::Absent => {}
     }
     let Some(fence) = command.item_fence else {
         return Ok(RejectionStage::ItemFence.outcome(command));
@@ -533,9 +548,9 @@ async fn equip_ammunition(
         )
         .await;
     match &committed {
-        Ok(Ok(_)) => super::advance_write(super::WriteState::Committed),
+        Ok(Ok(_)) => super::record_committed(),
         Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
-            super::advance_write(super::WriteState::Unresolved);
+            super::record_unresolved();
         }
         _ => {}
     }

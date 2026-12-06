@@ -1333,7 +1333,7 @@ async fn inbox_recovery(
                 item_fence: Some(fence),
             },
         ).await;
-        assert_eq!(replay, Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved));
+        assert_eq!(replay, crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved));
     } else {
         assert_recovered_move(owner, admitted, reference).await?;
     }

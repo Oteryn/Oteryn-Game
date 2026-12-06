@@ -381,8 +381,18 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     let Ok((intent, count)) = decoded else {
         return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
     };
-    if let Some(replay) = replay(authority, actor, command, view).await {
-        return replay;
+    use super::{ReceiptOutcome, ReceiptReadFailure};
+    match replay(authority, actor, command, view).await {
+        Ok(ReceiptOutcome::NotIssued) => {}
+        Ok(ReceiptOutcome::Committed(replay)) => return replay,
+        Ok(ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetrySql)) => {
+            return ItemMoveStep::RetryReceiptSql;
+        }
+        Ok(ReceiptOutcome::ReceiptReadFailed(
+            ReceiptReadFailure::Unavailable | ReceiptReadFailure::Deadline,
+        )) => return ItemMoveStep::ReceiptUnavailable,
+        Ok(ReceiptOutcome::IssuedUnknown(_)) => return ItemMoveStep::IssuedUnknown,
+        Err(busy) => return ItemMoveStep::HolderBusy(busy),
     }
     execute_move(
         authority,
@@ -402,42 +412,62 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
     actor: ExactActorRef,
     command: UseCommand,
     view: &mut SessionItemView,
-) -> Option<ItemMoveStep> {
+) -> Result<super::ReceiptOutcome<ItemMoveStep>, super::HolderBusy> {
+    use super::{ReceiptOutcome, ReceiptReadFailure};
     match Box::pin(authority.committed_item_move(actor, command)).await {
-        Ok(Some(_)) => return Some(committed(authority, actor, command, view).await),
+        Ok(Some(_)) => {
+            return Ok(ReceiptOutcome::Committed(
+                committed(authority, actor, command, view).await,
+            ));
+        }
         Ok(None) => {}
         Err(ItemTransferError::Unavailable(error)) => {
             if let Some(busy) = super::checkout_outcome(&error) {
-                return Some(ItemMoveStep::HolderBusy(busy));
+                return Err(busy);
             }
             if super::loop_move::retryable_move_error(&error) {
-                return Some(ItemMoveStep::RetryReceiptSql);
+                return Ok(ReceiptOutcome::ReceiptReadFailed(
+                    ReceiptReadFailure::RetrySql,
+                ));
             }
-            return Some(ItemMoveStep::ReceiptUnavailable);
+            return Ok(ReceiptOutcome::ReceiptReadFailed(
+                ReceiptReadFailure::Unavailable,
+            ));
         }
-        Err(_) => return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new())),
+        Err(_) => {
+            return Ok(ReceiptOutcome::Committed(ItemMoveStep::Result(
+                ItemMoveOutcome::Rejected,
+                Vec::new(),
+            )));
+        }
     }
-    match Box::pin(authority.committed_equipment_move(actor, command)).await {
-        Some(EquipmentMoveReplay::Moved) => {
-            return Some(committed(authority, actor, command, view).await);
-        }
-        Some(EquipmentMoveReplay::Absent) => {}
-        Some(EquipmentMoveReplay::Conflicting) => {
-            return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()));
-        }
-        None => return Some(ItemMoveStep::ReceiptUnavailable),
+    let probe = Box::pin(authority.committed_equipment_move(actor, command)).await;
+    if !probe.is_not_issued() {
+        return Ok(item_receipt_dispatch(authority, actor, command, view, probe).await);
     }
-    match Box::pin(authority.committed_loop_move(actor, command)).await {
-        Some(LoopMoveReplay::Moved) => {
-            return Some(committed(authority, actor, command, view).await);
+    let probe = Box::pin(authority.committed_loop_move(actor, command)).await;
+    Ok(item_receipt_dispatch(authority, actor, command, view, probe).await)
+}
+
+async fn item_receipt_dispatch<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    view: &mut SessionItemView,
+    probe: super::ReceiptOutcome<ItemMoveOutcome>,
+) -> super::ReceiptOutcome<ItemMoveStep> {
+    use super::ReceiptOutcome;
+    match probe {
+        ReceiptOutcome::NotIssued => ReceiptOutcome::not_issued(),
+        ReceiptOutcome::ReceiptReadFailed(error) => ReceiptOutcome::ReceiptReadFailed(error),
+        ReceiptOutcome::IssuedUnknown(pending) => ReceiptOutcome::IssuedUnknown(pending),
+        ReceiptOutcome::Committed(ItemMoveOutcome::Moved) => {
+            ReceiptOutcome::Committed(committed(authority, actor, command, view).await)
         }
-        Some(LoopMoveReplay::Absent) => {}
-        Some(LoopMoveReplay::Conflicting) => {
-            return Some(ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()));
+        ReceiptOutcome::Committed(refusal) => {
+            ReceiptOutcome::Committed(ItemMoveStep::Result(refusal, Vec::new()))
         }
-        None => return Some(ItemMoveStep::ReceiptUnavailable),
     }
-    None
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -628,7 +658,9 @@ async fn loop_move<A: FreshAdmissionAuthority>(
 }
 
 pub(super) fn retry_sql_step() -> ItemMoveStep {
-    if crate::gameplay_transport::current_write() == crate::gameplay_transport::WriteState::Absent {
+    if crate::gameplay_transport::current_write()
+        == crate::gameplay_transport::WriteState::not_issued()
+    {
         ItemMoveStep::RetryPrecommitSql
     } else {
         ItemMoveStep::RetryReceiptSql
@@ -683,7 +715,7 @@ async fn committed<A: FreshAdmissionAuthority>(
     command: UseCommand,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
-    super::advance_write(super::WriteState::Committed);
+    super::record_committed();
     ItemMoveStep::Result(
         ItemMoveOutcome::Moved,
         moved(authority, actor, command, view).await,

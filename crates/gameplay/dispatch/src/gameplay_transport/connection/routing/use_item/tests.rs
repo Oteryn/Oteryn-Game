@@ -295,7 +295,7 @@ fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn
     assert_eq!(authority.hits.get(), 0, "corpse USE probed a carried receipt");
     assert!(matches!(
         dispatch,
-        Some(Dispatch::UseItem(OpenDecision::Open, Some(_)))
+        Ok(Dispatch::UseItem(OpenDecision::Open, Some(_)))
     ));
     Ok(())
 }
@@ -694,7 +694,7 @@ async fn drive_world_machine_taming() -> Result<(), Box<dyn Error>> {
         )
         .await;
         assert_eq!(authority.hits.get(), 1, "dispatch must reach taming");
-        let Some(Dispatch::Use(use_outcome)) = dispatch else {
+        let Ok(Dispatch::Use(use_outcome)) = dispatch else {
             return Err("missing USE outcome".into());
         };
         assert_eq!(use_outcome.disposition, expected, "{source} at {pos:?}");

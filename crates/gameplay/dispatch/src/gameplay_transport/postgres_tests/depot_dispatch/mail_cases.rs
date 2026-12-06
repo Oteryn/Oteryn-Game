@@ -419,7 +419,7 @@ pub(super) async fn exercise(
                 );
                 assert_eq!(
                     owner.committed_loop_move(actor, command(610)).await,
-                    Some(crate::durability::item_loop_move::LoopMoveReplay::Moved),
+                    crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved),
                 );
                 assert_eq!(state(pool, letter).await?.1, 0);
                 assert_eq!(state(pool, parcel).await?.1, 1);

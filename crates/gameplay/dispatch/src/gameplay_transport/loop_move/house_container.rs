@@ -250,7 +250,7 @@ pub(super) async fn move_item(
     };
     let result = write.await.checkout_outcome();
     if matches!(result, CheckoutOutcome::Acquired(Ok(_))) {
-        super::super::advance_write(super::super::WriteState::Committed);
+        super::super::record_committed();
         admission
             .states
             .attack

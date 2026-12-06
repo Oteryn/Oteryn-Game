@@ -49,9 +49,8 @@ pub(super) async fn test_use_frame(
         return None;
     }
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await?
-    {
-        routing::Dispatch::Use(outcome) => Some(outcome),
+    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await {
+        Ok(routing::Dispatch::Use(outcome)) => Some(outcome),
         _ => None,
     }
 }
@@ -69,9 +68,8 @@ pub(super) async fn test_use_container_frame<A: FreshAdmissionAuthority>(
         .client_command(admitted.continuity.connection_generation)
         .ok()?;
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(authority, actor, admitted, command, items, views, &None).await?
-    {
-        Dispatch::UseItem(decision, delta) => Some((decision, delta)),
+    match routing::use_item::route(authority, actor, admitted, command, items, views, &None).await {
+        Ok(Dispatch::UseItem(decision, delta)) => Some((decision, delta)),
         _ => None,
     }
 }
@@ -301,8 +299,8 @@ use super::highscores::HighscoresReply;
 use super::input_gate::InputPermit;
 use super::item_look::LookWindow;
 use super::item_move::{
-    self, EquipmentMove, EquipmentMoveRefusal, EquipmentMoveReplay, EquipmentMoveResult,
-    ItemMoveStep, LoopMove, LoopMoveRefusal, LoopMoveReplay, LoopMoveResult,
+    self, EquipmentMove, EquipmentMoveRefusal, EquipmentMoveResult, ItemMoveStep, LoopMove,
+    LoopMoveRefusal, LoopMoveResult,
 };
 use super::item_view::{
     CloseTrigger, InventoryItems, ItemKey, ItemTargetObservation, ItemViewContinuity,

@@ -1,7 +1,7 @@
 //! HOUSE-ITEM-WIRE-1: atomic fenced furniture conversion and custody.
 use super::consume_transform::HouseActionContext;
 use super::db::{
-    begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use super::house_scope_handoff::HouseId;
 use super::item_transfer::CurrentCharacterItemFence;
@@ -36,6 +36,48 @@ fn wrap_refusal(error: sqlx::Error) -> Result<Reply, DurabilityError> {
 }
 
 impl DurabilityRoot {
+    /// Read the exact wrap occurrence under its original House fence.
+    pub async fn read_house_wrap_receipt(
+        &self,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house: HouseId,
+        command: u64,
+        request: Request,
+    ) -> Result<Option<Reply>, DurabilityError> {
+        if fence.runtime_scope != house.runtime_scope()? {
+            return Ok(Some(Reply::Refused(Refusal::NotInHouse)));
+        }
+        let node_for_replay = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            let fact = node_for_replay.fact();
+            let receipt: Option<String> = match sqlx::query_scalar("SELECT game_house_furniture_wrap_replay(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9,$10::text::numeric,encode($11,'hex')::uuid,$12::text::numeric,$13::smallint,$14)::text")
+                .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice())
+                .bind(fence.connection_generation.get().to_string()).bind(fence.character_lease_generation.to_string())
+                .bind(fence.scope_ownership_generation.get().to_string()).bind(fact.node_id().as_bytes().as_slice())
+                .bind(fact.registration_revision().to_string()).bind(house.world_id().as_bytes().as_slice())
+                .bind(house.house_key()).bind(command.to_string()).bind(request.item.as_slice())
+                .bind(request.acl_revision.to_string()).bind(request.action as i16).bind(request.encode())
+                .fetch_one(&mut *tx).await
+            {
+                Ok(receipt) => receipt,
+                Err(error) => return wrap_refusal(error).map(Some),
+            };
+            let result = if let Some(receipt) = receipt {
+                if super::runtime_scope_assignment::observe_current_incarnation(&mut tx, &node_for_replay).await? {
+                    Some(Reply::Committed(receipt.parse().map_err(|_| DurabilityError::InvalidStoredState)?))
+                } else {
+                    Some(Reply::Refused(Refusal::Stale))
+                }
+            } else {
+                None
+            };
+            super::command_replay::finish_receipt_read(tx, deadline).await?;
+            Ok(result)
+        })).await
+    }
+
     /// The callback drafts the deterministic conversion from the actual stored definition.
     /// SQL rechecks its pair, revision, custody, session and edit ACL under the write locks.
     pub async fn wrap_house_furniture<F, C>(
@@ -59,35 +101,9 @@ impl DurabilityRoot {
         if fence.runtime_scope != house.runtime_scope()? {
             return Ok(Reply::Refused(Refusal::NotInHouse));
         }
-        let node_for_replay = node.clone();
-        let house_for_replay = house.clone();
-        let replay = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            let fact = node_for_replay.fact();
-            let receipt: Option<String> = match sqlx::query_scalar("SELECT game_house_furniture_wrap_replay(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4::text::numeric,$5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,encode($8,'hex')::uuid,$9,$10::text::numeric,encode($11,'hex')::uuid,$12::text::numeric,$13::smallint,$14)::text")
-                .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice())
-                .bind(fence.connection_generation.get().to_string()).bind(fence.character_lease_generation.to_string())
-                .bind(fence.scope_ownership_generation.get().to_string()).bind(fact.node_id().as_bytes().as_slice())
-                .bind(fact.registration_revision().to_string()).bind(house_for_replay.world_id().as_bytes().as_slice())
-                .bind(house_for_replay.house_key()).bind(command.to_string()).bind(request.item.as_slice())
-                .bind(request.acl_revision.to_string()).bind(request.action as i16).bind(request.encode())
-                .fetch_one(&mut *tx).await
-            {
-                Ok(receipt) => receipt,
-                Err(error) => return wrap_refusal(error).map(Some),
-            };
-            let result = if let Some(receipt) = receipt {
-                if super::runtime_scope_assignment::observe_current_incarnation(&mut tx, &node_for_replay).await? {
-                    Some(Reply::Committed(receipt.parse().map_err(|_| DurabilityError::InvalidStoredState)?))
-                } else {
-                    Some(Reply::Refused(Refusal::Stale))
-                }
-            } else {
-                None
-            };
-            commit_semantic_read(tx, deadline).await?;
-            Ok(result)
-        })).await?;
+        let replay = self
+            .read_house_wrap_receipt(node, fence, house.clone(), command, request)
+            .await?;
         if let Some(reply) = replay {
             return Ok(reply);
         }
