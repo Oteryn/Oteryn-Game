@@ -7,6 +7,7 @@ use oteryn_client_runtime::{
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Browser {
     pub page: Option<b::Page>,
+    pub page_revision: u64,
     pub recent: bool,
     pub category: String,
     pub search: String,
@@ -14,6 +15,7 @@ pub struct Browser {
     pub selected: usize,
     pub cursors: Vec<String>,
     pending_browse: Option<PendingBrowse>,
+    page_query: Option<b::Query>,
     pub gender: usize,
     pub direction: u8,
 }
@@ -29,6 +31,7 @@ impl Default for Browser {
     fn default() -> Self {
         Self {
             page: None,
+            page_revision: 0,
             recent: false,
             category: "featured".into(),
             search: String::new(),
@@ -36,6 +39,7 @@ impl Default for Browser {
             selected: 0,
             cursors: vec![String::new()],
             pending_browse: None,
+            page_query: None,
             gender: 0,
             direction: 2,
         }
@@ -83,7 +87,7 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     panel.category = BLESSINGS_CATEGORY.into();
     panel.catalogue = None;
     let command = if panel.browser.page.is_none() || panel.browser.recent {
-        browse(panel, BLESSINGS_CATEGORY, "", 0, 0)?
+        browse_eager(panel, BLESSINGS_CATEGORY, "", 0, false)?
     } else {
         super::protocol::catalogue(panel)?
     };
@@ -99,6 +103,7 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     browser.sort = 0;
     browser.selected = 0;
     browser.cursors = vec![String::new()];
+    browser.page_query = None;
     if let Some(page) = &mut browser.page {
         page.products.clear();
         page.next.clear();
@@ -140,21 +145,45 @@ pub fn browse(
     browse_page(panel, category, search, sort, step, false)
 }
 
-/// A product shortcut adopts its filter immediately and starts a fresh catalogue.
-pub fn browse_shortcut(
+/// Enter Products with the requested filter as soon as the request is issued.
+pub fn browse_entry(
     panel: &mut StorePanel,
     category: &str,
     search: &str,
+    sort: u8,
 ) -> Option<ServerMechanicCommand> {
-    let (command, query) = request_page(panel, category, search, 0, 0, false)?;
-    let browser = &mut panel.browser;
-    browser.pending_browse = None;
-    browser.commit_query(query);
-    browser.page = None;
-    browser.selected = 0;
-    panel.catalogue = None;
+    let command = browse_eager(panel, category, search, sort, false)?;
     panel.browse_on_open = false;
     panel.product_navigation = panel.product_navigation.wrapping_add(1);
+    Some(command)
+}
+
+/// Refresh the current filter through Products, as on a legacy Store open.
+pub fn refresh_browser(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
+    let browser = &panel.browser;
+    let category = browser.category.clone();
+    let search = browser.search.clone();
+    let sort = browser.sort;
+    browse_eager(panel, &category, &search, sort, false)
+}
+
+pub(super) fn browse_eager(
+    panel: &mut StorePanel,
+    category: &str,
+    search: &str,
+    sort: u8,
+    recent: bool,
+) -> Option<ServerMechanicCommand> {
+    let (command, pending) = request_page(panel, category, search, sort, 0, recent)?;
+    let browser = &mut panel.browser;
+    if browser.recent != recent {
+        browser.page = None;
+        browser.page_query = None;
+        browser.selected = 0;
+        panel.catalogue = None;
+    }
+    browser.commit_query(pending.clone());
+    browser.pending_browse = Some(pending);
     Some(command)
 }
 
@@ -218,11 +247,23 @@ fn request_page(
         }
         cursors.pop();
     }
-    let query = b::Query {
-        category: category.into(),
-        search: search.into(),
-        sort,
-        cursor: cursors.last()?.clone(),
+    let cursor = cursors.last()?.clone();
+    let query = if !reset
+        && step > 0
+        && let Some(displayed) = &browser.page_query
+    {
+        // An eager entry can retain a page whose cursor belongs to the previous filter.
+        b::Query {
+            cursor,
+            ..displayed.clone()
+        }
+    } else {
+        b::Query {
+            category: category.into(),
+            search: search.into(),
+            sort,
+            cursor,
+        }
     };
     let payload = match query.encode() {
         Ok(payload) => payload,
@@ -302,10 +343,15 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
                 panel.catalogue = None;
             }
             let browser = &mut panel.browser;
+            browser.page_query = pending.as_ref().map(|request| request.query.clone());
             if let Some(pending) = pending {
+                if !pending.query.cursor.is_empty() && pending.query.search != browser.search {
+                    panel.product_navigation = panel.product_navigation.wrapping_add(1);
+                }
                 browser.commit_query(pending);
             }
             browser.page = Some(page);
+            browser.page_revision = browser.page_revision.wrapping_add(1);
             browser.selected = 0;
             select_product(panel, 0);
             panel.feedback = None;

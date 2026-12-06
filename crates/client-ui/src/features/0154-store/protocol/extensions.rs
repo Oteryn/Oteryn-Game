@@ -6,8 +6,12 @@ use oteryn_client_runtime::{
 };
 
 pub fn home(panel: &mut StorePanel) -> Option<[ServerMechanicCommand; 2]> {
-    let recent = super::browse_recent(panel, "", 0, 0)?;
+    if !panel.home_supported || panel.confirmed_purchase.is_some() {
+        return None;
+    }
+    let recent = super::browser::browse_eager(panel, "featured", "", 0, true)?;
     panel.page = StorePage::Catalogue;
+    panel.browse_on_open = false;
     panel.home_banners = None;
     panel.home_banners_pending = true;
     Some([

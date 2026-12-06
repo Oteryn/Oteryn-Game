@@ -79,10 +79,7 @@ impl PlayLink {
                 return;
             }
             panel.catalogue = None;
-            let b = panel.browser.clone();
-            if let Some(command) =
-                oteryn_client_ui::store::browse(panel, &b.category, &b.search, b.sort, 0)
-            {
+            if let Some(command) = oteryn_client_ui::store::refresh_browser(panel) {
                 let _ = commands.send(PlayCommand::ServerMechanic(command));
             }
         });

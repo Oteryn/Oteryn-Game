@@ -87,3 +87,54 @@ fn store_home_shows_banner_failure_alongside_recent_offers_failure() {
         assert!(panel.home_banners.is_none());
     }
 }
+
+#[test]
+fn cyclo5_store_refused_home_entry_uses_recent() -> Result<(), Box<dyn std::error::Error>> {
+    let mut panel = StorePanel {
+        selected: true,
+        home_supported: true,
+        ..Default::default()
+    };
+    let page = b::Page {
+        categories: vec![],
+        products: vec![],
+        next: String::new(),
+        total: 0,
+        transferable: 0,
+        transferable_known: false,
+    };
+    assert!(browse(&mut panel, "cosmetics", "outfit", 1, 0).is_some());
+    apply_browse(
+        &mut panel,
+        &ServerMechanicResponse {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: page.encode().map_err(|error| format!("{error:?}"))?,
+        },
+    );
+    let home = super::super::home(&mut panel).ok_or("Home request")?;
+    assert_eq!(home[0].command_type, b::COMMAND_TYPE_RECENT);
+    for command_id in 2..=3 {
+        super::super::apply_result(
+            &mut panel,
+            &ServerMechanicResponse {
+                command_id,
+                status: CommandStatus::Rejected,
+                server_sequence: command_id,
+                payload: Vec::new(),
+            },
+        );
+    }
+    assert!(panel.browser.recent);
+    assert!(panel.browser.page.is_none());
+    assert_eq!(
+        (
+            panel.browser.category.as_str(),
+            panel.browse_search_draft(),
+            panel.browser.sort
+        ),
+        ("featured", "", 0)
+    );
+    Ok(())
+}

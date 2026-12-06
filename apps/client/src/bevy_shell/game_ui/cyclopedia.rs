@@ -203,7 +203,7 @@ pub(super) struct HoldingsSearch;
 struct State {
     generation: u64,
     serial: u64,
-    xp_request: Option<u64>,
+    xp_request: Option<(u64, u64)>,
     xp_unavailable: bool,
     tab: Tab,
     displayed_tab: Tab,
@@ -307,7 +307,7 @@ fn project(
     parents: Query<&ChildOf>,
     mut search: Query<(Entity, &mut bevy::text::EditableText), With<HoldingsSearch>>,
 ) {
-    if let Some(generation) = state.xp_request {
+    if let Some((generation, page_revision)) = state.xp_request {
         if Some(generation) != owner.play.as_ref().map(|_| owner.generation())
             || owner.phase != Phase::Playing
         {
@@ -318,12 +318,9 @@ fn project(
                 state.xp_request = None;
             } else if !store.pending {
                 state.xp_request = None;
-                if let Some(page) = store
-                    .browser
-                    .page
-                    .as_ref()
-                    .filter(|_| store.feedback.is_none())
-                {
+                if let Some(page) = store.browser.page.as_ref().filter(|_| {
+                    store.feedback.is_none() && store.browser.page_revision != page_revision
+                }) {
                     if page.products.is_empty() {
                         play.link.store_set_open(false);
 
@@ -540,8 +537,8 @@ fn perform(
             return;
         }
         Kind::XpBoost if state.tab == Tab::General => {
-            if play.link.store_open_cyclopedia_xp_boost() {
-                state.xp_request = Some(owner.generation());
+            if let Some(page_revision) = play.link.store_open_cyclopedia_xp_boost() {
+                state.xp_request = Some((owner.generation(), page_revision));
             }
             return;
         }

@@ -28,18 +28,33 @@ impl PlayLink {
         if store.confirmed_purchase.is_some() {
             return;
         }
-        let sent = if store.home_supported {
-            self.send_store_home(store)
-        } else {
-            let category = store.browser.category.clone();
-            let search = store.browser.search.clone();
-            let sort = store.browser.sort;
-            let command = oteryn_client_ui::store::browse(store, &category, &search, sort, 0);
-            self.send_store_browse(store, command)
-        };
-        if sent && store.page == oteryn_client_ui::store::StorePage::Catalogue {
+        if self.send_initial_store_browse(store) && store.page == oteryn_client_ui::store::StorePage::Catalogue {
             store.product_navigation = store.product_navigation.wrapping_add(1);
         }
+    }
+
+    fn send_initial_store_browse(&self, store: &mut oteryn_client_ui::store::StorePanel) -> bool {
+        if store.home_supported {
+            self.send_store_home(store)
+        } else {
+            let command = oteryn_client_ui::store::refresh_browser(store);
+            self.send_store_browse(store, command)
+        }
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_open_purchase_history(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let store = &mut mailbox.store;
+        store.open = true;
+        store.browse_on_open = false;
+        // Keep the immediate catalogue preload when idle. History itself only needs 501.
+        if !store.pending && store.confirmed_purchase.is_none() {
+            self.send_initial_store_browse(store);
+        }
+        store.page = oteryn_client_ui::store::StorePage::History;
+        drop(mailbox);
+        self.purchase_history(false);
     }
 
     #[cfg(bevy_shell)]
@@ -101,9 +116,10 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn store_open_cyclopedia_xp_boost(&self) -> bool {
+    pub(crate) fn store_open_cyclopedia_xp_boost(&self) -> Option<u64> {
         let mut mailbox = lock(&self.mailbox);
-        self.open_product_offers(&mut mailbox.store, "XP Boost").is_ok()
+        self.open_product_offers(&mut mailbox.store, "XP Boost").ok()?;
+        Some(mailbox.store.browser.page_revision)
     }
 
     pub(in crate::play) fn open_product_offers(
@@ -117,11 +133,8 @@ impl PlayLink {
         if store.pending || store.confirmed_purchase.is_some() {
             return Err(tr!("Waiting for the server"));
         }
-        let command = if search.is_empty() {
-            oteryn_client_ui::store::browse(store, "featured", "", 0, 0)
-        } else {
-            oteryn_client_ui::store::browse_shortcut(store, "featured", search)
-        }.ok_or(tr!("Store unavailable in this session"))?;
+        let command = oteryn_client_ui::store::browse_entry(store, "featured", search, 0)
+            .ok_or(tr!("Store unavailable in this session"))?;
         if self
             .commands
             .send(PlayCommand::ServerMechanic(command))
@@ -132,10 +145,15 @@ impl PlayLink {
         }
         store.open = true;
         store.page = oteryn_client_ui::store::StorePage::Catalogue;
-        if search.is_empty() {
-            store.product_navigation = store.product_navigation.wrapping_add(1);
-        }
         Ok(())
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_show_products(&self) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let store = &mut mailbox.store;
+        let command = oteryn_client_ui::store::refresh_browser(store);
+        self.send_store_browse(store, command)
     }
 
     #[cfg(bevy_shell)]

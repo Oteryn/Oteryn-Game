@@ -181,6 +181,69 @@ fn cyclo5_store_refused_shortcut_editor_shows_shortcut_filter() -> ResultTest {
 }
 
 #[test]
+fn cyclo5_store_refused_shortcut_keeps_displayed_catalogue() -> ResultTest {
+    for (category, search, shown_category, shown_search) in [
+        ("consumables", "potion", "consumables", "potion"),
+        ("featured", "Task", "featured", "Task"),
+        ("featured", "Reward", "featured", "Reward"),
+        ("consumables", "potion", "cosmetics", "outfit"),
+    ] {
+        let (mut app, mut rx, outbox) = fixture(250)?;
+        extension_tests::link(&app)?.store_browse(shown_category, shown_search, 0, 0);
+        assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+        let mut offers = page(250);
+        offers.next = "more-offers".into();
+        offers.products[0].offer.title = format!("{search} offer");
+        reply(
+            &outbox,
+            offers.encode().map_err(|error| format!("{error:?}"))?,
+            CommandStatus::Accepted,
+        );
+        app.update();
+        let displayed = extension_tests::link(&app)?.store_panel();
+        click(&mut app, Kind::Close)?;
+        let play = extension_tests::link(&app)?;
+        match search {
+            "potion" => {
+                play.market_set_open(true);
+                assert!(play.market_open_potions());
+            }
+            "Task" => {
+                play.task_board_set_open(true);
+                play.task_board_store(&play.task_board_panel());
+            }
+            _ => assert!(play.open_reward_store_offers(search)),
+        }
+        let entry = command(&mut rx)?;
+        let query = browse::Query::decode(&entry.payload).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(entry.command_type, browse::COMMAND_TYPE);
+        assert_eq!(
+            (query.category.as_str(), query.search.as_str()),
+            (category, search)
+        );
+        reply(&outbox, Vec::new(), CommandStatus::Rejected);
+        app.update();
+        let refused = extension_tests::link(&app)?.store_panel();
+        assert_eq!(refused.browser.page, displayed.browser.page, "{search}");
+        assert_eq!(refused.catalogue, displayed.catalogue, "{search}");
+        assert!(text(&mut app).contains(&format!("{search} offer")));
+        click(&mut app, Kind::Page(1))?;
+        let next = command(&mut rx)?;
+        let query = browse::Query::decode(&next.payload).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(next.command_type, browse::COMMAND_TYPE);
+        assert_eq!(
+            (
+                query.category.as_str(),
+                query.search.as_str(),
+                query.cursor.as_str()
+            ),
+            (shown_category, shown_search, "more-offers")
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn store_buy_disabled_when_short() -> ResultTest {
     let (mut app, mut rx, _) = fixture(99)?;
     assert!(text(&mut app).contains("99"));

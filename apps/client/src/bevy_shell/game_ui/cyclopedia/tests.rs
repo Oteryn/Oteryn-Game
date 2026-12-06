@@ -675,11 +675,46 @@ fn general_stats_opens_store_filtered_to_xp_boosts() -> TestResult {
 
 #[test]
 fn cyclo5_store_refused_cyclopedia_xp_boost_does_not_close_cyclopedia() -> TestResult {
-    use oteryn_client_runtime::cui3::store::{browse, cosmetic_tokens};
+    use oteryn_client_runtime::cui3::store::{StoreOffer, browse, cosmetic_tokens};
     use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
 
     let (mut app, mut commands, outbox) = fixture()?;
     outbox.bevy_store_initialize();
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    link.store_browse("featured", "", 0, 0);
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::ServerMechanic(command) if command.command_type == browse::COMMAND_TYPE)
+    );
+    let retained = browse::Page {
+        categories: vec![browse::Category {
+            key: "featured".into(),
+            parent: String::new(),
+            title: "Featured".into(),
+        }],
+        products: vec![browse::Product {
+            category: "featured".into(),
+            revision: "other".into(),
+            artwork: browse::Artwork::default(),
+            offer: StoreOffer {
+                offer_key: "store:other".into(),
+                title: "Other offer".into(),
+                price: 5,
+                currency: "TIBIA_COIN".into(),
+            },
+        }],
+        next: String::new(),
+        total: 100,
+        transferable: 0,
+        transferable_known: false,
+    };
+    outbox.bevy_store_reply(&ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: retained.encode().map_err(|error| format!("{error:?}"))?,
+    });
+    assert!(!link.store_panel().open);
     outbox.bevy_store_tokens_initialize();
     command(&outbox, &mut commands)?;
     response(&outbox, vec![]);
@@ -720,6 +755,7 @@ fn cyclo5_store_refused_cyclopedia_xp_boost_does_not_close_cyclopedia() -> TestR
     assert_eq!(link.store_panel().cosmetic_tokens, Some(17));
     assert!(link.cyclopedia_character_panel().open);
     assert!(link.store_panel().open);
+    assert_eq!(link.store_panel().browser.page, Some(retained));
     Ok(())
 }
 

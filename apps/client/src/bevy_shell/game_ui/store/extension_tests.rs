@@ -103,7 +103,7 @@ async fn until(condition: impl Fn() -> bool) -> ResultTest {
     Ok(())
 }
 
-fn link(app: &App) -> Result<&PlayLink, Box<dyn std::error::Error>> {
+pub(super) fn link(app: &App) -> Result<&PlayLink, Box<dyn std::error::Error>> {
     Ok(&app
         .world()
         .non_send::<HostOwner>()
@@ -254,6 +254,33 @@ fn cyclo5_store_refused_market_shortcut_search_stays_in_requested_catalogue() ->
     })
 }
 
+async fn checkout_refresh(
+    app: &mut App,
+    peer: &mut DuplexStream,
+) -> Result<u64, Box<dyn std::error::Error>> {
+    let mut config = crate::NativeLoginConfig::from_env(|name| match name {
+        "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" | "OTERYN_OAUTH_CLIENT_ID" => {
+            Some("invalid".into())
+        }
+        _ => None,
+    })?
+    .ok_or("checkout config")?;
+    let (presenter, ready, release) = crate::coin_shop::delivery_tests::store_worker_gate();
+    config.coin_shop = presenter;
+    link(app)?.configure_coin_shop(Some(config), "character");
+    app.update();
+    click(app, Kind::CoinCheckout)?;
+    ready.recv_timeout(DEADLINE)?;
+    release.send(())?;
+    let frame = tokio::time::timeout(DEADLINE, read_frame(peer)).await??;
+    let envelope = protocol::decode_wire_envelope(&frame)?;
+    let refresh = envelope.client_command(1)?;
+    assert_eq!(refresh.command_type, browse::COMMAND_TYPE);
+    assert!(link(app)?.store_panel().pending);
+    app.update();
+    Ok(refresh.command_id)
+}
+
 #[test]
 fn cyclo5_store_reopen_after_refused_shortcut_navigates_normally() -> ResultTest {
     scenario(|| {
@@ -263,37 +290,199 @@ fn cyclo5_store_reopen_after_refused_shortcut_navigates_normally() -> ResultTest
             .block_on(async {
                 let (mut app, mut peer) = fixture(&[63, 154, 586]).await?;
                 let _ = refuse_potions(&mut app, &mut peer).await?;
-                let mut config = crate::NativeLoginConfig::from_env(|name| match name {
-                    "OTERYN_PLATFORM_URL" | "OTERYN_GATEWAY_URL" | "OTERYN_OAUTH_CLIENT_ID" => {
-                        Some("invalid".into())
-                    }
-                    _ => None,
-                })?
-                .ok_or("checkout config")?;
-                let (presenter, ready, release) =
-                    crate::coin_shop::delivery_tests::store_worker_gate();
-                config.coin_shop = presenter;
-                link(&app)?.configure_coin_shop(Some(config), "character");
-                app.update();
-                click(&mut app, Kind::CoinCheckout)?;
-                ready.recv_timeout(DEADLINE)?;
-                release.send(())?;
-
-                let frame = tokio::time::timeout(DEADLINE, read_frame(&mut peer)).await??;
-                let envelope = protocol::decode_wire_envelope(&frame)?;
-                let refresh = envelope.client_command(1)?;
-                assert_eq!(refresh.command_type, browse::COMMAND_TYPE);
-                assert!(link(&app)?.store_panel().pending);
-                app.update();
+                let refresh = checkout_refresh(&mut app, &mut peer).await?;
                 click(&mut app, Kind::Close)?;
                 assert!(!link(&app)?.store_panel().open);
                 // The toolbar opens Store through this entry point.
                 link(&app)?.store_set_open(true);
                 app.update();
-                refuse(&mut app, &mut peer, refresh.command_id).await?;
+                refuse(&mut app, &mut peer, refresh).await?;
                 load_home(&mut app, &mut peer).await?;
                 click(&mut app, Kind::Search)?;
                 receive(&mut peer, browse::COMMAND_TYPE_RECENT, FEATURED_QUERY).await?;
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn cyclo5_store_history_hotkey_reopen_during_checkout_stays_on_history() -> ResultTest {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+
+    scenario(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let (mut app, mut peer) = fixture(&[154, 285, 586]).await?;
+                link(&app)?.store_set_open(true);
+                load_home(&mut app, &mut peer).await?;
+                let refresh = checkout_refresh(&mut app, &mut peer).await?;
+                click(&mut app, Kind::Close)?;
+                assert!(!link(&app)?.store_panel().open);
+                app.world_mut().non_send_mut::<HostOwner>().route_input(
+                    &[NormalizedInputEvent::Key {
+                        code: KeyCode::new(11)?,
+                        state: ButtonState::Pressed,
+                        modifiers: Modifiers::one(Modifier::Control).with(Modifier::Alt),
+                        repeat: false,
+                    }],
+                    false,
+                );
+                let history = oteryn_client_ui::purchase_history::encode_history_request(
+                    &oteryn_client_ui::purchase_history::StoreHistoryRequest {
+                        page_cursor: String::new(),
+                    },
+                )
+                .map_err(|error| format!("{error:?}"))?;
+                app.update();
+                assert!(link(&app)?.store_panel().open);
+                assert!(app.world().resource::<State>().page == Page::History);
+                refuse(&mut app, &mut peer, refresh).await?;
+                assert_eq!(link(&app)?.store_panel().page, store::StorePage::History);
+                assert!(app.world().resource::<State>().page == Page::History);
+                assert!(!link(&app)?.store_panel().pending);
+                receive(&mut peer, 501, &history).await?;
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn cyclo5_store_refused_xp_boost_products_search_uses_browse() -> ResultTest {
+    use crate::play::feature_0098_quick_loot::view::QuickLootControl;
+
+    scenario(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                for source in ["XP Boost", "Quick Loot", "Products"] {
+                    let (mut app, mut peer) = fixture(&[98, 154, 586]).await?;
+                    link(&app)?.store_set_open(true);
+                    load_home(&mut app, &mut peer).await?;
+                    if source == "Products" {
+                        click(&mut app, Kind::Products)?;
+                    } else {
+                        click(&mut app, Kind::Close)?;
+                        let play = link(&app)?;
+                        if source == "XP Boost" {
+                            play.store_open_xp_boost();
+                        } else {
+                            play.discovery_open(98);
+                            assert!(play.quick_loot_dispatch_bound(
+                                &play.quick_loot_panel(),
+                                QuickLootControl::Store
+                            ));
+                        }
+                    }
+                    let products = receive(&mut peer, browse::COMMAND_TYPE, FEATURED_QUERY).await?;
+                    refuse(&mut app, &mut peer, products).await?;
+                    click(&mut app, Kind::Search)?;
+                    receive(&mut peer, browse::COMMAND_TYPE, FEATURED_QUERY).await?;
+                    assert!(link(&app)?.store_panel().browser.page.is_none(), "{source}");
+                }
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn cyclo5_store_refused_blessings_from_recent_resets_catalogue() -> ResultTest {
+    scenario(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let (mut app, mut peer) = fixture(&[154, 586]).await?;
+                link(&app)?.store_set_open(true);
+                load_home(&mut app, &mut peer).await?;
+                link(&app)?.store_open_blessings();
+                let blessings = browse::Query {
+                    category: "consumables.blessings".into(),
+                    search: String::new(),
+                    sort: 0,
+                    cursor: String::new(),
+                }
+                .encode()
+                .map_err(|error| format!("{error:?}"))?;
+                let request = receive(&mut peer, browse::COMMAND_TYPE, &blessings).await?;
+                refuse(&mut app, &mut peer, request).await?;
+                assert!(link(&app)?.store_panel().browser.page.is_none());
+                click(&mut app, Kind::Search)?;
+                receive(&mut peer, browse::COMMAND_TYPE, &blessings).await?;
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn cyclo5_store_recent_page_two_refusals_keep_both_directions() -> ResultTest {
+    scenario(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let (mut app, mut peer) = fixture(&[154, 586]).await?;
+                link(&app)?.store_set_open(true);
+                load_home(&mut app, &mut peer).await?;
+                let query = |cursor: &str| {
+                    browse::Query {
+                        category: "featured".into(),
+                        search: "mount".into(),
+                        sort: 1,
+                        cursor: cursor.into(),
+                    }
+                    .encode()
+                    .map_err(|error| format!("{error:?}"))
+                };
+                link(&app)?.store_browse_recent("mount", 1, 0);
+                let first = receive(&mut peer, browse::COMMAND_TYPE_RECENT, &query("")?).await?;
+                let mut result = page(250);
+                result.next = "recent-two".into();
+                respond(
+                    &mut peer,
+                    first,
+                    &result.encode().map_err(|error| format!("{error:?}"))?,
+                )
+                .await?;
+                until(|| link(&app).is_ok_and(|play| !play.store_panel().pending)).await?;
+                app.update();
+                click(&mut app, Kind::Page(1))?;
+                let second = receive(
+                    &mut peer,
+                    browse::COMMAND_TYPE_RECENT,
+                    &query("recent-two")?,
+                )
+                .await?;
+                result.next = "recent-three".into();
+                result.products[0].offer.title = "Second page mount".into();
+                respond(
+                    &mut peer,
+                    second,
+                    &result.encode().map_err(|error| format!("{error:?}"))?,
+                )
+                .await?;
+                until(|| link(&app).is_ok_and(|play| !play.store_panel().pending)).await?;
+                app.update();
+                for (step, cursor) in [(1, "recent-three"), (-1, ""), (1, "recent-three")] {
+                    click(&mut app, Kind::Page(step))?;
+                    let request =
+                        receive(&mut peer, browse::COMMAND_TYPE_RECENT, &query(cursor)?).await?;
+                    refuse(&mut app, &mut peer, request).await?;
+                    assert!(text(&mut app).contains("Second page mount"));
+                    let browser = link(&app)?.store_panel().browser;
+                    assert!(browser.recent);
+                    assert_eq!(
+                        (
+                            browser.category.as_str(),
+                            browser.search.as_str(),
+                            browser.sort
+                        ),
+                        ("featured", "mount", 1)
+                    );
+                    assert_eq!(browser.cursors, ["", "recent-two"]);
+                }
                 Ok(())
             })
     })
