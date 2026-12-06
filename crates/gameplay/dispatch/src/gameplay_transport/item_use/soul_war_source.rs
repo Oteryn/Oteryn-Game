@@ -494,6 +494,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.settle_soul_war_source_use(&permit, pending)
             .await
             .map(Some)
+            .map_err(|error| super::super::flag_checkout(error.into_durability()))
     }
 
     /// Continue the original source action before another native owner turn.
@@ -501,7 +502,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn drain_retained_soul_war_uses(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> Result<(), ()> {
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
         let pending = {
             let runtime = self.runtime.lock().await;
             runtime.owner_fence().map_err(|_| ())?;
@@ -513,7 +514,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .filter_map(|(_, _, gate)| gate.source_pending.as_deref().cloned())
                 .collect::<Vec<_>>();
             if pending.len() > runtime.actor_slot_capacity() {
-                return Err(());
+                return Err(().into());
             }
             pending
         };
@@ -645,7 +646,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         pending: PendingSourceUse,
-    ) -> Result<UseOutcome, ()> {
+    ) -> Result<UseOutcome, crate::gameplay_transport::source_death::KillDrainError> {
         use crate::durability::quest_state::{
             QuestTransitionOutcome, soul_war_source::SoulWarSourceAction,
         };
@@ -667,32 +668,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ..UseOutcome::rejected()
                     })
                 } else {
-                    Err(())
+                    Err(().into())
                 };
             }
             let retained = gate.source_pending.as_deref().ok_or(())?;
             if retained.actor != actor || retained.command != command || retained.wire != wire {
-                return Err(());
+                return Err(().into());
             }
             let retained = retained.clone();
             if let SourceUsePhase::Completed(disposition) = retained.phase {
-                return self.finish_soul_war_source_use(
-                    &runtime,
-                    &mut states,
-                    &retained,
-                    disposition,
-                );
+                return self
+                    .finish_soul_war_source_use(&runtime, &mut states, &retained, disposition)
+                    .map_err(Into::into);
             }
             if retained.phase == SourceUsePhase::Preparing && !retained.current_for(&runtime) {
                 if retained.reservation.is_some() {
-                    return Err(());
+                    return Err(().into());
                 }
-                return self.finish_soul_war_source_use(
-                    &runtime,
-                    &mut states,
-                    &retained,
-                    UseDisposition::NotPossible,
-                );
+                return self
+                    .finish_soul_war_source_use(
+                        &runtime,
+                        &mut states,
+                        &retained,
+                        UseDisposition::NotPossible,
+                    )
+                    .map_err(Into::into);
             }
             retained
         };
@@ -706,34 +706,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             if pending.maw.is_none() {
                 if pending.phase != SourceUsePhase::Preparing {
-                    return Err(());
+                    return Err(().into());
                 }
                 let plan = {
                     let runtime = self.runtime.lock().await;
                     if !pending.current_for(&runtime) {
-                        return Err(());
+                        return Err(().into());
                     }
                     self.prepare_source_names(&runtime, &["Goshnar's Cruelty"])?
                 };
                 #[cfg(test)]
                 test_pause::at(test_pause::Point::BeforeNames, command).await;
-                let read = self.read_source_names(permit, &plan).await?;
+                let read = self.read_source_names_durable(permit, &plan).await?;
                 let mut runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
                 if !pending.current_for(&runtime) {
-                    return Err(());
+                    return Err(().into());
                 }
                 let names = self.seal_source_names(&runtime, read)?;
                 let Ok(named) = crate::gameplay_transport::source_names::creature_named(
                     &names,
                     "Goshnar's Cruelty",
                 ) else {
-                    return self.finish_soul_war_source_use(
-                        &runtime,
-                        &mut states,
-                        &pending,
-                        UseDisposition::NotPossible,
-                    );
+                    return self
+                        .finish_soul_war_source_use(
+                            &runtime,
+                            &mut states,
+                            &pending,
+                            UseDisposition::NotPossible,
+                        )
+                        .map_err(Into::into);
                 };
                 let native = self
                     .active_generation
@@ -745,12 +747,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending.input.item.event_id,
                     named,
                 ) else {
-                    return self.finish_soul_war_source_use(
-                        &runtime,
-                        &mut states,
-                        &pending,
-                        UseDisposition::NotPossible,
-                    );
+                    return self
+                        .finish_soul_war_source_use(
+                            &runtime,
+                            &mut states,
+                            &pending,
+                            UseDisposition::NotPossible,
+                        )
+                        .map_err(Into::into);
                 };
                 pending.maw = Some(prepared);
                 let mut reservation = runtime
@@ -784,34 +788,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             if pending.sanity.is_none() {
                 if pending.phase != SourceUsePhase::Preparing {
-                    return Err(());
+                    return Err(().into());
                 }
                 let plan = {
                     let runtime = self.runtime.lock().await;
                     if !pending.current_for(&runtime) {
-                        return Err(());
+                        return Err(().into());
                     }
                     self.prepare_source_names(&runtime, &["Goshnar's Megalomania"])?
                 };
                 #[cfg(test)]
                 test_pause::at(test_pause::Point::BeforeNames, command).await;
-                let read = self.read_source_names(permit, &plan).await?;
+                let read = self.read_source_names_durable(permit, &plan).await?;
                 let mut runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
                 if !pending.current_for(&runtime) {
-                    return Err(());
+                    return Err(().into());
                 }
                 let names = self.seal_source_names(&runtime, read)?;
                 let Ok(named) = crate::gameplay_transport::source_names::creature_named(
                     &names,
                     "Goshnar's Megalomania",
                 ) else {
-                    return self.finish_soul_war_source_use(
-                        &runtime,
-                        &mut states,
-                        &pending,
-                        UseDisposition::NotPossible,
-                    );
+                    return self
+                        .finish_soul_war_source_use(
+                            &runtime,
+                            &mut states,
+                            &pending,
+                            UseDisposition::NotPossible,
+                        )
+                        .map_err(Into::into);
                 };
                 let native = self
                     .active_generation
@@ -823,12 +829,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     pending.input.item.event_id,
                     named,
                 ) else {
-                    return self.finish_soul_war_source_use(
-                        &runtime,
-                        &mut states,
-                        &pending,
-                        UseDisposition::NotPossible,
-                    );
+                    return self
+                        .finish_soul_war_source_use(
+                            &runtime,
+                            &mut states,
+                            &pending,
+                            UseDisposition::NotPossible,
+                        )
+                        .map_err(Into::into);
                 };
                 pending.sanity = Some(prepared);
                 let mut reservation = runtime
@@ -892,6 +900,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         test_pause::at(test_pause::Point::AfterWrite, command).await;
         drop(slot);
+        let result = match result {
+            Err(
+                crate::durability::character_progression::CharacterProgressionError::Unavailable(
+                    error,
+                ),
+            ) => {
+                return Err(error.into());
+            }
+            result => result,
+        };
         let committed = match &result {
             Ok(
                 QuestTransitionOutcome::Committed(receipt)
@@ -907,9 +925,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed) => {
                 UseDisposition::NotPossible
             }
-            Err(
-                crate::durability::character_progression::CharacterProgressionError::Unavailable(_),
-            ) => return Err(()),
             Err(_) => UseDisposition::Rejected,
         };
         if known_transition
@@ -929,7 +944,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     use oteryn_gameplay_quests::quest::soul_war::source_items as rule;
                     let request = pending.input.request(&fence).map_err(|_| ())?;
                     let [change] = receipt.changes.as_slice() else {
-                        return Err(());
+                        return Err(().into());
                     };
                     if receipt.character_id != fence.character_id
                         || receipt.cause != request.cause
@@ -940,7 +955,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         || change.track != rule::MAW
                         || change.after < change.before.checked_add(30).ok_or(())?
                     {
-                        return Err(());
+                        return Err(().into());
                     }
                     Some(u64::try_from(change.after).map_err(|_| ())?)
                 } else {
@@ -993,7 +1008,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     use oteryn_gameplay_quests::quest::soul_war::source_items as rule;
                     let request = pending.input.request(&fence).map_err(|_| ())?;
                     let [change] = receipt.changes.as_slice() else {
-                        return Err(());
+                        return Err(().into());
                     };
                     if receipt.character_id != fence.character_id
                         || receipt.cause != request.cause
@@ -1004,7 +1019,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         || change.track != rule::SANITY
                         || change.after < change.before.checked_add(30).ok_or(())?
                     {
-                        return Err(());
+                        return Err(().into());
                     }
                     Some(u64::try_from(change.after).map_err(|_| ())?)
                 } else {
@@ -1067,7 +1082,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         _permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         mut pending: PendingSourceUse,
-    ) -> Result<UseOutcome, ()> {
+    ) -> Result<UseOutcome, crate::gameplay_transport::source_death::KillDrainError> {
         use crate::durability::item_use::{ItemUseError, ItemUseOutcome};
         let actor = pending.actor;
         let command = pending.command;
@@ -1106,7 +1121,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(ItemUseOutcome::Written { .. } | ItemUseOutcome::AlreadyCommitted { .. }) => {
                 (true, UseDisposition::Committed)
             }
-            Err(ItemUseError::Unavailable(_)) => return Err(()),
+            Err(ItemUseError::Unavailable(error)) => return Err(error.into()),
             Err(
                 ItemUseError::StaleState | ItemUseError::AuthorityRejected | ItemUseError::Cooldown,
             ) => (false, UseDisposition::NotPossible),
@@ -1153,5 +1168,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
         }
         self.finish_soul_war_source_use(&runtime, &mut states, &pending, disposition)
+            .map_err(Into::into)
     }
 }

@@ -112,6 +112,10 @@ pub(super) struct Mailbox {
     pub(super) served_channel: Option<oteryn_client_runtime::channel_list::ServedChannel>,
     pub(super) discovery: oteryn_client_ui::quick_loot::Discovery,
     pub(super) properties: super::feature_0115_mail::protocol::Panels,
+    #[cfg(bevy_shell)]
+    pub(super) managed_move: super::feature_0602_managed_container_move::protocol::State,
+    #[cfg(bevy_shell)]
+    pub(super) item_rotate: super::feature_0693_generic_item_rotate::protocol::State,
     pub(super) containers: oteryn_client_ui::container_tree::ContainerPanel,
     #[cfg(any(bevy_shell, test))]
     pub(super) multi_training_offered: bool,
@@ -206,6 +210,7 @@ pub(super) struct Mailbox {
     pub(super) quest_pending: bool,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
+    pub(super) stash_stow_source: Option<oteryn_session::ItemEntry>,
     #[cfg(any(test, bevy_shell))]
     /// Handle of the inspected row and its confirmed quote, or None while awaiting the server.
     pub(super) stash_price: Option<([u8; 16], Option<String>)>,
@@ -252,6 +257,8 @@ pub(super) struct Mailbox {
     pub(super) hireling: oteryn_client_ui::hireling::HirelingPanel,
     pub(super) hireling_shutdown: bool,
     pub(super) hireling_management: oteryn_client_ui::hireling_management::Panel,
+    pub(super) hireling_management_refresh_queued: bool,
+    pub(super) hireling_management_refresh_pending: bool,
     /// The banker form waits for the player to click an adjacent summon tile.
     pub(super) hireling_picking: bool,
     /// The shared frontend's reviewed hireling configuration purchase, awaiting its Confirm press.
@@ -269,6 +276,7 @@ pub(super) struct Mailbox {
     pub(super) chat_private_open: bool,
     pub(super) chat_public_shutdown: bool,
     pub(super) motion_selected: bool,
+    pub(super) familiar_appearance: super::feature_0579_familiar_appearance::protocol::Exchange,
     pub(super) mount_pending: Option<super::feature_0502_actor_motion::protocol::PendingMount>,
     // CL26s2: player-typing panel state and native-window shutdown.
     pub(super) player_typing: oteryn_client_ui::player_typing::PlayerTypingPanel,

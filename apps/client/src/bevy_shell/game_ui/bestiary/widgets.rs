@@ -221,6 +221,19 @@ pub(super) fn build(
                 text(commands, skin, body, label);
             }
         }
+        if let Some((current, goal)) = panel.catalogue.echo_warden_progress(&panel.fields[1]) {
+            let status = if current == goal {
+                "complete"
+            } else {
+                "incomplete"
+            };
+            text(
+                commands,
+                skin,
+                body,
+                format!("Echo Warden: {current}/{goal} first defeat ({status})"),
+            );
+        }
         if let Some(detail) = panel
             .catalogue
             .detail_card

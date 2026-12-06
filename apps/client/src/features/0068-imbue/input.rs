@@ -10,7 +10,7 @@ use oteryn_input_actions::NormalizedInputEvent;
 use tokio::sync::mpsc::UnboundedSender;
 
 impl PlayLink {
-    /// Select only a handle in the session's current carried inventory projection.
+    /// Select an item directly inside the main backpack.
     pub fn imbue_carried_item(&self, item: ItemHandle) -> bool {
         select_carried(&mut lock(&self.mailbox), &self.commands, item)
     }
@@ -83,23 +83,11 @@ pub(in crate::play) fn enqueue_details(
     }
 }
 
-/// Includes equipment and only container views proven connected to carried inventory.
+/// Direct entries of the main backpack, the scope accepted by the shrine.
 pub(in crate::play) fn carried_items(
     mailbox: &Mailbox,
-) -> Vec<oteryn_client_runtime::depot::ItemEntry> {
-    let items = &mailbox.depot.items;
-    let mut carried: Vec<_> = items
-        .inventory
-        .main_backpack
-        .iter()
-        .chain(&items.inventory.entries)
-        .chain(items.inventory.equipment.iter().map(|entry| &entry.item))
-        .chain(&items.views)
-        .cloned()
-        .collect();
-    carried.sort_by_key(|entry| entry.handle);
-    carried.dedup_by_key(|entry| entry.handle);
-    carried
+) -> &[oteryn_client_runtime::depot::ItemEntry] {
+    &mailbox.depot.items.inventory.entries
 }
 
 pub(in crate::play) fn select_carried(
@@ -132,7 +120,7 @@ pub enum ImbueViewAction {
 }
 impl PlayLink {
     pub fn imbue_carried_items(&self) -> Vec<oteryn_client_runtime::depot::ItemEntry> {
-        carried_items(&lock(&self.mailbox))
+        carried_items(&lock(&self.mailbox)).to_vec()
     }
 
     pub fn imbue_dispatch_bound(&self, expected: &oteryn_client_ui::imbue::ImbuePanel, action: ImbueViewAction) -> bool {

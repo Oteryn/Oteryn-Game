@@ -186,6 +186,7 @@ enum Control {
     MoveUp(Slot, oteryn_session::ItemHandle),
     Context(Slot, oteryn_client_ui::world_interaction::menu::Action),
     QuickLoot(Slot),
+    Rotate(Slot),
     /// Edit the text of a writable item (letter, book, label) in the writing window.
     Write(Slot),
     /// Inspect a timed item, then use or repair it in the timed item window.

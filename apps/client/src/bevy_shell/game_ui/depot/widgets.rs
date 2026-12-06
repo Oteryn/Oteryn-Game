@@ -73,6 +73,46 @@ impl Widgets<'_, '_, '_> {
             self.skins.font.clone(),
         );
         let enabled = panel.selected && !panel.pending;
+        if panel.cross_town_selected {
+            let town = panel.reply.as_ref().and_then(|reply| reply.town);
+            self.label(
+                root,
+                town.map_or_else(|| "Town ID".into(), |id| format!("Town ID · Viewing {id}")),
+            );
+            let routing = self.line(root);
+            let mut text = EditableText::new(town.map_or_else(String::new, |id| id.to_string()));
+            text.max_characters = Some(5);
+            let field = self
+                .commands
+                .spawn((
+                    TownField,
+                    bevy::ui_widgets::TextInput,
+                    text,
+                    source::font(self.skins.font.clone(), false),
+                    TextColor(source::TEXT_COLOR),
+                    bevy::text::TextCursorStyle::default(),
+                    bevy::input_focus::tab_navigation::TabIndex(0),
+                    source::frame(self.skins.inset.clone(), [1.; 4]),
+                    Node {
+                        width: px(90.),
+                        height: px(26.),
+                        padding: px(4.).all(),
+                        ..default()
+                    },
+                ))
+                .id();
+            self.commands.entity(routing).add_child(field);
+            self.button(routing, Kind::OpenTown, "Open town", enabled);
+            self.button(
+                routing,
+                Kind::Request(Intent::BrowseLocal),
+                "Local depot",
+                enabled,
+            );
+        }
+        if panel.inbox_selected {
+            self.button(root, Kind::OpenInbox, "Inbox", enabled);
+        }
         let boxes = self.line(root);
         for box_number in 1..=17 {
             self.button(

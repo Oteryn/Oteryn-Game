@@ -1,0 +1,151 @@
+//! Terminal resolution shared by Channel and House command reservations.
+use super::*;
+use crate::gameplay_transport::WriteState;
+use oteryn_protocol_oteryn::{
+    ClientCommandView,
+    chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition},
+    forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN,
+    hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+    house_transfer::{COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal},
+    item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+    logout::COMMAND_TYPE_LOGOUT_INTENT,
+    pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+};
+
+pub(crate) enum ParkedCommandExit {
+    Reply(CommandStatus, Vec<u8>),
+    Step(StepOutcome),
+    Moved,
+    Unregistered,
+}
+
+/// The shared guard can park every incoming command. Commands with a mechanic
+/// refusal use its codec; all other IDs have a Foundation rejection.
+pub(crate) fn reject_parked_command(
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    write: WriteState,
+    channel_step_expiry: bool,
+) -> Result<ParkedCommandExit, &'static str> {
+    use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY};
+    let selected = admitted.continuity.selected_capabilities;
+    let command_type = command.command_type;
+    match write {
+        // A receipt or an acknowledged writer establishes Moved before
+        // projection and other post-commit work can time out.
+        WriteState::Committed
+            if matches!(
+                command_type,
+                COMMAND_TYPE_ITEM_MOVE_INTENT | COMMAND_TYPE_HOTKEY_EQUIP
+            ) =>
+        {
+            return Ok(ParkedCommandExit::Moved);
+        }
+        WriteState::Committed | WriteState::Unresolved => {
+            // The protocol has no terminal status for an uncertain write.
+            return Err("command_receipt_unresolved");
+        }
+        WriteState::Absent => {}
+    }
+    if !selected.command_selected(command_type) && command_type != COMMAND_TYPE_HOUSE_TRANSFER {
+        return Ok(ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            Vec::new(),
+        ));
+    }
+    Ok(match command_type {
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT if channel_step_expiry => {
+            ParkedCommandExit::Step(StepOutcome::too_early())
+        }
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => ParkedCommandExit::Step(StepOutcome::rejected()),
+        COMMAND_TYPE_ITEM_MOVE_INTENT | COMMAND_TYPE_HOTKEY_EQUIP => {
+            let payload = oteryn_protocol_oteryn::item_view::encode_item_move_result_for(
+                ItemMoveOutcome::Rejected,
+                ItemMoveSelection {
+                    equip_drop: selected.contains(CAPABILITY_ITEM_EQUIP_DROP_V1),
+                    world_interaction: selected.contains(CAPABILITY_WORLD_INTERACTION_V1),
+                    ..ItemMoveSelection::default()
+                },
+            )
+            .map_err(|_| "item_move_refusal_encoding")?;
+            ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
+        }
+        COMMAND_TYPE_HOUSE_TRANSFER => ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            if selected.command_selected(command_type) {
+                HouseTransferRefusal::Unavailable
+            } else {
+                HouseTransferRefusal::CapabilityRequired
+            }
+            .encode()
+            .to_vec(),
+        ),
+        COMMAND_QUERY | COMMAND_PROJECTION => {
+            ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
+        }
+        COMMAND_TYPE_LOGOUT_INTENT => ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            encode_logout_result(LogoutResult::Busy).map_err(|_| "logout_refusal_encoding")?,
+        ),
+        COMMAND_TYPE_FORGE_WORLD_OPEN => {
+            let Some(status) =
+                routing::forge_world_open::refusal_status(*admitted, command.payload)
+            else {
+                return Ok(ParkedCommandExit::Unregistered);
+            };
+            ParkedCommandExit::Reply(CommandStatus::Accepted, status.encode().to_vec())
+        }
+        COMMAND_TYPE_CHAT_INTENT => ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::chat::encode_chat_intent_result(&ChatIntentResult {
+                disposition: ChatDisposition::Rejected,
+                wait_seconds: 0,
+            })
+            .map_err(|_| "chat_refusal_encoding")?,
+        ),
+        COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::attack::encode_attack_intent_result(
+                oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected,
+            ),
+        ),
+        oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+        | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
+            ParkedCommandExit::Reply(
+                CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+            )
+        }
+        _ => ParkedCommandExit::Unregistered,
+    })
+}
+
+pub(super) fn resolve(
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    write: WriteState,
+    channel_step_expiry: bool,
+) -> Result<Dispatch, ServeEnd> {
+    let exit = super::reject_parked_command(admitted, command, write, channel_step_expiry)
+        .map_err(ServeEnd::ControlLost)?;
+    Ok(match exit {
+        ParkedCommandExit::Reply(status, payload) => Dispatch::Reply(status, payload),
+        ParkedCommandExit::Step(step) => Dispatch::Step(step, 0),
+        ParkedCommandExit::Moved => Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None),
+        ParkedCommandExit::Unregistered => Dispatch::Unregistered,
+    })
+}
+
+/// Normalize a route that preserved the command but could not finish its
+/// current turn. Both serve loops send the result through their usual sequence.
+pub(super) fn finish(
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    result: Dispatch,
+    write: WriteState,
+) -> Result<Dispatch, ServeEnd> {
+    match result {
+        Dispatch::WakeUnavailable => resolve(admitted, command, write, false),
+        result => Ok(result),
+    }
+}

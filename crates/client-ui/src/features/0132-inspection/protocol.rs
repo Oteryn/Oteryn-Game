@@ -216,12 +216,18 @@ pub fn apply_result(panel: &mut Panel, response: &ServerMechanicResponse) {
             ) {
                 panel.permission_requests = Some(reply.requests.clone());
             } else if let Some(Request::Permission {
-                action: 2 | 3,
+                action: action @ (2 | 3),
                 target: Some(target),
             }) = panel.last_request
-                && let Some(requests) = &mut panel.permission_requests
             {
-                requests.retain(|requester| *requester != target);
+                if let Some(requests) = &mut panel.permission_requests {
+                    requests.retain(|requester| *requester != target);
+                }
+                if action == 2 {
+                    panel.confirmed_grants.insert(target);
+                } else {
+                    panel.confirmed_grants.remove(&target);
+                }
             }
         }
         panel.feedback = match reply.status {

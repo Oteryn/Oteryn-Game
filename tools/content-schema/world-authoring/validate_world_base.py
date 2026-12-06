@@ -652,12 +652,20 @@ def edron_counts(rework: dict, summary: dict) -> list[str]:
 
 def transition_links(root: Path) -> Counter:
     """(position, item, destination) of every committed Transition.Teleport record."""
+    from maior_domus_lobby_portals import CARRIER, transition_entrance
+
     links: Counter = Counter()
     for shard in sorted((root / TRANSITIONS).glob("teleports-*.json")):
         for record in json.loads(shard.read_text(encoding="utf-8"))["records"]:
             declaration = record["declaration"]
             external = record["source_bindings"][0]["external_id"]
             item = int(external.split(":", 1)[1].split("#", 1)[0])
+            if transition_entrance(record) is not None and declaration["object"] == {
+                "family": "Item",
+                "key": f"oteryn:item.tibia.i{CARRIER}",
+                "revision": "definition-r1",
+            }:
+                item = CARRIER
             start, end = declaration["from"], declaration["to"]
             links[
                 (
@@ -1014,9 +1022,15 @@ def validate(
         errors.append(f"{SUMMARY}: map floors must be [0, {codec.MAX_FLOOR}]")
     fill = summary.get("fill", {})
     try:
+        import authored_teleport_placements as authored
         from qready1_clock_landmarks import validate_installed
 
         validate_installed(root, index, summary)
+        authored_proof = authored.placement_proof(root)
+        if index["source"].get(authored.SOURCE) != authored_proof:
+            raise ValueError("authored teleport placement proof differs")
+        if authored_proof is not None:
+            authored.require_anchors({}, root, index, installed=True)
         base = world_otbm_totals(index["totals"], summary)
     except (ValueError, OSError, KeyError) as error:
         errors.append(f"{SUMMARY}: authored landmark: {error}")

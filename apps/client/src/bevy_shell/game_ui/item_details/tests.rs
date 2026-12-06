@@ -842,3 +842,132 @@ fn pending_consent_can_be_denied_with_existing_revoke_request() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn refused_inspection_revocation_can_be_retried_until_acknowledged() -> TestResult {
+    let (mut app, link, mut commands, _outbox) = app(true)?;
+    let requester = consent_peer::player(1, "Ari", 100)?.entity;
+    inspect(
+        &link,
+        &mut commands,
+        Request::Permission {
+            action: 6,
+            target: None,
+        },
+    )?;
+    let mut pending = Reply::refused(8);
+    pending.requests.push(requester);
+    response(&link, &pending)?;
+    app.update();
+    click_caption(&mut app, "Grant")?;
+    assert_eq!(
+        commands.try_recv()?,
+        PlayCommand::ServerMechanic(ServerMechanicCommand {
+            capability: 132,
+            command_type: 153,
+            payload: encode_request(Request::Permission {
+                action: 2,
+                target: Some(requester)
+            })
+            .map_err(|error| format!("grant: {error:?}"))?,
+        }),
+    );
+    response(&link, &Reply::refused(8))?;
+    app.update();
+
+    for status in [2, 8] {
+        let button = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| (text.0 == "Revoke access").then_some(parent.parent()))
+            .ok_or("missing inspection revoke control")?;
+        app.world_mut().trigger(Activate { entity: button });
+        assert_eq!(
+            commands.try_recv()?,
+            PlayCommand::ServerMechanic(ServerMechanicCommand {
+                capability: 132,
+                command_type: 153,
+                payload: encode_request(Request::Permission {
+                    action: 3,
+                    target: Some(requester)
+                })
+                .map_err(|error| format!("revoke: {error:?}"))?,
+            }),
+        );
+        response(&link, &Reply::refused(status))?;
+        app.update();
+        if status == 2 {
+            assert!(visible(&mut app).contains("Unavailable"));
+        }
+    }
+    assert!(!visible(&mut app).contains("Revoke access"));
+    Ok(())
+}
+
+#[path = "tests/global_access.rs"]
+mod global_access;
+
+#[test]
+fn granted_inspection_permission_can_be_revoked_after_pending_request_disappears() -> TestResult {
+    for revisit in [false, true] {
+        let (mut app, link, mut commands, _outbox) = app(true)?;
+        inspect(
+            &link,
+            &mut commands,
+            Request::Permission {
+                action: 6,
+                target: None,
+            },
+        )?;
+        let requester = consent_peer::player(1, "Ari", 100)?.entity;
+        let mut pending = Reply::refused(8);
+        pending.requests.push(requester);
+        response(&link, &pending)?;
+        app.update();
+
+        click_caption(&mut app, "Grant")?;
+        let PlayCommand::ServerMechanic(grant) = commands.try_recv()? else {
+            return Err("expected inspection grant".into());
+        };
+        assert_eq!(
+            grant.payload,
+            encode_request(Request::Permission {
+                action: 2,
+                target: Some(requester),
+            })
+            .map_err(|err| format!("{err:?}"))?,
+        );
+        response(&link, &Reply::refused(8))?;
+        app.update();
+        assert!(visible(&mut app).contains("No pending inspection requests"));
+
+        if revisit {
+            inspect(&link, &mut commands, Request::Player(requester))?;
+            response(&link, &Reply::refused(6))?;
+            app.update();
+        }
+        let revoke = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| (text.0 == "Revoke access").then_some(parent.parent()))
+            .ok_or("missing inspection revoke control")?;
+        app.world_mut().trigger(Activate { entity: revoke });
+        let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+            return Err("expected inspection revoke command".into());
+        };
+        assert_eq!(
+            command.payload,
+            encode_request(Request::Permission {
+                action: 3,
+                target: Some(requester),
+            })
+            .map_err(|err| format!("{err:?}"))?,
+        );
+        response(&link, &Reply::refused(8))?;
+        app.update();
+        assert!(!visible(&mut app).contains("Revoke access"));
+    }
+    Ok(())
+}

@@ -11,6 +11,11 @@ pub mod world_context;
 mod target_move;
 
 impl<S: SessionStream> Session<S> {
+    /// Whether a subsequent command exchange may still use this session.
+    pub fn is_usable(&self) -> bool {
+        !self.unusable
+    }
+
     /// Sends a command type owned by `capability` and returns its raw `CommandResult`. Refused
     /// before anything is sent when the capability is not selected or does not own the type.
     pub async fn gated_command(
@@ -25,6 +30,13 @@ impl<S: SessionStream> Session<S> {
         let owned = parameter_cast
             || gated_routes()
                 .any(|(id, commands, _)| id == capability && commands.contains(&command_type));
+        let owned = owned
+            || (capability_support::cyclopedia_raid_warning_query(
+                capability,
+                command_type,
+                payload,
+            ) && self
+                .is_selected(property_services::cyclopedia_map::CAPABILITY_CYCLOPEDIA_MAP_V1));
         if !owned || !self.is_selected(capability) {
             return Err(SessionError::CapabilityNotSelected { capability });
         }
@@ -58,6 +70,27 @@ impl<S: SessionStream> Session<S> {
         if parameter_cast {
             let outcome = self.publish_parameter_spell_result(&result);
             self.poison_on_error(outcome)?;
+        }
+        if capability == cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1
+            && result.status == CommandStatus::Accepted
+            && !payload.is_empty()
+            && let Some(tracker) = cyclopedia_tracker::decode_snapshot(&result.payload)
+            && tracker.boss == (command_type == cyclopedia_tracker::COMMAND_TYPE_BOSSTIARY_TRACKER)
+            && let Some(domain) = self.gated_snapshots.iter_mut().find(|snapshot| {
+                snapshot.domain_id == cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER
+            })
+            && let Some((bestiary, bosstiary)) =
+                cyclopedia_tracker::decode_domain_snapshot(&domain.payload)
+        {
+            // The reply refreshes one tracker. Only server deltas advance the domain revision.
+            let refreshed = if tracker.boss {
+                cyclopedia_tracker::encode_domain_snapshot(&bestiary, &tracker)
+            } else {
+                cyclopedia_tracker::encode_domain_snapshot(&tracker, &bosstiary)
+            };
+            if let Some(refreshed) = refreshed {
+                domain.payload = refreshed;
+            }
         }
         Ok(result)
     }

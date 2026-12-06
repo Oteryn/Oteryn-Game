@@ -13,7 +13,7 @@ impl Queue {
         stream: &mut S,
         authority: &A,
         admitted: AdmittedSession,
-    ) -> Result<Outcome, ServeEnd>
+    ) -> Outcome
     where
         S: AsyncRead + Unpin,
         A: FreshAdmissionAuthority,
@@ -51,12 +51,17 @@ impl Queue {
         let dispatch = match reply {
             LogoutReply::NoLogout => Dispatch::NoLogout,
             LogoutReply::Result(result) => Dispatch::Logout(result),
-            LogoutReply::Unknown => return Err(ServeEnd::Disconnected),
+            LogoutReply::Unknown => {
+                crate::gameplay_transport::advance_write(
+                    crate::gameplay_transport::WriteState::Unresolved,
+                );
+                Dispatch::WakeUnavailable
+            }
         };
-        Ok(Outcome {
+        Outcome {
             dispatch,
             second,
             lost,
-        })
+        }
     }
 }

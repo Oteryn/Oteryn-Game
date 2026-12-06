@@ -531,7 +531,18 @@ pub(super) async fn framed_talk(
         {}
         let first = before.continuity.next_command_id;
         let greeting = (npc_actor.is_some()
-            && matches!(text, "quest" | "iriana" | "lantern" | "report" | "survey"))
+            && matches!(
+                text,
+                "quest"
+                    | "iriana"
+                    | "lantern"
+                    | "report"
+                    | "survey"
+                    | "quarry survey"
+                    | "quarry report"
+                    | "windward survey"
+                    | "windward report"
+            ))
         .then_some("hi");
         for (offset, words) in greeting.into_iter().chain([text]).enumerate() {
             let command_id = first + u64::try_from(offset)?;

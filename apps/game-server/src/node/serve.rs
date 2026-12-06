@@ -3024,6 +3024,9 @@ async fn retry_busy<T, E>(
         let outcome = step().await;
         match &outcome {
             Err(error) if busy(error) && tokio::time::Instant::now() < budget => match root {
+                // An owner that may not wait for the holder would retry at once, without
+                // yielding, until its budget ran out; it fails closed instead.
+                Some(_) if crate::durability::holder_wait_forbidden() => return outcome,
                 Some(root) => {
                     let now = tokio::time::Instant::now();
                     let delay = retry_delay(attempt, Some(budget.saturating_duration_since(now)));
@@ -5398,6 +5401,43 @@ assignment_epoch = 1
                 retry_busy(None, budget, holder_busy, async || Err(busy())).await;
             assert!(holder_busy(&result.expect_err("busy past the window")));
             assert!(tokio::time::Instant::now() < budget + Duration::from_millis(100));
+        });
+    }
+
+    /// Staging node boot (PvP bootstrap): a busy step of an owner that may not wait for the
+    /// holder failed only when its window ran out, after retrying without ever yielding.
+    #[test]
+    fn a_busy_holder_fails_at_once_where_holder_waits_are_forbidden() {
+        use crate::durability::spell_owner_commit::SpellLane;
+        use crate::foundation::{ChannelId, WorldId};
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .expect("runtime");
+        runtime.block_on(async {
+            let root = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")
+                .expect("lazy root");
+            let identity = |seed| {
+                [
+                    seed, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, seed,
+                ]
+            };
+            let lane = SpellLane::new(
+                WorldId::decode(&identity(1)).expect("world"),
+                ChannelId::decode(&identity(2)).expect("channel"),
+            );
+            let _permit = lane.try_acquire_unparked().expect("idle test lane");
+            assert!(crate::durability::holder_wait_forbidden());
+            let busy = || CharacterAuthorityError::Unavailable(DurabilityError::RootNotReady);
+            let budget = tokio::time::Instant::now() + Duration::from_millis(300);
+            let mut calls = 0_u64;
+            let result: Result<(), _> = retry_busy(Some(&root), budget, holder_busy, async || {
+                calls += 1;
+                Err(busy())
+            })
+            .await;
+            assert!(holder_busy(&result.expect_err("busy holder")));
+            assert_eq!(calls, 1);
         });
     }
 

@@ -60,6 +60,7 @@ mod depot_containers;
 mod domain_dispatch;
 mod entities;
 mod error;
+pub use error::AdmissionError;
 mod events;
 mod framing;
 mod pvp_expert;
@@ -124,7 +125,9 @@ use join::JoinAcceptance;
 pub use oteryn_protocol_oteryn::coin_market;
 pub use oteryn_protocol_oteryn::coin_transfer;
 pub use oteryn_protocol_oteryn::depot::{
-    DepotAction, DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest,
+    CAPABILITY_CROSS_TOWN_DEPOT_V1, CAPABILITY_DEPOT_V1, COMMAND_TYPE_DEPOT_INTENT, DepotAction,
+    DepotEntry, DepotIntent, DepotOutcome, DepotReply, DepotRequest, decode_depot_request,
+    encode_depot_request,
 };
 /// Guild command and query wire values for the selected client feature.
 pub use oteryn_protocol_oteryn::guild;
@@ -147,8 +150,8 @@ pub use oteryn_protocol_oteryn::world_event;
 /// Live map snapshot and delta value types and codecs.
 pub use oteryn_protocol_oteryn::world_map;
 pub use oteryn_protocol_oteryn::{
-    animus_mastery, browse_field, daily_boost, daily_reward, depot_search, item_forge, item_view,
-    store,
+    animus_mastery, appearance::familiar, browse_field, container_batch, daily_boost, daily_reward,
+    depot_search, item_forge, item_rotate, item_view, store,
 };
 pub use oteryn_protocol_oteryn::{atelier, prey, wheel};
 pub use oteryn_protocol_oteryn::{creature_push, target_move};
@@ -382,6 +385,7 @@ pub struct GatedDelta {
 #[derive(Debug)]
 pub struct Session<S> {
     bulletin: Option<String>,
+    admission_connection_trace: Option<[u8; 16]>,
     stream: S,
     deadline: Duration,
     last_received: tokio::time::Instant,

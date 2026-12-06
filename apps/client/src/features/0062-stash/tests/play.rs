@@ -15,22 +15,32 @@ struct Peer {
     emptied_last: bool,
     grow: bool,
     fail_probe: bool,
+    open_page: Option<u32>,
+    map_marks: bool,
+    carried: Option<oteryn_session::ItemEntry>,
     queries: Option<std::sync::Arc<std::sync::Mutex<Vec<stash::StashFilter>>>>,
 }
 impl Stepper for Peer {
+    fn depot_items(&self) -> oteryn_client_runtime::depot::Items {
+        oteryn_client_runtime::depot::Items {
+            views: self.carried.into_iter().collect(),
+            ..Default::default()
+        }
+    }
     fn stash_selected(&self) -> bool {
         true
     }
     fn feature_selected(&self, id: u32) -> bool {
         use oteryn_session::{analyser_catalogue, market};
-        self.prices
-            && matches!(
-                id,
-                oteryn_session::analyser_transport::CAPABILITY_ANALYSER_V1
-                    | market::CAPABILITY_MARKET_V1
-                    | stash::CAPABILITY_STASH_ACTIONS_V1
-                    | analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1
-            )
+        (self.map_marks && id == oteryn_client_ui::personal_map_marks::request().capability)
+            || self.prices
+                && matches!(
+                    id,
+                    oteryn_session::analyser_transport::CAPABILITY_ANALYSER_V1
+                        | market::CAPABILITY_MARKET_V1
+                        | stash::CAPABILITY_STASH_ACTIONS_V1
+                        | analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1
+                )
     }
     async fn feature(
         &mut self,
@@ -43,12 +53,23 @@ impl Stepper for Peer {
                     .map_err(|_| SessionError::SessionUnusable)?;
                 assert_eq!(command.capability, stash::CAPABILITY_STASH_ACTIONS_V1);
                 assert_eq!(intent.row, [7; 16]);
-                assert_eq!(intent.action, stash::StashRowAction::Inspect);
+                if intent.action != stash::StashRowAction::Inspect {
+                    assert_eq!(self.open_page, Some(0));
+                    assert!(intent.action.changes_loot_list());
+                } else if self.open_page != Some(0) {
+                    return Ok(oteryn_session::GatedCommandResult {
+                        command_id: 1,
+                        server_sequence: 1,
+                        status: CommandStatus::Rejected,
+                        payload: Vec::new(),
+                    });
+                }
                 stash::encode_stash_row_result(
                     std::num::NonZeroU32::new(42).ok_or(SessionError::SessionUnusable)?,
                 )
             }
             npc::COMMAND_TYPE_ANALYSER_NPC_PRICES => {
+                self.open_page = None;
                 assert_eq!(npc::decode_request(&command.payload), Ok(vec![42]));
                 npc::encode_npc_prices(&[(42, Some(15))])
                     .map_err(|_| SessionError::SessionUnusable)?
@@ -72,6 +93,20 @@ impl Stepper for Peer {
                 }))
                 .map_err(|_| SessionError::SessionUnusable)?
             }
+            _ if self.map_marks && *command == oteryn_client_ui::personal_map_marks::request() => {
+                self.open_page = None;
+                oteryn_client_ui::personal_map_marks::PersonalMapMarks(vec![
+                    oteryn_client_ui::personal_map_marks::PersonalMapMark {
+                        key: "test".into(),
+                        x: 100,
+                        y: 100,
+                        floor: 7,
+                        text: "Test mark".into(),
+                    },
+                ])
+                .encode()
+                .ok_or(SessionError::SessionUnusable)?
+            }
             _ => return Err(SessionError::SessionUnusable),
         };
         Ok(oteryn_session::GatedCommandResult {
@@ -81,9 +116,41 @@ impl Stepper for Peer {
             payload,
         })
     }
+    fn server_mechanic_selected(&self, capability: u32) -> bool {
+        self.prices && capability == oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_V1
+    }
+    async fn server_mechanic(
+        &mut self,
+        command: &oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
+    ) -> Result<oteryn_client_runtime::server_mechanic::ServerMechanicResponse, SessionError> {
+        use oteryn_session::quick_loot::*;
+        assert_eq!(command.capability, CAPABILITY_QUICK_LOOT_V1);
+        let intent = decode_quick_loot_request(&command.payload)
+            .map_err(|_| SessionError::SessionUnusable)?;
+        assert_eq!(intent.filter_mode, Some(QuickLootFilterMode::Skip));
+        assert!(matches!(
+            intent.action,
+            QuickLootAction::FilterSelect | QuickLootAction::FilterAdd
+        ));
+        self.open_page = None;
+        Ok(
+            oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: encode_quick_loot_result(&QuickLootResult { items: Vec::new() })
+                    .map_err(|_| SessionError::SessionUnusable)?,
+            },
+        )
+    }
     async fn stash(&mut self, command: &StashCommand) -> Result<StashResponse, SessionError> {
         let (intent, filter) = stash::decode_stash_query(&command.payload)
             .map_err(|_| SessionError::SessionUnusable)?;
+        if intent.action == stash::StashAction::Browse {
+            self.open_page = Some(intent.page);
+        } else {
+            assert_eq!(self.open_page, Some(intent.page));
+        }
         if let Some(queries) = &self.queries
             && let Some(filter) = &filter
         {
@@ -150,6 +217,13 @@ impl Stepper for Peer {
                 }
             }
         }
+        if self.prices && !self.reverse_pages && let Some(handle) = intent.action.stow_handle() {
+            assert_eq!(self.carried.map(|item| item.handle), Some(handle));
+            self.open_page = None;
+            reply.outcome = stash::StashOutcome::Committed;
+            reply.transaction = Some([8; 16]);
+            reply.stowed_quantity = 1;
+        }
         let wire = stash::encode_stash_reply(&reply).map_err(|_| SessionError::SessionUnusable)?;
         Ok(StashResponse {
             status: CommandStatus::Accepted,
@@ -173,6 +247,137 @@ impl Stepper for Peer {
         Ok(None)
     }
 }
+#[test]
+fn stash_price_inspection_reopens_page_after_map_marks_refresh() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                use crate::play::PlayEvent;
+                let (link, incoming, outbox) = play_channel();
+                let peer = Peer {
+                    prices: true,
+                    map_marks: true,
+                    ..Default::default()
+                };
+                let task = tokio::spawn(run_session(peer, incoming, outbox));
+                let wait_for_marks = || async {
+                    tokio::time::timeout(Duration::from_secs(8), async {
+                        loop {
+                            if let Some(PlayEvent::Pushed(pushed)) = link.poll()
+                                && pushed
+                                    .personal_map_marks
+                                    .as_ref()
+                                    .is_some_and(|marks| !marks.0.is_empty())
+                            {
+                                break;
+                            }
+                            tokio::time::sleep(Duration::from_millis(10)).await;
+                        }
+                    })
+                    .await
+                };
+                wait_for_marks().await?;
+                link.open_stash();
+                ready(&link).await?;
+                wait_for_marks().await?;
+                assert!(link.stash_request_prices(&link.stash_panel(), [7; 16], false));
+                let feedback = tokio::time::timeout(Duration::from_secs(3), async {
+                    loop {
+                        if let Some(feedback) = link.stash_price_feedback([7; 16]) {
+                            break feedback;
+                        }
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                assert!(
+                    feedback.contains("NPC buyback average: 15 gold"),
+                    "{feedback}"
+                );
+                task.abort();
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "stash price test panicked")??
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn stash_loot_remove_updates_confirmed_quick_loot_filter() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+                use oteryn_client_ui::quick_loot::{Action, QuickLootFilterMode};
+                let (link, incoming, outbox) = play_channel();
+                let task = tokio::spawn(run_session(
+                    Peer {
+                        prices: true,
+                        ..Default::default()
+                    },
+                    incoming,
+                    outbox,
+                ));
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while !link.stash_panel().selected || !link.quick_loot_panel().selected {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
+                link.open_stash();
+                ready(&link).await?;
+                for (index, action) in [
+                    Action::Select(QuickLootFilterMode::Skip),
+                    Action::Add {
+                        mode: QuickLootFilterMode::Skip,
+                        definition: 42,
+                    },
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    assert!(link.quick_loot_action(action));
+                    tokio::time::timeout(Duration::from_secs(3), async {
+                        while link.quick_loot_panel().confirmed.len() <= index {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await?;
+                }
+                assert!(link.quick_loot_panel().skipped.contains(&42));
+                link.stash_row_action(
+                    &link.stash_panel(),
+                    stash::StashRowIntent {
+                        row: [7; 16],
+                        action: stash::StashRowAction::LootRemove,
+                    },
+                );
+                ready(&link).await?;
+                assert_eq!(
+                    link.stash_panel().feedback.as_deref(),
+                    Some("Item removed from the quick-loot filter")
+                );
+                assert!(!link.quick_loot_panel().skipped.contains(&42));
+                link.stash_row_action(
+                    &link.stash_panel(),
+                    stash::StashRowIntent {
+                        row: [7; 16],
+                        action: stash::StashRowAction::LootAdd,
+                    },
+                );
+                ready(&link).await?;
+                assert!(link.quick_loot_panel().skipped.contains(&42));
+                assert!(!link.quick_loot_panel().accepted.contains(&42));
+                task.abort();
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "stash loot filter test panicked")??
+}
+
 async fn ready(link: &PlayLink) -> Result<(), Error> {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
@@ -186,6 +391,19 @@ async fn ready(link: &PlayLink) -> Result<(), Error> {
     .await?;
     Ok(())
 }
+
+#[test]
+// DEFECT L13-296: expected Stash and market remain disabled outside depot access and ignore stale availability; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn special_container_delayed_enable_observably_reenables_stash_outside_depot_observed_defect_l13_296() {
+    // audit row L13-296
+    let (link, _, outbox) = play_channel();
+    outbox.stash_initialize(false);
+    assert!(!link.stash_panel().selected);
+    // A delayed older availability frame is applied through the real stash session reducer.
+    outbox.stash_initialize(true);
+    // DEFECT: availability has no revision/sequence fence, so the stale enable wins.
+    assert!(link.stash_panel().selected);
+}
 #[test]
 fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Error> {
     std::thread::Builder::new()
@@ -194,7 +412,15 @@ fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Erro
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
             runtime.block_on(async {
                 let (link, incoming, outbox) = play_channel();
-                let task = tokio::spawn(run_session(Peer { prices: true, ..Default::default() }, incoming, outbox));
+                let source = oteryn_session::ItemEntry {
+                    handle: 1u64.try_into()?,
+                    item_definition_ref: 42.try_into()?,
+                    count: 1.try_into()?,
+                    appearance_id: 0,
+                    sub_type: 0,
+                };
+                let peer = Peer { prices: true, carried: Some(source), ..Default::default() };
+                let task = tokio::spawn(run_session(peer, incoming, outbox));
                 tokio::time::timeout(Duration::from_secs(3), async {
                     while !link.stash_panel().selected {
                         tokio::task::yield_now().await;
@@ -217,6 +443,29 @@ fn stash_panel_request_uses_codec_and_applies_encoded_reply() -> Result<(), Erro
                 assert_eq!(link.stash_price_feedback([7; 16]).as_deref(), Some("item.apple\nNPC buyback average: 15 gold\n30-day market average: no completed trades"));
                 assert_eq!(link.stash_price_feedback([8; 16]), None);
                 assert!(panel_text(&link.stash_panel()).contains("item.apple"));
+                #[cfg(bevy_shell)]
+                {
+                    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+                    mailbox.discovery.loot.selected = true;
+                }
+                #[cfg(bevy_shell)]
+                {
+                    link.stash_row_action(&link.stash_panel(), stash::StashRowIntent {
+                        row: [7; 16],
+                        action: stash::StashRowAction::LootAdd,
+                    });
+                    ready(&link).await?;
+                    assert_eq!(link.stash_panel().feedback.as_deref(), Some("Item added to the quick-loot filter"));
+                }
+                for intent in [
+                    Intent::StowQuantity { handle: source.handle, amount: 1 },
+                    Intent::StowMatching(source.handle),
+                    Intent::StowContents(source.handle),
+                ] {
+                    link.stash_request(intent);
+                    ready(&link).await?;
+                    assert_eq!(link.stash_panel().feedback.as_deref(), Some("Stowed 1 object."));
+                }
                 link.stash_filter("apple".into(), "other".into(), "Sam".into());
                 ready(&link).await?;
                 assert_eq!(link.stash_panel().trader, "Sam");
@@ -517,13 +766,22 @@ fn reverse_stash_pages_start_at_last_and_keep_withdraw_handle() -> Result<(), Er
 #[tokio::test]
 async fn reversed_mutation_rediscovers_end_on_a_nonzero_page() -> Result<(), Error> {
     let (link, _, outbox) = play_channel();
+    let item = oteryn_session::ItemEntry {
+        handle: 1u64.try_into()?,
+        item_definition_ref: 42.try_into()?,
+        count: 1.try_into()?,
+        appearance_id: 0,
+        sub_type: 0,
+    };
     {
         let mut m = crate::play::mailbox::lock(&outbox.0);
         m.stash.reverse = true;
         m.stash.last_server_page = Some(3);
+        m.stash_stow_source = Some(item);
     }
     let mut peer = Peer {
         reverse_pages: true,
+        carried: Some(item),
         ..Default::default()
     };
     let command = StashCommand::filtered(

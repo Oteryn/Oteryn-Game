@@ -2310,6 +2310,28 @@ def _outputs(
             prey_difficulty.regenerate(root, generated=generated)
         prey_difficulty.apply_native(root, generated, spell_import.canonical_bytes)
 
+    # The final Cyclopedia pass and later overlays must honor the closed owner decisions.
+    rocket = event_item_profiles.CLIENT_WEIGHT_OVERRIDE
+    gem = wheel_gem_item_profiles.CLIENT_WEIGHT_OVERRIDE
+    expected_weights = dict.fromkeys(event_item_profiles.CLIENT_WEIGHT_KEYS, rocket["client_weight"])
+    expected_weights[wheel_gem_item_profiles.CLIENT_WEIGHT_KEY] = gem["client_weight"]
+    final_manifest = json.loads(generated[NATIVE_MANIFEST])
+    for field in ("item_profiles", "item_profile_updates"):
+        provider = root / "content" / final_manifest[field]["path"]
+        path = provider.resolve().relative_to(root.resolve()).as_posix()
+        found = set()
+        for row in json.loads(generated[path])["records"]:
+            key = row["production_definition"]["production_key"]
+            if key not in expected_weights:
+                continue
+            found.add(key)
+            physical = row["semantics"]["physical"]
+            weight = physical.get("value", {}).get("weight")
+            if weight != {"state": "KNOWN", "value": expected_weights[key]}:
+                raise ValueError(f"FINAL_CLIENT_WEIGHT_OVERRIDE:{key}:{weight}")
+        if field == "item_profiles" and found != expected_weights.keys():
+            raise ValueError("FINAL_CLIENT_WEIGHT_OVERRIDE_MISSING")
+
     descriptors = spell_import.descriptors(root, generated)
     fragment = starting_loadout_profiles.FRAGMENT
     descriptors.setdefault("Item", []).append(

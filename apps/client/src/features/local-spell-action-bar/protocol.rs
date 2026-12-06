@@ -134,7 +134,21 @@ impl Outbox {
                 .extend(request.definitions.iter().copied());
             state.item_cooldown_read = None;
             state.deferred_item_read = None;
-            mailbox.spell_bar.feedback = "Item cooldown data unavailable; no action sent".into();
+            let message = match result.status {
+                oteryn_session::CommandStatus::Accepted
+                | oteryn_session::CommandStatus::DuplicateReplay => {
+                    "Invalid item cooldown reply. No action sent."
+                }
+                oteryn_session::CommandStatus::Rejected => {
+                    "Item cooldown query was refused. No action sent."
+                }
+                oteryn_session::CommandStatus::DuplicateOutcomeExpired => {
+                    "Item cooldown query result expired. No action sent."
+                }
+            };
+            mailbox.spell_bar.feedback = message.into();
+            // The Bevy action hint also shows short-lived spell parameter feedback.
+            mailbox.bar_actions.parameter_feedback = Some((message.into(), std::time::Instant::now()));
         }
     }
 }

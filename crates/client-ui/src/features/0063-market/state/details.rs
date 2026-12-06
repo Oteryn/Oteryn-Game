@@ -1,5 +1,6 @@
 //! Catalogue and completed prices are server projections, separate from loaded quotes.
 use oteryn_client_runtime::market::CommandStatus;
+use oteryn_client_runtime::market::market_details::STATISTICS_RATE_LIMITED;
 pub use oteryn_client_runtime::market::market_details::{Filter, Query, Reply, Statistics, Ware};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -13,6 +14,7 @@ pub struct Details {
     pub statistics: Option<Statistics>,
     pub pending: Option<Query>,
     pub feedback: Option<&'static str>,
+    pending_stash_book: bool,
     shortcut_book: Option<u32>,
 }
 
@@ -149,7 +151,23 @@ pub fn request(panel: &mut super::MarketPanel, query: Query) -> Option<FeatureCo
         }
     }
     panel.details.pending = Some(query);
+    panel.details.pending_stash_book = false;
     panel.details.feedback = None;
+    Some(command)
+}
+
+pub fn request_stash_book(
+    panel: &mut super::MarketPanel,
+    definition: u32,
+) -> Option<FeatureCommand> {
+    let command = request(
+        panel,
+        Query::Book {
+            definition,
+            page: 0,
+        },
+    )?;
+    panel.details.pending_stash_book = true;
     Some(command)
 }
 
@@ -176,6 +194,12 @@ fn apply_book(panel: &mut super::MarketPanel, book: Reply) {
         panel.selected_offer = None;
         panel.view = super::MarketView::Browse;
         panel.definition = definition;
+        panel.details.shortcut_book = (!panel
+            .details
+            .items
+            .iter()
+            .any(|ware| ware.definition == definition))
+        .then_some(definition);
         panel.page = page;
         panel.rows = rows;
         panel.details.statistics = Some(statistics);
@@ -197,6 +221,7 @@ pub fn apply(
         return false;
     }
     panel.details.pending = None;
+    let stash_book = std::mem::take(&mut panel.details.pending_stash_book);
     let reply = match decode_reply(status, bytes) {
         Ok(reply) => reply,
         Err(feedback) => {
@@ -212,6 +237,9 @@ pub fn apply(
             },
         ) if query == (Query::Book { definition, page }) => {
             apply_book(panel, book);
+            if stash_book {
+                panel.details.shortcut_book = Some(definition);
+            }
         }
         (
             Query::Catalogue { page: expected, .. },
@@ -231,6 +259,16 @@ pub fn apply(
             if definition == statistics.definition =>
         {
             panel.details.statistics = Some(statistics);
+        }
+        (query, Reply::Refused { code }) => {
+            panel.details.feedback = Some(match (query, code) {
+                (Query::Catalogue { .. }, 9) => "Market metadata is unavailable",
+                (Query::Statistics { .. }, STATISTICS_RATE_LIMITED) => {
+                    "Too many market statistics requests. Please wait and try again."
+                }
+                _ => super::protocol::refusal(code),
+            });
+            return false;
         }
         _ => {
             panel.details.feedback = Some("Market query refused or mismatched");

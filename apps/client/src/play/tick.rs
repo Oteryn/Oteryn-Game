@@ -51,6 +51,9 @@ impl PlayView {
                 PlayEvent::Combat(report) => self.apply_combat(report),
                 PlayEvent::LogoutRefused(result) => self.apply_logout_refusal(result),
                 PlayEvent::LoggedOut => return Err(PlayEnd::LoggedOut),
+                PlayEvent::Ended(_) if link.logout_pending() => {
+                    return Err(PlayEnd::LogoutUnconfirmed);
+                }
                 PlayEvent::Ended(class) => return Err(PlayEnd::Ended(class)),
             }
         }

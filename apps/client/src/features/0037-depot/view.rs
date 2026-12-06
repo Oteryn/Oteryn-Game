@@ -19,16 +19,27 @@ impl PlayLink {
 pub(crate) enum DepotUiAction {
     Close,
     Request(Intent),
+    OpenTown,
+    OpenInbox,
 }
 #[cfg(bevy_shell)]
 impl PlayLink {
-    pub(crate) fn depot_action_bound(&self, expected: &DepotPanel, action: DepotUiAction) {
+    pub(crate) fn depot_action_bound(
+        &self,
+        expected: &DepotPanel,
+        action: DepotUiAction,
+        town: Option<u16>,
+    ) {
         let mut mailbox = lock(&self.mailbox);
         if !mailbox.depot.open || &mailbox.depot != expected {
             return;
         }
         match action {
             DepotUiAction::Close => mailbox.depot.open = false,
+            DepotUiAction::OpenInbox => super::input::enqueue_inbox(&mut mailbox, &self.commands),
+            DepotUiAction::OpenTown => {
+                super::input::enqueue(&mut mailbox, &self.commands, Intent::BrowseTown(town))
+            }
             DepotUiAction::Request(intent) => {
                 super::input::enqueue(&mut mailbox, &self.commands, intent)
             }

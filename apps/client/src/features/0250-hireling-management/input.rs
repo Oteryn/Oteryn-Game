@@ -24,6 +24,7 @@ pub(in crate::play) fn submit(
         && commands.send(PlayCommand::Feature(command)).is_err()
     {
         panel.pending = None;
+        panel.projection_target = None;
         panel.feedback = Some(tr!("The session has ended"));
     }
 }

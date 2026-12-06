@@ -572,10 +572,10 @@ impl NativeCallbacks {
         admission: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         action: &crate::gameplay_transport::source_death::PreparedSourceDeathAction,
-    ) -> Result<bool, ()> {
+    ) -> Result<(), crate::gameplay_transport::source_death::KillDrainError> {
         let callback = { self.owner.lock().await.death_items.callback(action)? };
         let Some(callback) = callback else {
-            return Ok(true);
+            return Ok(());
         };
         let result = admission
             .root
@@ -589,9 +589,7 @@ impl NativeCallbacks {
                     "SRX3_W01_DEATH_ITEM_REFUSED event={} error={error:?}",
                     action.event().name()
                 );
-                #[cfg(not(test))]
-                let _ = error;
-                return Err(());
+                return Err(error.into());
             }
         };
         admission.states.loop_ground.invalidate();
@@ -600,7 +598,7 @@ impl NativeCallbacks {
             .await
             .death_items
             .record(action, receipt.into_expiry())?;
-        Ok(true)
+        Ok(())
     }
     pub(in crate::gameplay_transport) fn publish_source_death_action(
         &self,

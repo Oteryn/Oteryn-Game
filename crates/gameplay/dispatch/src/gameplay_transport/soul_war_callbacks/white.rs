@@ -31,6 +31,19 @@ fn bounds(
     }
 }
 
+pub(super) fn grounded_arena_cells(
+    room: &QualifiedNativeEntryRoom,
+) -> Result<Vec<MovementLocalPosition>, ()> {
+    let (xs, ys) = bounds(room)?;
+    Ok(xs
+        .flat_map(|x| {
+            ys.clone()
+                .map(move |y| MovementLocalPosition { x, y, floor: 14 })
+        })
+        .filter(|&cell| scene::current_ground(room, cell).is_some())
+        .collect())
+}
+
 pub(in crate::gameplay_transport) fn apply(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
@@ -255,6 +268,12 @@ pub(in crate::gameplay_transport) fn create(
         let Some(ground) = scene::current_ground(room, at) else {
             continue;
         };
+        // A Flood can resume the same publication after updating earlier cells.
+        if room.pinned_activity_source_room() == Some(Role::GoshnarsMegalomania)
+            && ground.appearance_id == 409
+        {
+            continue;
+        }
         let owner = &mut states.soul_war_callbacks.white;
         if let Some(previous) = owner
             .restores

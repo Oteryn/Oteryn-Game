@@ -118,3 +118,34 @@ fn tick_retries_a_rate_gated_start_and_blur_cancels_it() {
     assert!(composer(&mut panel, false, "c", now).is_none());
     assert!(tick(&mut panel, now + std::time::Duration::from_secs(2)).is_none());
 }
+
+#[test]
+fn composer_refusal_reaches_typing_feedback() -> Result<(), &'static str> {
+    use oteryn_client_runtime::CommandStatus;
+
+    let mut panel = PlayerTypingPanel::default();
+    panel.initialize(true);
+    let now = std::time::Instant::now();
+    let start = composer(&mut panel, true, "hello", now).ok_or("typing start")?;
+    apply_result(
+        &mut panel,
+        start,
+        PlayerTypingResponse {
+            status: CommandStatus::Rejected,
+        },
+    );
+    assert!(!panel.own_typing);
+    assert!(panel_text(&panel).contains("The server refused the typing state"));
+
+    let stop = composer(&mut panel, false, "", now).ok_or("typing stop")?;
+    apply_result(
+        &mut panel,
+        stop,
+        PlayerTypingResponse {
+            status: CommandStatus::Accepted,
+        },
+    );
+    assert_eq!(panel.feedback, None);
+    assert!(!panel_text(&panel).contains("The server refused the typing state"));
+    Ok(())
+}

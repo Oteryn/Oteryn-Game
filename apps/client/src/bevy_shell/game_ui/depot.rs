@@ -8,7 +8,7 @@ use crate::bevy_shell::{
     ui::Skins,
 };
 use crate::play::feature_0037_depot::view::DepotUiAction as Kind;
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::depot::DepotPanel;
 use oteryn_client_ui_bevy as source;
 
@@ -18,6 +18,9 @@ struct Control {
     revision: u64,
     kind: Kind,
 }
+#[derive(Component)]
+struct TownField;
+
 #[derive(Resource, Default)]
 struct State {
     generation: u64,
@@ -55,7 +58,7 @@ fn project(
         state.root = Some(widgets::build(&mut commands, &skins, &state, panel));
     }
 }
-fn perform(owner: &HostOwner, state: &State, control: Control) {
+fn perform(owner: &HostOwner, state: &State, control: Control, town: Option<u16>) {
     if owner.phase != Phase::Playing
         || owner.modal_active()
         || control.generation != owner.generation()
@@ -67,12 +70,13 @@ fn perform(owner: &HostOwner, state: &State, control: Control) {
     if let (Some(play), Some(panel)) = (&owner.play, &state.panel)
         && (control.kind == Kind::Close || !play.view.gameplay_input_blocked(&play.link))
     {
-        play.link.depot_action_bound(panel, control.kind);
+        play.link.depot_action_bound(panel, control.kind, town);
     }
 }
 fn activate(
     event: On<Activate>,
     controls: Query<(&Control, Has<bevy::ui::InteractionDisabled>)>,
+    towns: Query<&EditableText, With<TownField>>,
     owner: NonSend<HostOwner>,
     state: Res<State>,
     guard: ModalGuard,
@@ -80,7 +84,15 @@ fn activate(
     if guard.allows(event.entity)
         && let Ok((control, false)) = controls.get(event.entity)
     {
-        perform(&owner, &state, *control);
+        let town = if control.kind == Kind::OpenTown {
+            towns
+                .single()
+                .ok()
+                .and_then(|field| field.value().to_string().trim().parse().ok())
+        } else {
+            None
+        };
+        perform(&owner, &state, *control, town);
     }
 }
 fn keyboard(
@@ -103,6 +115,7 @@ fn keyboard(
                     revision: state.revision,
                     kind: Kind::Close,
                 },
+                None,
             );
         }
     }

@@ -17,6 +17,72 @@ pub(super) use soul_war::SoulWarAction;
 pub(super) use uncredited::PendingSourceCorpse;
 
 // Static diagnostic tokens only; never include identities, payloads or raw errors.
+/// Source death work crosses the spell lane and durable holder independently.
+#[derive(Debug)]
+pub(in crate::gameplay_transport) enum KillDrainError {
+    Busy(super::HolderBusy),
+    Unavailable(crate::durability::DurabilityError),
+}
+
+impl KillDrainError {
+    pub(in crate::gameplay_transport) fn local((): ()) -> Self {
+        Self::Unavailable(crate::durability::DurabilityError::Unavailable)
+    }
+
+    pub(super) fn into_durability(self) -> crate::durability::DurabilityError {
+        match self {
+            Self::Busy(busy) => crate::durability::DurabilityError::HolderBusy(busy),
+            Self::Unavailable(error) => error,
+        }
+    }
+
+    pub(super) fn report(self) {
+        super::report_checkout_failure(&self.into_durability());
+    }
+}
+
+impl From<crate::durability::DurabilityError> for KillDrainError {
+    fn from(error: crate::durability::DurabilityError) -> Self {
+        match error.holder_busy() {
+            Some(busy) => Self::Busy(busy),
+            None => Self::Unavailable(error),
+        }
+    }
+}
+
+impl From<crate::durability::character_progression::CharacterProgressionError> for KillDrainError {
+    fn from(error: crate::durability::character_progression::CharacterProgressionError) -> Self {
+        super::kill_reward::progression_failure(error).into()
+    }
+}
+
+impl From<crate::durability::item_mint::ItemMintError> for KillDrainError {
+    fn from(error: crate::durability::item_mint::ItemMintError) -> Self {
+        match error {
+            crate::durability::item_mint::ItemMintError::Unavailable(error) => error.into(),
+            _ => Self::local(()),
+        }
+    }
+}
+
+impl From<crate::durability::spell_item_transaction::SpellItemError> for KillDrainError {
+    fn from(error: crate::durability::spell_item_transaction::SpellItemError) -> Self {
+        super::spell_item_durability_error(error).into()
+    }
+}
+
+impl From<()> for KillDrainError {
+    fn from(error: ()) -> Self {
+        Self::local(error)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum KillOutcome {
+    Idle,
+    Worked,
+}
+
 fn source_death_pending(phase: &'static str, class: &'static str) {
     #[cfg(test)]
     super::operator_event(&format!(
@@ -223,7 +289,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
-    ) -> Result<bool, ()> {
+    ) -> Result<bool, KillDrainError> {
         if self.drain_detached_megalomania_timer(permit, now).await? {
             return Ok(true);
         }
@@ -315,7 +381,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.binding().scope_generation().get(),
             )
         };
-        let names = self.read_source_names(permit, &names_plan).await?;
+        let names = self.read_source_names_durable(permit, &names_plan).await?;
         let mut context = (
             self,
             permit,
@@ -331,14 +397,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             generation,
             now,
         );
-        (match self.root.checkout_semantic_pass().checkout_outcome() { crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass), crate::durability::CheckoutOutcome::Busy(busy) => { crate::gameplay_transport::flag_busy(busy); Err(()) }, crate::durability::CheckoutOutcome::Failed(error) => { crate::gameplay_transport::report_checkout_failure(&error); Err(()) }, })?
+        let pass = match self.root.checkout_semantic_pass().checkout_outcome() {
+            crate::durability::CheckoutOutcome::Acquired(pass) => pass,
+            crate::durability::CheckoutOutcome::Busy(busy) => {
+                return Err(KillDrainError::Busy(busy));
+            }
+            crate::durability::CheckoutOutcome::Failed(error) => return Err(error.into()),
+        };
+        pass
             .run_with_context(&mut context, |holder, deadline, context| {
                 Box::pin(async move {
                     let (owner, permit, map_plan, names, notice, profile, step, timer, room, native, scope, generation, now) = context;
                     let mut tx = crate::durability::spell_item_transaction::begin_spell_owner_transaction(holder, deadline).await?;
                     let authority = crate::durability::spell_item_transaction::assert_spell_item_scope_in_transaction(
                         &mut tx, permit, owner.root, owner.character, owner.holder, *scope, *generation,
-                    ).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                    ).await.map_err(super::spell_item_durability_error)?;
                     let read = map_plan.read(&mut tx, &authority).await
                         .ok_or(crate::durability::DurabilityError::Unavailable)?;
                     {
@@ -366,7 +439,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     tx.rollback().await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                     Ok(true)
                 })
-            }).await.map_err(|_| ())
+            }).await.map_err(Into::into)
     }
 
     /// Execute a retained copied action after the read Map transaction and all
@@ -374,15 +447,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn finish_prepared_source_death_action(
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> bool {
+    ) -> Result<(), KillDrainError> {
         let (action, callbacks) = {
             let runtime = self.runtime.lock().await;
             let Ok(states) = self.states.spell_states.try_lock() else {
                 source_death_pending("prepare", "state_busy");
-                return false;
+                return Err(KillDrainError::local(()));
             };
             let Some(action) = states.source_death_action.as_ref() else {
-                return true;
+                return Ok(());
             };
             if !states.source_death_action_ready
                 || !action.current_for(&runtime)
@@ -396,60 +469,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     })
             {
                 source_death_pending("prepare", "not_ready_or_current");
-                return false;
+                return Err(KillDrainError::local(()));
             }
             (action.clone(), states.native_callbacks.clone())
         };
-        let completed = if let Some(heart) = &action.heart {
-            heart.execute(self, &action).await.is_ok()
+        if let Some(heart) = &action.heart {
+            heart.execute(self, &action).await?;
         } else if let Some(soul_war) = &action.soul_war {
-            soul_war.execute(self, permit).await.is_ok()
+            soul_war.execute(self, permit).await?;
         } else if let Some(megalomania) = &action.megalomania {
-            megalomania.execute(self, permit, &action).await.is_ok()
+            megalomania.execute(self, permit, &action).await?;
         } else if let Some(rotten) = &action.rotten {
-            rotten.execute(self, &action).await.is_ok()
+            rotten.execute(self, &action).await?;
         } else {
-            matches!(
-                callbacks
-                    .finish_source_death_action(self, permit, &action)
-                    .await,
-                Ok(true)
-            )
-        };
-        if !completed {
-            let class = if action.heart.is_some() {
-                "heart"
-            } else if action.soul_war.is_some() {
-                "soul_war"
-            } else if action.megalomania.is_some() {
-                "megalomania"
-            } else if action.rotten.is_some() {
-                "rotten"
-            } else {
-                "native"
-            };
-            source_death_pending("execute", class);
-            return false;
+            callbacks
+                .finish_source_death_action(self, permit, &action)
+                .await?;
         }
         let mut runtime = self.runtime.lock().await;
         let Ok(mut states) = self.states.spell_states.try_lock() else {
             source_death_pending("ack_lock", "state_busy");
-            return false;
+            return Err(KillDrainError::local(()));
         };
         if states.source_death_action.as_ref() != Some(&action) || !action.current_for(&runtime) {
             source_death_pending("ack_current", "mismatch");
-            return false;
+            return Err(KillDrainError::local(()));
         }
         let Some(reservation) = states.source_death_action_reservation.as_ref().cloned() else {
             source_death_pending("ack_reservation", "absent");
-            return false;
+            return Err(KillDrainError::local(()));
         };
         if runtime
             .validate_source_death_action_reservation(&reservation)
             .is_err()
         {
             source_death_pending("ack_reservation", "mismatch");
-            return false;
+            return Err(KillDrainError::local(()));
         }
         let publication_refused = if let Some(heart) = &action.heart {
             heart.publish_vortex(self).is_err()
@@ -467,14 +522,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if publication_refused {
             source_death_pending("ack_publish", "refused");
-            return false;
+            return Err(KillDrainError::local(()));
         }
         if runtime
             .release_source_death_action_reservation(reservation)
             .is_err()
         {
             source_death_pending("ack_release", "refused");
-            return false;
+            return Err(KillDrainError::local(()));
         }
         states.source_death_action_reservation = None;
         states.source_death_action_ready = false;
@@ -483,7 +538,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_err()
         {
             source_death_pending("ack_cursor", "refused");
-            return false;
+            return Err(KillDrainError::local(()));
         }
         states.source_death_action = None;
         states.source_death_action_ready = false;
@@ -494,7 +549,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else if let Some(soul_war) = &action.soul_war {
             soul_war.refresh_after_release(self).await;
         }
-        true
+        Ok(())
     }
 
     /// Pure preparation needs no Map/SQL transaction when all older owners
@@ -745,7 +800,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         parties: &super::monster_profile_cycle::physical_spell::ReferenceParties,
         now: u64,
         native_health_names: &crate::gameplay_transport::source_names::NativeHealthNamesData,
-    ) -> Result<bool, ()> {
+    ) -> Result<bool, KillDrainError> {
         let notice = runtime.next_source_creature_death().map_err(|_| ())?;
         let cutoff = source_work_cutoff(runtime, states)?.unwrap_or(now);
         let selected = next_source_work(runtime, states, native)?
@@ -858,7 +913,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None => {}
         }
         if !map.validate_transaction(runtime).await {
-            return Err(());
+            return Err(KillDrainError::local(()));
         }
         // A retained native pass also has an original causal deadline when no
         // death notice exists. Yield after its selected predecessor; the same
@@ -870,5 +925,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(false);
         }
         self.prepare_source_death_head(runtime, states, attack, room, native, now)
+            .map_err(Into::into)
     }
 }

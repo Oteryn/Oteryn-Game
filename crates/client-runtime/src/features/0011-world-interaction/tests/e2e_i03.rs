@@ -34,7 +34,7 @@ struct Replies {
     own: Vec<u8>,
     item: Vec<u8>,
     refusal: Vec<u8>,
-    expected: String,
+    expected_text: String,
 }
 
 fn replies() -> Result<Replies, BoxError> {
@@ -44,7 +44,10 @@ fn replies() -> Result<Replies, BoxError> {
             own: std::fs::read(directory.join("i03-self.bin"))?,
             item: std::fs::read(directory.join("i03-item.bin"))?,
             refusal: std::fs::read(directory.join("i03-refusal.bin"))?,
-            expected: std::fs::read_to_string(directory.join("i03-expected.txt"))?,
+            expected_text: std::fs::read_to_string(directory.join("i03-expected.txt"))?
+                .strip_suffix("refusal=Look refused\n")
+                .ok_or("I03 capture is missing its legacy refusal line")?
+                .to_owned(),
         });
     }
     let selection = item_look::ItemLookSelection { extended: true };
@@ -58,7 +61,7 @@ fn replies() -> Result<Replies, BoxError> {
         refusal: encode(item_look::ItemLookResult::Refused(
             item_look::ItemLookRefusal::NotAvailable,
         ))?,
-        expected: format!("self={SELF_TEXT:?}\nitem={ITEM_TEXT:?}\nrefusal=Look refused\n"),
+        expected_text: format!("self={SELF_TEXT:?}\nitem={ITEM_TEXT:?}\n"),
     })
 }
 
@@ -150,10 +153,10 @@ async fn exchange() -> Result<(), BoxError> {
         let item = send(&mut session, &command).await?;
         let refusal = send(&mut session, &command).await?;
         assert_eq!(
-            format!("self={own:?}\nitem={item:?}\nrefusal={refusal}\n"),
-            replies.expected
+            format!("self={own:?}\nitem={item:?}\n"),
+            replies.expected_text
         );
-        assert_eq!(refusal, "Look refused");
+        assert_eq!(refusal, "Look: target unavailable");
 
         // A malformed LOOK result is reported as unknown and leaves the session usable: the
         // same selection still resolves to the identical server text afterwards.

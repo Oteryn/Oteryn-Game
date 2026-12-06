@@ -48,6 +48,10 @@ pub(super) fn perform(
         return false;
     }
     state.feedback.clear();
+    let displayed_spell = |id| {
+        book.visible_entries()
+            .any(|(_, entry)| entry.spell.cast_index == id)
+    };
     match action.kind {
         Kind::Quests => {
             open_quests(owner);
@@ -72,11 +76,7 @@ pub(super) fn perform(
         Kind::Mission(quest, mission) => return link.quest_select_mission(quest, mission),
         Kind::Spell(id) => {
             if book.selected {
-                if !book.page.as_ref().is_some_and(|page| {
-                    page.entries
-                        .iter()
-                        .any(|entry| entry.spell.cast_index == id)
-                }) {
+                if !displayed_spell(id) {
                     return false;
                 }
             } else if !link.spell_catalog_select(id) {
@@ -84,6 +84,9 @@ pub(super) fn perform(
             }
             state.selected_spell = Some(id);
             return true;
+        }
+        Kind::LearnedOnly => {
+            return action.key.tab == Tab::Spells && link.spellbook_toggle_learned_only();
         }
         Kind::Track => return link.quest_toggle_tracking(),
         Kind::Cast => {
@@ -94,19 +97,11 @@ pub(super) fn perform(
                 state
                     .selected_spell
                     .or_else(|| {
-                        book.page
-                            .as_ref()?
-                            .entries
-                            .first()
-                            .map(|entry| entry.spell.cast_index)
+                        book.visible_entries()
+                            .next()
+                            .map(|(_, entry)| entry.spell.cast_index)
                     })
-                    .filter(|id| {
-                        book.page.as_ref().is_some_and(|page| {
-                            page.entries
-                                .iter()
-                                .any(|entry| entry.spell.cast_index == *id)
-                        })
-                    })
+                    .filter(|id| displayed_spell(*id))
             } else {
                 catalogue.selected_spell().map(|spell| spell.cast_index)
             };
@@ -118,13 +113,7 @@ pub(super) fn perform(
         }
         Kind::Assign(slot) => {
             let id = if book.selected {
-                state.selected_spell.filter(|id| {
-                    book.page.as_ref().is_some_and(|page| {
-                        page.entries
-                            .iter()
-                            .any(|entry| entry.spell.cast_index == *id)
-                    })
-                })
+                state.selected_spell.filter(|id| displayed_spell(*id))
             } else {
                 catalogue.selected_spell().map(|spell| spell.cast_index)
             };

@@ -437,8 +437,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         drop(budget);
         let (ack, payload) = match committed {
-            Ok(HouseTransferOutcome::Committed(ack, payload)) => (ack, payload),
+            Ok(HouseTransferOutcome::Committed(ack, payload)) => {
+                // Until custody publication has the successor session, keep the
+                // reservation recoverable if the authority cannot finish the handoff.
+                super::advance_write(super::WriteState::Unresolved);
+                (ack, payload)
+            }
             result => {
+                if result
+                    .as_ref()
+                    .is_err_and(|error| !error.is_holder_unavailable())
+                {
+                    super::advance_write(super::WriteState::Unresolved);
+                }
                 let store = FreshAdmissionStore::from_root(self.root.clone());
                 let (source, _) = super::AdmissionRetryBudget::for_command(self.root)
                     .retry_command_guard(async || {

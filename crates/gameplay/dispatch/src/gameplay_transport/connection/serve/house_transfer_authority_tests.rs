@@ -1473,3 +1473,79 @@ fn house_wake_runs_through_input_gate(park: bool) -> Result<(), String> {
         result
     })
 }
+
+#[test]
+fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+
+    let registry = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../docs/contracts/protocol-oteryn/v1/registry/command_types");
+    let selected = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &BUNDLE_WORLD_OFFERED_CAPABILITIES
+            .iter()
+            .map(|offer| offer.id)
+            .collect::<Vec<_>>(),
+    )
+    .ok_or("all offered capabilities")?;
+    let (mut admitted, _) = command_fixture(selected.as_slice())?;
+    admitted.continuity.selected_capabilities = selected;
+    let mut ids = std::collections::BTreeSet::new();
+    for entry in std::fs::read_dir(registry)? {
+        let path = entry?.path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let metadata: serde_json::Value = serde_json::from_reader(std::fs::File::open(path)?)?;
+        ids.insert(u32::try_from(metadata["id"].as_u64().ok_or("command id")?)?);
+    }
+    assert_eq!(
+        ids.len(),
+        243,
+        "review the parked exit codec for each new command ID before updating this count"
+    );
+    use crate::gameplay_transport::WriteState;
+    use oteryn_protocol_oteryn::{
+        ClientCommandView,
+        hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+        house_podium::{COMMAND_PROJECTION, COMMAND_QUERY},
+        item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+    };
+    for required in [
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        COMMAND_TYPE_ITEM_MOVE_INTENT,
+        COMMAND_TYPE_HOTKEY_EQUIP,
+        COMMAND_TYPE_HOUSE_TRANSFER,
+        COMMAND_QUERY,
+        COMMAND_PROJECTION,
+    ] {
+        assert!(
+            ids.contains(&required),
+            "parkable command {required} is missing from the registry"
+        );
+    }
+    for id in ids {
+        let command = ClientCommandView {
+            command_id: 1,
+            command_type: id,
+            payload: &[],
+        };
+        let dispatch =
+            super::super::wake_exit::resolve(&admitted, command, WriteState::Absent, false)
+                .map_err(|_| format!("guarded command {id} has no exit"))?;
+        let (status, _) = house_hireling::result(selected, &dispatch)
+            .map_err(|_| format!("guarded command {id} has no wire rejection"))?;
+        assert_eq!(status, CommandStatus::Rejected, "guarded command {id}");
+        if matches!(
+            id,
+            COMMAND_TYPE_ITEM_MOVE_INTENT | COMMAND_TYPE_HOTKEY_EQUIP
+        ) {
+            assert!(matches!(
+                super::super::wake_exit::resolve(&admitted, command, WriteState::Committed, false),
+                Ok(Dispatch::ItemMove(ItemMoveOutcome::Moved, _, _))
+            ));
+        }
+    }
+    Ok(())
+}

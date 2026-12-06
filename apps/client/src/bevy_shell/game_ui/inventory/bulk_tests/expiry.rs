@@ -1,7 +1,7 @@
 use super::*;
 
 #[test]
-fn visible_container_expiry_uses_the_bound_inspection_reply() -> Result {
+fn visible_container_expiry_keeps_the_server_sample_until_refreshed() -> Result {
     use oteryn_client_runtime::timed_item as wire;
     let (mut app, mut commands, outbox) = app()?;
     outbox.bevy_property_items_selected();
@@ -50,17 +50,7 @@ fn visible_container_expiry_uses_the_bound_inspection_reply() -> Result {
         std::time::Duration::from_secs(2),
     ));
     app.update();
-    assert!(
-        app.world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .any(|(text, parent)| text.0 == "0m 59s"
-                && app
-                    .world()
-                    .get::<Slot>(parent.parent())
-                    .and_then(|slot| slot.item)
-                    .is_some_and(|item| item.handle == inspect.target))
-    );
+    assert!(label(&mut app));
     Ok(())
 }
 

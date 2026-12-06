@@ -170,3 +170,45 @@ fn cgap_0021_logout() -> Result<(), Box<dyn std::error::Error>> {
         .map_err(|error| format!("{error:?}"))?;
     crate::registration_tests::assert_handler("0021-logout", "supported", &[23])
 }
+
+#[test]
+fn a_connection_closed_without_a_logout_reply_reports_an_unconfirmed_logout()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::feature_0011_world_interaction::protocol::use_receipts as peer;
+    use oteryn_protocol_oteryn::{decode_wire_envelope, logout};
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), peer::Error> {
+            let (link, commands, outbox) = crate::play::play_channel();
+            link.request_logout();
+            let mut view = view().map_err(|error| format!("{error:?}"))?;
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let caps = [4, 6, logout::CAPABILITY_LOGOUT_V1];
+                    let (client, mut server) = tokio::io::duplex(4096);
+                    let peer = tokio::spawn(async move {
+                        peer::admit_peer(&mut server, &caps).await?;
+                        let frame = oteryn_session::read_frame(&mut server).await?;
+                        let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                        assert_eq!(command.command_type, logout::COMMAND_TYPE_LOGOUT_INTENT);
+                        Ok::<_, peer::Error>(())
+                    });
+                    let session = peer::admit(client, &caps).await?;
+                    tokio::time::timeout(
+                        Duration::from_secs(5),
+                        crate::play::run_session(session, commands, outbox),
+                    )
+                    .await?;
+                    peer.await??;
+                    Ok::<_, peer::Error>(())
+                })?;
+            assert_eq!(view.tick(&link), Err(PlayEnd::LogoutUnconfirmed));
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "unconfirmed logout test panicked")?
+        .map_err(|error| error.to_string().into())
+}

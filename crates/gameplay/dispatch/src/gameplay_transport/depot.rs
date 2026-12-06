@@ -29,12 +29,23 @@ fn empty(intent: DepotIntent, outcome: DepotOutcome) -> DepotObservation {
     }
 }
 
+pub(super) const LOCKER_REACH: i32 = 1;
+
 /// The nearest visible authored locker, with deterministic position/ordinal tie-breaking.
 pub(super) fn locker(at: &super::bundle_map_position::BundleMapPosition<'_>) -> Option<u16> {
-    locker_within(at.map, at.at, 1)
+    locker_in(&at.map.overlay, &at.map.facts, at.at, LOCKER_REACH)
 }
 
 pub(super) fn locker_within(map: &BundleMap, center: ActorPosition, radius: i32) -> Option<u16> {
+    locker_in(&map.overlay, &map.facts, center, radius)
+}
+
+pub(super) fn locker_in(
+    overlay: &crate::map::overlay::ChannelOverlay,
+    facts: &crate::map::facts::BundleFacts,
+    center: ActorPosition,
+    radius: i32,
+) -> Option<u16> {
     let mut found = Vec::new();
     for dy in -radius..=radius {
         for dx in -radius..=radius {
@@ -49,10 +60,10 @@ pub(super) fn locker_within(map: &BundleMap, center: ActorPosition, radius: i32)
                 },
                 floor: i8::try_from(center.floor).ok()?,
             };
-            let Some(tile) = map.overlay.base().tile(pos.x, pos.y, pos.floor) else {
+            let Some(tile) = overlay.base().tile(pos.x, pos.y, pos.floor) else {
                 continue;
             };
-            let overlay = map.overlay.tile(pos);
+            let tile_overlay = overlay.tile(pos);
             for (ordinal, _) in tile
                 .depths()
                 .iter()
@@ -62,13 +73,13 @@ pub(super) fn locker_within(map: &BundleMap, center: ActorPosition, radius: i32)
                 let Ok(ordinal) = u8::try_from(ordinal) else {
                     continue;
                 };
-                if overlay
+                if tile_overlay
                     .as_ref()
                     .is_some_and(|overlay| overlay.is_hidden(ordinal))
                 {
                     continue;
                 }
-                if let Some(town) = map.facts.depot_at(pos, ordinal) {
+                if let Some(town) = facts.depot_at(pos, ordinal) {
                     found.push((dx.abs().max(dy.abs()), pos.x, pos.y, ordinal, town));
                 }
             }

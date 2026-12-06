@@ -68,7 +68,9 @@ pub(super) async fn admission(
             &encode_step_intent(direction),
         )));
     }
-    let reply = exchange_must_close_paced(address, exact, &segments).await?;
+    let reply = exchange_must_close_paced(address, exact, &segments, Duration::from_secs(20))
+        .await
+        .outcome?;
     let session =
         accepted_session(&reply).ok_or_else(|| format!("admission refused: {reply:?}"))?;
     let Reply::Frames(frames) = &reply else {
@@ -113,7 +115,8 @@ pub(super) async fn admission(
         exact,
         &framed(&resume(&session, b"unissued-reconnect-proof")),
     )
-    .await?;
+    .await
+    .outcome?;
     let after = if let Some(runtime) = runtime {
         Some(runtime.lock().await.player_slot_counts())
     } else {
@@ -150,6 +153,15 @@ pub(super) async fn admission(
     evidence("replayed_grant=refused admissions=1");
 
     Ok(session)
+}
+
+#[cfg(test)]
+#[test]
+fn admission_probe_requiring_server_close_rejects_close_timeout() {
+    assert_eq!(
+        server_close_timeout(&[]).to_string(),
+        "server did not close: Closed"
+    );
 }
 
 pub(super) async fn concurrent_and_control_loss<'a>(

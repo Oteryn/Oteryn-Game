@@ -2,12 +2,22 @@ use super::*;
 
 #[test]
 fn market_my_offers_shows_partial_settlement_after_catalogue_refusal() -> TestResult {
-    partial_settlement_after_details_refusal(Kind::Catalogue(1), "market.tab.own", 3)
+    partial_settlement_after_details_refusal(
+        Kind::Catalogue(1),
+        "market.tab.own",
+        3,
+        "Market metadata is unavailable",
+    )
 }
 
 #[test]
 fn market_history_shows_partial_settlement_after_book_refusal() -> TestResult {
-    partial_settlement_after_details_refusal(Kind::Item(0), "market.tab.history", 4)
+    partial_settlement_after_details_refusal(
+        Kind::Item(0),
+        "market.tab.history",
+        4,
+        "Market unavailable right now. If you are trading, close the trade and try again.",
+    )
 }
 
 #[test]
@@ -57,12 +67,17 @@ fn reopen_after_catalogue_refusal(tab: &str, action: u8) -> TestResult {
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Market query refused or mismatched")
+            .any(|text| text.0 == "Market refused: order book busy")
     );
     Ok(())
 }
 
-fn partial_settlement_after_details_refusal(kind: Kind, tab: &str, action: u8) -> TestResult {
+fn partial_settlement_after_details_refusal(
+    kind: Kind,
+    tab: &str,
+    action: u8,
+    expected_refusal: &str,
+) -> TestResult {
     let (mut app, mut commands, outbox, root) = setup()?;
     let details = button(&mut app, root, kind)?;
     app.world_mut().trigger(Activate { entity: details });
@@ -73,7 +88,7 @@ fn partial_settlement_after_details_refusal(kind: Kind, tab: &str, action: u8) -
         app.world_mut()
             .query::<&Text>()
             .iter(app.world())
-            .any(|text| text.0 == "Market query refused or mismatched")
+            .any(|text| text.0 == expected_refusal)
     );
 
     click(&mut app, tab)?;

@@ -4,9 +4,12 @@
 #[cfg(test)]
 use crate::movement::relocate::{accepted_entry_movement, cell_open, creature_cell_admissible};
 
-use super::ComposedFreshAdmission;
 use super::actor_spell::ChannelSpellStates;
 use super::attack::ChannelAttackStates;
+use super::{
+    ComposedFreshAdmission,
+    source_death::{KillDrainError, KillOutcome},
+};
 use crate::ability::creature_bite::ReentryProtection;
 use crate::ai::{AiProvenance, AiProvenanceInput, ResourceLimit};
 use crate::ai_monster_melee::{Dispatch, MeleeDefinition, think_target_only};
@@ -113,8 +116,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         trace.set("ai_inner");
-        self.drain_monster_melee_with_permit(permit, self.owner_now())
-            .await;
+        if let Err(error) = self
+            .drain_monster_melee_with_permit(permit, self.owner_now())
+            .await
+        {
+            error.report();
+        }
         #[cfg(test)]
         trace.set("ai_complete");
     }
@@ -145,7 +152,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         trace.set("ai_inner");
-        self.drain_monster_melee_with_permit(permit, now).await;
+        if let Err(error) = self.drain_monster_melee_with_permit(permit, now).await {
+            error.report();
+        }
         #[cfg(test)]
         trace.set("ai_complete");
     }
@@ -156,35 +165,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Returns whether that head death left the queue.
     #[cfg(test)]
     pub(in crate::gameplay_transport) async fn drive_head_source_death(&self) -> bool {
-        self.drive_head_source_death_durable()
-            .await
-            .unwrap_or(false)
+        matches!(
+            self.drive_head_source_death_durable().await,
+            Ok(KillOutcome::Worked)
+        )
     }
 
     pub(in crate::gameplay_transport) async fn drive_head_source_death_durable(
         &self,
-    ) -> Result<bool, crate::durability::DurabilityError> {
+    ) -> Result<KillOutcome, KillDrainError> {
         const TURNS: usize = 8;
-        let Ok(Some(head)) = self.runtime.lock().await.next_source_creature_death() else {
-            return Ok(false);
+        let Some(head) = self
+            .runtime
+            .lock()
+            .await
+            .next_source_creature_death()
+            .map_err(|_| ())?
+        else {
+            return Ok(KillOutcome::Idle);
         };
         for _ in 0..TURNS {
             let permit = self.spell_lane_permit().await?;
-            Box::pin(self.drain_monster_melee_with_permit(permit, self.owner_now())).await;
+            Box::pin(self.drain_monster_melee_with_permit(permit, self.owner_now())).await?;
             match self.runtime.lock().await.next_source_creature_death() {
                 Ok(Some(current)) if current == head => {}
-                Ok(_) => return Ok(true),
-                Err(_) => return Ok(false),
+                Ok(_) => return Ok(KillOutcome::Worked),
+                Err(_) => return Err(KillDrainError::local(())),
             }
         }
-        Ok(false)
+        Ok(KillOutcome::Idle)
     }
 
     async fn drain_monster_melee_with_permit(
         &self,
         permit: crate::durability::spell_owner_commit::SpellLanePermit,
         now: oteryn_simulation_determinism::SemanticTimeMicros,
-    ) {
+    ) -> Result<(), KillDrainError> {
         #[cfg(test)]
         let trace = NativeAiLastPhase {
             room: self.rooms().gate_monster_ai(),
@@ -192,61 +208,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         #[cfg(test)]
         trace.set("ai_retained_uses");
-        if self.drain_retained_soul_war_uses(&permit).await.is_err() {
-            return;
-        }
+        self.drain_retained_soul_war_uses(&permit).await?;
         // Another owner turn may have retained a health callback between the
         // map-bootstrap preflight and acquisition of this physical lane.
         #[cfg(test)]
         trace.set("ai_cloak_permit");
-        if !self.drain_cloak_blood_with_permit(&permit).await {
-            return;
+        if !self.drain_cloak_blood_with_permit(&permit).await? {
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_uncredited");
-        if self.drain_uncredited_source_corpse(&permit).await {
-            return;
+        if self.drain_uncredited_source_corpse(&permit).await? == KillOutcome::Worked {
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_step_due");
-        match self
+        if self
             .drain_selected_creature_source_step(&permit, now.get())
-            .await
+            .await?
+            == KillOutcome::Worked
         {
-            Ok(true) | Err(()) => return,
-            Ok(false) => {}
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_spite_due");
-        if !self
-            .drive_spite_global_due(&permit, now.get())
-            .await
-            .unwrap_or(false)
-        {
-            return;
+        if !self.drive_spite_global_due(&permit, now.get()).await? {
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_item_expiry");
-        if !self.drain_w01_death_item_expiry(&permit, now.get()).await {
-            return;
+        if !self.drain_w01_death_item_expiry(&permit, now.get()).await? {
+            return Ok(());
         }
         self.activity_runtimes
             .gc_rotten_area_caches(*self.world_id.as_bytes(), now.get());
         #[cfg(test)]
         trace.set("ai_malice_due");
-        match self
+        if self
             .drain_detached_malice_before_source_death(&permit, now.get())
-            .await
+            .await?
         {
-            Ok(true) | Err(()) => return,
-            Ok(false) => {}
+            return Ok(());
         }
-        match self
+        if self
             .drain_detached_rotten_before_source_death(&permit, now.get())
-            .await
+            .await?
         {
-            Ok(true) | Err(()) => return,
-            Ok(false) => {}
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_primal_core");
@@ -259,13 +267,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let head = self.states.attack.lock().await.kills().core_head();
             match head {
                 Ok(Some((target, _, Some(cutoff)))) => {
-                    let _ = self
-                        .drain_primal_core_prefix_with_permit(&permit, target, cutoff.get())
-                        .await;
-                    return;
+                    self.drain_primal_core_prefix_with_permit(&permit, target, cutoff.get())
+                        .await?;
+                    return Ok(());
                 }
                 Ok(None) => {}
-                Ok(Some((_, _, None))) | Err(()) => return,
+                Ok(Some((_, _, None))) | Err(()) => return Err(KillDrainError::local(())),
             }
         }
         #[cfg(test)]
@@ -278,37 +285,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .primal_callbacks
             .normal_pending()
             .is_some_and(|pending| !pending.source_ready());
-        if primal_source_pending && self.finish_primal_normal_source(&permit).await.is_err() {
-            return;
+        if primal_source_pending {
+            self.finish_primal_normal_source(&permit).await?;
         }
         #[cfg(test)]
         trace.set("ai_primal_due");
-        match self
+        if self
             .drain_selected_primal_source_work(&permit, now.get())
-            .await
+            .await?
         {
-            Ok(true) => return,
-            Ok(false) => {}
-            Err(error) if error.is_holder_unavailable() => {
-                drop(permit);
-                let _ = self.queued_spell_lane().await;
-                return;
-            }
-            Err(_) => return,
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_health_names");
-        let health_names = match self.read_native_health_names(&permit).await {
-            Ok(names) => names,
-            Err(()) => return,
-        };
+        let health_names = self.read_native_health_names(&permit).await?;
         #[cfg(test)]
         trace.set("ai_content");
         let Some(content) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
         else {
-            return;
+            return Ok(());
         };
         // Qualification binds these immutable cells to the compiled artifact.
         // Compare that retained generation without bulk hashing under the runtime lock.
@@ -317,10 +314,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut runtime = self.runtime.lock().await;
         let (retained_work, source_due) = {
             let Ok(states) = self.states.spell_states.try_lock() else {
-                return;
+                return Ok(());
             };
             let Ok(next) = super::source_death::next_source_work(&runtime, &states, content) else {
-                return;
+                return Ok(());
             };
             let source_due = next.is_some_and(|(_, due)| due <= now.get());
             (
@@ -343,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         trace.set("ai_room");
         let Some(room) = self.rooms().gate_monster_ai() else {
-            return;
+            return Ok(());
         };
         // Qualification binds these immutable cells to the compiled artifact.
         // Compare that retained generation without bulk hashing under the runtime lock.
@@ -354,18 +351,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || room.movement_cells().scope().generation_digest
                 != runtime.content_pin().server_artifact_digest()
         {
-            return;
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_health_seal");
         let native_health_names = match self.seal_native_health_names(&runtime, health_names) {
             Ok(observations) => observations,
-            Err(()) => return,
+            Err(()) => return Err(KillDrainError::local(())),
         };
         #[cfg(test)]
         trace.set("ai_states");
         let Ok(mut states) = self.states.spell_states.try_lock() else {
-            return;
+            return Ok(());
         };
         // A lethal producer may have won the runtime lock after the detached
         // snapshot. Revalidate before any fresh native work; retry detached.
@@ -373,10 +370,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
         {
             let Ok(attack) = self.states.attack.try_lock() else {
-                return;
+                return Ok(());
             };
             if !matches!(attack.kills().core_head(), Ok(None)) {
-                return;
+                return Ok(());
             }
         }
 
@@ -385,8 +382,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if states.source_death_action_ready {
             drop(states);
             drop(runtime);
-            self.finish_prepared_source_death_action(&permit).await;
-            return;
+            self.finish_prepared_source_death_action(&permit).await?;
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_rotten");
@@ -398,8 +395,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             drop(states);
             drop(runtime);
-            self.finish_rotten_area(&permit).await;
-            return;
+            self.finish_rotten_area(&permit).await?;
+            return Ok(());
         }
         // The source-qualified callback owner already owns this Primal room.
         // Retain the catalogue owner's route for other qualified main rooms.
@@ -432,7 +429,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && !states.rotten_area.pending()
             && !runtime.has_pending_source_creature_deaths()
         {
-            return;
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_clock_sequence");
@@ -441,10 +438,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .get()
                 .checked_add(crate::ai_think::CREATURE_THINK_INTERVAL_MILLIS * 1_000)
             else {
-                return;
+                return Ok(());
             };
             let Some(sequence) = states.monster_ai_sequence.checked_add(1) else {
-                return;
+                return Ok(());
             };
             (due, sequence)
         } else {
@@ -461,7 +458,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let swing_pass = periodic_pass && now.get() >= states.monster_melee.next_swing_pass_us;
         let mut census = if swing_pass {
             let Ok(census) = runtime.positioned_melee_census() else {
-                return;
+                return Ok(());
             };
             census
         } else {
@@ -504,7 +501,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     tokio::task::yield_now().await;
                     let runtime = self.runtime.lock().await;
                     if runtime.owner_fence().is_err() {
-                        return;
+                        return Ok(());
                     }
                     let mut states = self.states.spell_states.lock().await;
                     for &actor in chunk {
@@ -536,7 +533,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || states.next_monster_ai_pass_us != previous_pass
                     || states.monster_ai_sequence != previous_sequence
                 {
-                    return;
+                    return Ok(());
                 }
                 census.retain_mut(|(actor, position, _)| {
                     let Ok(current) = runtime.read_actor_position(*actor) else {
@@ -551,7 +548,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         trace.set("ai_attack");
         let Ok(mut attack) = self.states.attack.try_lock() else {
-            return;
+            return Ok(());
         };
         let semantic_now =
             oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now.get());
@@ -575,7 +572,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             states.next_monster_ai_pass_us = due;
             states.monster_melee.next_swing_pass_us = due;
-            return;
+            return Ok(());
         }
         let digest = content
             .source_digest()
@@ -589,7 +586,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             "formula:source-melee-baseline",
             "simulation:v1",
         ) else {
-            return;
+            return Ok(());
         };
         // Use the same actor/session roster for the think and for both melee batches,
         // including players published since the previous swing.
@@ -626,7 +623,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if swing_pass {
                 states.monster_melee.next_swing_pass_us = due;
             }
-            return;
+            return Ok(());
         }
         if swing_pass {
             // §2.1 item 1: players wake the idle creatures they see; a creature already thinking
@@ -691,24 +688,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             resume.notified().await;
                         }
                         if returning.finish().await.is_err() {
-                            return;
+                            return Ok(());
                         }
                     }
                     let _ = self
                         .drain_detached_ghulosh_beam(&lane_fence, room, content, now.get())
                         .await;
-                    return;
+                    return Ok(());
                 }
-                Err(
-                    super::monster_profile_cycle::ProfileTurnStop::Unavailable
-                    | super::monster_profile_cycle::ProfileTurnStop::Retry(_),
-                ) => {
+                Err(super::monster_profile_cycle::ProfileTurnStop::Unavailable) => {
                     let source_action = states.source_death_action.is_some();
                     drop((attack, states, runtime));
                     if source_action {
-                        self.finish_prepared_source_death_action(&permit).await;
+                        self.finish_prepared_source_death_action(&permit).await?;
                     }
-                    return;
+                    return Ok(());
+                }
+                Err(super::monster_profile_cycle::ProfileTurnStop::Retry(busy)) => {
+                    return Err(KillDrainError::Busy(busy));
                 }
             }
         } else {
@@ -724,6 +721,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 states.monster_melee.next_swing_pass_us = due;
             }
         }
+        if !ran_profile && states.soul_war_callbacks.take_megalomania_flood_wake() {
+            drop((attack, states, runtime));
+            Box::pin(self.drain_monster_melee_with_permit(permit, now)).await?;
+            return Ok(());
+        }
         if states
             .primal_callbacks
             .normal_pending()
@@ -732,12 +734,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             drop(attack);
             drop(states);
             drop(runtime);
-            if self.finish_primal_normal_source(&permit).await.is_ok() {
+            self.finish_primal_normal_source(&permit).await?;
+            {
                 // A Primal-only continuation transitions once from source-pending
                 // to known source. Resume the SAME reservation/time under SAME lane.
-                Box::pin(self.drain_monster_melee_with_permit(permit, now)).await;
+                Box::pin(self.drain_monster_melee_with_permit(permit, now)).await?;
             }
-            return;
+            return Ok(());
         }
         #[cfg(test)]
         trace.set("ai_rotten");
@@ -749,8 +752,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             drop(attack);
             drop(states);
             drop(runtime);
-            self.finish_rotten_area(&permit).await;
-            return;
+            self.finish_rotten_area(&permit).await?;
+            return Ok(());
         }
         if !ran_profile || (retained_work && thought_actors.is_empty()) {
             if ran_profile {
@@ -768,9 +771,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             drop(states);
             drop(runtime);
             if source_action {
-                self.finish_prepared_source_death_action(&permit).await;
+                self.finish_prepared_source_death_action(&permit).await?;
             }
-            return;
+            return Ok(());
         }
         if let Some(map) = self.bundle_map() {
             super::paced_movement::monster_trap::apply_monster_trap_steps(
@@ -1178,7 +1181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .is_err()
         {
-            return;
+            return Ok(());
         }
         states.next_monster_ai_pass_us = next_pass;
         if !swinging.is_empty() {
@@ -1213,6 +1216,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.save_trained_levels(trained).await;
         #[cfg(test)]
         trace.set("ai_complete");
+        Ok(())
     }
 }
 

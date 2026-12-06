@@ -15,4 +15,6 @@ pub const fn public_class(_error: &SessionError) -> PublicClass {
 pub enum PlayEnd {
     Ended(PublicClass),
     LoggedOut,
+    /// The connection ended with a logout request still awaiting confirmation.
+    LogoutUnconfirmed,
 }

@@ -40,12 +40,26 @@ impl Outbox {
         kind: u32,
         result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     ) {
-        let notice = oteryn_client_ui::daily_reward::apply_returner(
-            &mut lock(&self.0).daily_reward,
-            kind,
-            result,
-        );
-        let _ = notice;
+        let mut mailbox = lock(&self.0);
+        if oteryn_client_ui::daily_reward::apply_returner(&mut mailbox.daily_reward, kind, result)
+            .is_some()
+        {
+            let text = tr!("Returner reward available");
+            #[cfg(bevy_shell)]
+            mailbox.window_notice(
+                crate::play::feature_local_text_messages::view::NoticeKind::System,
+                text.into(),
+            );
+            let received = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_secs();
+            mailbox.chat.console.push_notice(
+                oteryn_client_ui::chat::NoticeClass::Event,
+                text,
+                received,
+            );
+        }
     }
     pub(in crate::play) fn returner_unavailable(&self) {
         let mut m = lock(&self.0);

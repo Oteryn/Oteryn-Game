@@ -331,3 +331,14 @@ fn npc_shop_full_backpack_can_pay_with_its_last_coin_stack()
     assert!(shop.trade(quote, 1).is_some());
     Ok(())
 }
+
+#[test]
+fn successful_trade_reports_completion_without_assuming_inventory_refresh() {
+    let mut shop = LiveShop {
+        pending: true,
+        ..Default::default()
+    };
+    shop.result(NpcIntentDisposition::Ok);
+    assert!(!shop.pending);
+    assert_eq!(shop.text().lines().nth(1), Some("Completed"));
+}

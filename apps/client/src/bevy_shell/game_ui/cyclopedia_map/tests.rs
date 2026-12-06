@@ -693,3 +693,110 @@ fn cyclopedia_map_renders_shared_local_marker_shapes_and_palettes()
     super::super::satellite_map::tests::assert_local_marker_shapes(&mut app);
     Ok(())
 }
+
+#[test]
+fn cyclopedia_map_queries_and_draws_area_and_subarea_raid_warnings()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::{
+        cyclopedia_map::{COMMAND_TYPE_CYCLOPEDIA_QUERY, geometry as wire},
+        raw_feature::{CommandStatus, GatedCommandResult},
+    };
+    use oteryn_protocol_oteryn::cyclopedia::raid_warnings::{self, Warning};
+
+    let (mut app, mut rx, outbox) = ready()?;
+    press(&mut app, Kind::Atlas(5))?;
+    let geometry = feature(&mut rx)?;
+    reply(
+        &outbox,
+        &geometry,
+        wire::encode_reply(&wire::Reply::Geometry(wire::GeometryPage {
+            area: 1,
+            floor: 7,
+            page: 0,
+            next: None,
+            total: 2,
+            bounds: [100, 100, 103, 100],
+            runs: vec![
+                wire::Run {
+                    y: 100,
+                    begin: 100,
+                    end: 102,
+                    subarea: 2,
+                },
+                wire::Run {
+                    y: 100,
+                    begin: 102,
+                    end: 104,
+                    subarea: 3,
+                },
+            ],
+        }))
+        .map_err(|e| format!("{e:?}"))?,
+    );
+    assert!(!has_text(&mut app, "Raid warnings"));
+    assert!(rx.try_recv().is_err());
+    outbox.cyclopedia_raid_warnings_initialize(true);
+    app.update();
+
+    let button = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Raid warnings").then_some(parent.parent()))
+        .ok_or("raid warning control absent")?;
+    assert!(
+        app.world()
+            .get::<bevy::ui::InteractionDisabled>(button)
+            .is_some()
+    );
+    let PlayCommand::Feature(command) = rx.try_recv()? else {
+        return Err("expected raid warning request".into());
+    };
+    assert_eq!(
+        command.capability,
+        raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1
+    );
+    assert_eq!(command.kind, COMMAND_TYPE_CYCLOPEDIA_QUERY);
+    assert_eq!(command.payload, raid_warnings::QUERY);
+
+    let warnings = [
+        Warning {
+            area: 1,
+            subarea: None,
+        },
+        Warning {
+            area: 1,
+            subarea: Some(2),
+        },
+    ];
+    let warning_reply = |warnings: &[Warning]| -> Result<(), String> {
+        outbox.cyclopedia_raid_warnings_result(&GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: raid_warnings::encode(warnings).map_err(|e| format!("{e:?}"))?,
+        });
+        Ok(())
+    };
+    warning_reply(&warnings)?;
+    app.update();
+    let overlays = |app: &mut App| {
+        let mut query = app.world_mut().query::<&Name>();
+        ["Area raid warning", "Subarea raid warning"].map(|name| {
+            query
+                .iter(app.world())
+                .filter(|node| node.as_str() == name)
+                .count()
+        })
+    };
+    assert_eq!(overlays(&mut app), [1, 1]);
+
+    press(&mut app, Kind::RaidWarnings)?;
+    assert!(matches!(rx.try_recv()?, PlayCommand::Feature(refresh) if refresh == command));
+    warning_reply(&[])?;
+    app.update();
+    assert_eq!(overlays(&mut app), [0, 0]);
+    assert!(has_text(&mut app, "No active raid warnings"));
+    Ok(())
+}

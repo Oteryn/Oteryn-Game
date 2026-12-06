@@ -1338,6 +1338,8 @@ mod tests {
             include_str!("../../../../../content/quests/shared-outfit-callbacks.json"),
             include_str!("../../../../../content/quests/authored-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/lantern-standard.json"),
+            include_str!("../../../../../content/quests/world-callbacks/quarry-survey.json"),
+            include_str!("../../../../../content/quests/world-callbacks/windward-survey.json"),
             include_str!("../../../../../content/quests/world-callbacks/courtyard-sightline.json"),
             include_str!("../../../../../content/quests/questpc7-world-callbacks.json"),
             include_str!("../../../../../content/quests/world-callbacks/feaster-phase-routes.json"),

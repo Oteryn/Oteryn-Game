@@ -21,6 +21,9 @@ pub(super) struct Gallery {
     familiar: Option<u32>,
 }
 impl Gallery {
+    pub(super) fn set_familiar(&mut self, look: Option<u32>) {
+        self.familiar = look;
+    }
     pub(super) fn attach_title(&self, commands: &mut Commands, skin: &Skins, picture: Entity) {
         if self.title_visible
             && let Some(title) = self.title
@@ -231,6 +234,7 @@ pub(super) fn build(
 impl State {
     pub(super) fn reset_gallery(&mut self) {
         self.gallery = Default::default();
+        self.familiar = Default::default();
         self.preset = None;
         self.preset_riding = None;
         self.playback = Default::default();
@@ -487,6 +491,218 @@ mod tests {
             assert!(!visible(&mut app, "outfit-0 (Owned · Starter, Quest)"));
         }
         task.abort();
+        Ok(())
+    }
+
+    #[test]
+    fn outfit_owned_familiar_is_saved_and_reloaded() -> Result<(), Error> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(async { tokio::time::timeout(DEADLINE, familiar_scenario()).await? })
+            })?
+            .join()
+            .map_err(|_| "familiar test thread failed")?
+    }
+
+    async fn familiar_scenario() -> Result<(), Error> {
+        use oteryn_protocol_oteryn::appearance::familiar::{self, Choice, View};
+
+        let (mut app, outbox, mut peer, task) = familiar_editor().await?;
+        assert!(visible(&mut app, "Loading owned familiars…"));
+        let mut view = View {
+            root_revision: 4,
+            choices: vec![Choice {
+                key: "forest-familiar".into(),
+                look_type: 18,
+            }],
+            selected: None,
+        };
+        familiar_exchange(&mut peer, familiar::QUERY, &[], &view).await?;
+        wait_for_caption(&mut app, "forest-familiar").await;
+        click(&mut app, "forest-familiar")?;
+        app.update();
+        click(&mut app, "Save familiar")?;
+        view.root_revision += 1;
+        view.selected = Some(Choice {
+            key: view.choices[0].key.clone(),
+            look_type: view.choices[0].look_type,
+        });
+        familiar_exchange(
+            &mut peer,
+            familiar::CHANGE,
+            &serde_json::to_vec(&familiar::Change {
+                root_revision: view.root_revision - 1,
+                key: view.choices[0].key.clone(),
+            })?,
+            &view,
+        )
+        .await?;
+        wait_for_caption(&mut app, "forest-familiar (saved)").await;
+        let cancel = app
+            .world_mut()
+            .query::<(Entity, &super::super::Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| matches!(action.kind, Kind::Close).then_some(entity))
+            .ok_or("outfit cancel button")?;
+        app.world_mut().trigger(Activate { entity: cancel });
+        app.update();
+        assert!(
+            !visible(&mut app, "forest-familiar (saved)"),
+            "outfit closed"
+        );
+        open_familiar_editor(&mut app, &outbox);
+        assert!(
+            visible(&mut app, "Loading owned familiars…"),
+            "reopening issues a fresh query"
+        );
+        familiar_exchange(&mut peer, familiar::QUERY, &[], &view).await?;
+        wait_for_caption(&mut app, "forest-familiar (saved)").await;
+        task.abort();
+
+        let (mut app, _, mut peer, task) = familiar_editor().await?;
+        familiar_exchange(&mut peer, familiar::QUERY, &[], &view).await?;
+        wait_for_caption(&mut app, "forest-familiar (saved)").await;
+        task.abort();
+        Ok(())
+    }
+
+    async fn familiar_editor() -> Result<
+        (
+            App,
+            crate::play::Outbox,
+            tokio::sync::mpsc::UnboundedReceiver<FamiliarRequest>,
+            tokio::task::JoinHandle<()>,
+        ),
+        Error,
+    > {
+        let (requests, peer) = tokio::sync::mpsc::unbounded_channel();
+        let (link, commands, outbox) = crate::play::play_channel();
+        let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+        owner.play = Some(crate::bevy_shell::owner::ActivePlay {
+            view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+            link,
+        });
+        let task = tokio::spawn(crate::play::run_session(
+            FamiliarPeer(requests),
+            commands,
+            outbox.clone(),
+        ));
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<ButtonInput<KeyCode>>()
+            .insert_non_send(owner)
+            .add_systems(Startup, crate::bevy_shell::ui::setup);
+        super::super::super::modal::install(&mut app);
+        super::super::install(&mut app);
+
+        wait_for_gallery(&mut app, |panel| panel.selected).await?;
+        open_familiar_editor(&mut app, &outbox);
+        Ok((app, outbox, peer, task))
+    }
+
+    fn open_familiar_editor(app: &mut App, outbox: &crate::play::Outbox) {
+        outbox.bevy_outfit_test_panel(Panel {
+            open: true,
+            selected: true,
+            ..Default::default()
+        });
+        app.update();
+    }
+
+    async fn wait_for_caption(app: &mut App, caption: &str) {
+        while !visible(app, caption) {
+            tokio::task::yield_now().await;
+            app.update();
+        }
+    }
+
+    type FamiliarRequest = (
+        oteryn_client_runtime::raw_feature::FeatureCommand,
+        tokio::sync::oneshot::Sender<Vec<u8>>,
+    );
+
+    struct FamiliarPeer(tokio::sync::mpsc::UnboundedSender<FamiliarRequest>);
+
+    impl crate::play::Stepper for FamiliarPeer {
+        fn feature_selected(&self, capability: u32) -> bool {
+            [
+                25,
+                199,
+                oteryn_protocol_oteryn::appearance::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1,
+            ]
+            .contains(&capability)
+        }
+
+        async fn feature(
+            &mut self,
+            command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+            let (respond, reply) = tokio::sync::oneshot::channel();
+            self.0
+                .send((command.clone(), respond))
+                .map_err(|_| oteryn_session::SessionError::SessionUnusable)?;
+            Ok(oteryn_session::GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: oteryn_session::CommandStatus::Accepted,
+                payload: reply
+                    .await
+                    .map_err(|_| oteryn_session::SessionError::SessionUnusable)?,
+            })
+        }
+
+        async fn serve(&mut self, duration: Duration) -> Result<(), oteryn_session::SessionError> {
+            tokio::time::sleep(duration).await;
+            Ok(())
+        }
+
+        fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
+            Vec::new()
+        }
+
+        async fn step(
+            &mut self,
+            _: oteryn_session::StepDirection,
+        ) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+            Err(oteryn_session::SessionError::SessionUnusable)
+        }
+
+        async fn combat(
+            &mut self,
+            _: crate::combat_input::CombatCommand,
+        ) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+            Err(oteryn_session::SessionError::SessionUnusable)
+        }
+
+        async fn logout(
+            &mut self,
+        ) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
+            Ok(None)
+        }
+    }
+
+    async fn familiar_exchange(
+        peer: &mut tokio::sync::mpsc::UnboundedReceiver<FamiliarRequest>,
+        kind: u32,
+        payload: &[u8],
+        view: &oteryn_protocol_oteryn::appearance::familiar::View,
+    ) -> Result<(), Error> {
+        let (request, reply) = peer.recv().await.ok_or("familiar session ended")?;
+        assert_eq!(
+            request.capability,
+            oteryn_protocol_oteryn::appearance::familiar::CAPABILITY_FAMILIAR_APPEARANCE_V1
+        );
+        assert_eq!(request.kind, kind);
+        assert_eq!(request.payload, payload);
+        reply
+            .send(view.encode().ok_or("valid familiar view")?)
+            .map_err(|_| "familiar request ended")?;
         Ok(())
     }
 

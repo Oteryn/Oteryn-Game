@@ -43,7 +43,8 @@ pub(super) async fn resume_session(
             &resume_payload_supporting(&session, token.as_bytes(), &[]),
         )),
     )
-    .await?;
+    .await
+    .outcome?;
     if reply
         != Reply::Frames(vec![encode_protocol_error(
             FoundationProtocolError::RecoveryCapabilityRequired,
@@ -68,7 +69,7 @@ pub(super) async fn resume_session(
         step,
         &encode_step_intent(StepDirection::East),
     )));
-    let reply = exchange_must_close(address, exact, &raw).await?;
+    let reply = exchange_must_close(address, exact, &raw).await.outcome?;
     let expected = resume_frames(
         WorldId::decode(&world)?,
         &session,
@@ -158,7 +159,7 @@ pub(super) async fn resumed_loss_and_expiry(
         step,
         &encode_step_intent(StepDirection::West),
     )));
-    let reply = exchange_must_close(address, exact, &raw).await?;
+    let reply = exchange_must_close(address, exact, &raw).await.outcome?;
     let expected = resume_frames(
         WorldId::decode(&world)?,
         &session,

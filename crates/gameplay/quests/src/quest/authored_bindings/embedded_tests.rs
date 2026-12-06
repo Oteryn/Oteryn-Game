@@ -675,7 +675,29 @@ mod main_native_contract {
         // S06 adds one track each for Stampor, Rift Runner, and Frosty's Bright
         // Percht Sleigh, Cold Percht Sleigh, and Dark Percht Sleigh.
         // Cradle adds the battle cooldown and The Monster's defeat tracks.
-        assert_eq!(before.tracks.len(), 2_436);
+        let quarry_stage = "oteryn:quest-progress/quarry-survey/stage";
+        assert_eq!(
+            before.tracks.get(quarry_stage),
+            Some(&QuestTrack {
+                key: quarry_stage.into(),
+                quest: "oteryn:quest.authored.quarry_survey".into(),
+                initial: 0,
+                min: 0,
+                max: 3,
+            })
+        );
+        let windward_stage = "oteryn:quest-progress/windward-survey/stage";
+        assert_eq!(
+            before.tracks.get(windward_stage),
+            Some(&QuestTrack {
+                key: windward_stage.into(),
+                quest: "oteryn:quest.authored.windward_survey".into(),
+                initial: 0,
+                min: 0,
+                max: 3,
+            })
+        );
+        assert_eq!(before.tracks.len(), 2_438);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

@@ -31,6 +31,11 @@ impl Outbox {
                 }
             }
         }
+        if !mailbox.activity_reset_commands
+            && let Some(refresh) = mailbox.take_hireling_management_refresh()
+        {
+            return Ok(PlayCommand::Feature(refresh));
+        }
         super::feature_local_death_respawn::protocol::receive_command(&mut mailbox, &mut receiver)
     }
     pub(super) fn scope_needs_initialize(&self) -> bool {

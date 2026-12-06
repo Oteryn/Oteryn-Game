@@ -707,6 +707,9 @@ fn death_acknowledgement_refuses_a_newer_unseen_death_and_discards_queued_action
 #[test]
 fn death_discards_queued_battle_and_bulk_moves_and_releases_controls() -> Result<(), String> {
     use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::raw_feature::FeatureCommand;
+    use oteryn_protocol_oteryn::world_object::UseTarget;
+    use oteryn_session::{container_batch, item_rotate, quick_loot};
     let (link, mut commands, outbox) = play_channel();
     let movement = oteryn_client_runtime::inventory::MoveRequest {
         source: std::num::NonZeroU64::MIN,
@@ -730,6 +733,30 @@ fn death_discards_queued_battle_and_bulk_moves_and_releases_controls() -> Result
         }),
         PlayCommand::MoveContents(vec![movement]),
         PlayCommand::MoveContainerContents(vec![movement]),
+        PlayCommand::Feature(FeatureCommand {
+            capability: item_rotate::CAPABILITY_ITEM_ROTATE_V1,
+            kind: item_rotate::COMMAND_TYPE_ITEM_ROTATE,
+            payload: item_rotate::encode(&UseTarget::Item(movement.source)).map_err(|error| format!("{error:?}"))?,
+        }),
+        PlayCommand::Feature(FeatureCommand {
+            capability: container_batch::CAPABILITY_MANAGED_CONTAINER_MOVE_V1,
+            kind: container_batch::COMMAND_TYPE_MANAGED_CONTAINER_MOVE,
+            payload: container_batch::Request::Confirm { preview: movement.source }.encode(),
+        }),
+        PlayCommand::Feature(FeatureCommand {
+            capability: quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
+            kind: quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE,
+            payload: quick_loot::encode_quick_loot_view_request(&quick_loot::QuickLootRequest {
+                action: quick_loot::QuickLootAction::Distribute,
+                category: None,
+                recipient: None,
+                corpse: None,
+                recipient_id: None,
+                fallback_to_main: false,
+                filter_mode: None,
+                filter_definition_ref: None,
+            }, movement.source).map_err(|error| format!("{error:?}"))?,
+        }),
     ] {
         link.commands.send(command).map_err(|e| e.to_string())?;
     }
@@ -745,6 +772,15 @@ fn death_discards_queued_battle_and_bulk_moves_and_releases_controls() -> Result
         mailbox.browse_field.pending = true;
         mailbox.world_context.pending = true;
         mailbox.chat_public.pending = true;
+        #[cfg(bevy_shell)]
+        {
+            use crate::play::feature_0602_managed_container_move::protocol::Status;
+            mailbox.item_rotate.pending = true;
+            mailbox.managed_move.active = Some((1, Status::Confirming));
+        }
+        mailbox.discovery.loot.pending = Some(oteryn_client_ui::quick_loot::Action::Managed(
+            oteryn_client_ui::quick_loot::DestinationEdit::Distribute(movement.source),
+        ));
     }
     link.battle_request(oteryn_client_ui::battle::Action::Stop);
     for health in [0, 150] {
@@ -759,6 +795,12 @@ fn death_discards_queued_battle_and_bulk_moves_and_releases_controls() -> Result
     assert!(!mailbox.containers.bulk.pending);
     assert!(!mailbox.browse_field.pending);
     assert!(!mailbox.chat_public.pending);
+    assert!(mailbox.discovery.loot.pending.is_none());
+    #[cfg(bevy_shell)]
+    {
+        assert!(!mailbox.item_rotate.pending);
+        assert!(mailbox.managed_move.active.is_none());
+    }
     Ok(())
 }
 
@@ -880,3 +922,76 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
     }
     Ok(())
 }
+
+#[test]
+fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), String> {
+    use oteryn_session::{
+        CommandStatus, GatedCommandResult,
+        death_protection::{
+            DeathItemLoss, DeathOutcome, DeathProtection, DeathReport, DeathReportReply,
+            DeathSkillLoss, DeathType,
+        },
+    };
+
+    let (link, mut commands, outbox) = play_channel();
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
+    outbox.death_protection_initialize(true);
+    outbox.death_report_extensions(true, false, true);
+    for health in [0, 150] {
+        outbox.vitals(Some(ActorVitals {
+            health,
+            max_health: 150,
+            ..Default::default()
+        }));
+    }
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
+    assert!(
+        !view.acknowledge_death(&link),
+        "report has yet to be requested"
+    );
+    assert!(outbox.death_command(&mut commands).is_ok());
+    assert!(!view.acknowledge_death(&link), "report is in flight");
+
+    let payload = DeathReportReply(Some(DeathReport {
+        protection: DeathProtection {
+            occurrence: [1; 16],
+            consumed: vec![],
+        },
+        experience_lost: 100,
+        death_type: DeathType::Pve,
+    }))
+    .encode_with_outcome(&DeathOutcome {
+        skills: vec![DeathSkillLoss {
+            family: 0,
+            levels_lost: 1,
+            progress_bps_lost: Some(125),
+        }],
+        items: vec![DeathItemLoss {
+            instance: [2; 16],
+            item_type: "oteryn:item.tibia.i3031".into(),
+            count: 4,
+            backpack: false,
+        }],
+    })
+    .ok_or("death report")?;
+    outbox.death_report_result(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload,
+    });
+    assert!(
+        !view.acknowledge_death(&link),
+        "report has yet to be projected"
+    );
+    view.tick(&link).map_err(|e| format!("{e:?}"))?;
+    let notice = view.death_modal_notice().ok_or("death report notice")?;
+    assert!(notice.contains("Magic · Levels lost 1 · Progress lost 1.25%"));
+    assert!(notice.contains("4 × oteryn:item.tibia.i3031"));
+    assert!(view.acknowledge_death(&link));
+    assert!(view.death_modal_notice().is_none());
+    Ok(())
+}
+
+#[path = "audit_cases.rs"]
+mod audit_cases;

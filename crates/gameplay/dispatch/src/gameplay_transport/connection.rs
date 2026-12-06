@@ -55,6 +55,88 @@ pub(super) async fn test_use_frame(
     }
 }
 
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) async fn test_use_container_frame<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    frame: &[u8],
+    items: &mut Option<SessionItemView>,
+    views: &mut Option<ContainerViewState>,
+) -> Option<(OpenDecision, Option<super::item_view::ItemViewDelta>)> {
+    let command = crate::foundation::decode_wire_envelope(frame)
+        .ok()?
+        .client_command(admitted.continuity.connection_generation)
+        .ok()?;
+    let actor = admitted.runtime_actor?;
+    match routing::use_item::route(authority, actor, admitted, command, items, views, &None).await?
+    {
+        Dispatch::UseItem(decision, delta) => Some((decision, delta)),
+        _ => None,
+    }
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) async fn test_move_with_container_views<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    items: &mut SessionItemView,
+    views: &mut ContainerViewState,
+    direction: StepDirection,
+) -> Option<()> {
+    let actor = admitted.runtime_actor?;
+    let moved = regression_routed_step(authority, *admitted, actor, direction)
+        .await
+        .ok()?
+        .moved_to?;
+    let generation = admitted.continuity.connection_generation;
+    let mut appearances = SessionAppearance::new(admitted.continuity.selected_capabilities);
+    moved_step_frames(
+        &mut tokio::io::sink(),
+        authority,
+        actor,
+        admitted,
+        None,
+        Some(items),
+        Some(views),
+        None,
+        generation,
+        &mut 0,
+        &mut 1,
+        &mut appearances,
+        moved,
+    )
+    .await
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(super) async fn test_container_seek_frame<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    frame: &[u8],
+    items: SessionItemView,
+    views: ContainerViewState,
+) -> Option<crate::foundation::CommandStatus> {
+    let command = crate::foundation::decode_wire_envelope(frame)
+        .ok()?
+        .client_command(admitted.continuity.connection_generation)
+        .ok()?;
+    let actor = admitted.runtime_actor?;
+    match routing::container_view::route(
+        authority,
+        actor,
+        admitted,
+        command,
+        &mut Some(views),
+        &mut Some(items),
+    )
+    .await?
+    {
+        Dispatch::Reply(status, _) => Some(status),
+        Dispatch::ContainerPage(..) => Some(crate::foundation::CommandStatus::Accepted),
+        _ => None,
+    }
+}
+
 mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;

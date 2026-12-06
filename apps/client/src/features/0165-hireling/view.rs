@@ -16,7 +16,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
     let mailbox = lock(&link.mailbox);
     let buttons: &'static [&'static str] = if mailbox.hireling.managed_identity.is_some() {
         &["Dismiss", "Refresh"]
-    } else if mailbox.hireling_management.selected {
+    } else if mailbox.hireling_management.selected && !mailbox.hireling.selected {
         &["Refresh"]
     } else {
         &["Summon banker", "Dismiss", "Refresh", "Map location"]
@@ -27,9 +27,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
         buttons,
         snapshot: |mailbox| {
             let panel = &mailbox.hireling;
-            // The crosshair pick hides the window so the map takes the next click; the pick,
-            // Escape or a secondary click shows it again.
-            let open = panel.open && !mailbox.hireling_shutdown && !mailbox.hireling_picking;
+            let open = panel.open && !mailbox.hireling_shutdown;
             if let Some(identity) = panel.managed_identity {
                 let management = &mailbox.hireling_management;
                 let mut text = management
@@ -71,7 +69,7 @@ pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::
                 management::submit(&mut mailbox.hireling_management, commands, intent);
                 return;
             }
-            if mailbox.hireling_management.selected {
+            if mailbox.hireling_management.selected && !mailbox.hireling.selected {
                 if action == 0 {
                     super::input::submit(&mut mailbox.hireling, commands, Intent::Refresh);
                 }

@@ -1,5 +1,6 @@
 //! Transient destination selection over the retained, ordered container-transfer owner.
 use super::*;
+use crate::play::feature_0602_managed_container_move::protocol::Status;
 use bevy::{input_focus::tab_navigation::TabGroup, ui_widgets::ScrollArea};
 use oteryn_client_ui_bevy as source;
 use oteryn_session::container_tree::{ContainerPage, ContainerView};
@@ -23,6 +24,8 @@ struct Selection {
     source: ContainerView,
     destinations: Vec<ContainerView>,
     move_nested: bool,
+    managed_available: bool,
+    managed: bool,
 }
 #[derive(Component)]
 struct Open {
@@ -32,7 +35,14 @@ struct Open {
 #[derive(Component)]
 struct Choice {
     id: u64,
-    destination: Option<usize>,
+    destination: Destination,
+}
+#[derive(Clone, Copy)]
+enum Destination {
+    Open(usize),
+    Managed,
+    Confirm,
+    Cancel,
 }
 #[derive(Component)]
 struct Root;
@@ -139,7 +149,8 @@ fn open(
                 })
         })
         .collect::<Vec<_>>();
-    if destinations.is_empty() {
+    let managed_available = play.link.managed_move_available();
+    if destinations.is_empty() && !managed_available {
         return;
     }
     let Some(id) = picker.next.checked_add(1) else {
@@ -152,6 +163,8 @@ fn open(
         source: button.source.clone(),
         destinations,
         move_nested,
+        managed_available,
+        managed: false,
     });
 }
 fn choose(
@@ -172,12 +185,36 @@ fn choose(
     }) {
         return;
     }
+    if matches!(
+        choice.destination,
+        Destination::Managed | Destination::Confirm
+    ) {
+        let (Some(selection), Some(play)) = (&mut picker.pending, &owner.play) else {
+            return;
+        };
+        let confirm = matches!(choice.destination, Destination::Confirm);
+        if (confirm && selection.managed)
+            || (!confirm && selection.managed_available && !selection.managed)
+        {
+            if play.link.managed_move(
+                selection.id,
+                selection.source.container_handle,
+                selection.move_nested,
+                confirm,
+            ) {
+                selection.managed = true;
+            } else {
+                picker.pending = None;
+            }
+        }
+        return;
+    }
     let Some(selection) = picker.pending.take() else {
         return;
     };
-    if let Some(destination) = choice
-        .destination
-        .and_then(|index| selection.destinations.get(index))
+    if let Destination::Open(index) = choice.destination
+        && !selection.managed
+        && let Some(destination) = selection.destinations.get(index)
         && let Some(play) = &owner.play
     {
         let panel = play.link.container_panel();
@@ -304,7 +341,7 @@ fn project(
     skins: Res<Skins>,
     mut picker: ResMut<Picker>,
     roots: Query<Entity, With<Root>>,
-    mut previous: Local<Option<u64>>,
+    mut previous: Local<Option<(u64, Option<Status>)>>,
 ) {
     if picker
         .pending
@@ -313,7 +350,15 @@ fn project(
     {
         picker.pending = None;
     }
-    let id = picker.pending.as_ref().map(|selection| selection.id);
+    let status = picker
+        .pending
+        .as_ref()
+        .filter(|selection| selection.managed)
+        .and_then(|selection| owner.play.as_ref()?.link.managed_move_status(selection.id));
+    let id = picker
+        .pending
+        .as_ref()
+        .map(|selection| (selection.id, status));
     if *previous == id {
         return;
     }
@@ -361,7 +406,63 @@ fn project(
         ))
         .id();
     commands.entity(overlay).add_child(panel);
+    if selection.managed {
+        let (caption, close) = match status {
+            Some(Status::Previewing) => ("Requesting move preview…".into(), "Cancel"),
+            Some(Status::Preview { stacks, .. }) => {
+                let caption = if selection.move_nested {
+                    format!(
+                        "Move {stacks} stacks to managed destinations? Includes nested contents."
+                    )
+                } else {
+                    format!("Move {stacks} stacks to managed destinations?")
+                };
+                button(
+                    &mut commands,
+                    &skins,
+                    panel,
+                    selection.id,
+                    Destination::Confirm,
+                    "Confirm move",
+                );
+                (caption, "Cancel")
+            }
+            Some(Status::Confirming) => ("Moving contents…".into(), "Close"),
+            Some(Status::Moved(stacks)) => (format!("Moved {stacks} stacks."), "Close"),
+            Some(Status::Refused) | None => ("Sorry, not possible.".into(), "Close"),
+        };
+        let label = commands
+            .spawn((
+                Text::new(caption),
+                TextFont {
+                    font: skins.font.clone().into(),
+                    font_size: FontSize::Px(13.),
+                    ..default()
+                },
+            ))
+            .id();
+        commands.entity(panel).insert_children(0, &[label]);
+        button(
+            &mut commands,
+            &skins,
+            panel,
+            selection.id,
+            Destination::Cancel,
+            close,
+        );
+        return;
+    }
     source::dialog_caption(&mut commands, panel, "Move contents to", skins.font.clone());
+    if selection.managed_available {
+        button(
+            &mut commands,
+            &skins,
+            panel,
+            selection.id,
+            Destination::Managed,
+            "Managed destinations",
+        );
+    }
     for (index, destination) in selection.destinations.iter().enumerate() {
         // Same truthful fallback as the existing open-container panels.
         let caption = format!(
@@ -374,18 +475,25 @@ fn project(
             &skins,
             panel,
             selection.id,
-            Some(index),
+            Destination::Open(index),
             &caption,
         );
     }
-    button(&mut commands, &skins, panel, selection.id, None, "Cancel");
+    button(
+        &mut commands,
+        &skins,
+        panel,
+        selection.id,
+        Destination::Cancel,
+        "Cancel",
+    );
 }
 fn button(
     commands: &mut Commands,
     skins: &Skins,
     parent: Entity,
     id: u64,
-    destination: Option<usize>,
+    destination: Destination,
     caption: &str,
 ) {
     let button = commands
@@ -395,7 +503,7 @@ fn button(
         ))
         .observe(choose)
         .id();
-    if destination.is_some() {
+    if matches!(destination, Destination::Open(_)) {
         commands
             .entity(button)
             .insert(Name::new("inventory.bulk.destination"));
@@ -405,4 +513,206 @@ fn button(
         .id();
     commands.entity(button).add_child(caption);
     commands.entity(parent).add_child(button);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        combat_input::{CombatCommand, CombatReport},
+        play::{Stepper, play_channel, run_session},
+    };
+    use oteryn_client_runtime::raw_feature::FeatureCommand;
+    use oteryn_protocol_oteryn::container_batch as wire;
+    use oteryn_session::{
+        CommandStatus, GatedCommandResult, LogoutResult, SessionError, SessionEvent, StepDirection,
+        StepOutcome, container_tree::ContainerViews,
+    };
+    use std::time::Duration;
+    use tokio::sync::mpsc;
+
+    type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+    const TIMEOUT: Duration = Duration::from_secs(3);
+
+    struct Peer {
+        views: ContainerViews,
+        ready: Option<tokio::sync::oneshot::Sender<()>>,
+        requests: mpsc::UnboundedSender<FeatureCommand>,
+    }
+
+    impl Stepper for Peer {
+        fn feature_selected(&self, capability: u32) -> bool {
+            matches!(
+                capability,
+                4 | 14 | 98 | wire::CAPABILITY_MANAGED_CONTAINER_MOVE_V1
+            )
+        }
+
+        fn container_views(&self) -> Option<ContainerViews> {
+            Some(self.views.clone())
+        }
+
+        async fn feature(
+            &mut self,
+            command: &FeatureCommand,
+        ) -> Result<GatedCommandResult, SessionError> {
+            let (command_id, reply) = match wire::Request::decode(&command.payload) {
+                Some(wire::Request::Preview { .. }) => (7, wire::Reply::Preview(3)),
+                Some(wire::Request::Confirm { .. }) => (8, wire::Reply::Committed(3)),
+                None => return Err(SessionError::SessionUnusable),
+            };
+            self.requests
+                .send(command.clone())
+                .map_err(|_| SessionError::SessionUnusable)?;
+            Ok(GatedCommandResult {
+                command_id,
+                server_sequence: command_id,
+                status: CommandStatus::Accepted,
+                payload: reply.encode().to_vec(),
+            })
+        }
+
+        async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+            if let Some(ready) = self.ready.take() {
+                let _ = ready.send(());
+            }
+            tokio::time::sleep(duration).await;
+            Ok(())
+        }
+
+        fn drain(&mut self) -> Vec<SessionEvent> {
+            Vec::new()
+        }
+
+        async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+
+        async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+            Err(SessionError::SessionUnusable)
+        }
+
+        async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+            Ok(None)
+        }
+    }
+
+    fn activate(app: &mut App, label: &str) -> TestResult {
+        let entity = app
+            .world_mut()
+            .query::<(Entity, &Children)>()
+            .iter(app.world())
+            .find_map(|(entity, children)| {
+                children
+                    .iter()
+                    .any(|child| {
+                        app.world()
+                            .get::<Text>(child)
+                            .is_some_and(|text| text.0 == label)
+                    })
+                    .then_some(entity)
+            })
+            .ok_or_else(|| format!("missing button {label}"))?;
+        app.world_mut().trigger(Activate { entity });
+        Ok(())
+    }
+
+    #[test]
+    fn managed_move_previews_and_confirms_without_an_open_destination() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(managed_move())
+            })?
+            .join()
+            .map_err(|_| "managed move test panicked")?
+    }
+
+    async fn managed_move() -> TestResult {
+        let view = ContainerView {
+            view_id: 0,
+            container_handle: 10.try_into()?,
+            parent_handle: None,
+            capacity: 20,
+            entries: vec![super::super::tests::entry(11, 3).map_err(|error| error.to_string())?],
+            browse: None,
+        };
+        let (link, commands, outbox) = play_channel();
+        let (ready, initialized) = tokio::sync::oneshot::channel();
+        let (requests, mut received) = mpsc::unbounded_channel();
+        let peer = Peer {
+            views: ContainerViews {
+                views: vec![view.clone()],
+            },
+            ready: Some(ready),
+            requests,
+        };
+        let task = tokio::spawn(run_session(peer, commands, outbox));
+        tokio::time::timeout(TIMEOUT, initialized).await??;
+        let host = super::super::tests::host(link).map_err(|error| error.to_string())?;
+        let generation = host.generation();
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .init_asset::<Font>()
+            .init_resource::<InventoryUi>()
+            .insert_non_send(host)
+            .add_systems(
+                Startup,
+                (
+                    crate::bevy_shell::ui::setup,
+                    move |mut commands: Commands, skins: Res<Skins>| {
+                        let parent = commands.spawn(Node::default()).id();
+                        header(&mut commands, &skins, parent, generation, &view);
+                    },
+                )
+                    .chain(),
+            )
+            .add_systems(Update, project)
+            .init_resource::<Picker>();
+        app.update();
+        activate(&mut app, "Move contents…")?;
+        app.update();
+        activate(&mut app, "Managed destinations")?;
+        let preview = tokio::time::timeout(TIMEOUT, received.recv())
+            .await?
+            .ok_or("preview")?;
+        assert_eq!(
+            preview.capability,
+            wire::CAPABILITY_MANAGED_CONTAINER_MOVE_V1
+        );
+        assert_eq!(preview.kind, wire::COMMAND_TYPE_MANAGED_CONTAINER_MOVE);
+        assert_eq!(
+            wire::Request::decode(&preview.payload),
+            Some(wire::Request::Preview {
+                source: 10.try_into()?,
+                recursive: true,
+            })
+        );
+        tokio::time::timeout(TIMEOUT, async {
+            loop {
+                app.update();
+                if activate(&mut app, "Confirm move").is_ok() {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        let confirm = tokio::time::timeout(TIMEOUT, received.recv())
+            .await?
+            .ok_or("confirmation")?;
+        assert_eq!(confirm.kind, wire::COMMAND_TYPE_MANAGED_CONTAINER_MOVE);
+        assert_eq!(
+            wire::Request::decode(&confirm.payload),
+            Some(wire::Request::Confirm {
+                preview: std::num::NonZeroU64::new(7).ok_or("preview ID")?,
+            })
+        );
+        task.abort();
+        Ok(())
+    }
 }

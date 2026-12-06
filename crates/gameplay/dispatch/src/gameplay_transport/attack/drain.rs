@@ -185,7 +185,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // A failed native health callback retains its original occurrence.
         // Resolve it under this same physical lane before spending another
         // attacker's canonical clock or ordinal.
-        if !self.drain_cloak_blood_with_permit(&pvp_permit).await {
+        if !matches!(
+            self.drain_cloak_blood_with_permit(&pvp_permit).await,
+            Ok(true)
+        ) {
             return;
         }
         let sessions = self

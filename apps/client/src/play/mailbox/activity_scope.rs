@@ -48,6 +48,11 @@ impl Mailbox {
         self.chat_public.pending = Default::default();
         self.reward_reset = None;
         self.daily_reward.pending = Default::default();
+        #[cfg(bevy_shell)]
+        {
+            self.managed_move.active = None;
+            self.item_rotate.pending = false;
+        }
         self.containers.pending = Default::default();
         self.depot.pending = Default::default();
         self.cyclopedia_character.pending = Default::default();
@@ -116,6 +121,8 @@ impl Mailbox {
         self.party_notice_refresh.cancel_query();
         self.hireling.pending = Default::default();
         self.hireling_management.pending = Default::default();
+        self.hireling_management_refresh_queued = false;
+        self.hireling_management_refresh_pending = false;
         self.market.pending = Default::default();
         self.market.details = Default::default();
         self.market.hand_pending = None;

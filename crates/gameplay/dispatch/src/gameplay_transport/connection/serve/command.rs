@@ -6,7 +6,7 @@ use crate::gameplay_transport::{
 };
 use oteryn_protocol_oteryn::{
     ClientCommandView,
-    chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition},
+    chat::COMMAND_TYPE_CHAT_INTENT,
     forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Request as ForgeWorldOpenRequest},
 };
 
@@ -69,20 +69,6 @@ where
     let write = input.write;
     let parked = matches!(input.park, Some(ParkWake::Turn));
     let sql_retry_until = input.dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
-    let budget = decode_wire_envelope(&input.frame)
-        .ok()
-        .and_then(|envelope| envelope.client_command(session.generation).ok())
-        .and_then(|command| match command.command_type {
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT => {
-                Some(crate::durability::ROOT_RECOVERY_WINDOW)
-            }
-            oteryn_protocol_oteryn::inspection::COMMAND_TYPE_INSPECTION => {
-                Some(crate::gameplay_transport::COMMAND_HOLDER_WINDOW)
-            }
-            _ => None,
-        });
-    let deadline = budget.map(|budget| input.dispatched_at + budget);
     let execute = async {
         crate::gameplay_transport::with_command_write(
             write,
@@ -94,11 +80,6 @@ where
         .await
         .0
     };
-    if let Some(deadline) = deadline {
-        return crate::gameplay_transport::within_operation(deadline, execute)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)?;
-    }
     if parked {
         return crate::durability::with_pass_issuance_deadline(sql_retry_until, execute).await;
     }
@@ -114,12 +95,23 @@ fn start_route<'a, S, A>(
     session: &'a mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'a>,
     outcome: &'a mut CommandOutcome,
+    woken: bool,
 ) -> std::pin::Pin<Box<impl Future<Output = Result<Dispatch, ServeEnd>> + 'a>>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    Box::pin(route::execute(stream, authority, session, command, outcome))
+    Box::pin(async move {
+        match route::execute(stream, authority, session, command, outcome).await {
+            Ok(Dispatch::Vip(None) | Dispatch::House(None) | Dispatch::Appearance(None))
+            | Err(ServeEnd::Disconnected)
+                if woken =>
+            {
+                Ok(Dispatch::WakeUnavailable)
+            }
+            result => result,
+        }
+    })
 }
 
 async fn execute_inner<S, A>(
@@ -220,15 +212,8 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
     }
-    // Any parked command whose holder deadline passed is refused in sequence; a command
-    // whose write state is not Absent may have committed, so it cannot be refused.
-    let parked = park == Some(ParkWake::Turn);
-    if park == Some(ParkWake::Expired) {
-        if write != crate::gameplay_transport::WriteState::Absent {
-            return Err(ServeEnd::Disconnected);
-        }
-        limited = true;
-    }
+    let woken = park.is_some();
+    limited |= park == Some(ParkWake::Expired);
     if command.command_type == COMMAND_TYPE_CHAT_INTENT {
         session
             .commands
@@ -253,53 +238,53 @@ where
             .command_selected(command.command_type);
     // A retained unknown Bank operation must reconcile its original outcome. Rejecting it
     // here could hide committed money work. A replay above always keeps its retained result.
-    let execution_deadline = dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
-    let mut parked_permit = None;
-    if parked && !limited {
-        let entered = crate::gameplay_transport::within_operation(
+    let window = if matches!(
+        command.command_type,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+    ) {
+        crate::durability::ROOT_RECOVERY_WINDOW
+    } else {
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+    };
+    let execution_deadline = if woken {
+        dispatched_at + window
+    } else {
+        // The receive timestamp still bounds SQL retries. A first command can
+        // make its initial checked attempt after waiting behind another frame.
+        tokio::time::Instant::now() + window
+    };
+    let mut wake_permit = None;
+    if woken && !limited {
+        match crate::gameplay_transport::within_operation(
             execution_deadline,
             Box::pin(authority.enter_input(session.admitted.game_session_id)),
         )
-        .await;
-        if tokio::time::Instant::now() >= execution_deadline {
-            if write != crate::gameplay_transport::WriteState::Absent {
-                return Err(ServeEnd::Disconnected);
+        .await
+        {
+            Ok(Some(permit)) if tokio::time::Instant::now() < execution_deadline => {
+                wake_permit = Some(permit);
             }
-            limited = true;
-        } else {
-            parked_permit = entered.map_err(|_| ServeEnd::Disconnected)?;
+            _ => limited = true,
         }
     }
     if limited && !session.reconcile_original_bank {
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
         }
-        let mut dispatch = if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
+        let dispatch = if woken {
+            wake_exit::resolve(
+                &session.admitted,
+                command,
+                write,
+                park == Some(ParkWake::Expired),
+            )?
+        } else if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
             routing::forge_world_open::refusal(session.admitted, command.payload)
         } else {
             integrity::refusal(session, command.command_type)
         };
-        session.sequence = session
-            .sequence
-            .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
-        session.admitted.continuity.server_sequence = session.sequence;
-        let result = result::encode(session, command, &mut dispatch)?;
-        return outbound::finish(
-            stream,
-            authority,
-            session,
-            command,
-            dispatch,
-            (Vec::new(), result),
-            CommandOutcome {
-                second_logout: false,
-                lost_while_logging_out: false,
-                npc_relocation: None,
-                training_logged_out: false,
-            },
-        )
-        .await;
+        return finish_unavailable(stream, authority, session, command, dispatch).await;
     }
     let replay_item = buffered_original
         && session
@@ -320,8 +305,8 @@ where
         )
         .await?
     };
-    let mut input_permit = if parked {
-        parked_permit
+    let mut input_permit = if woken {
+        wake_permit
     } else {
         authority
             .enter_input(session.admitted.game_session_id)
@@ -329,42 +314,49 @@ where
     };
     let replay = if replay_item {
         if input_permit.is_none() {
-            return Err(ServeEnd::Disconnected);
-        }
-        match crate::gameplay_transport::detect_parked_command(Box::pin(replay_parked_item(
-            authority, session, command,
-        )))
-        .await
-        {
-            Ok(replay) => replay.map_err(|()| ServeEnd::Disconnected)?,
-            Err(busy) => {
-                session.buffered = Some(park_retry(
-                    &mut session.commands,
-                    frame,
-                    session.generation,
-                    received_at,
-                    deadline,
-                    holder_waiter,
-                    crate::gameplay_transport::current_write(),
-                    authority.item_move_holder_root(),
-                    busy,
-                )?);
-                return Ok(());
+            Some(Dispatch::WakeUnavailable)
+        } else {
+            match crate::gameplay_transport::within_operation(
+                execution_deadline,
+                Box::pin(crate::gameplay_transport::detect_parked_command(Box::pin(
+                    replay_parked_item(authority, session, command),
+                ))),
+            )
+            .await
+            {
+                Ok(Ok(Ok(replay))) => replay,
+                Err(_) | Ok(Ok(Err(()))) => Some(Dispatch::WakeUnavailable),
+                Ok(Err(busy)) => {
+                    session.buffered = Some(park_retry(
+                        &mut session.commands,
+                        frame,
+                        session.generation,
+                        received_at,
+                        deadline,
+                        holder_waiter,
+                        crate::gameplay_transport::current_write(),
+                        authority.item_move_holder_root(),
+                        busy,
+                    )?);
+                    return Ok(());
+                }
             }
         }
     } else {
         None
     };
     let guard_deferred = if replay.is_none() && input_permit.is_some() {
-        match crate::gameplay_transport::detect_parked_command(Box::pin(guards(
-            authority,
-            &mut session.admitted,
-            command,
-        )))
-        .await
-        {
-            Ok(result) => !result?,
-            Err(busy) => {
+        let outcome = crate::gameplay_transport::within_operation(
+            execution_deadline,
+            Box::pin(crate::gameplay_transport::detect_parked_command(Box::pin(
+                guards(authority, &mut session.admitted, command, woken),
+            ))),
+        )
+        .await;
+        match outcome {
+            Ok(Ok(result)) if tokio::time::Instant::now() < execution_deadline => !result?,
+            Err(_) | Ok(Ok(_)) => true,
+            Ok(Err(busy)) => {
                 session.buffered = Some(park_retry(
                     &mut session.commands,
                     frame,
@@ -382,17 +374,6 @@ where
     } else {
         false
     };
-    let guard_deferred =
-        if parked && replay.is_none() && tokio::time::Instant::now() >= execution_deadline {
-            if crate::gameplay_transport::current_write()
-                != crate::gameplay_transport::WriteState::Absent
-            {
-                return Err(ServeEnd::Disconnected);
-            }
-            true
-        } else {
-            guard_deferred
-        };
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -442,7 +423,10 @@ where
     if input_permit.is_none() && session.reconcile_original_bank {
         // No current input grant: do not run money work, and do not falsely terminate an
         // accepted original command whose retained Bank status has not been classified.
-        return Err(ServeEnd::Disconnected);
+        return Err(ServeEnd::command_recovery(
+            woken,
+            "retained_bank_receipt_unresolved",
+        ));
     }
     let retained_bank = if input_permit.is_some() && session.reconcile_original_bank {
         let outcome = authority
@@ -460,7 +444,10 @@ where
                 "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return Err(ServeEnd::Disconnected);
+            return Err(ServeEnd::command_recovery(
+                woken,
+                "retained_bank_receipt_unresolved",
+            ));
         }
         session.reconcile_original_bank = false;
         outcome
@@ -490,7 +477,17 @@ where
             .training_activity(session.admitted, command.command_type)
             .await
     {
-        return Err(ServeEnd::Disconnected);
+        if woken {
+            drop(input_permit.take());
+            let dispatch = wake_exit::resolve(
+                &session.admitted,
+                command,
+                crate::gameplay_transport::current_write(),
+                false,
+            )?;
+            return finish_unavailable(stream, authority, session, command, dispatch).await;
+        }
+        return Err(ServeEnd::ControlLost("training_activity_unavailable"));
     }
     let mut outcome = CommandOutcome {
         second_logout,
@@ -540,6 +537,15 @@ where
             },
             outcome.inventory_changed,
         )
+    } else if guard_deferred
+        || (woken && (input_permit.is_none() || tokio::time::Instant::now() >= execution_deadline))
+    {
+        wake_exit::resolve(
+            &session.admitted,
+            command,
+            crate::gameplay_transport::current_write(),
+            false,
+        )?
     } else if forge_world_open && input_permit.is_none() {
         routing::forge_world_open::refusal(session.admitted, command.payload)
     } else if input_permit.is_none()
@@ -561,12 +567,15 @@ where
             None,
         )
     } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
-        match Box::pin(route::step(
-            authority,
-            session,
-            command,
-            arrived_while_buffered,
-        ))
+        match crate::durability::with_holder_deadline(
+            execution_deadline,
+            Box::pin(route::step(
+                authority,
+                session,
+                command,
+                arrived_while_buffered,
+            )),
+        )
         .await
         {
             route::StepAction::Wait(due) => {
@@ -612,6 +621,13 @@ where
                 )?);
                 return Ok(());
             }
+            route::StepAction::Dispatch(Dispatch::Step(
+                StepOutcome {
+                    disposition: StepDisposition::Rejected,
+                    ..
+                },
+                _,
+            )) if tokio::time::Instant::now() >= execution_deadline => Dispatch::WakeUnavailable,
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
@@ -621,6 +637,7 @@ where
             session,
             command,
             &mut outcome,
+            woken,
         ))
         .await
         {
@@ -666,11 +683,25 @@ where
         // permit per actual step, and the original action reacquires one before its retry.
         drop(input_permit.take());
         let walked = Box::pin(autowalk::walk(stream, authority, session, command, target)).await?;
-        input_permit = authority
-            .enter_input(session.admitted.game_session_id)
-            .await;
         match walked {
-            autowalk::WalkOutcome::Arrived if input_permit.is_some() => {
+            autowalk::WalkOutcome::Arrived => {
+                let retry_by = tokio::time::Instant::now() + window;
+                input_permit = crate::gameplay_transport::within_operation(
+                    retry_by,
+                    authority.enter_input(session.admitted.game_session_id),
+                )
+                .await
+                .ok()
+                .flatten();
+                if input_permit.is_none() {
+                    let dispatch = wake_exit::resolve(
+                        &session.admitted,
+                        command,
+                        crate::gameplay_transport::current_write(),
+                        false,
+                    )?;
+                    return finish_unavailable(stream, authority, session, command, dispatch).await;
+                }
                 // The walk already published its steps. Only relocation by the retried USE
                 // needs another spatial update after its result.
                 if before_use.is_some() {
@@ -684,6 +715,7 @@ where
                     session,
                     command,
                     &mut outcome,
+                    true,
                 ))
                 .await
                 {
@@ -704,7 +736,8 @@ where
                     }
                 };
             }
-            autowalk::WalkOutcome::Arrived | autowalk::WalkOutcome::Cancelled => {}
+            autowalk::WalkOutcome::Cancelled => {}
+            autowalk::WalkOutcome::Unavailable => dispatch = Dispatch::WakeUnavailable,
             autowalk::WalkOutcome::NoPath => no_path = true,
             autowalk::WalkOutcome::HolderBusy(busy) => {
                 session.buffered = Some(park_retry(
@@ -722,7 +755,13 @@ where
             }
         }
     }
-    check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
+    dispatch = wake_exit::finish(
+        &session.admitted,
+        command,
+        dispatch,
+        crate::gameplay_transport::current_write(),
+    )?;
+    check_pending_use_receipt(authority, session.admitted.game_session_id, command, woken)?;
     if before_use.is_some()
         && matches!(&dispatch, Dispatch::Use(outcome) if outcome.disposition == UseDisposition::Committed)
     {
@@ -745,6 +784,19 @@ where
     }
     dispatch = bank_inventory(authority, session, dispatch).await?;
     drop(input_permit);
+    if woken
+        && matches!(
+            dispatch,
+            Dispatch::Appearance(None) | Dispatch::House(None) | Dispatch::Vip(None)
+        )
+    {
+        dispatch = wake_exit::resolve(
+            &session.admitted,
+            command,
+            crate::gameplay_transport::current_write(),
+            false,
+        )?;
+    }
     if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
         return Err(ServeEnd::Disconnected);
     }
@@ -771,37 +823,7 @@ where
     session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
-    // Encode typed guard refusals without running their post-dispatch effects.
-    let result = if guard_deferred
-        && matches!(dispatch, Dispatch::Unregistered)
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
-        let mut refusal = match command.command_type {
-            COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
-                ChatIntentResult {
-                    disposition: ChatDisposition::Rejected,
-                    wait_seconds: 0,
-                },
-                None,
-            ),
-            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
-                Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
-            }
-            oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
-            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
-                Dispatch::Reply(
-                    crate::foundation::CommandStatus::Rejected,
-                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
-                )
-            }
-            _ => Dispatch::Unregistered,
-        };
-        result::encode(session, command, &mut refusal)?
-    } else {
-        result::encode(session, command, &mut dispatch)?
-    };
+    let result = result::encode(session, command, &mut dispatch)?;
     outbound::finish(
         stream,
         authority,
@@ -847,7 +869,17 @@ async fn refuse_forge_before_input(
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<(), ServeEnd> {
-    let mut dispatch = routing::forge_world_open::refusal(session.admitted, command.payload);
+    let dispatch = routing::forge_world_open::refusal(session.admitted, command.payload);
+    finish_unavailable(stream, authority, session, command, dispatch).await
+}
+
+pub(super) async fn finish_unavailable(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
+    session: &mut ServeState,
+    command: ClientCommandView<'_>,
+    mut dispatch: Dispatch,
+) -> Result<(), ServeEnd> {
     session.sequence = session
         .sequence
         .checked_add(1)
@@ -913,6 +945,7 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
     authority: &A,
     session: GameSessionId,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    woken: bool,
 ) -> Result<(), ServeEnd> {
     // These routes use a typed refusal internally to stop legacy fallback.
     // An in-doubt mutation keeps its reservation for receipt recovery.
@@ -925,7 +958,10 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
         && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
         && ledger.awaiting_use_receipt(crate::foundation::CommandRef::new(session, id))
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(ServeEnd::command_recovery(
+            woken,
+            "command_receipt_unresolved",
+        ));
     }
     Ok(())
 }
@@ -935,6 +971,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    woken: bool,
 ) -> Result<bool, ServeEnd> {
     use crate::gameplay_transport::charm_progression::observe_guard;
 
@@ -992,7 +1029,10 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             "event=command_guard_failed guard={guard} command_type={} command_id={}",
             command.command_type, command.command_id,
         ));
-        return Err(ServeEnd::Disconnected);
+        if woken && matches!(error, crate::durability::DurabilityError::Unavailable) {
+            return Ok(false);
+        }
+        return Err(ServeEnd::command_recovery(woken, "command_guard_authority"));
     };
     operator_event(&format!(
         "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",

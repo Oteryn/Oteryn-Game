@@ -215,3 +215,32 @@ fn guild_controls_use_real_codecs_and_apply_server_state() -> Result<(), Error> 
         .join()
         .map_err(|_| "Guild UI test thread panicked")?
 }
+
+#[test]
+fn recovered_guild_membership_refreshes_own_invitations_and_roster_after_lost_reply()
+-> Result<(), Error> {
+    // audit row L04-008
+    let (recovered, _incoming, outbox) = play_channel();
+    outbox.guild_initialize(true);
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    let mut peer = Peer {
+        member: true,
+        login_member: true,
+    };
+    runtime.block_on(outbox.guild_run(
+        &mut peer,
+        &GuildCommand::Query(guild::GuildQuery::Own),
+    ))??;
+    let panel = recovered.guild_panel();
+    assert_eq!(panel.own.as_ref().map(|own| own.guild), Some(id()));
+    assert!(panel.invitations.is_empty());
+    assert_eq!(
+        panel
+            .roster
+            .iter()
+            .map(|member| member.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Alice"]
+    );
+    Ok(())
+}

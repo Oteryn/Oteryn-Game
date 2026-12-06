@@ -51,6 +51,9 @@ impl Outbox {
         let state = &mut mailbox.discovery;
         *state = Default::default();
         state.loot.selected = session.server_mechanic_selected(98);
+        state.loot.destinations_selected = session.feature_selected(
+            oteryn_session::quick_loot::CAPABILITY_QUICK_LOOT_DESTINATIONS_V1,
+        );
         state.inspection.invalidate_catalogue();
         state.inspection.selected = session.server_mechanic_selected(132);
         state.leader.selected = session.server_mechanic_selected(200);

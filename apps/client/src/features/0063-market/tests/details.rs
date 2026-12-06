@@ -266,3 +266,33 @@ fn successful_trade_refreshes_the_book_projection() -> Result<(), Error> {
         .join()
         .map_err(|_| "Book refresh test panicked")?
 }
+
+#[test]
+fn market_browse_shows_specific_refusal() -> Result<(), Error> {
+    let (link, mut commands, outbox) = play_channel();
+    outbox.market_initialize(true);
+    assert!(link.market_query(Query::Book {
+        definition: 42,
+        page: 0,
+    }));
+    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected market browse command".into());
+    };
+    outbox.market_details_result(
+        &command,
+        &oteryn_session::GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Accepted,
+            payload: wire::encode_reply(&Reply::Refused { code: 11 })
+                .map_err(|error| format!("{error:?}"))?,
+        },
+    );
+    let panel = link.market_panel();
+    assert!(panel.details.pending.is_none());
+    assert_eq!(
+        panel.details.feedback,
+        Some("Market refused: no depot locker")
+    );
+    Ok(())
+}

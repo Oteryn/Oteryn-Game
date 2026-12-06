@@ -59,6 +59,10 @@ impl Driver {
             state.revision = next;
             state.queued = false;
         }
+        let background_feedback = self.panel.feedback.filter(|feedback| {
+            self.panel.active.is_none()
+                && (state.panel.active.is_some() || state.panel.feedback != Some(*feedback))
+        });
         state.panel.clone_from(&self.panel);
         if answered {
             state.queued = false;
@@ -69,6 +73,14 @@ impl Driver {
         } else {
             state.sender = None;
             state.entry = None;
+        }
+        if let Some(feedback) = background_feedback {
+            mailbox.chat.feedback = Some(feedback.into());
+            #[cfg(bevy_shell)]
+            mailbox.window_notice(
+                crate::play::feature_local_text_messages::view::NoticeKind::System,
+                feedback.into(),
+            );
         }
     }
 }

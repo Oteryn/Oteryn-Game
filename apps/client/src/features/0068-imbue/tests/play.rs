@@ -96,7 +96,8 @@ impl Stepper for Peer {
                     slot_count: 2,
                     applied: vec![imbuement::AppliedImbuement {
                         slot: 0,
-                        family: 2,
+                        // The catalogue test applies the expanded elemental offers.
+                        family: if self.catalogue { 1 } else { 2 },
                         tier: 1,
                         remaining_ms: 5000,
                     }],

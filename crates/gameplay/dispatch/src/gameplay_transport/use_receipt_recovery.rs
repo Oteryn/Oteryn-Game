@@ -5,6 +5,7 @@ use super::session_ingress::{ItemMutationReceipt, TerrainQuestController, UseRec
 use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
 use crate::durability::item_craft::{ItemCraftRequest, MapHarvestRequest};
+use crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt;
 use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, decode_use_intent_target, encode_item_use_intent,
@@ -200,7 +201,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     None => ItemMoveOutcome::Rejected,
                 };
                 if outcome == ItemMoveOutcome::Moved
-                    && !super::quest_collections::after_move(
+                    && super::quest_collections::finish_replayed_move(
                         self,
                         lost.runtime_actor?,
                         UseCommand {
@@ -208,8 +209,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             command_id: reference.command_id().get(),
                             item_fence: Some(fence),
                         },
+                        RecoverableCollectReceipt::InboxWithdrawal(*item),
+                        false,
                     )
                     .await
+                    .is_err()
                 {
                     return None;
                 }
@@ -241,29 +245,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             item_fence: Some(fence),
         };
         use super::item_move::{EquipmentMoveReplay, LoopMoveReplay};
-        let collection = if self
+        let collect_receipt = if self
             .read_committed_item_move(actor, command)
             .await
             .ok()?
             .is_some()
         {
-            true
+            Some(RecoverableCollectReceipt::Transfer)
         } else {
             // Match live Command 9: transfer, equipment, then the inventory loop.
             match super::equipment_move::committed_equipment_move(self, actor, command).await? {
-                EquipmentMoveReplay::Moved => false,
+                EquipmentMoveReplay::Moved => None,
                 EquipmentMoveReplay::Conflicting => return Some(()),
                 EquipmentMoveReplay::Absent => {
                     match super::loop_move::committed_loop_move(self, command).await? {
-                        LoopMoveReplay::Moved => true,
+                        LoopMoveReplay::Moved => Some(RecoverableCollectReceipt::LoopMove),
                         LoopMoveReplay::Absent | LoopMoveReplay::Conflicting => return Some(()),
                     }
                 }
             }
         };
-        // Resume has not advanced either generation. The original owner and immutable
-        // move receipt still satisfy the ordinary durable collection fence.
-        if collection && !super::quest_collections::after_move(self, actor, command).await {
+        if let Some(receipt) = collect_receipt
+            && super::quest_collections::finish_replayed_move(self, actor, command, receipt, false)
+                .await
+                .is_err()
+        {
             return None;
         }
         self.states.command_ingress.complete_item_move(

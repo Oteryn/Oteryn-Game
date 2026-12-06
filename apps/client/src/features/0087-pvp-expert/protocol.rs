@@ -53,16 +53,32 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
-    panel.feedback = if !accepted(result) {
-        tr!("The server refused the expert mode request")
-    } else {
-        match wire::attack::decode_attack_intent_result(&result.payload) {
-            Ok(wire::attack::AttackIntentDisposition::Ok) => {
+    use crate::combat_input::CombatReport;
+    use oteryn_client_ui::localization::tr;
+    use oteryn_session::CommandStatus;
+    use wire::attack::AttackIntentDisposition as Disposition;
+
+    panel.feedback = match (result.status, result.payload.as_slice()) {
+        (CommandStatus::DuplicateOutcomeExpired, _) => {
+            tr("The expert mode result expired. Check your confirmed mode before retrying.")
+        }
+        (CommandStatus::Rejected | CommandStatus::DuplicateReplay, []) => {
+            tr("The server refused the expert mode request without a reason. Try again shortly.")
+        }
+        _ => match wire::attack::decode_attack_intent_result(&result.payload) {
+            Ok(Disposition::Ok) if accepted(result) => {
                 tr!("Request accepted; confirmed modes follow the server state")
             }
-            Ok(_) => tr!("The server refused the expert mode request"),
-            Err(_) => tr!("Invalid expert mode reply"),
-        }
+            Ok(Disposition::Ok | Disposition::Rejected) => {
+                tr!("The server refused the expert mode request")
+            }
+            Ok(disposition) => CombatReport::Modes(disposition)
+                .text()
+                .map(tr)
+                .unwrap_or(tr!("The server refused the expert mode request")),
+            Err(_) if accepted(result) => tr!("Invalid expert mode reply"),
+            Err(_) => tr!("The server refused the expert mode request"),
+        },
     }
     .into();
 }

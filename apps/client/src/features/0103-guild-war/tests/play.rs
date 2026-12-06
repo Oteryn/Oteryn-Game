@@ -389,3 +389,38 @@ impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
         self.map_err(|error| format!("{error:?}").into())
     }
 }
+
+#[test]
+fn guild_war_declarations_enforce_server_limits() {
+    for (frags, days, error) in [
+        ("9", "7", Some("Enter a valid frag limit (10–1000)")),
+        ("1001", "180", Some("Enter a valid frag limit (10–1000)")),
+        ("10", "6", Some("Enter a valid duration in days (7–180)")),
+        ("1000", "181", Some("Enter a valid duration in days (7–180)")),
+        ("10", "7", None),
+        ("1000", "180", None),
+    ] {
+        let (link, mut commands, _) = play_channel();
+        crate::play::mailbox::lock(&link.mailbox)
+            .properties
+            .guild_war
+            .selected = true;
+        for (index, value) in ["01010101010170018001010101010101", frags, days]
+            .into_iter()
+            .enumerate()
+        {
+            link.guild_war_edit(index, value.into());
+        }
+        link.guild_war_request(Intent::Declare);
+        let panel = link.guild_war_panel();
+        assert_eq!(
+            commands.try_recv().is_ok(),
+            error.is_none(),
+            "{frags}/{days}"
+        );
+        assert_eq!(panel.pending, error.is_none());
+        if let Some(message) = error {
+            assert_eq!(panel.feedback, message);
+        }
+    }
+}

@@ -191,7 +191,7 @@ pub(super) fn build(
             panel,
         );
     }
-    if trade_picker_available(panel) {
+    if (panel.open || trade_phase(panel).active()) && trade_picker_available(panel) {
         label_text(commands, skins, root, "Choose an inventory item:");
         let list = commands
             .spawn((

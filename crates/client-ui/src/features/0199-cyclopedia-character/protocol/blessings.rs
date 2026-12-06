@@ -10,6 +10,7 @@ pub struct BlessingsPanel {
     pub details_selected: bool,
     pub details: Option<oteryn_client_runtime::cyclopedia_character::blessings_dialog::Snapshot>,
     details_pending: bool,
+    ordinary_stale: bool,
     pub holdings_selected: bool,
     pub extended_holdings: Option<BlessingHoldings>,
     holdings_feedback: Option<&'static str>,
@@ -41,9 +42,22 @@ impl BlessingsPanel {
         self.extended_holdings
             .as_ref()
             .map(|s| s.active.as_slice())
-            .or_else(|| self.details.as_ref().map(|s| s.blessings.as_slice()))
+            .or_else(|| self.ordinary_holdings().filter(|_| !self.ordinary_stale))
+    }
+
+    fn ordinary_holdings(&self) -> Option<&[String]> {
+        self.details
+            .as_ref()
+            .map(|s| s.blessings.as_slice())
             .or_else(|| self.snapshot.as_ref().map(|s| s.blessings.as_slice()))
     }
+
+    pub fn current_details(
+        &self,
+    ) -> Option<&oteryn_client_runtime::cyclopedia_character::blessings_dialog::Snapshot> {
+        self.details.as_ref().filter(|_| !self.ordinary_stale)
+    }
+
     pub fn text(&self) -> String {
         let mut text = String::from("Blessings / death protection\r\nCtrl+Alt+Shift+F12\r\n\r\n");
         if let Some(holdings) = self.holdings() {
@@ -55,8 +69,13 @@ impl BlessingsPanel {
                 let label = blessing_label(key);
                 text.push_str(&format!("Owned: {label}\r\n"));
             }
-            if self.details.is_none() {
+            if self.current_details().is_none() {
                 text.push_str("Loss percentages are unavailable; ownership does not imply full protection.\r\n");
+            }
+        } else if let Some(previous) = self.ordinary_holdings() {
+            text.push_str("Current blessing ownership is unavailable. Last known blessings:\r\n");
+            for key in previous {
+                text.push_str(&format!("{}\r\n", blessing_label(key)));
             }
         } else {
             text.push_str("No server blessing state loaded\r\n");
@@ -71,7 +90,7 @@ impl BlessingsPanel {
             text.push_str(feedback);
             text.push_str("\r\n");
         }
-        if let Some(details) = &self.details {
+        if let Some(details) = self.current_details() {
             text.push_str(&format!(
                 "Experience loss protection: {}%\r\nSkill/magic progress protection: {}%\r\n",
                 details.experience_protection_percent, details.skill_protection_percent
@@ -136,6 +155,7 @@ pub fn request_blessings(p: &mut CyclopediaCharacterPanel) -> Option<FeatureComm
 pub(super) fn apply(panel: &mut BlessingsPanel, result: &GatedCommandResult) -> bool {
     panel.pending = false;
     let details_pending = std::mem::take(&mut panel.details_pending);
+    panel.ordinary_stale = true;
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -149,6 +169,8 @@ pub(super) fn apply(panel: &mut BlessingsPanel, result: &GatedCommandResult) -> 
             return false;
         };
         panel.details = Some(details);
+        panel.snapshot = None;
+        panel.ordinary_stale = false;
         panel.feedback = None;
         return true;
     }
@@ -160,6 +182,8 @@ pub(super) fn apply(panel: &mut BlessingsPanel, result: &GatedCommandResult) -> 
         return false;
     };
     panel.snapshot = Some(snapshot);
+    panel.details = None;
+    panel.ordinary_stale = false;
     panel.feedback = None;
     true
 }
@@ -168,6 +192,8 @@ pub fn apply_blessing_holdings(panel: &mut BlessingsPanel, result: &GatedCommand
     if !panel.pending || !panel.holdings_selected {
         return;
     }
+    // A failed refresh must leave ownership to the ordinary blessings reply.
+    panel.extended_holdings = None;
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay

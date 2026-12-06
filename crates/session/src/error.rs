@@ -356,6 +356,50 @@ impl fmt::Display for SessionError {
 
 impl StdError for SessionError {}
 
+/// An admission failure together with the session the server accepted, when acceptance had
+/// already completed before the failure.
+#[derive(Debug)]
+pub struct AdmissionError {
+    accepted_session: Option<[u8; 16]>,
+    source: SessionError,
+}
+
+impl AdmissionError {
+    pub fn accepted_session(&self) -> Option<[u8; 16]> {
+        self.accepted_session
+    }
+
+    pub fn into_source(self) -> SessionError {
+        self.source
+    }
+
+    pub(crate) fn before_acceptance(source: SessionError) -> Self {
+        Self {
+            accepted_session: None,
+            source,
+        }
+    }
+
+    pub(crate) fn after_acceptance(accepted_session: [u8; 16], source: SessionError) -> Self {
+        Self {
+            accepted_session: Some(accepted_session),
+            source,
+        }
+    }
+}
+
+impl fmt::Display for AdmissionError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.source.fmt(formatter)
+    }
+}
+
+impl StdError for AdmissionError {
+    fn source(&self) -> Option<&(dyn StdError + 'static)> {
+        Some(&self.source)
+    }
+}
+
 impl From<io::Error> for SessionError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)

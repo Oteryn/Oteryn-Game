@@ -201,6 +201,7 @@ pub(super) fn install(app: &mut App) {
         // Update arrow captions after UI layout and the shared button caption styling.
         .add_systems(Last, widgets::overflow_colors);
     widgets::copy_link::install(app);
+    widgets::messages::install(app);
     install_history(app);
     channels::install(app);
 }

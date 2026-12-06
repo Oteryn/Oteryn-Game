@@ -3529,15 +3529,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .await
                         .has_pending_source_creature_deaths();
                     if source_death_pending {
+                        use super::source_death::{KillDrainError, KillOutcome};
                         match Box::pin(self.drive_head_source_death_durable()).await {
-                            Ok(true) => continue,
-                            Err(error) => {
-                                if let Some(busy) = error.holder_busy() {
-                                    return Err(busy);
-                                }
-                                super::report_checkout_failure(&error);
+                            Ok(KillOutcome::Worked) => continue,
+                            Err(KillDrainError::Busy(busy)) => {
+                                return Err(busy);
                             }
-                            Ok(false) => {}
+                            Err(error) => error.report(),
+                            Ok(KillOutcome::Idle) => {}
                         }
                         return Ok(self.kill_reward_deferred(
                             "source_callback_unacknowledged",

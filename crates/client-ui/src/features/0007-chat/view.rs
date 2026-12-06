@@ -328,6 +328,7 @@ pub enum ChannelEntry {
         channel_id: u16,
         owner_name: String,
     },
+    Party,
     /// A client-local tab: Loot, Server Log or NPC.
     Local(super::ChannelTab),
 }
@@ -359,17 +360,21 @@ pub fn channel_entries(
     entries
 }
 
-/// The rows of the channel list dialog: the server's channels, then the three local tabs.
+/// The server's channels, the available social channels and the local tabs.
 #[must_use]
 pub fn dialog_entries(
     list: Option<&oteryn_client_runtime::chat_private_channel::ChatChannelList>,
     open_rooms: oteryn_client_runtime::chat_public_channels::ChatRoomSet,
     guild: bool,
+    party: bool,
 ) -> Vec<ChannelEntry> {
     use super::ChannelTab;
     let mut entries = channel_entries(list, open_rooms);
     if guild {
         entries.push(ChannelEntry::Local(ChannelTab::Guild));
+    }
+    if party {
+        entries.push(ChannelEntry::Party);
     }
     entries.extend(
         [ChannelTab::Loot, ChannelTab::ServerLog, ChannelTab::Npc]
@@ -424,6 +429,9 @@ pub(super) fn entry_text(entry: &ChannelEntry, console: &super::Console) -> Stri
         }
         ChannelEntry::Local(tab) => {
             let _ = writeln!(text, "{}: {}", tab.label(), state(tab.clone()));
+        }
+        ChannelEntry::Party => {
+            let _ = writeln!(text, "{}", tr!("Party Chat"));
         }
     }
     text

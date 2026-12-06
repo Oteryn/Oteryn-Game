@@ -40,6 +40,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             "Unlock Trader",
             "Confirm",
             "Banker",
+            "Select talking hireling",
         ],
         snapshot: |mailbox| {
             let p = &mailbox.hireling_management;
@@ -136,6 +137,7 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                 }
                 _ => {}
             }
+            let dialogue = &mailbox.dialogue;
             let p = &mut mailbox.hireling_management;
             let row = field(&values, 0)
                 .parse::<usize>()
@@ -180,6 +182,13 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                 }
                 2 => Some(Intent::Return),
                 3 => Some(Intent::List),
+                13 => match dialogue.target {
+                    Some(npc) if dialogue.open && !dialogue.pending => Some(Intent::SelectNpc(npc)),
+                    _ => {
+                        p.feedback = Some("Talk to a placed hireling first");
+                        None
+                    }
+                },
                 _ => None,
             };
             if let Some(intent) = intent {

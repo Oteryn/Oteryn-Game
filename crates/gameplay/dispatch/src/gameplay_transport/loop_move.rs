@@ -1302,9 +1302,13 @@ pub(super) async fn move_loop_item(
     command: UseCommand,
     request: LoopMove,
 ) -> LoopMoveResult {
-    move_loop_item_with_receipt_owner(admission, actor, command, request, false)
-        .await
-        .0
+    let probe = super::quest_collections::collect_probe(admission, &command);
+    crate::durability::quest_state::collect_outcome::with_collect_probe(
+        probe,
+        move_loop_item_with_receipt_owner(admission, actor, command, request, false),
+    )
+    .await
+    .0
 }
 
 pub(super) async fn move_loop_item_with_house_capacity(
@@ -1314,9 +1318,19 @@ pub(super) async fn move_loop_item_with_house_capacity(
     request: LoopMove,
     house_capacity_v2: bool,
 ) -> LoopMoveResult {
+    let probe = super::quest_collections::collect_probe(admission, &command);
     let (result, receipt_owner) =
-        move_loop_item_with_receipt_owner(admission, actor, command, request, house_capacity_v2)
-            .await;
+        crate::durability::quest_state::collect_outcome::with_collect_probe(
+            probe,
+            move_loop_item_with_receipt_owner(
+                admission,
+                actor,
+                command,
+                request,
+                house_capacity_v2,
+            ),
+        )
+        .await;
     if result == LoopMoveResult::Committed
         && receipt_owner == LoopMoveReceiptOwner::Inventory
         && !super::quest_collections::after_move(admission, actor, command).await

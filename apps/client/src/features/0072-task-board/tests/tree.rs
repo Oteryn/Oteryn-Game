@@ -3,6 +3,36 @@ use crate::combat_input::PlayCommand;
 use oteryn_client_ui::task_board::{FullIntent, talisman, tree_nodes};
 
 #[test]
+fn dropped_reward_purchase_ack_converges_on_authoritative_catalogue_without_duplicate_charge()
+-> Result<(), Error> {
+    // audit row L13-275
+    let (link, mut incoming, outbox) = play_channel();
+    outbox.task_board_initialize(true);
+    link.task_board_full_request(FullIntent::Refresh);
+    let Ok(PlayCommand::Feature(query)) = incoming.try_recv() else { return Err("catalogue query".into()) };
+    assert_eq!(task_board::full::decode_request(&query.payload).map_err(|_| "query")?.action, 4);
+    let mut catalogue = full_reply();
+    catalogue.points = 100;
+    outbox.task_board_full_result(&oteryn_session::GatedCommandResult { command_id: 1,
+        status: CommandStatus::Accepted, server_sequence: 1,
+        payload: task_board::full::encode_reply(&catalogue).map_err(|_| "catalogue")? });
+    link.task_board_full_request(FullIntent::BuyShop(0));
+    let Ok(PlayCommand::Feature(purchase)) = incoming.try_recv() else { return Err("purchase".into()) };
+    let decoded = task_board::full::decode_request(&purchase.payload).map_err(|_| "purchase payload")?;
+    assert_eq!((decoded.action, decoded.selection), (16, 0));
+    // Drop that acknowledgement and allow the authoritative refresh through.
+    link.task_board_full_request(FullIntent::Refresh);
+    assert!(incoming.try_recv().is_err(), "pending purchase prevents an accidental retry");
+    catalogue.points = 75;
+    outbox.task_board_full_result(&oteryn_session::GatedCommandResult { command_id: 3,
+        status: CommandStatus::DuplicateReplay, server_sequence: 3,
+        payload: task_board::full::encode_reply(&catalogue).map_err(|_| "refresh")? });
+    assert_eq!(link.task_board_panel().weekly.as_ref().map(|reply| reply.points), Some(75));
+    assert!(incoming.try_recv().is_err());
+    Ok(())
+}
+
+#[test]
 fn task_tree_uses_server_quotes_and_submits_the_selected_path_and_reward() -> Result<(), Error> {
     let (link, mut incoming, outbox) = play_channel();
     outbox.task_board_initialize(true);
