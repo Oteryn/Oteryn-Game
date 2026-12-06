@@ -4,7 +4,8 @@ Normative semantics: [ADM-01](../../../architecture/ADM-01_ADMIN_CONTROL_PLANE_C
 
 `oteryn-admin-contracts` owns the closed request/result structures and the
 operation schemas below. The agent advertises and executes
-`admin.policy.get` and the ADM-G3 Phase-1 reads listed below. All Phase-2 entries are available for form generation.
+`admin.policy.get` and the ADM-G3 Phase-1 reads listed below. Phase 2 is accepted as a frozen contract (catalog, schemas and signed vectors);
+its executors remain pending. The entries are available for form generation.
 Schemas are generated with schemars. JCS uses RFC 8785 via serde_jcs, and
 Ed25519 uses the workspace's ed25519-dalek. JSON integers
 are restricted to ±(2^53−1); counts/amounts above that range are decimal strings.
@@ -23,10 +24,23 @@ cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 
 The 86 schema goldens cover two envelopes, 35 operation pairs, and seven
 named-query pairs. Phase-1 envelope vectors live directly under `vectors/`.
-The 52 Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
+The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
 describes parameter validation with the operation available. The agent returns
 `ADM_UNKNOWN_OPERATION` for every Phase-2 request because hello omits all of them.
+
+Each Phase-2 operation also has a `vectors/phase-2/<operation>.result.json`
+body; `analytics.query` has one `<operation>.<query_id>.result.json` per named
+query. These 26 deterministic test-only samples are exact extractions of the
+full `result` objects in the corresponding `-valid.json` vectors. Contract
+tests validate each sample against its exported result schema and typed result,
+and require equality with the signed-vector sample.
+
+`LOCK.md` lists SHA-256 hashes for every file in this directory tree except
+itself, sorted by relative path. Regenerate it with the command recorded there
+as the last edit after intentional contract updates. The contract test rejects
+byte drift, duplicate or unsorted rows, and missing/extra files. Existing
+consumer pins advance only through their own reviewed update.
 
 Vectors contain deterministic test-only signer material, signed request bytes,
 policy, clock and store/precondition evidence. `expected_error: null` means
