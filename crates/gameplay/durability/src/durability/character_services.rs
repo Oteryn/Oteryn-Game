@@ -18,6 +18,11 @@ use sqlx::Row;
 mod world_transfer;
 
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
+const ENABLED_COMMANDS: [&str; 3] = [
+    "CancelCharacterDeletion",
+    "RenameCharacter",
+    "ScheduleCharacterDeletion",
+];
 /// Game policy, independent of the intent's technical TTL.
 pub const DELETION_GRACE_SECONDS: i64 = 60 * 24 * 60 * 60;
 /// D183: even the previous owner cannot reclaim a released name during this interval.
@@ -246,8 +251,15 @@ async fn decide(
     {
         return Ok(Decision::Conflict);
     }
-    let intent = CharacterCommandIntentV2::decode(raw).ok();
-    let mut code = "CHAR_CMD_INTENT_INVALID";
+    let enabled = ENABLED_COMMANDS.contains(&command);
+    let intent = enabled
+        .then(|| CharacterCommandIntentV2::decode(raw).ok())
+        .flatten();
+    let mut code = if enabled {
+        "CHAR_CMD_INTENT_INVALID"
+    } else {
+        "CHAR_CMD_UNSUPPORTED"
+    };
     let mut facts = Vec::new();
     let mut variant = None;
     let mut source_revision = None;

@@ -170,6 +170,12 @@ bound to immutable receipt bytes and recovery generation, including restart.
 
 ## Conservative readings and activation prerequisites
 
+Before the shared v2 consumer switch is enabled anywhere, fresh execution is
+limited to `CancelCharacterDeletion`, `RenameCharacter` and
+`ScheduleCharacterDeletion`. Every other v2 command receives the existing
+`CHAR_CMD_UNSUPPORTED` refusal, while an immutable stored receipt for any
+command continues to replay byte-for-byte before that activation gate.
+
 The proposal says, verbatim:
 
 > backoff on 429/503 at most 10 s
