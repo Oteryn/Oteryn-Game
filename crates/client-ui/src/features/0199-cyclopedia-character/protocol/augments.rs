@@ -24,8 +24,7 @@ pub enum AugmentIntent {
     Sort,
 }
 pub fn request(p: &mut CyclopediaCharacterPanel, intent: AugmentIntent) -> Option<FeatureCommand> {
-    if !p.selected || p.pending || p.blessings.pending {
-        p.feedback = Some("Spell modifiers are unavailable or waiting for the server");
+    if !p.selected || p.request_pending() {
         return None;
     }
     let mut query = p.augments.query;
@@ -48,10 +47,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: AugmentIntent) -> Optio
             query.page = 0;
         }
     }
-    let Ok(payload) = query.encode() else {
-        p.feedback = Some("Choose a supported modifier source filter");
-        return None;
-    };
+    let payload = query.encode().ok()?;
     p.profile_pending = false;
     p.auxiliary_pending = false;
     p.misc_resources_due = false;

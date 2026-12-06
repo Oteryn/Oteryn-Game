@@ -114,14 +114,19 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn own_vocation_status(
         &self,
-    ) -> oteryn_client_ui::cyclopedia_character::OwnStatisticsStatus {
+    ) -> (
+        oteryn_client_ui::cyclopedia_character::OwnStatisticsStatus,
+        bool,
+    ) {
         use oteryn_client_ui::cyclopedia_character::OwnStatisticsStatus;
         let mailbox = lock(&self.mailbox);
         let panel = &mailbox.cyclopedia_character;
         if !panel.selected || !panel.extensions.vocation || panel.own_vocation_id.is_some() {
-            return OwnStatisticsStatus::Ready;
+            return (OwnStatisticsStatus::Ready, false);
         }
-        panel.own_statistics.status(mailbox.hud_resource.pending)
+        let status = panel.own_statistics.status(mailbox.hud_resource.pending);
+        let blocked = status != OwnStatisticsStatus::Pending && panel.request_pending();
+        (status, blocked)
     }
 
     pub(crate) fn request_hud_stamina(&self) -> bool {

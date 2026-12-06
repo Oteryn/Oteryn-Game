@@ -335,6 +335,13 @@ pub(super) fn build(
         .id();
     commands.entity(root).add_child(status);
     if key.tab == Tab::Spells {
+        let blocker = commands
+            .spawn((
+                source::text("", source::font(skin.font.clone(), false)),
+                VocationBlocker,
+            ))
+            .insert(TextLayout::default())
+            .id();
         let validation = commands
             .spawn((
                 source::text("", source::font(skin.font.clone(), false)),
@@ -342,7 +349,7 @@ pub(super) fn build(
             ))
             .insert(TextLayout::default())
             .id();
-        commands.entity(root).add_child(validation);
+        commands.entity(root).add_children(&[blocker, validation]);
     }
     let footer = row(commands, root);
     action(commands, skin, footer, key, Kind::Previous, "Previous", 90.);

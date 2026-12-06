@@ -182,6 +182,10 @@ impl OwnStatistics {
 }
 
 impl CyclopediaCharacterPanel {
+    pub fn request_pending(&self) -> bool {
+        self.pending || self.blessings.pending
+    }
+
     pub fn confirm_own_statistics(&mut self, request_id: u64, vocation: Option<u8>) {
         if self.own_statistics.request_id == request_id {
             self.own_statistics.refusal = None;

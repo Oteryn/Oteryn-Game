@@ -46,7 +46,6 @@ fn request_with_filters(
     filters: Option<(&str, Option<Location>)>,
 ) -> Option<FeatureCommand> {
     if p.target.is_some() {
-        p.feedback = Some("The item summary is available for your own character");
         return None;
     }
     let offset = match intent {
@@ -139,7 +138,7 @@ pub fn filter(
 ) -> Option<FeatureCommand> {
     if !p.selected
         || !p.holdings_selected
-        || p.pending
+        || p.request_pending()
         || search.len() > wire::filtered::MAX_SEARCH_BYTES
     {
         return None;

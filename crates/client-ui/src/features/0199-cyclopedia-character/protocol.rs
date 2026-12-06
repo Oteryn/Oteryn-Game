@@ -37,12 +37,7 @@ pub enum Intent {
     Previous,
 }
 pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<FeatureCommand> {
-    if !p.selected {
-        p.feedback = Some(tr!("Feature unavailable in this session"));
-        return None;
-    }
-    if p.pending || p.blessings.pending {
-        p.feedback = Some(tr!("Waiting for the server"));
+    if !p.selected || p.request_pending() {
         return None;
     }
     if intent == Intent::OwnVocation {
@@ -159,8 +154,6 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
                 || !p.badge_visibility_known
                 || !p.badges.as_ref().is_some_and(|ids| ids.contains(&badge))
             {
-                p.feedback =
-                    Some("Only your earned badges with confirmed visibility can be changed");
                 return None;
             }
             let badge = cyclopedia_character::Badge::from_id(badge)?;
@@ -179,11 +172,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
             } else {
                 p.tab
             };
-            let Some(v) = tab_payload(requested, p.offset, p.limit, p.target) else {
-                p.feedback = Some(tr!("Enter a valid page and target"));
-                return None;
-            };
-            (388, v)
+            (388, tab_payload(requested, p.offset, p.limit, p.target)?)
         }
     };
     p.auxiliary_pending = auxiliary;

@@ -8,7 +8,6 @@ fn command(p: &mut CyclopediaCharacterPanel, page: u32) -> Option<FeatureCommand
     let Ok(page) = u8::try_from(page) else {
         p.achievements.pending = None;
         p.achievements.catalog.collecting = false;
-        p.achievements.error = Some(tr!("The achievement list exceeded its page limit"));
         return None;
     };
     p.pending = true;
@@ -27,7 +26,7 @@ fn command(p: &mut CyclopediaCharacterPanel, page: u32) -> Option<FeatureCommand
     })
 }
 pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<FeatureCommand> {
-    if !p.selected || p.pending {
+    if !p.selected || p.request_pending() {
         return None;
     }
     p.achievements.selected = p.selected;
@@ -39,7 +38,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
     command(p, page)
 }
 pub fn next_request(p: &mut CyclopediaCharacterPanel) -> Option<FeatureCommand> {
-    if !p.selected || p.pending {
+    if !p.selected || p.request_pending() {
         return None;
     }
     let page = browser::catalog_next_request(&mut p.achievements)?;

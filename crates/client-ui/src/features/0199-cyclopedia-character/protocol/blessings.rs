@@ -131,12 +131,7 @@ impl BlessingsPanel {
     }
 }
 pub fn request_blessings(p: &mut CyclopediaCharacterPanel) -> Option<FeatureCommand> {
-    if !p.selected {
-        p.blessings.feedback = Some("Blessings unavailable in this session");
-        return None;
-    }
-    if p.pending || p.blessings.pending {
-        p.blessings.feedback = Some(tr!("Waiting for the server"));
+    if !p.selected || p.request_pending() {
         return None;
     }
     p.blessings.pending = true;

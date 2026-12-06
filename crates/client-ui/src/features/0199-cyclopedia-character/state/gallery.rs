@@ -86,7 +86,6 @@ fn request_page(
     outfit_source: Option<Source>,
 ) -> Option<FeatureCommand> {
     if p.target.is_some() {
-        p.feedback = Some("The appearance gallery is available for your own character");
         return None;
     }
     let owned = p.gallery.owned_selected.then_some(Query {

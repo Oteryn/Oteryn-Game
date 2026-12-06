@@ -8,6 +8,9 @@ impl PlayLink {
         lock(&self.mailbox).cyclopedia_character.blessings.clone()
     }
     pub fn blessings_request(&self) {
+        if self.commands.is_closed() {
+            return;
+        }
         let mut mailbox = lock(&self.mailbox);
         let Some(command) = request_blessings(&mut mailbox.cyclopedia_character) else {
             return;
@@ -19,7 +22,6 @@ impl PlayLink {
             )).is_ok();
         if !holdings_sent || self.commands.send(PlayCommand::Feature(command)).is_err() {
             panel.pending = false;
-            panel.feedback = Some(tr!("The session has ended"));
         }
     }
 }

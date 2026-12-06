@@ -1,5 +1,6 @@
 use super::*;
 use crate::{
+    bevy_shell::game_ui::{art::ArtSlot, inventory},
     combat_input::{CombatCommand, CombatReport},
     play::Stepper,
 };
@@ -10,6 +11,121 @@ use oteryn_client_runtime::{
 use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
 use std::time::Duration;
 use tokio::sync::oneshot;
+
+#[test]
+fn spell_list_my_vocation_explains_pending_blessings_without_writing_feedback() -> Result {
+    use oteryn_client_runtime::cyclopedia_character::StoreSummary;
+
+    let (mut app, mut commands, outbox) =
+        crate::bevy_shell::game_ui::hud::tests::unstarted_app(false, None)?;
+    outbox.bevy_cyclopedia_initialize(true, true, false);
+    outbox.bevy_journal_spellbook_select();
+    inventory::install(&mut app);
+    app.init_resource::<InputFocus>()
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<ButtonInput<MouseButton>>()
+        .add_message::<bevy::input::keyboard::KeyboardInput>();
+    install(&mut app);
+    app.update();
+
+    let blessings = app
+        .world_mut()
+        .query::<(Entity, &ArtSlot)>()
+        .iter(app.world())
+        .find_map(|(entity, art)| (art.key == "inventory-blessings").then_some(entity))
+        .ok_or("inventory Blessings button")?;
+    app.world_mut().trigger(Activate { entity: blessings });
+    app.update();
+    let PlayCommand::Feature(request) = commands.try_recv()? else {
+        return Err("expected Blessings request".into());
+    };
+    assert_eq!((request.capability, request.kind), (199, 388));
+    assert_eq!(request.payload, [6, 0, 0, 20]);
+    assert!(journal_play_link(&app)?.blessings_panel().pending);
+    let preferences = &mut app
+        .world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences;
+    preferences.tooltips_enabled = true;
+    preferences.tooltip_delay_ms = 0;
+    let mut window = Window::default();
+    window.set_cursor_position(Some(Vec2::new(200., 100.)));
+    app.world_mut().spawn((window, bevy::window::PrimaryWindow));
+    let panel = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "Blessings status").then_some(entity))
+        .ok_or("Blessings status")?;
+    app.world_mut()
+        .entity_mut(panel)
+        .insert(bevy::picking::hover::Hovered(true));
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<(&Name, &Node)>()
+            .iter(app.world())
+            .any(|(name, node)| {
+                name.as_str() == "Blessings tooltip" && node.display == Display::Flex
+            })
+    );
+
+    open_spells(&mut app.world_mut().non_send_mut::<HostOwner>());
+    assert!(
+        matches!(commands.try_recv()?, PlayCommand::Feature(command) if command.capability == 449)
+    );
+    app.update();
+    activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
+    app.update();
+    assert!(matches!(
+        commands.try_recv(),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty)
+    ));
+    let retry_message =
+        "Another character request is pending. Try My vocation again when it finishes.";
+    let retry_is_visible = |app: &mut App| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == retry_message)
+    };
+    assert_eq!(
+        (
+            retry_is_visible(&mut app),
+            journal_play_link(&app)?
+                .cyclopedia_character_panel()
+                .feedback
+        ),
+        (true, None),
+        "A declined vocation lookup should show the live blocker without writing shared feedback"
+    );
+
+    outbox.bevy_cyclopedia_result(&result(
+        TabView::StoreSummary(StoreSummary {
+            blessings: vec![],
+            permanent_prey_slots: 0,
+            prey_wildcards: 0,
+            hirelings: 0,
+        })
+        .encode()
+        .map_err(|_| "Blessings reply")?,
+    ));
+    app.update();
+    assert!(
+        !retry_is_visible(&mut app),
+        "the retry message should clear with the blocker"
+    );
+    activate_spell_control(&mut app, |kind| matches!(kind, Kind::MyVocation))?;
+    let PlayCommand::Feature(request) = commands.try_recv()? else {
+        return Err("expected retried vocation request".into());
+    };
+    assert_eq!(
+        (request.capability, request.kind, request.payload.as_slice()),
+        (199, 388, &[1, 0, 0, 20][..])
+    );
+    Ok(())
+}
 
 struct HudPeer {
     ready: Option<oneshot::Sender<()>>,

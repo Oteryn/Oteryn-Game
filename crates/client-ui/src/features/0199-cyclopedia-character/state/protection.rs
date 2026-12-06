@@ -11,7 +11,6 @@ pub struct Protection {
 }
 pub(super) fn request(p: &mut CyclopediaCharacterPanel) -> Option<FeatureCommand> {
     if p.target.is_some() {
-        p.feedback = Some("Death loss previews are available for your own character");
         return None;
     }
     p.pending = true;

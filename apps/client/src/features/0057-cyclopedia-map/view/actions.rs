@@ -25,15 +25,11 @@ pub(super) fn refresh_section(mailbox: &mut Mailbox, commands: &UnboundedSender<
         ),
         Section::Houses => crate::play::feature_0049_house::input::submit(mailbox, commands, 0),
         Section::Character => {
-            let panel = &mut mailbox.cyclopedia_character;
-            if let Some(command) = oteryn_client_ui::cyclopedia_character::request(
-                panel,
+            crate::play::feature_0199_cyclopedia_character::input::submit(
+                mailbox,
+                commands,
                 oteryn_client_ui::cyclopedia_character::Intent::Tab,
-            ) && commands.send(PlayCommand::Feature(command)).is_err()
-            {
-                panel.pending = false;
-                panel.feedback = Some(tr!("The session has ended"));
-            }
+            );
         }
         Section::Items => {
             use oteryn_client_ui::inspection::{Request, request};

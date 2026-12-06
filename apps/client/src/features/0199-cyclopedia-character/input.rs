@@ -1,9 +1,49 @@
 use crate::combat_input::PlayCommand;
-use crate::play::{PlayLink, mailbox::lock};
+use crate::play::{PlayLink, mailbox::{Mailbox, lock}};
 #[cfg(bevy_shell)]
 use oteryn_client_ui::cyclopedia_character::BadgeFilter;
 use oteryn_client_ui::cyclopedia_character::{Intent, request};
 use oteryn_input_actions::NormalizedInputEvent;
+use oteryn_client_runtime::raw_feature::FeatureCommand;
+use tokio::sync::mpsc::UnboundedSender;
+
+pub(in crate::play) fn submit(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    intent: Intent,
+) -> bool {
+    if commands.is_closed() {
+        return false;
+    }
+    let panel = &mut mailbox.cyclopedia_character;
+    let command = if intent == Intent::Next
+        && panel.tab == oteryn_client_runtime::cyclopedia_character::CharacterTab::Achievements
+    {
+        oteryn_client_ui::cyclopedia_character::achievement_next_request(panel)
+    } else {
+        request(panel, intent)
+    };
+    command.is_some_and(|command| enqueue(mailbox, commands, command))
+}
+
+fn enqueue(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    command: FeatureCommand,
+) -> bool {
+    let panel = &mut mailbox.cyclopedia_character;
+    if panel.items.pending_offset.is_some() {
+        mailbox.store_inbox_refresh_pending = false;
+    }
+    if commands.send(PlayCommand::Feature(command)).is_err() {
+        panel.pending = false;
+        panel.own_statistics.cancel_pending();
+        panel.kill_credits.cancel();
+        return false;
+    }
+    true
+}
+
 impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn cyclopedia_badge_filter(&self, filter: BadgeFilter) {
@@ -13,36 +53,7 @@ impl PlayLink {
     /// True when a command was sent; false when the builder refused (for example, while pending).
     pub fn cyclopedia_character_request(&self, intent: Intent) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        self.cyclopedia_character_request_locked(&mut mailbox, intent)
-    }
-
-    fn cyclopedia_character_request_locked(
-        &self,
-        mailbox: &mut crate::play::mailbox::Mailbox,
-        intent: Intent,
-    ) -> bool {
-        let panel = &mut mailbox.cyclopedia_character;
-        let command = if intent == Intent::Next
-            && panel.tab == oteryn_client_runtime::cyclopedia_character::CharacterTab::Achievements
-        {
-            oteryn_client_ui::cyclopedia_character::achievement_next_request(panel)
-        } else {
-            request(panel, intent)
-        };
-        let Some(command) = command else {
-            return false;
-        };
-        if panel.items.pending_offset.is_some() {
-            mailbox.store_inbox_refresh_pending = false;
-        }
-        if self.commands.send(PlayCommand::Feature(command)).is_err() {
-            mailbox.cyclopedia_character.pending = false;
-            mailbox.cyclopedia_character.own_statistics.cancel_pending();
-            mailbox.cyclopedia_character.kill_credits.cancel();
-            mailbox.cyclopedia_character.feedback = Some(tr!("The session has ended"));
-            return false;
-        }
-        true
+        submit(&mut mailbox, &self.commands, intent)
     }
     pub fn cyclopedia_character_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if oteryn_client_ui::cyclopedia_character::blessings_key(events) {
@@ -70,11 +81,11 @@ impl PlayLink {
         panel.items.page = None;
         panel.items.location = None;
         panel.items.search.clear();
-        if panel.pending || panel.blessings.pending {
+        if panel.request_pending() {
             mailbox.store_inbox_refresh_pending = true;
         } else {
             mailbox.store_inbox_refresh_pending = false;
-            self.cyclopedia_character_request_locked(&mut mailbox, Intent::Items);
+            submit(&mut mailbox, &self.commands, Intent::Items);
         }
         mailbox.store.inbox = Default::default();
         mailbox.store.inbox_page_cursor = None;
@@ -90,11 +101,11 @@ impl PlayLink {
             }
         }
         let panel = &mailbox.cyclopedia_character;
-        if mailbox.store_inbox_refresh_pending && !panel.pending && !panel.blessings.pending {
+        if mailbox.store_inbox_refresh_pending && !panel.request_pending() {
             let open = panel.items.open;
             mailbox.store_inbox_refresh_pending = false;
             if open {
-                self.cyclopedia_character_request_locked(&mut mailbox, Intent::Items);
+                submit(&mut mailbox, &self.commands, Intent::Items);
             }
         }
     }
@@ -107,6 +118,9 @@ impl PlayLink {
         location: Option<oteryn_client_runtime::cyclopedia_character::items::Location>,
     ) -> bool {
         let mut mailbox = lock(&self.mailbox);
+        if self.commands.is_closed() {
+            return false;
+        }
         let Some(command) = oteryn_client_ui::cyclopedia_character::holdings_filter(
             &mut mailbox.cyclopedia_character,
             search,
@@ -114,12 +128,6 @@ impl PlayLink {
         ) else {
             return false;
         };
-        mailbox.store_inbox_refresh_pending = false;
-        if self.commands.send(PlayCommand::Feature(command)).is_err() {
-            mailbox.cyclopedia_character.pending = false;
-            mailbox.cyclopedia_character.feedback = Some(tr!("The session has ended"));
-            return false;
-        }
-        true
+        enqueue(&mut mailbox, &self.commands, command)
     }
 }

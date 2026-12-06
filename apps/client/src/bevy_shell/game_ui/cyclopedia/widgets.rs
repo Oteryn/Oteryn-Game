@@ -158,7 +158,7 @@ pub(super) fn render(
         commands,
         skin,
         content,
-        if panel.pending {
+        if panel.request_pending() {
             "Waiting for the server"
         } else if !panel.selected {
             "Feature unavailable in this session"
@@ -169,12 +169,21 @@ pub(super) fn render(
     if let Some(feedback) = panel.feedback {
         text(commands, skin, content, feedback);
     }
-    if let Some(error) = panel
-        .achievements
-        .error
-        .filter(|_| tab == Tab::Character(CharacterTab::Achievements))
-    {
-        text(commands, skin, content, error);
+    if tab == Tab::Character(CharacterTab::Achievements) {
+        let achievements = &panel.achievements;
+        let page_limit_reached = !panel.request_pending()
+            && achievements.has_next()
+            && achievements
+                .page
+                .as_ref()
+                .is_some_and(|page| page.page == u32::from(u8::MAX));
+        if let Some(error) = achievements.error.or_else(|| {
+            page_limit_reached.then_some(oteryn_client_ui::tr!(
+                "The achievement list exceeded its page limit"
+            ))
+        }) {
+            text(commands, skin, content, error);
+        }
     }
     if tab == Tab::General {
         button(
