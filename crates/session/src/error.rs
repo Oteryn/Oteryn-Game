@@ -36,6 +36,7 @@ pub enum SessionError {
     AdmissionRefused {
         code: u32,
     },
+    PremiumRequired(premium_refusal::PremiumTriggerKind),
     ChannelFull {
         code: u32,
     },
@@ -224,6 +225,9 @@ impl fmt::Display for SessionError {
                 "admission queued with code {code}, position {}",
                 queue.position
             ),
+            Self::PremiumRequired(trigger) => {
+                write!(formatter, "Premium admission requirement: {trigger:?}")
+            }
             Self::ChannelFull { .. } => formatter.write_str("This channel is full."),
             Self::AdmissionRefused { code } => {
                 write!(formatter, "admission refused with code {code}")

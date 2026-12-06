@@ -6,6 +6,12 @@ use oteryn_foundation::CancellationToken;
 use std::fmt::{self, Display, Formatter};
 use std::time::{Duration, Instant};
 
+/// The gameplay feature that requires Premium for admission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PremiumAdmissionFeature {
+    PremiumOnlyChannel,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GameplayEntryError {
     /// No native login is configured: the pre-native client never requests a route or credential.
@@ -17,6 +23,9 @@ pub enum GameplayEntryError {
     /// The Platform directory does not list the configured World; nothing was requested.
     WorldUnavailable,
     ChannelFull,
+    PremiumRequired {
+        feature: Option<PremiumAdmissionFeature>,
+    },
     ClientUpdateRequired {
         manual_download_url: String,
         updater_started: bool,
@@ -37,6 +46,10 @@ impl Display for GameplayEntryError {
                 "Set OTERYN_CHARACTER_ID to an available character on this account."
             }
             Self::ChannelFull => "This channel is full.",
+            Self::PremiumRequired {
+                feature: Some(PremiumAdmissionFeature::PremiumOnlyChannel),
+            } => "Premium is required to enter this channel.",
+            Self::PremiumRequired { feature: None } => "Premium is required.",
             Self::ClientUpdateRequired { .. } => "please update the client",
             Self::Maintenance { .. } => "the game is undergoing maintenance",
             Self::WorldUnavailable => "the selected World is not available",

@@ -13,6 +13,7 @@ use crate::foundation::fresh_admission_durability::*;
 use crate::foundation::*;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind;
 pub(super) use retired_holder_release::release_retired_holder_sessions;
 use serde::{Deserialize, Serialize};
 
@@ -42,11 +43,11 @@ fn channel_switch_refusal(
 include!("fresh_admission/operation_codec.rs");
 
 /// Owner revalidation run inside a fresh-admission commit transaction.
-pub(super) type OwnerRevalidation = Box<
+pub(super) type OwnerRevalidation<D> = Box<
     dyn for<'t, 'c> FnOnce(
             &'t mut sqlx::Transaction<'c, sqlx::Postgres>,
         ) -> std::pin::Pin<
-            Box<dyn std::future::Future<Output = Result<bool>> + Send + 't>,
+            Box<dyn std::future::Future<Output = Result<D>> + Send + 't>,
         > + Send,
 >;
 
@@ -57,12 +58,56 @@ pub(super) type OwnerRevalidation = Box<
 pub type CurrentCapabilityCheck =
     std::sync::Arc<dyn Fn(RuntimeScopeRefV1, u64, &str) -> bool + Send + Sync>;
 
+/// The current owners' decision for this admission while its locks are held.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FreshAdmissionDecision {
+    Allowed,
+    StaleAuthority,
+    PremiumRequired(PremiumTriggerKind),
+}
+
+impl From<bool> for FreshAdmissionDecision {
+    fn from(current: bool) -> Self {
+        if current {
+            Self::Allowed
+        } else {
+            Self::StaleAuthority
+        }
+    }
+}
+
+type FreshAdmissionPredicate = dyn Fn(RuntimeScopeRefV1, u64, &str) -> FreshAdmissionDecision + Send + Sync;
+
+/// The fresh-entry predicate can preserve a specific refusal made under the locks.
+#[derive(Clone)]
+pub struct FreshAdmissionCheck(std::sync::Arc<FreshAdmissionPredicate>);
+
+impl FreshAdmissionCheck {
+    pub fn new(
+        check: impl Fn(RuntimeScopeRefV1, u64, &str) -> FreshAdmissionDecision + Send + Sync + 'static,
+    ) -> Self {
+        Self(std::sync::Arc::new(check))
+    }
+
+    pub fn decide(&self, scope: RuntimeScopeRefV1, generation: u64, policy: &str) -> FreshAdmissionDecision {
+        (self.0)(scope, generation, policy)
+    }
+}
+
+impl From<CurrentCapabilityCheck> for FreshAdmissionCheck {
+    fn from(check: CurrentCapabilityCheck) -> Self {
+        Self::new(move |scope, generation, policy| check(scope, generation, policy).into())
+    }
+}
+
 include!("fresh_admission/envelope.rs");
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FreshReconciliation {
     Absent,
     Conflict,
+    RejectedStaleAuthority,
+    RejectedPremiumRequired(PremiumTriggerKind),
     Committed(Box<FreshAdmissionDurableReconciliationSnapshotV1>),
 }
 
