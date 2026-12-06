@@ -3,6 +3,82 @@ use oteryn_client_runtime::cyclopedia_character::gallery::{self as wire, owned};
 use tokio::sync::mpsc::error::TryRecvError;
 
 #[test]
+fn cyclo5_outfit_replays_the_in_flight_gallery_selection_once_after_init() -> Result<(), Error> {
+    for (caption, source) in [
+        ("Browse owned appearances", None),
+        ("Source: Quest", Some(owned::Source::Quest)),
+    ] {
+        let case = Case::new();
+        case.outbox
+            .cyclopedia_character_initialize_with_gallery(true, true);
+        {
+            let mut mailbox = lock(&case.link.mailbox);
+            mailbox.properties.appearance.open = true;
+            if source.is_some() {
+                mailbox.cyclopedia_character.gallery.page = Some(wire::Page {
+                    offset: 0,
+                    total: 0,
+                    entries: vec![],
+                });
+            }
+        }
+        let mut app = case.app("outfit")?;
+        let select = control(&mut app, caption)?;
+        press(&mut app, select, false);
+        let request = case.feature()?;
+        assert_eq!(
+            owned::Query::decode(&request.payload).map_err(dbg_error)?,
+            owned::Query {
+                offset: 0,
+                outfit_source: source,
+            }
+        );
+        let _source_exchange = case
+            .outbox
+            .start_cyclopedia_exchange(&request)
+            .ok_or("source exchange")?;
+
+        let mut destination = super::super::cyclopedia_lifecycle::destination(2);
+        destination.scope.selection.push(owned::CAPABILITY);
+        super::super::cyclopedia_lifecycle::queue_scope_replacement(&mut destination)?;
+        assert!(case.outbox.scope_publish(&mut destination));
+        case.link.scope_presented(destination.scope.session);
+        case.idle("Outfit selection replay before destination initialization");
+        crate::play::session_initialize::initialize_scope(&destination, &case.outbox)?;
+        let replay = case
+            .feature()
+            .map_err(|error| format!("missing Outfit replay for {caption}: {error}"))?;
+        assert_eq!(replay, request);
+        let exchange = case
+            .outbox
+            .start_cyclopedia_exchange(&replay)
+            .ok_or("destination exchange")?;
+        let gallery = wire::Page {
+            offset: 0,
+            total: 1,
+            entries: vec![wire::Entry {
+                kind: wire::Kind::Outfit,
+                key: "destination-outfit".into(),
+                look_type: 128,
+            }],
+        };
+        let payload = owned::Page {
+            sources: vec![owned::Source::Quest as u8],
+            gallery: gallery.clone(),
+        }
+        .encode()
+        .map_err(dbg_error)?;
+        case.outbox
+            .cyclopedia_reply(exchange, &response(true, payload));
+        let shown = case.link.outfit_gallery().0;
+        assert_eq!(shown.page, Some(gallery));
+        assert_eq!(shown.outfit_source, source);
+        case.idle("Outfit selection replay must run once");
+    }
+    Ok(())
+}
+
+#[test]
 fn cyclo4_outfit_source_change_supersedes_a_queued_gallery_page() -> Result<(), Error> {
     let case = Case::new();
     case.outbox
