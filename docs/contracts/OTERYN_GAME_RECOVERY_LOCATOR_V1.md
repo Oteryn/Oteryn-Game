@@ -6,6 +6,10 @@
 - **Acceptance record:**
   `docs/architecture/reviews/OTERYN_N4P4_STEP1_ACCEPTANCE_2026-12-06.md`.
 
+This draft is the deliverable named
+`OTERYN_GAME_RECOVERY_LOCATOR_PRODUCER_V1.md` in the implementation packet; the
+path must be reconciled before implementation. The file is not renamed here.
+
 This contract restates the ready-to-dispatch G1 packet from the Game producer
 side. It grants no implementation, deployment, production, key, certificate,
 route, migration or channel-transition authority. A locator is routing
@@ -155,13 +159,17 @@ success shape is not delivery acknowledgement.
    At routing, an entry whose `account_id` is not the handle's account is
    ignored: it neither routes nor denies, and the handle's bound channel is the
    target (§19.4 step 5).
-3. An undelivered update never gates admission, resume, logout or shutdown. If
+3. An undelivered update caused by ordinary delivery lag never gates admission,
+   resume, logout or shutdown. If
    Platform already accepted a locator entry, it continues using that accepted
    entry as the routing target until a later update is delivered and accepted.
-   The handle's bound-channel fallback is used only when no accepted entry
-   exists, or when the accepted entry is ignored because its `account_id`
-   differs from the handle account. Stale routing is rejected by Game and
-   grants no control.
+   The handle's bound-channel fallback may apply when no accepted usable entry
+   exists, including an entry ignored because its `account_id` differs from the
+   handle account. Fallback never bypasses recovery issuance, current readiness,
+   or Game's ownership, session, placement and runtime checks. Stale routing is
+   rejected by Game and grants no control. Whether fallback is permitted while
+   ownership is unverifiable is an open sign-off question in §8 rather than an
+   unconditional reuse rule.
 4. `present = false` can only deny recovery. A conflicted entry, an entry for
    another World, or a target that fails current readiness cannot yield a
    usable recovery route.
@@ -200,3 +208,8 @@ authorizes neither production nor a channel transition.
 5. Resource-limit registry rows, the cross-repository contract lock,
    persistence schema, reporter implementation and qualification tests belong
    to the later G1 implementation task.
+6. **Open sign-off question:** reconcile the apparent tension between Gateway
+   contract §19.4 step 4, §19.6.3 item 5 and §19.6.4: does an unverifiable
+   ownership state forbid bound-channel fallback, or may fallback proceed only
+   as routing input to the otherwise unchanged issuance, readiness and Game
+   checks? This draft does not assert Platform behavior absent that sign-off.

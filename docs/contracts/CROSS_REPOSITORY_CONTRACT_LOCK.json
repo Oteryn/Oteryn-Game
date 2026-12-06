@@ -154,7 +154,9 @@
       "source_pull_request": 57,
       "merged_at": "2026-08-22T20:27:22Z",
       "authenticated_publication_profile": "docs/contracts/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1.md#12-authenticated-publication-profile",
-      "acceptance_record": "docs/architecture/reviews/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1_ACCEPTANCE_2026-12-06.md"
+      "authenticated_publication_profile_status": "PENDING_PULL_REQUEST_3832",
+      "acceptance_record": "docs/architecture/reviews/OTERYN_GAME_PLATFORM_CATALOG_EXPORT_V1_ACCEPTANCE_2026-12-06.md",
+      "acceptance_record_status": "PENDING_PULL_REQUEST_3832"
     },
     {
       "coordination_id": "OTERYN-GAME-PLATFORM-CLIENT-DIRECTORY-V1",
@@ -187,15 +189,20 @@
           "id": "DirectoryCharacterRef string",
           "name": "bounded display-name string"
         },
-        "bounds": {
-          "world_id": "canonical lowercase UUIDv7",
-          "channel_id": "canonical lowercase UUIDv7",
-          "character_id": "canonical lowercase UUIDv7",
+        "client_decoder_checks": {
+          "world_id": "bounded DirectoryWorldRef text; UUID version is not checked",
+          "channel_id": "bounded DirectoryChannelRef text; UUID version is not checked",
+          "character_id": "bounded DirectoryCharacterRef text; UUID version is not checked",
           "worlds": "at most 256",
           "channels_per_world": "at most 128",
           "characters_per_world": "at most 256",
           "world_channel_character_name": "at most 96 UTF-8 bytes",
           "region": "at most 32 UTF-8 bytes"
+        },
+        "producer_identity_requirement": {
+          "world_id": "canonical lowercase UUIDv7",
+          "channel_id": "canonical lowercase UUIDv7",
+          "character_id": "canonical lowercase UUIDv7"
         }
       },
       "result_semantics": {
@@ -226,7 +233,8 @@
       ],
       "rollout_order": [
         "merge a canonical response schema compatible with the Game parser",
-        "prove the pinned native client obtains OAuth authority, fetches the directory, and stops before ticket issuance when the directory returns status-only 503",
+        "resolve Platform #1473 sequencing and whether directory access is public before OAuth",
+        "prove browser-token and remembered-device entry separately, including app-level evidence that directory failure issues no ticket; the status-only 503 fixture is transport-level evidence only",
         "production requires separate explicit authority"
       ]
     },
@@ -563,9 +571,7 @@
       "canonical_contract_path": "docs/contracts/OTERYN_GAME_CHARACTER_AUTHORITY_COMMANDS_V2.md",
       "pending_pull_request": 3832,
       "contract_status": "ACCEPTED_WITH_NOTES_TESTING_PREPRODUCTION_STAGING_PENDING_CANONICAL_MERGE",
-      "governing_issues": [
-        "Oteryn/Oteryn-Platform#2061"
-      ],
+      "governing_decision": "Owner implementation authorization 2026-11-13; testing, pre-production and staging acceptance with notes 2026-11-28",
       "accepted_for_fnd02": false,
       "production_enabled": false,
       "consumer_side_evidence": {

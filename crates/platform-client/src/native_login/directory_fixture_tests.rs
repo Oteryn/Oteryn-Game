@@ -1,5 +1,6 @@
-//! client-directory-v1 (Oteryn-Platform 269f2ae0): the four accepted vectors, byte-exact against
-//! their manifest, through the parser and the real request path (bearer and 401).
+//! client-directory-v1's six manifest-pinned vectors exercise anonymous and bearer HTTP requests,
+//! status handling, positive and negative parser cases, and Gateway request encoding. Negative
+//! vectors are rejection evidence, not accepted directory responses.
 use super::*;
 use crate::{DirectoryPvpType, PlatformClient, parse_directory};
 use sha2::{Digest, Sha256};

@@ -54,6 +54,8 @@ separate delivery part. Full original intent and receipt bytes are immutable.
 The existing issuer-wide operation advisory lock serializes all receipt writers.
 
 `DELETION_GRACE_SECONDS` is 60 days; `RELEASED_NAME_HOLD_SECONDS` is 30 days.
+The fixture schedule is synthetic wire data chosen to exercise ordering and
+binding; it is not evidence of the runtime scheduler's 60-day deletion policy.
 The portfolio lock precedes the root/CharacterLease locks. Cancel and finalizer
 recheck the same durable deletion under those locks. Pending and deleted roots
 cannot acquire a fresh session or ordinary gameplay revision. Finalization
@@ -80,7 +82,9 @@ The change preserves outfit selections and grants by key. Appearance resolves
 the selected outfit's look for the new sex when the character next logs in.
 Definite refusals store only
 REJECTED facts; dependencies and ambiguous database outcomes store no refusal.
-Exact replay publishes the original bytes; contradictory binding cannot overwrite it.
+Subject to the current process/incarnation and recovery fences, exact replay
+publishes the original bytes unless durable publication has been stopped for
+that receipt. A contradictory binding cannot overwrite it.
 
 ### Restore/cancel before finalization
 
@@ -102,23 +106,45 @@ immutable audit binding.
 For a fresh decision, refusal precedence for a cancel, in the order Game decides
 (`crates/gameplay/durability/src/durability/character_services.rs`):
 
-1. intent-level checks common to every v2 command, before the character's
-   state is examined: operation conflict, `CHAR_CMD_INTENT_INVALID`,
-   `CHAR_CMD_INTENT_EXPIRED`, `CHAR_CMD_ACCOUNT_NOT_ELIGIBLE` and
-   `CHAR_CMD_OWNER_MISMATCH`. An expired cancel against a finalized character
-   is therefore refused with `CHAR_CMD_INTENT_EXPIRED`;
-2. then, in `execute`: a finalized character:
+1. after the process/incarnation and recovery fences, a receipt already stored
+   for this operation is handled as replay or binding conflict; a durable
+   publication stop returns conflict rather than publishing it
+   (`crates/gameplay/durability/src/durability/character_services.rs:87-105,203-226`);
+2. an operation already occupied by a v1, creation/bootstrap, Bazaar or account
+   deletion decision, or a readable operation/command binding mismatch, is an
+   existing-operation conflict (`character_services.rs:227-248`);
+3. an undecodable intent stores `CHAR_CMD_INTENT_INVALID`; a decodable intent
+   checks the stored `(variant, source_revision)`
+   uniqueness and returns `CHAR_CMD_OPERATION_CONFLICT` for a prior decided
+   pair; this is a stored refusal, distinct from the conflicts above
+   (`character_services.rs:249-279`);
+4. intent time and account-closure checks produce `CHAR_CMD_INTENT_INVALID`,
+   `CHAR_CMD_INTENT_EXPIRED` or `CHAR_CMD_ACCOUNT_NOT_ELIGIBLE`;
+5. unknown account-security evidence is unavailable and stores no refusal;
+   refused security produces `CHAR_CMD_ACCOUNT_NOT_ELIGIBLE`;
+6. after allowed security, a missing root produces
+   `CHAR_CMD_CHARACTER_NOT_FOUND`, while a root owned by another account
+   produces `CHAR_CMD_OWNER_MISMATCH` (`character_services.rs:283-303`);
+7. only then, in `execute`, a finalized character produces
    `CHAR_CMD_DELETION_WINDOW_CLOSED`, before any revision check;
-3. `expected_character_revision` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
-4. a character that is not pending deletion: `CHAR_CMD_LIFECYCLE_CONFLICT`;
-5. the session and Store-reservation checks;
-6. `deletion_operation_id` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
-7. trusted time at or after `deletion_effective_at`:
+8. `expected_character_revision` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
+9. a character that is not pending deletion: `CHAR_CMD_LIFECYCLE_CONFLICT`;
+10. the session and Store-reservation checks;
+11. `deletion_operation_id` mismatch: `CHAR_CMD_STALE_PRECONDITION`;
+12. trusted time at or after `deletion_effective_at`:
    `CHAR_CMD_DELETION_WINDOW_CLOSED`.
+
+Thus an expired cancel against a finalized character is refused with
+`CHAR_CMD_INTENT_EXPIRED`, but unknown security and other unavailable
+dependencies do not enter `execute` or create a durable refusal.
 
 ### Terminal finalization
 
-Stored-receipt replay precedes every fresh-decision check: when the same operation, command and exact intent already has a stored receipt, Game returns that receipt byte-for-byte before applying the precedence below (`crates/gameplay/durability/src/durability/character_services.rs:203-226`).
+After the current process/incarnation and recovery fences, stored-receipt lookup
+precedes every fresh-decision check. When the same operation, command and exact
+intent has a stored receipt, Game returns that receipt byte-for-byte unless the
+durable publication-stop row applies; a stopped receipt or contradictory
+binding returns conflict (`crates/gameplay/durability/src/durability/character_services.rs:87-105,203-226`).
 
 Finalization is terminal. Once the pending deletion has finalized, no command
 can reactivate or otherwise mutate the character. `CancelCharacterDeletion`
@@ -136,7 +162,9 @@ records a `FINALIZE` change without an operation id and emits a private
 (`apps/game-server/migrations/2833_character_service_projection.sql`). LCFA
 omits the finalized character; the private services feed keeps the tombstone.
 A refused cancel after finalization stores its REJECTED receipt like any other
-decision, and that stored receipt is replayed byte-for-byte. The refused
+decision. Subject to the process/incarnation and recovery fences, that stored
+receipt is replayed byte-for-byte unless its durable publication stop applies.
+The refused
 post-finalization golden carries only the REJECTED prefix and suffix; this
 contract introduces no new result code.
 

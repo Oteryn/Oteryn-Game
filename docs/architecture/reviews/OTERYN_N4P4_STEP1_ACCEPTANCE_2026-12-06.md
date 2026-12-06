@@ -21,6 +21,11 @@ or activation authority.
    including the ready-to-dispatch G1 packet in §19.14.
 3. [Native remembered-device session contract, DB-1](https://github.com/Oteryn/Oteryn-Platform/blob/13bc306f2144b96617e4bdce54b839d453b14f79/docs/contracts/OTERYN_V2_NATIVE_REMEMBERED_DEVICE_SESSION_CONTRACT.md#classes-proof-and-one-family-enrollment-db-1).
 
+The recovery-locator draft is the deliverable named
+`OTERYN_GAME_RECOVERY_LOCATOR_PRODUCER_V1.md` in the implementation packet; its
+current path is `docs/contracts/OTERYN_GAME_RECOVERY_LOCATOR_V1.md` and must be
+reconciled before implementation. The draft is not renamed in this review.
+
 ## Proposed dispositions
 
 | Item | Proposed disposition | Game invariant checked | Notes and conditions |
@@ -43,12 +48,16 @@ or activation authority.
 - **Session-generation fencing is unchanged.** The G1 write is a consequence
   of an already-authorized placement transaction and succeeds or rolls back
   with it. The reporter cannot create a placement or advance a Game fence.
-- **Failure is denial, not retargeting.** When no accepted locator entry exists,
-  or the entry is ignored because its account differs from the handle account,
-  Platform uses the bound-channel fallback. An undelivered update does not
+- **Failure is denial, not retargeting.** Ordinary delivery lag may leave no
+  accepted usable locator entry, including an entry ignored because its account
+  differs from the handle account; the contract records bound-channel fallback
+  as routing evidence in those cases. An undelivered update does not
   invalidate an existing accepted entry: Platform keeps using that entry as
   the routing target; stale routing is rejected by Game. A conflicted or
-  unusable locator cannot authorize a substitute channel.
+  unusable locator cannot authorize a substitute channel. Fallback never
+  bypasses issuance, current readiness, or Game's ownership, session, placement
+  and runtime checks. Unverifiable ownership is distinct from delivery lag and
+  remains an open sign-off question below.
 
 ## Sign-off
 
@@ -65,3 +74,8 @@ or activation authority.
    runtime tests are deliberately not part of this documentation-only step.
 3. Production enablement and Game channel-transition behavior require separate
    authority and are not resolved here.
+4. Owner/architect sign-off must reconcile the apparent tension between Gateway
+   contract §19.4 step 4, §19.6.3 item 5 and §19.6.4 over whether
+   bound-channel fallback is available while ownership is unverifiable. This
+   record does not assert the missing Platform interpretation; any fallback
+   remains subject to issuance, readiness and every Game-side check.
