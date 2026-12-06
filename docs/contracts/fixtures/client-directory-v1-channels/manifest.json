@@ -1,0 +1,59 @@
+{
+  "contract_id": "client-directory-v1",
+  "vector_set": "client-directory-v1-channels",
+  "base_contract_vectors": "docs/contracts/fixtures/client-directory-v1",
+  "note": "Game-side positive vectors for client-directory-v1, kept apart from the four Platform-pinned base vectors so the base manifest keeps exactly four cases.",
+  "files": [
+    {
+      "file": "directory-empty.json",
+      "bytes": 23,
+      "sha256": "82a8aee3089f7737a96ac7eec530232ba525a74d34207381f4c63c6f5764ff5a"
+    },
+    {
+      "file": "directory-three-channels.json",
+      "bytes": 441,
+      "sha256": "3623f27e207a8929c1c9e42e10d391ad790b48458d079e3132ba96a007d2e8a2"
+    }
+  ],
+  "cases": [
+    {
+      "case": "directory-empty",
+      "setup": "registry is available and contains no worlds",
+      "method": "GET",
+      "path": "/v1/client/directory",
+      "headers": {},
+      "request": null,
+      "status": 200,
+      "response_headers": {
+        "cache-control": "no-store, private",
+        "pragma": "no-cache",
+        "content-type": "application/json",
+        "vary": "authorization"
+      },
+      "response": "directory-empty.json",
+      "client_outcome": "accept"
+    },
+    {
+      "case": "directory-three-channels",
+      "setup": "anonymous testing/pre-production directory with one world and the three requested channel names, encoded in the schema parsed by the pinned Game consumer",
+      "method": "GET",
+      "path": "/v1/client/directory",
+      "headers": {},
+      "request": null,
+      "status": 200,
+      "response_headers": {
+        "cache-control": "no-store, private",
+        "pragma": "no-cache",
+        "content-type": "application/json",
+        "vary": "authorization"
+      },
+      "response": "directory-three-channels.json",
+      "client_outcome": "accept"
+    }
+  ],
+  "staging_consumer": {
+    "repository": "Oteryn/Oteryn-Game",
+    "commit": "4e62e5f176276bd62a5dd43b5dbc1f07f7ef85b3",
+    "path": "crates/platform-client/src/lib.rs"
+  }
+}

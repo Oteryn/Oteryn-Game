@@ -1,31 +1,48 @@
-//! client-directory-v1's six manifest-pinned vectors exercise anonymous and bearer HTTP requests,
-//! status handling, positive and negative parser cases, and Gateway request encoding. Negative
-//! vectors are rejection evidence, not accepted directory responses.
+//! client-directory-v1 vectors: the four Platform-pinned base vectors (`client-directory-v1`) and
+//! the two Game-side channel vectors (`client-directory-v1-channels`), all manifest-pinned. They
+//! exercise anonymous and bearer HTTP requests, status handling, positive and negative parser
+//! cases, and Gateway request encoding. Negative vectors are rejection evidence, not accepted
+//! directory responses.
 use super::*;
 use crate::{DirectoryPvpType, PlatformClient, parse_directory};
 use sha2::{Digest, Sha256};
 
-fn fixture_root() -> std::path::PathBuf {
+/// The Platform-pinned base vector set; Platform asserts exactly four cases in it.
+const BASE: &str = "client-directory-v1";
+/// The Game-side channel vectors, kept apart so the base set keeps its four cases.
+const CHANNELS: &str = "client-directory-v1-channels";
+
+fn fixture_root(set: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../docs/contracts/fixtures/client-directory-v1")
+        .join("../../docs/contracts/fixtures")
+        .join(set)
 }
 
-fn manifest() -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+fn manifest_of(set: &str) -> Result<serde_json::Value, Box<dyn std::error::Error>> {
     Ok(serde_json::from_slice(&std::fs::read(
-        fixture_root().join("manifest.json"),
+        fixture_root(set).join("manifest.json"),
     )?)?)
 }
 
-/// The vector bytes, checked against the manifest's size and sha256.
+fn manifest() -> Result<serde_json::Value, Box<dyn std::error::Error>> {
+    manifest_of(BASE)
+}
+
+/// A base vector's bytes, checked against the manifest's size and sha256.
 fn vector(name: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
-    let manifest = manifest()?;
+    vector_in(BASE, name)
+}
+
+/// The vector bytes of `set`, checked against that manifest's size and sha256.
+fn vector_in(set: &str, name: &str) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let manifest = manifest_of(set)?;
     let entry = manifest["files"]
         .as_array()
         .ok_or("files")?
         .iter()
         .find(|entry| entry["file"] == name)
         .ok_or("vector not in manifest")?;
-    let bytes = std::fs::read(fixture_root().join(name))?;
+    let bytes = std::fs::read(fixture_root(set).join(name))?;
     assert_eq!(bytes.len() as u64, entry["bytes"].as_u64().ok_or("bytes")?);
     let digest = Sha256::digest(&bytes)
         .iter()
@@ -125,9 +142,13 @@ fn directory_three_channels_and_empty_are_accepted_through_request_path() -> Tes
             (
                 200,
                 "",
-                String::from_utf8(vector("directory-three-channels.json")?)?,
+                String::from_utf8(vector_in(CHANNELS, "directory-three-channels.json")?)?,
             ),
-            (200, "", String::from_utf8(vector("directory-empty.json")?)?),
+            (
+                200,
+                "",
+                String::from_utf8(vector_in(CHANNELS, "directory-empty.json")?)?,
+            ),
         ],
     )?;
     let client = directory_client(&server)?;
@@ -140,7 +161,7 @@ fn directory_three_channels_and_empty_are_accepted_through_request_path() -> Tes
 
 #[test]
 fn directory_three_channels_all_encode_as_gateway_logins() -> TestResult {
-    let directory = parse_directory(&vector("directory-three-channels.json")?)?;
+    let directory = parse_directory(&vector_in(CHANNELS, "directory-three-channels.json")?)?;
     let attempt_ref = AttemptRef::generate()?;
     for channel in &directory.worlds[0].channels {
         let login = GatewayLogin {
@@ -200,5 +221,42 @@ fn directory_region_over_32_bytes_is_an_invalid_payload() -> TestResult {
         parse_directory(body.as_bytes()).err(),
         Some(PlatformClientError::InvalidPayload)
     );
+    Ok(())
+}
+
+/// Platform's fixture test (Oteryn-Platform 13bc306f,
+/// `portal-rs/crates/gameauth/src/oauth/oauth_fixture_tests.rs:65,161`) asserts these on a re-pin:
+/// no vector ends in a newline, every vector on disk is listed once, and the base set has exactly
+/// four cases. Every 200 case also carries the contract's cache and vary headers.
+#[test]
+fn directory_vector_sets_keep_the_platform_pin_predicates() -> TestResult {
+    for set in [BASE, CHANNELS] {
+        let manifest = manifest_of(set)?;
+        let mut listed = std::collections::BTreeSet::new();
+        for entry in manifest["files"].as_array().ok_or("files")? {
+            let name = entry["file"].as_str().ok_or("file")?;
+            let bytes = vector_in(set, name)?;
+            assert!(!bytes.ends_with(b"\n"), "{set}/{name} has a trailing newline");
+            listed.insert(name.to_owned());
+        }
+        let mut on_disk = std::collections::BTreeSet::new();
+        for entry in std::fs::read_dir(fixture_root(set))? {
+            let name = entry?.file_name().into_string().map_err(|_| "file name")?;
+            if name != "manifest.json" && name != "README.md" {
+                on_disk.insert(name);
+            }
+        }
+        assert_eq!(listed, on_disk, "{set}: every vector is listed once");
+        for case in manifest["cases"].as_array().ok_or("cases")? {
+            if case["status"] == 200 {
+                let headers = &case["response_headers"];
+                assert_eq!(headers["cache-control"], "no-store, private", "{set}");
+                assert_eq!(headers["pragma"], "no-cache", "{set}");
+                assert_eq!(headers["vary"], "authorization", "{set}");
+                assert_eq!(headers["content-type"], "application/json", "{set}");
+            }
+        }
+    }
+    assert_eq!(manifest()?["cases"].as_array().ok_or("cases")?.len(), 4);
     Ok(())
 }

@@ -27,16 +27,6 @@
       "file": "directory-unknown-pvp-type.json",
       "bytes": 221,
       "sha256": "499ee5b3add993a1a80d44162d7e7c7265940e0804de716cf08ba1e138a00111"
-    },
-    {
-      "file": "directory-three-channels.json",
-      "bytes": 442,
-      "sha256": "8ed17bfdf0c78da50ca3d5a1c03cedeb43258d640d2e4f801ef7b6f41d87fa3f"
-    },
-    {
-      "file": "directory-empty.json",
-      "bytes": 24,
-      "sha256": "70006df50c99dc9f4bae05fc758ae1540b4b8fd130eb46bcf3b36f99bb3d2ae7"
     }
   ],
   "cases": [
@@ -109,43 +99,6 @@
       },
       "response": "directory-unknown-pvp-type.json",
       "client_outcome": "reject:InvalidPayload"
-    },
-    {
-      "case": "directory-three-channels",
-      "setup": "anonymous testing/pre-production directory with one world and the three requested channel names, encoded in the schema parsed by the pinned Game consumer",
-      "method": "GET",
-      "path": "/v1/client/directory",
-      "headers": {},
-      "request": null,
-      "status": 200,
-      "response_headers": {
-        "content-type": "application/json"
-      },
-      "response": "directory-three-channels.json",
-      "client_outcome": "accept"
-    },
-    {
-      "case": "directory-empty",
-      "setup": "registry is available and contains no worlds",
-      "method": "GET",
-      "path": "/v1/client/directory",
-      "headers": {},
-      "request": null,
-      "status": 200,
-      "response_headers": {
-        "content-type": "application/json"
-      },
-      "response": "directory-empty.json",
-      "client_outcome": "accept"
     }
-  ],
-  "staging_consumer": {
-    "repository": "Oteryn/Oteryn-Game",
-    "commit": "4e62e5f176276bd62a5dd43b5dbc1f07f7ef85b3",
-    "path": "crates/platform-client/src/lib.rs",
-    "fixtures": [
-      "directory-three-channels.json",
-      "directory-empty.json"
-    ]
-  }
+  ]
 }
