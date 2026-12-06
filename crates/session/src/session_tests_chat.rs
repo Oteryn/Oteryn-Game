@@ -179,6 +179,7 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             crate::premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
             741,
             742,
+            743,
         ]
     );
 }

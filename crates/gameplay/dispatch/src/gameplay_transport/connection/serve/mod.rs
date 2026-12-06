@@ -767,3 +767,13 @@ pub(in crate::gameplay_transport) async fn regression_routed_step_with_wait<
         }
     }
 }
+
+/// Sequence a retryable NPC purchase refusal using the existing NPC result codec.
+pub(crate) fn packed_trade_rejection() -> (crate::foundation::CommandStatus, Vec<u8>) {
+    (
+        crate::foundation::CommandStatus::Rejected,
+        oteryn_protocol_oteryn::npc_service::encode_npc_intent_result(
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::RateLimited,
+        ),
+    )
+}

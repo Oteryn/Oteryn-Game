@@ -194,7 +194,7 @@ pub fn npc_trade_usage(value: &OneItemNpcTradeV1) -> TransactionResourceUsage {
         .filter(burn)
         .filter(|line| line.after.as_ref().is_some_and(|after| after.quantity == 0))
         .count() as u64;
-    let bags = u64::from(value.shopping_bag.is_some());
+    let bags = backpack_count(value);
     let children = value
         .hireling_package
         .as_ref()
@@ -223,6 +223,18 @@ pub fn npc_trade_usage(value: &OneItemNpcTradeV1) -> TransactionResourceUsage {
             ),
         events: 1,
     }
+}
+
+fn backpack_count(value: &OneItemNpcTradeV1) -> u64 {
+    if value.shopping_bag.is_none() {
+        return 0;
+    }
+    let stacks = value
+        .lines
+        .iter()
+        .filter(|line| line.kind == LINE_ITEM_MINT)
+        .count();
+    oteryn_gameplay_economy::npc_trade::packed_backpacks(stacks) as u64
 }
 
 fn check_npc_trade_usage(
@@ -267,10 +279,14 @@ fn check_npc_trade_usage(
             SELL_RL06_EFFECT_WORK_UNITS_MAX,
         )
     };
-    let extra = if package { 3 } else { u64::from(packed) };
+    let expansion_valid = if packed {
+        (1..=3).contains(&usage.container_expansion)
+    } else {
+        usage.container_expansion == if package { 3 } else { 0 }
+    };
     if usage.value_lines > u64::from(side == SIDE_BUY)
         || usage.transform_lines != 0
-        || usage.container_expansion != extra
+        || !expansion_valid
     {
         return Err(AuditError::InvalidInput);
     }
@@ -492,13 +508,18 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
             return Err(AuditError::InvalidInput);
         }
     }
-    let bag_fee = if packed { super::npc_trade::shop_options::BAG_PRICE } else { 0 };
+    let bags = backpack_count(value);
+    let bag_fee = bags * super::npc_trade::shop_options::BAG_PRICE;
     if command.command_id == 0
         || (value.include_equipped && (!sell_all || value.house_key.is_some()))
         || value.runtime_scope_ownership_generation == 0
         || (sell_all && side != SIDE_SELL)
         || !(1..=quantity_max).contains(&value.quantity)
-        || value.unit_price.checked_mul(u64::from(value.quantity)).and_then(|price| price.checked_add(bag_fee)) != Some(value.total_gold_units)
+        || value
+            .unit_price
+            .checked_mul(u64::from(value.quantity))
+            .and_then(|price| price.checked_add(bag_fee))
+            != Some(value.total_gold_units)
         || value.total_gold_units > total_max
     {
         return Err(AuditError::InvalidInput);

@@ -108,7 +108,7 @@ pub(super) async fn npc_shop(
                     gold: sold.gold,
                 },
                 Err(NpcTradeStep::Refused(refusal)) => NpcShopStep::Refused(refusal),
-                Err(NpcTradeStep::Unknown) => NpcShopStep::Unknown,
+                Err(NpcTradeStep::Unknown | NpcTradeStep::Retryable) => NpcShopStep::Unknown,
                 Err(NpcTradeStep::Traded) => NpcShopStep::rejected(),
             }
         }
@@ -178,7 +178,9 @@ pub(super) fn quote_window(
     window: &oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
 ) -> Option<oteryn_protocol_oteryn::npc_service::NpcTradeWindow> {
     use crate::content::ReferenceItemField::Known;
-    use oteryn_protocol_oteryn::trade_details::NpcQuoteDetails;
+    use oteryn_protocol_oteryn::trade_details::{
+        NPC_SHOPPING_BAG_PRICE, NPC_SHOPPING_BAG_SLOTS, NpcPackedQuote, NpcQuoteDetails,
+    };
     let mut enriched = window.clone();
     enriched.details.clear();
     if window.offers.is_empty() {
@@ -229,8 +231,33 @@ pub(super) fn quote_window(
         } else {
             u32::try_from(total_maximum / u64::from(offer.unit_price)).unwrap_or(u32::MAX)
         };
+        let packed = if offer.side == NpcTradeSide::Buy && !hireling {
+            std::num::NonZeroU32::new(stack_maximum).map(|stack_maximum| {
+                // Two bags leave at most 40 purchased stacks within the bulk audit budget.
+                let max_stacks = 2 * NPC_SHOPPING_BAG_SLOTS;
+                let mut quote = NpcPackedQuote {
+                    maximum_quantity: if stackable || offer.count == 1 {
+                        (stack_maximum.get() * max_stacks / offer.count).min(price_maximum)
+                    } else {
+                        0
+                    },
+                    stack_maximum,
+                };
+                let price = u64::from(offer.unit_price) * u64::from(quote.maximum_quantity);
+                let fee = quote.bags(u64::from(quote.maximum_quantity) * u64::from(offer.count))
+                    * NPC_SHOPPING_BAG_PRICE;
+                // At the gold ceiling the per-offer price exceeds the maximum fee.
+                if price + fee > total_maximum {
+                    quote.maximum_quantity -= 1;
+                }
+                quote
+            })
+        } else {
+            None
+        };
         enriched.details.push(NpcQuoteDetails {
             name,
+            packed,
             maximum_quantity: ((if stack_maximum == 0 {
                 0
             } else if stackable {

@@ -460,23 +460,40 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
+            let packed_trade = routing::npc_trade::packed_command(&selected, command);
+            let mut guard_deferred = false;
             let mut permit = if limited || receipt_result {
                 None
             } else {
-                crate::gameplay_transport::within_operation(
+                match crate::gameplay_transport::within_operation(
                     deadline,
                     Box::pin(authority.enter_input(admitted.game_session_id)),
                 )
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?
+                {
+                    Ok(permit) => permit,
+                    Err(_) if packed_trade => {
+                        guard_deferred = true;
+                        None
+                    }
+                    Err(_) => return Err(ServeEnd::Disconnected),
+                }
             };
-            let guard_deferred = permit.is_some()
-                && !crate::gameplay_transport::within_operation(
-                    deadline,
-                    Box::pin(super::command::guards(authority, &mut admitted, command)),
-                )
-                .await
-                .map_err(|_| ServeEnd::Disconnected)??;
+            if permit.is_some() {
+                let guards = Box::pin(super::command::guards(authority, &mut admitted, command));
+                let guarded = if packed_trade {
+                    // The admission read budget bounds holder acquisition. Let the
+                    // guard's idempotent journal write report its own outcome.
+                    crate::durability::with_holder_deadline(deadline, guards).await
+                } else {
+                    crate::gameplay_transport::within_operation(deadline, guards)
+                        .await
+                        .map_err(|_| ServeEnd::Disconnected)?
+                };
+                guard_deferred = !guarded.map_err(|end| {
+                    super::command::retain_guard_refusal(&mut commands, &admitted, command, end)
+                })?;
+            }
             if guard_deferred {
                 drop(permit.take());
                 if command.command_type == COMMAND_PROJECTION
@@ -627,17 +644,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 } else {
-                    match crate::gameplay_transport::detect_parked_command(
-                        routing::receipt::after_probe(
-                            admitted.game_session_id,
-                            command,
-                            services.route(authority, &mut admitted, command),
-                        ),
-                    )
-                    .await
-                    {
-                        Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
-                        Err(busy) => Dispatch::Retry(busy),
+                    let route = routing::receipt::after_probe(
+                        admitted.game_session_id,
+                        command,
+                        services.route(authority, &mut admitted, command),
+                    );
+                    if packed_trade {
+                        // The owner completes its own holder wait and receipt read.
+                        route.await.ok_or(ServeEnd::Disconnected)?
+                    } else {
+                        match crate::gameplay_transport::detect_parked_command(route).await {
+                            Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
+                            Err(busy) => Dispatch::Retry(busy),
+                        }
                     }
                 };
                 if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
@@ -653,6 +672,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 integrity.observe(&dispatch);
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 effects = Some(dispatch);
+                (None, payload, status)
+            } else if guard_deferred && packed_trade {
+                let (status, payload) = packed_trade_rejection();
                 (None, payload, status)
             } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
                 let (status, payload) =

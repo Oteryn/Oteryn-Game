@@ -7,9 +7,21 @@ use super::super::{
 };
 use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
-use oteryn_protocol_oteryn::npc_service::{
-    CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1, NpcTradeSide,
-};
+use oteryn_protocol_oteryn::npc_service::{CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1, NpcTradeSide};
+use oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1;
+
+pub(in super::super) fn packed_command(
+    selected: &super::super::SelectedCapabilities,
+    command: ClientCommandView<'_>,
+) -> bool {
+    use oteryn_protocol_oteryn::npc_service::{
+        COMMAND_TYPE_NPC_TRADE_INTENT, decode_npc_trade_intent_for,
+    };
+    command.command_type == COMMAND_TYPE_NPC_TRADE_INTENT
+        && selected.command_selected(command.command_type)
+        && selected.contains(oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1)
+        && decode_npc_trade_intent_for(command.payload, true).is_ok_and(|(_, packed)| packed)
+}
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -91,7 +103,24 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 Dispatch::NpcTrade(NpcIntentDisposition::Ok, NpcUpdate::default(), deltas)
             }
             NpcTradeStep::Refused(refusal) => {
-                Dispatch::NpcTrade(refusal.disposition, refusal.update, Vec::new())
+                let supports_details = admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(CAPABILITY_NPC_PACKED_QUOTES_V1);
+                let disposition = match refusal.disposition {
+                    NpcIntentDisposition::InsufficientFunds
+                    | NpcIntentDisposition::InsufficientCapacity
+                        if !supports_details =>
+                    {
+                        NpcIntentDisposition::Rejected
+                    }
+                    disposition => disposition,
+                };
+                Dispatch::NpcTrade(disposition, refusal.update, Vec::new())
+            }
+            NpcTradeStep::Retryable => {
+                let (status, payload) = super::super::serve::packed_trade_rejection();
+                Dispatch::Reply(status, payload)
             }
             NpcTradeStep::Unknown => return None,
         }

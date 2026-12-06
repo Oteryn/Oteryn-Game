@@ -1,6 +1,7 @@
 //! Decode, reserve and execute one command before producing its ordered output.
 
 use super::*;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
 };
@@ -353,7 +354,15 @@ where
     };
     let guard_deferred = early_bank.is_none()
         && input_permit.is_some()
-        && !guards(authority, &mut session.admitted, command).await?;
+        && !guards(authority, &mut session.admitted, command)
+            .await
+            .map_err(|end| {
+                if session.reconcile_original_bank {
+                    end
+                } else {
+                    retain_guard_refusal(&mut session.commands, &session.admitted, command, end)
+                }
+            })?;
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -525,6 +534,10 @@ where
             }
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
+    } else if routing::npc_trade::packed_command(&session.selected_capabilities, command) {
+        // Packed purchases own their holder retry and receipt reconciliation. Keep
+        // that result even when a read had to wait for availability.
+        start_route(stream, authority, session, command, &mut outcome).await?
     } else {
         match crate::gameplay_transport::detect_parked_command(start_route(
             stream,
@@ -668,6 +681,10 @@ where
             .command_selected(command.command_type)
     {
         let mut refusal = match command.command_type {
+            _ if routing::npc_trade::packed_command(&session.selected_capabilities, command) => {
+                let (status, payload) = packed_trade_rejection();
+                Dispatch::Reply(status, payload)
+            }
             COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
                 ChatIntentResult {
                     disposition: ChatDisposition::Rejected,
@@ -804,6 +821,27 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
     Ok(())
 }
 
+/// Make a known unissued packed buy replayable on the replacement stream.
+pub(super) fn retain_guard_refusal(
+    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    admitted: &AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    end: ServeEnd,
+) -> ServeEnd {
+    if matches!(end, ServeEnd::ControlLost(_))
+        && routing::npc_trade::packed_command(&admitted.continuity.selected_capabilities, command)
+    {
+        use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, encode_npc_intent_result};
+        let _ = commands.cancel_undispatched(
+            command.command_id,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            &encode_npc_intent_result(NpcIntentDisposition::Rejected),
+        );
+    }
+    end
+}
+
 /// Keep holder contention distinct from lost authority in both command loops.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -844,6 +882,19 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     let kind = match error {
         crate::durability::DurabilityError::RootUnavailable => "holder_busy",
         crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
+        crate::durability::DurabilityError::SessionUseAuthorization(
+            GameSessionUseAuthorizationErrorV1::StaleAuthority,
+        ) => {
+            return Err(ServeEnd::ControlLost(guard));
+        }
+        _ if routing::npc_trade::packed_command(
+            &admitted.continuity.selected_capabilities,
+            command,
+        ) =>
+        {
+            // These are input guard failures. The purchase writer has not run.
+            "storage_read_failed"
+        }
         _ => {
             operator_event(&format!(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",

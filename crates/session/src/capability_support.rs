@@ -264,6 +264,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
     task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1,
     actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1,
+    oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
