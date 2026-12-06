@@ -4,6 +4,9 @@ use oteryn_client_runtime::raw_feature::FeatureCommand;
 use oteryn_session::GatedCommandResult;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+#[path = "paging_sweep/outfit_source.rs"]
+mod outfit_source;
+
 struct Case {
     link: PlayLink,
     receiver: Arc<Mutex<UnboundedReceiver<PlayCommand>>>,

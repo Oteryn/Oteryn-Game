@@ -114,8 +114,22 @@ impl PendingRequest {
         })
     }
 
-    fn same_key(&self, other: &Self) -> bool {
-        self.kind == other.kind && self.target == other.target && self.opening == other.opening
+    #[cfg(bevy_shell)]
+    fn resets_outfit_gallery(&self) -> bool {
+        self.opening.is_some_and(|opening| opening.window == Window::Outfit)
+            && !matches!(self.kind, Kind::OutfitGalleryPage(_))
+            && self.prepared.gallery_query().is_some()
+    }
+
+    fn supersedes(&self, previous: &Self) -> bool {
+        if self.target != previous.target || self.opening != previous.opening {
+            return false;
+        }
+        #[cfg(bevy_shell)]
+        if matches!(previous.kind, Kind::OutfitGalleryPage(_)) && self.resets_outfit_gallery() {
+            return true;
+        }
+        self.kind == previous.kind
     }
 }
 
@@ -166,7 +180,7 @@ pub(in crate::play) fn start_exchange(
     if entry.uses_window_queue()
         && entry.prepared.command() == command
         && (entry.opening.is_some_and(|opening| !opening.is_current(mailbox))
-            || mailbox.cyclopedia_requests.iter().any(|queued| queued.same_key(entry)))
+            || mailbox.cyclopedia_requests.iter().any(|queued| queued.supersedes(entry)))
     {
         let active = mailbox.cyclopedia_active.take()?;
         active.entry.prepared.retire(&mut mailbox.cyclopedia_character, active.statistics);
@@ -253,7 +267,7 @@ pub(in crate::play) fn retire_scope(mailbox: &mut Mailbox) {
     let entry = active.entry;
     if entry.uses_window_queue() {
         if entry.opening.is_some_and(|opening| !opening.is_current(mailbox))
-            || mailbox.cyclopedia_requests.iter().any(|queued| queued.same_key(&entry))
+            || mailbox.cyclopedia_requests.iter().any(|queued| queued.supersedes(&entry))
         {
             return;
         }
@@ -369,10 +383,15 @@ fn submit_request(
         || mailbox.scope_initialize
         || mailbox.activity_reset_commands
     {
-        mailbox.cyclopedia_requests.retain(|previous| !previous.same_key(&entry));
+        mailbox.cyclopedia_requests.retain(|previous| !entry.supersedes(previous));
         mailbox.cyclopedia_requests.push_back(entry);
         true
     } else {
+        #[cfg(bevy_shell)]
+        if entry.resets_outfit_gallery() {
+            // A Browse or source selection also supersedes paging when it can dispatch immediately.
+            mailbox.cyclopedia_requests.retain(|previous| !entry.supersedes(previous));
+        }
         dispatch(mailbox, commands, entry)
     }
 }
