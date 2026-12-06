@@ -287,7 +287,10 @@ impl<S: SessionStream> Session<S> {
                     actor_spell::DELTA_TYPE_ACTOR_VITALS_V1,
                     self.vitals_revision,
                 )?;
-                let vitals = actor_spell::decode_actor_vitals(delta.payload)?;
+                let vitals = actor_spell::decode_actor_vitals_delta(
+                    delta.payload,
+                    self.is_selected(actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1),
+                )?;
                 self.actor_vitals = Some(vitals);
                 self.vitals_revision = new_revision;
                 Ok(SessionEvent::ActorVitals(applied(

@@ -17,7 +17,7 @@ use oteryn_gameplay_quests::tutorial::{TutorialEvent, tutorial_transition};
 use sqlx::Row;
 
 impl DurabilityRoot {
-    /// Current fences precede reconciliation too. `None` is a previously consumed or
+    /// `None` is a previously consumed or
     /// death-cancelled command, never permission to move again.
     pub async fn commit_newhaven_travel(
         &self,
@@ -49,10 +49,25 @@ impl DurabilityRoot {
             let mut tx = begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
             lock_admission_relations(&mut tx).await?;
-            if let Err(error) = assert_gameplay_fence(&mut tx,&fence,&node).await? {return Ok(Err(error));}
-            let previous = sqlx::query("SELECT route,occurrence_id::text FROM game_newhaven_travel_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric(20,0)")
+            let receipt_query = || sqlx::query("SELECT route,occurrence_id::text,arrived_at IS NOT NULL AS settled FROM game_newhaven_travel_receipts WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric(20,0)")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
-                .bind(command.command_id().get().to_string()).fetch_optional(&mut *tx).await?;
+                .bind(command.command_id().get().to_string());
+            let mut previous = receipt_query().fetch_optional(&mut *tx).await?;
+            if let Some(row) = &previous && row.try_get::<bool, _>("settled")? {
+                if let Err(error) = super::character_progression::observe_gameplay_fence(&mut tx, &fence, &node).await? {
+                    return Ok(Err(error));
+                }
+                let occurrence = super::character_progression::uuid_text(row.try_get("occurrence_id")?)?;
+                if row.try_get::<String, _>("route")? != route.key() || occurrence != arrival.occurrence.as_bytes() {
+                    return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
+                }
+                super::db::commit_semantic_read(tx, deadline).await?;
+                return Ok(Ok(None));
+            }
+            if let Err(error) = assert_gameplay_fence(&mut tx,&fence,&node).await? {return Ok(Err(error));}
+            if previous.is_none() {
+                previous = receipt_query().fetch_optional(&mut *tx).await?;
+            }
             if let Some(previous) = previous {
                 let occurrence = super::character_progression::uuid_text(previous.try_get("occurrence_id")?)?;
                 if previous.try_get::<String,_>("route")? != route.key() || occurrence != arrival.occurrence.as_bytes() {

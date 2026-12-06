@@ -133,6 +133,7 @@ fn full_reply() -> task_board::full::Reply {
             current: 0,
             rerolls: 3,
             daily_reroll_at: 0,
+            daily_bounty_claimed_for_committed_reset: false,
             offers: vec![],
             active: None,
             lists: vec![],
@@ -197,7 +198,7 @@ fn full_task_board_reply_reaches_the_play_panel() -> Result<(), Error> {
                     .await?;
                     let panel = link.task_board_panel();
                     assert!(panel.weekly.is_some());
-                    assert_eq!(panel.feedback.is_some(), refused);
+                    assert_eq!(panel.feedback().is_some(), refused);
                     let text = panel_text(&panel);
                     assert!(text.contains("3031: 75/100"));
                     assert!(text.contains("1907"));

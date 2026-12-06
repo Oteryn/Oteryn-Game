@@ -245,8 +245,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         );
         service_cadence.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         let mut next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+        let mut deferred_timer = None;
         loop {
-            let event = {
+            let timer_was_deferred = deferred_timer.is_some();
+            let event = if let Some(timer) = deferred_timer.take() {
+                Ok(timer)
+            } else {
                 let mut sequence = admitted.continuity.server_sequence;
                 zones_nologout_transport::drain(stream, authority, &mut admitted, &mut sequence)
                     .await
@@ -283,15 +287,42 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     return Err(end);
                 }
             };
-            // Refresh before ingress/probes, not immediately after a reply: stash and
-            // receipt readers need the same holder while we wait for the next command.
-            if !matches!(&event, house_hireling::step::Event::Services)
-                && tokio::time::Instant::now() >= next_staff_refresh
+            let mut priority_reply = None;
+            let event = if !timer_was_deferred
+                && !matches!(event, house_hireling::step::Event::Input(_))
+                && let Some(input) = queue.ready_receipt(stream, generation).await
             {
-                if !authority.staff_refresh(admitted).await {
-                    return Err(ServeEnd::Disconnected);
+                if matches!(
+                    command_session_matches(&input.frame, admitted, require_session_binding),
+                    Ok(true)
+                ) && let Ok(command) = decode_wire_envelope(&input.frame)
+                    .and_then(|envelope| envelope.client_command(generation))
+                    && command.command_id == commands.next_command_id()
+                {
+                    priority_reply = routing::receipt::replay(authority, &admitted, command).await;
                 }
-                next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+                if priority_reply.is_some() {
+                    // Periodic ticks were already consumed by the queue. A walk stays
+                    // scheduled there until it runs or a successor command cancels it.
+                    if matches!(
+                        event,
+                        house_hireling::step::Event::Probe | house_hireling::step::Event::Services
+                    ) {
+                        deferred_timer = Some(event);
+                    }
+                    house_hireling::step::Event::Input(input)
+                } else {
+                    queue.return_input(input);
+                    event
+                }
+            } else {
+                event
+            };
+            if matches!(
+                event,
+                house_hireling::step::Event::Probe | house_hireling::step::Event::PodiumWalk
+            ) {
+                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
             let inbound::Input {
                 frame,
@@ -326,6 +357,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     continue;
                 }
                 house_hireling::step::Event::PodiumWalk => {
+                    queue.set_podium_due(None);
                     let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
                     match walk
                         .advance(stream, authority, &mut services, &mut admitted)
@@ -388,6 +420,17 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 integrity.admit().await
             };
+            let new_command = command.command_id == commands.next_command_id();
+            let replayed = if priority_reply.is_some() {
+                priority_reply
+            } else if new_command {
+                routing::receipt::replay(authority, &admitted, command).await
+            } else {
+                None
+            };
+            if new_command && replayed.is_none() {
+                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
+            }
             match commands
                 .begin(
                     command.command_id,
@@ -413,23 +456,44 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 } else {
                     crate::gameplay_transport::COMMAND_HOLDER_WINDOW
                 };
-            let mut permit = if limited {
+            let receipt_result = replayed.is_some();
+            if !new_command {
+                refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
+            }
+            let packed_trade = routing::npc_trade::packed_command(&selected, command);
+            let mut guard_deferred = false;
+            let mut permit = if limited || receipt_result {
                 None
             } else {
-                crate::gameplay_transport::within_operation(
+                match crate::gameplay_transport::within_operation(
                     deadline,
                     Box::pin(authority.enter_input(admitted.game_session_id)),
                 )
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?
+                {
+                    Ok(permit) => permit,
+                    Err(_) if packed_trade => {
+                        guard_deferred = true;
+                        None
+                    }
+                    Err(_) => return Err(ServeEnd::Disconnected),
+                }
             };
-            let guard_deferred = permit.is_some()
-                && !crate::gameplay_transport::within_operation(
-                    deadline,
-                    Box::pin(super::command::guards(authority, &mut admitted, command)),
-                )
-                .await
-                .map_err(|_| ServeEnd::Disconnected)??;
+            if permit.is_some() {
+                let guards = Box::pin(super::command::guards(authority, &mut admitted, command));
+                let guarded = if packed_trade {
+                    // The admission read budget bounds holder acquisition. Let the
+                    // guard's idempotent journal write report its own outcome.
+                    crate::durability::with_holder_deadline(deadline, guards).await
+                } else {
+                    crate::gameplay_transport::within_operation(deadline, guards)
+                        .await
+                        .map_err(|_| ServeEnd::Disconnected)?
+                };
+                guard_deferred = !guarded.map_err(|end| {
+                    super::command::retain_guard_refusal(&mut commands, &admitted, command, end)
+                })?;
+            }
             if guard_deferred {
                 drop(permit.take());
                 if command.command_type == COMMAND_PROJECTION
@@ -460,7 +524,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut effects = None;
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
-            let (next, payload, status) = if permit.is_some()
+            let (next, payload, status) = if let Some(dispatch) = replayed {
+                let (status, payload) = house_hireling::result(selected, &dispatch)?;
+                (None, payload, status)
+            } else if permit.is_some()
                 && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
                 && admitted
                     .continuity
@@ -577,15 +644,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 } else {
-                    match crate::gameplay_transport::detect_parked_command(services.route(
-                        authority,
-                        &mut admitted,
+                    let route = routing::receipt::after_probe(
+                        admitted.game_session_id,
                         command,
-                    ))
-                    .await
-                    {
-                        Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
-                        Err(busy) => Dispatch::Retry(busy),
+                        services.route(authority, &mut admitted, command),
+                    );
+                    if packed_trade {
+                        // The owner completes its own holder wait and receipt read.
+                        route.await.ok_or(ServeEnd::Disconnected)?
+                    } else {
+                        match crate::gameplay_transport::detect_parked_command(route).await {
+                            Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
+                            Err(busy) => Dispatch::Retry(busy),
+                        }
                     }
                 };
                 if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
@@ -602,6 +673,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 effects = Some(dispatch);
                 (None, payload, status)
+            } else if guard_deferred && packed_trade {
+                let (status, payload) = packed_trade_rejection();
+                (None, payload, status)
             } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
                 let (status, payload) =
                     house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;
@@ -615,7 +689,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 admitted.game_session_id,
                 command,
             )?;
-            let cooldown_frames = if next.is_none() {
+            let cooldown_frames = if next.is_none() && !receipt_result {
                 super::cooldowns::frames(
                     authority,
                     services.cooldowns.as_ref(),
@@ -736,6 +810,20 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
     }
     .await;
     run.map_err(|end| Box::new(end.finish(admitted)))
+}
+
+async fn refresh_staff_if_due(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    next: &mut tokio::time::Instant,
+) -> Result<(), ServeEnd> {
+    if tokio::time::Instant::now() >= *next {
+        if !authority.staff_refresh(admitted).await {
+            return Err(ServeEnd::Disconnected);
+        }
+        *next = tokio::time::Instant::now() + VISIBILITY_REFRESH;
+    }
+    Ok(())
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

@@ -134,7 +134,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         if let Some(reply) = read.replay {
-            if !read.state.active && !self.drome_exit(actor, admitted.game_session_id).await {
+            if !read.state.active
+                && !self
+                    .drome_exit(actor, admitted.game_session_id, false)
+                    .await
+            {
                 return None;
             }
             return wire::project_drome_result(&reply).ok();
@@ -418,13 +422,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .ok()?;
-        if !after.active && !self.drome_exit(actor, admitted.game_session_id).await {
+        if !after.active
+            && !self
+                .drome_exit(actor, admitted.game_session_id, false)
+                .await
+        {
             return None;
         }
         wire::project_drome_result(&reply).ok()
     }
 
-    pub(super) async fn drome_exit(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+    async fn drome_exit(&self, actor: ExactActorRef, session: GameSessionId, ending: bool) -> bool {
         let mut runtime = self.runtime.lock().await;
         {
             let Ok(live) = self.states.tibiadrome.live.lock() else {
@@ -444,6 +452,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(current) = live.get(&session).filter(|l| l.actor == actor) else {
             return true;
         };
+        let death = states.player_death(&runtime, actor, session);
+        if death.is_some() && !ending {
+            // A live transport must emit the lethal delta before the cadence
+            // consumes the defeat. Keep the actor and its occurrence for that turn.
+            return true;
+        }
         if !walkable(self, &runtime, current.origin)
             || runtime.assert_actor_spell_unreserved(actor).is_err()
             || states.has_pending_spell_commit(actor, session)
@@ -459,7 +473,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
-        if let Some(death) = states.player_death(&runtime, actor, session)
+        if let Some(death) = death
             && states
                 .respawn(&runtime, actor, session, death.occurrence, self.owner_now())
                 .is_none()
@@ -886,7 +900,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let mut fence = match self.current_quest_fence(session).await {
             Ok(Some(fence)) => fence,
-            Ok(None) if ending => return self.drome_exit(snapshot.0, session).await,
+            Ok(None) if ending => return self.drome_exit(snapshot.0, session, true).await,
             _ => return false,
         };
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
@@ -914,7 +928,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return false;
         }
         if snapshot.4 {
-            return self.drome_exit(snapshot.0, session).await;
+            return self.drome_exit(snapshot.0, session, ending).await;
         } else if let Ok(mut live) = self.states.tibiadrome.live.lock()
             && let Some(current) = live.get_mut(&session).filter(|l| l.run == snapshot.1)
         {

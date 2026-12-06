@@ -12,13 +12,13 @@
  },
  {
   "id": "L12-188",
-  "test": "bevy_shell::game_ui::hud::status_icons::tests::activity_scope_handoff_clears_delayed_supplemental_status",
+  "test": "oteryn_client::bevy_shell::game_ui::hud::status_icons::tests::activity_scope_handoff_clears_delayed_supplemental_status",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. The HUD projection is driven before and after the owning play generation closes."
  },
  {
   "id": "L12-197",
-  "test": "bevy_shell::game_ui::feature_dialogs::banner_queue::tests::banner_and_notice_queue_expires_transients_without_reconnect_duplicates",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::banner_and_notice_queue_expires_transients_without_reconnect_duplicates",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. Real banner feed/project systems cross expiry boundaries and disconnect cleanup."
  },
@@ -54,13 +54,13 @@
  },
  {
   "id": "L13-291",
-  "test": "bevy_shell::game_ui::feature_dialogs::tests::crystal_fyi_origins_present_exactly_once_in_foreground",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::tests::crystal_fyi_origins_present_exactly_once_in_foreground",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. A real encoded server dialog is decoded and projected by the feature-dialog builder."
  },
  {
   "id": "L13-295",
-  "test": "bevy_shell::game_ui::feature_dialogs::tests::crystal_forced_dialogs_preserve_exact_content_and_terminal_control",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::tests::crystal_forced_dialogs_preserve_exact_content_and_terminal_control",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. A real encoded forced server dialog is decoded and projected with its exact terminal control."
  },

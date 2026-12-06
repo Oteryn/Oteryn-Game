@@ -39,10 +39,15 @@ pub(super) async fn receipt(
     fence: CurrentCharacterItemFence,
     request: &BossRewardCollectRequest,
 ) -> Result<Option<BossRewardCollection>, DurabilityError> {
-    let row = sqlx::query("SELECT uuid_send(character_id) AS character,intent,status,moved,remaining FROM game_boss_reward_collection_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
-        .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).fetch_optional(&mut **tx).await?;
-    row.map(|row| {
-        if row.try_get::<Vec<u8>, _>("character")? != fence.character_id.as_bytes()
+    let row = crate::durability::db::read_command_receipt(
+        tx,
+        "SELECT uuid_send(character_id) AS character,intent,status,moved,remaining
+         FROM game_boss_reward_collection_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric",
+        request.command,
+        fence.character_id,
+    ).await?;
+    row.map(|(matches_character, row)| {
+        if !matches_character
             || row.try_get::<Vec<u8>, _>("intent")? != request.intent
         {
             return Ok(BossRewardCollection::refused(

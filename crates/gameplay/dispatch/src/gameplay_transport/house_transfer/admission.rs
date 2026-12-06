@@ -6,6 +6,7 @@ use super::*;
 use crate::durability::character_last_position::ScopedLastPosition;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::{ExactActorRef, GameSessionState};
 use crate::gameplay_transport::connection::join_recovery::{
     HouseJoinStage, retain_house_join, retain_house_stage,
@@ -88,7 +89,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(())
             } else {
-                Err(DurabilityError::Unavailable)
+                Err(DurabilityError::SessionUseAuthorization(
+                    GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                ))
             };
         }
         if !admitted
@@ -99,7 +102,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(());
         }
         let (Some(fence), Some(controller)) = (admitted.item_fence, admitted.controller) else {
-            return Err(DurabilityError::Unavailable);
+            return Err(DurabilityError::SessionUseAuthorization(
+                GameSessionUseAuthorizationErrorV1::StaleAuthority,
+            ));
         };
         // Every attempt re-proves the fences and transport. The unique ingress
         // marker can be inserted again after an ambiguous commit acknowledgement.

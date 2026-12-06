@@ -10,7 +10,8 @@ struct MoveOwner {
     holder: Option<crate::durability::DurabilityRoot>,
     moved: Cell<bool>,
     purchases: Cell<u8>,
-    npc_unavailable: bool,
+    npc_guard_failure: Cell<Option<crate::durability::DurabilityError>>,
+    npc_commands: Option<crate::gameplay_transport::session_ingress::SessionCommands>,
     inventory_busy: Cell<bool>,
     refused: Cell<bool>,
     reads: Cell<usize>,
@@ -28,6 +29,12 @@ fn item(tag: u8) -> ViewItem {
 }
 
 impl FreshAdmissionAuthority for MoveOwner {
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        self.npc_commands.as_ref()
+    }
+
     fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
         self.holder.as_ref()
     }
@@ -88,10 +95,7 @@ impl FreshAdmissionAuthority for MoveOwner {
         &self,
         _: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
-        if self.npc_unavailable {
-            return Err(crate::durability::DurabilityError::Unavailable);
-        }
-        Ok(())
+        self.npc_guard_failure.take().map_or(Ok(()), Err)
     }
 
     async fn observe_character_equipment(
@@ -476,11 +480,37 @@ fn committed_npc_purchases_keep_command_attribution_through_inventory_read_retry
 
 #[test]
 fn packed_npc_unavailability_sequences_a_typed_refusal() -> TestResult {
+    packed_npc_guard_failure(crate::durability::DurabilityError::Unavailable, false)
+}
+
+#[test]
+fn packed_npc_activity_read_failure_sequences_a_typed_refusal() -> TestResult {
+    packed_npc_guard_failure(sqlx::Error::PoolClosed.into(), false)
+}
+
+#[test]
+fn packed_npc_stale_activity_proof_loses_control_without_sequencing() -> TestResult {
+    packed_npc_guard_failure(
+        crate::durability::DurabilityError::SessionUseAuthorization(
+            crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1::StaleAuthority,
+        ),
+        true,
+    )
+}
+
+fn packed_npc_guard_failure(
+    failure: crate::durability::DurabilityError,
+    lost_control: bool,
+) -> TestResult {
     use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
     use oteryn_protocol_oteryn::{decode_command_result, npc_service as wire};
-    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+    std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
         tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
-            let authority = MoveOwner { npc_unavailable: true, ..Default::default() };
+            let authority = MoveOwner {
+                npc_guard_failure: Cell::new(Some(failure)),
+                npc_commands: lost_control.then(Default::default),
+                ..Default::default()
+            };
             let (mut stream, mut client) = tokio::io::duplex(1 << 20);
             let mut admitted = admitted(false)?;
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -501,7 +531,21 @@ fn packed_npc_unavailability_sequences_a_typed_refusal() -> TestResult {
                 &mut stream, &authority, &mut session,
                 Next::Held(frame, false, tokio::time::Instant::now()),
             ).await.map_err(|_| "receive NPC purchase")?.ok_or("purchase input")?;
-            assert!(command::execute(&mut stream, &authority, &mut session, input).await.is_ok(),
+            let before = session.sequence;
+            let result = command::execute(&mut stream, &authority, &mut session, input).await;
+            assert_eq!(authority.purchases.get(), 0, "the guard must prevent issuance");
+            if lost_control {
+                assert!(matches!(result, Err(ServeEnd::ControlLost("activity_transfer_input"))));
+                assert_eq!(session.sequence, before, "a stale stream has no next result");
+                let mut lost = session.admitted;
+                drop(session);
+                let ledger = authority.npc_commands.as_ref().ok_or("command ledger")?;
+                ledger.recover_trade_continuity(&mut lost).ok_or("retained rejection")?;
+                assert!(ledger.resumable(&lost), "an unissued buy must not block the replacement");
+
+                return Ok(());
+            }
+            assert!(result.is_ok(),
                 "a packed purchase must sequence a result during temporary storage unavailability");
             loop {
                 let frame = tokio::time::timeout(std::time::Duration::from_secs(2),

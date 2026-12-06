@@ -138,6 +138,9 @@ pub(super) fn initialize<T: Stepper>(
         session.feature_selected(
             oteryn_session::task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
         ),
+        session.feature_selected(
+            oteryn_session::task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1,
+        ),
     );
     outbox.stash_initialize(session.stash_selected());
     outbox.dialogue_initialize(session);

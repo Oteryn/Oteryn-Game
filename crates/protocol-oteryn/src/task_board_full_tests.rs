@@ -46,6 +46,7 @@ fn reply() -> Reply {
             current: 4,
             rerolls: 3,
             daily_reroll_at: 1_800_000_000,
+            daily_bounty_claimed_for_committed_reset: false,
             offers: vec![BountyOffer {
                 elite: false,
                 dust: 0,
@@ -355,7 +356,7 @@ fn full_task_board_reply_closes_refusals_and_owner_balance_ranges() {
     let mut invalid = boundary.clone();
     invalid.bounty.rerolls = i64::MAX.unsigned_abs() + 1;
     assert_eq!(encode_reply(&invalid), Err(Error::Malformed));
-    let valid_bounty = encode_bounty(&boundary.bounty).expect("valid nested bounty fixture");
+    let valid_bounty = encode_bounty(&boundary.bounty, false).expect("valid nested bounty fixture");
     let mut replacement = Vec::new();
     push_varint_field(&mut replacement, 5, invalid.bounty.rerolls);
     let malformed_bounty =
@@ -447,10 +448,11 @@ fn elite_platinum_offer_roundtrips_and_rejects_dust_without_elite() {
 }
 
 #[test]
-fn task_board_markers_preserve_legacy_reply() {
+fn task_board_reply_extensions_preserve_legacy_bytes() {
     let mut reply = reply();
     reply.bounty.offers[0].grade = 1;
     reply.bounty.active.as_mut().expect("active fixture").grade = 1;
+    reply.bounty.daily_bounty_claimed_for_committed_reset = true;
     let legacy = encode_reply(&reply).expect("legacy reply");
     assert_eq!(
         legacy,
@@ -477,6 +479,17 @@ fn task_board_markers_preserve_legacy_reply() {
         bounty_bestiary: 1 | ACTIVE_BOUNTY_MARKER,
         bounty_rarity_bonus: 1 | ACTIVE_BOUNTY_MARKER,
     };
+    for claimed in [false, true] {
+        reply.bounty.daily_bounty_claimed_for_committed_reset = claimed;
+        let bytes = encode_reply_with_extensions(&reply, markers, true).expect("combined reply");
+        assert_eq!(
+            decode_reply_with_extensions(&bytes, true, true),
+            Ok((reply.clone(), markers))
+        );
+        assert!(decode_reply_with_markers(&bytes).is_err());
+    }
+    assert!(decode_reply_with_extensions(&legacy, true, true).is_err());
+    reply.bounty.daily_bounty_claimed_for_committed_reset = false;
     let extended = encode_reply_with_markers(&reply, markers).expect("extended reply");
     assert_eq!(&extended[..legacy.len()], legacy.as_slice());
     assert_eq!(&extended[legacy.len()..], &[90, 4, 2, 0, 9, 9]);

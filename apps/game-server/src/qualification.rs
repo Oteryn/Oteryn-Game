@@ -1172,6 +1172,7 @@ fn vocationless_vitals_payload() -> TestResult<Vec<u8>> {
         soul: 100,
         harmony: 0,
         serene: false,
+        death_occurrence_id: None,
     })
     .map_err(|_| "encode vocationless vitals snapshot")?)
 }

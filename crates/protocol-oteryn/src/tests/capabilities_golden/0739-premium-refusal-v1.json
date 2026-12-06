@@ -1,0 +1,15 @@
+{
+  "id": 739,
+  "name": "PREMIUM_REFUSAL_V1",
+  "constant": "premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1",
+  "requires": [],
+  "acceptance_requires": false,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": true,
+    "item_view": true,
+    "bundle_world": true
+  }
+}

@@ -93,6 +93,8 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             next.vitals_revision,
             revision,
             &value,
+            next.selected_capabilities
+                .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1),
         )
         .ok_or(ServeEnd::Disconnected)?;
         next.server_sequence = sequence;

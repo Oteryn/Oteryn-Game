@@ -2,7 +2,7 @@
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence, numeric_u64,
-    state_matches_root,
+    observe_gameplay_fence, state_matches_root,
 };
 use super::db::{begin_type2_transaction, lock_admission_relations};
 use super::item_fee_burn::{
@@ -73,9 +73,18 @@ impl DurabilityRoot {
             if request.command.game_session_id() != fence.game_session_id || !(1..=1024).contains(&request.area) || !(1..=1024).contains(&request.legacy_area) || !request.main_areas.contains(&request.area) || request.subarea.is_none_or(|id| !request.subareas.contains(&(request.area,id))) || request.subareas.len() > 512 || request.pool.len() > 128 || request.pool.len() < 7 || request.now <= 0 {
                 return Ok(Err(CharacterProgressionError::InvalidInput));
             }
-            // Current authority is checked even on replay; a retained receipt grants no custody.
-            let root = match assert_gameplay_fence(&mut tx,&fence,&node).await? { Ok(r)=>r, Err(e)=>return Ok(Err(e)) };
-            let state = sqlx::query("SELECT character_revision::text,level,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+            let receipt_query = || sqlx::query("SELECT binding,result FROM game_character_cyclopedia_receipts WHERE character_id=encode($1,'hex')::uuid AND command_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric")
+                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string());
+            let mut receipt = receipt_query().fetch_optional(&mut **tx).await?;
+            let root = if receipt.is_some() {
+                observe_gameplay_fence(&mut tx, &fence, &node).await?
+            } else {
+                assert_gameplay_fence(&mut tx, &fence, &node).await?
+            };
+            let root = match root { Ok(root) => root, Err(error) => return Ok(Err(error)) };
+            const STATE: &str = "SELECT character_revision::text,level,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid";
+            let query = if receipt.is_some() { STATE.to_owned() } else { format!("{STATE} FOR UPDATE") };
+            let state = sqlx::query(sqlx::AssertSqlSafe(query))
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
             if numeric_u64(&state,"character_revision")? != root.revision || !state_matches_root(&state,&root) {
                 return Ok(Err(CharacterProgressionError::ProgressionContextMismatch));
@@ -83,8 +92,10 @@ impl DurabilityRoot {
             let pending: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_pending_respawns WHERE character_id=encode($1,'hex')::uuid)")
                 .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
             if pending { return Ok(Err(CharacterProgressionError::RespawnPending)); }
-            if let Some(row)=sqlx::query("SELECT binding,result FROM game_character_cyclopedia_receipts WHERE character_id=encode($1,'hex')::uuid AND command_session_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).fetch_optional(&mut **tx).await? {
+            if receipt.is_none() {
+                receipt = receipt_query().fetch_optional(&mut **tx).await?;
+            }
+            if let Some(row) = receipt {
                 if row.try_get::<Vec<u8>,_>("binding")? != request.binding { return Ok(Err(CharacterProgressionError::ConflictingOccurrence)); }
                 return Ok(Ok((root.revision,row.try_get("result")?)));
             }

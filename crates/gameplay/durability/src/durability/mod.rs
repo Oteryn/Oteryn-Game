@@ -18,6 +18,7 @@ pub mod character_home_town;
 pub mod character_known_spells;
 pub mod chat_public;
 pub mod coin_market;
+pub mod command_replay;
 pub mod creature_source_items;
 pub mod daily_boost;
 pub mod daily_reward;

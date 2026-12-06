@@ -61,7 +61,7 @@
  },
  {
   "id": "L12-200",
-  "test": "apps/client/src/features/local-death-respawn/tests/audit_cases.rs::recovered_death_overlay_keeps_latest_occurrence_and_does_not_merge_dropped_prior_receipt",
+  "test": "oteryn_client::play::tests::feature_local_death_respawn::audit_cases::recovered_death_overlay_keeps_latest_occurrence_and_does_not_merge_dropped_prior_receipt",
   "result": "reducer",
   "note": "Reducer-level coverage only; e2e remains open. The retained report query and encoded latest receipt resolve the overlay without a pending state or earlier loss data."
  },
