@@ -1,12 +1,12 @@
 [
   {
-    "mechanic": "0741-npc-packed-quotes",
+    "mechanic": "0743-npc-packed-quotes",
     "kind": "handlers",
-    "id": "0741-npc-packed-quotes-handler",
+    "id": "0743-npc-packed-quotes-handler",
     "status": "supported",
     "commands": [],
     "direction": "server_to_client",
-    "capability": 741,
+    "capability": 743,
     "entry": "features/0081-npc-shop/protocol.rs::Outbox::npc_shop_initialize",
     "reducer": "features/0081-npc-shop/protocol.rs::Mailbox::npc_shop_events",
     "push_messages": [

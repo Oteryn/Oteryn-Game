@@ -1,7 +1,7 @@
 //! Negotiated display metadata for the existing NPC and player trade domains.
 pub const CAPABILITY_TRADE_DETAILS_V1: u32 = 501;
 /// Packed buy limits and detailed packed purchase refusals.
-pub const CAPABILITY_NPC_PACKED_QUOTES_V1: u32 = 741;
+pub const CAPABILITY_NPC_PACKED_QUOTES_V1: u32 = 743;
 
 pub const NPC_SHOPPING_BAG_SLOTS: u32 = 20;
 pub const NPC_SHOPPING_BAG_PRICE: u64 = 20;

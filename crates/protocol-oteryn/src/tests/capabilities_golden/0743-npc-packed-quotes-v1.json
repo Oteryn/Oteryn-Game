@@ -1,5 +1,5 @@
 {
-  "id": 741,
+  "id": 743,
   "name": "NPC_PACKED_QUOTES_V1",
   "constant": "trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1",
   "requires": [
