@@ -31,20 +31,25 @@ const POSITION: [i32; 3] = [32310, 32804, 7];
 
 #[test]
 fn house_wrap_dispatch_postgres_roundtrip_replay_and_refusal() -> TestResult {
-    run_wrap_case(false, false)
+    run_wrap_case(false, false, false)
 }
 
 #[test]
 fn cach1_snowman_counts_each_fresh_unwrap() -> TestResult {
-    run_wrap_case(true, false)
+    run_wrap_case(true, false, false)
 }
 
 #[test]
 fn house_wrap_catalogue_matches_clicked_handle_postgres() -> TestResult {
-    run_wrap_case(false, true)
+    run_wrap_case(false, true, false)
 }
 
-fn run_wrap_case(snowman: bool, handles: bool) -> TestResult {
+#[test]
+fn house_wrap_commit_rollback_returns_refusal_and_allows_next_wrap() -> TestResult {
+    run_wrap_case(false, false, true)
+}
+
+fn run_wrap_case(snowman: bool, handles: bool, rollback: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -55,7 +60,7 @@ fn run_wrap_case(snowman: bool, handles: bool) -> TestResult {
                 let started = std::time::Instant::now();
                 let h =
                     Harness::create_with_admission_seed(admin, "house_wrap", true, false).await?;
-                let result = scenario(&h, false, snowman, false, handles).await;
+                let result = scenario(&h, false, snowman, false, handles, rollback).await;
                 h.cleanup().await?;
                 result?;
                 println!(
@@ -78,7 +83,7 @@ fn srx1_house_cask_charge_checkpoint_exhaustion_and_replay_postgres()->TestResul
         run(async |admin|{
             let started=std::time::Instant::now();
             let h=Harness::create_with_admission_seed(admin,"srx1_house_cask",true,false).await?;
-            let result=scenario(&h,true,false,false,false).await;
+            let result=scenario(&h,true,false,false,false,false).await;
             h.cleanup().await?;result?;
             eprintln!("SRX1_PG House cask checkpoint/exhaustion/replay elapsed={:?}",started.elapsed());
             Ok(())
@@ -95,14 +100,14 @@ fn house_store_refuses_ordinary_items_before_platform_debit() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("house-store-capacity", || {
         run(async |admin| {
             let harness = Harness::create_with_admission_seed(admin, "house_store", true, false).await?;
-            let result = scenario(&harness, false, false, true, false).await;
+            let result = scenario(&harness, false, false, true, false, false).await;
             harness.cleanup().await?;
             result
         })
     })
 }
 
-async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) -> TestResult {
+async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool,rollback:bool) -> TestResult {
     super::reset();
     let evidence = RecoverySource::start(h).await?;
     if handles {
@@ -402,6 +407,42 @@ async fn scenario(h: &Harness,cask:bool,snowman:bool,store:bool,handles:bool) ->
     }
     if snowman {
         return snowman_unwraps(&owner, h, &mut admitted, request).await;
+    }
+    if rollback {
+        sqlx::raw_sql(
+            "CREATE SEQUENCE wrap_commit_attempt;
+             CREATE FUNCTION wrap_timeout_at_commit() RETURNS trigger LANGUAGE plpgsql AS
+             $$ BEGIN
+                PERFORM nextval('wrap_commit_attempt');
+                RAISE EXCEPTION 'transaction timeout' USING ERRCODE = '25P04';
+             END $$;
+             CREATE CONSTRAINT TRIGGER wrap_timeout_at_commit
+             AFTER INSERT ON game_house_furniture_wrap_receipts DEFERRABLE INITIALLY DEFERRED
+             FOR EACH ROW EXECUTE FUNCTION wrap_timeout_at_commit();",
+        )
+        .execute(&h.pool)
+        .await?;
+        let refused = exchange(&owner, &mut admitted, 1, request).await;
+        sqlx::query("DROP TRIGGER wrap_timeout_at_commit ON game_house_furniture_wrap_receipts")
+            .execute(&h.pool)
+            .await?;
+        assert!(
+            sqlx::query_scalar::<_, bool>("SELECT is_called FROM wrap_commit_attempt")
+                .fetch_one(&h.pool)
+                .await?,
+            "the deferred trigger must reach COMMIT"
+        );
+        assert_custody(h, "oteryn:item.tibia.i6355", true).await?;
+        assert_eq!(
+            refused?,
+            (CommandStatus::Rejected, wire::Reply::Refused(wire::Refusal::Stale))
+        );
+        assert!(owner.states.command_ingress.resumable(&admitted));
+        assert_eq!(
+            exchange(&owner, &mut admitted, 2, request).await?,
+            (CommandStatus::Accepted, wire::Reply::Committed(2))
+        );
+        return assert_custody(h, "oteryn:item.tibia.i6371", false).await;
     }
     assert_eq!(
         exchange_checked(&owner, &mut admitted, 1, request, true).await?,

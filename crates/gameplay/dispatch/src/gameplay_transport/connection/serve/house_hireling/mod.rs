@@ -1,8 +1,8 @@
 //! The existing item/NPC owners while the real House scope owns the player.
 //! House movement retains native House custody and the existing STEP pacing.
 use super::*;
+use crate::gameplay_transport::ReceiptOutcome;
 use crate::gameplay_transport::appearance_change::observation::ObservationError;
-use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, WriteState};
 mod map;
 mod reply;
 mod snapshot;
@@ -63,21 +63,11 @@ impl State {
         authority: &A,
         admitted: &mut AdmittedSession,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    ) -> Dispatch {
-        match self.route_selected(authority, admitted, command).await {
-            Ok(dispatch) => dispatch,
-            Err(exit) => Dispatch::Interrupted(exit),
-        }
-    }
-
-    async fn route_selected<A: FreshAdmissionAuthority>(
-        &mut self,
-        authority: &A,
-        admitted: &mut AdmittedSession,
-        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    ) -> Result<Dispatch, WriteState> {
+    ) -> Result<Dispatch, ServeEnd> {
         use oteryn_protocol_oteryn::{hireling, stash, world_object};
-        let unavailable = WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
+        // These legacy owners can lose a mutation acknowledgement or a later projection.
+        // Their opaque failure has no receipt to sequence here.
+        let unavailable = ServeEnd::Disconnected;
         if !admitted
             .continuity
             .selected_capabilities
@@ -243,7 +233,7 @@ impl State {
                 if !plain {
                     return Ok(Dispatch::Use(UseOutcome::rejected()));
                 }
-                routing::use_item::route(
+                let dispatch = routing::use_item::route(
                     authority,
                     self.actor,
                     admitted,
@@ -253,6 +243,8 @@ impl State {
                     &self.visibility,
                 )
                 .await
+                .unwrap_or_else(Dispatch::Interrupted);
+                Ok(dispatch)
             }
             hireling::COMMAND_TYPE_HIRELING => {
                 routing::hireling::route(authority, admitted, command)

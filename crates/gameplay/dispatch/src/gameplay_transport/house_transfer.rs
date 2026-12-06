@@ -443,10 +443,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (ack, payload)
             }
             result => {
-                if result
-                    .as_ref()
-                    .is_err_and(|error| !error.is_holder_unavailable())
-                {
+                let commit_unknown = matches!(
+                    result,
+                    Ok(HouseTransferOutcome::Failed(
+                        crate::durability::DurabilityError::CommitOutcomeUnknown
+                    ))
+                );
+                if commit_unknown {
                     super::record_unresolved();
                 }
                 let store = FreshAdmissionStore::from_root(self.root.clone());
@@ -470,6 +473,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .ok()?;
                 } else {
                     runtime.lift_player_fence(actor, session, transition).ok()?;
+                }
+                if commit_unknown {
+                    return None;
                 }
                 let reason = match result {
                     Ok(HouseTransferOutcome::Refused(reason)) => match reason {

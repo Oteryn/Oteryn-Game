@@ -3,7 +3,7 @@ use super::*;
 use crate::gameplay_transport::house_podium::Approach;
 use crate::gameplay_transport::raid_notices::ServerMessageConnection;
 use crate::gameplay_transport::{PendingCommand, ReceiptReadFailure, WriteState};
-use oteryn_protocol_oteryn::house_podium::{COMMAND_QUERY, decode_item};
+use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
     COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
 };
@@ -50,10 +50,14 @@ pub(super) async fn execute<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         Ok(outcome) => outcome,
         Err(exit) => {
             drop(permit);
+            let write = crate::gameplay_transport::current_write().observe(exit);
+            if matches!(write, WriteState::ReceiptReadFailed(_)) {
+                return Err(ServeEnd::Disconnected);
+            }
             let dispatch = super::wake_exit::resolve(
                 &session.admitted,
                 command,
-                crate::gameplay_transport::current_write().observe(exit),
+                write,
                 false,
                 session.item_view.as_mut(),
             )?;
@@ -493,7 +497,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             #[cfg(test)]
             let replayed =
                 super::wake_exit_matrix::probe(authority, &admitted, command).or(replayed);
-            limited |= park == Some(ParkWake::Expired);
+            let expired = park == Some(ParkWake::Expired);
+            limited |= expired;
             let retry_until = deadline;
             let deadline = dispatched_at
                 + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
@@ -505,6 +510,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
+            let mut input_expired = expired;
             let mut permit = if limited || receipt_result {
                 None
             } else {
@@ -516,7 +522,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 {
                     Ok(permit) if Instant::now() < deadline => permit,
                     Ok(_) | Err(_) => {
-                        limited = true;
+                        input_expired = true;
                         None
                     }
                 }
@@ -604,6 +610,29 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             }
             let podium_query = command.command_type == COMMAND_QUERY
                 && selected.command_selected(command.command_type);
+            if (guard_deferred || input_expired)
+                && replayed.is_none()
+                && (podium_query
+                    || (command.command_type == COMMAND_PROJECTION
+                        && selected.command_selected(command.command_type)))
+                && write.is_not_issued()
+            {
+                if guard_deferred && podium_query && decode_item(command.payload).is_none() {
+                    return Err(close(
+                        stream,
+                        admitted,
+                        FoundationProtocolError::MalformedEnvelope,
+                    )
+                    .await);
+                }
+                let _ = commands.cancel_undispatched(
+                    command.command_id,
+                    generation,
+                    admitted.continuity.server_sequence,
+                    &[],
+                );
+                return Err(ServeEnd::Disconnected);
+            }
             let activity_at = authority.gameplay_idle_now();
             let gameplay_activity = permit.is_some()
                 && selected.command_selected(command.command_type)
@@ -662,10 +691,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         (next, payload, status)
                     }
                     Err(exit) => {
+                        let write = write.observe(exit);
+                        if matches!(write, WriteState::ReceiptReadFailed(_)) {
+                            return Err(ServeEnd::Disconnected);
+                        }
                         let dispatch = super::wake_exit::resolve(
                             &admitted,
                             command,
-                            write.observe(exit),
+                            write,
                             false,
                             services.items.as_mut(),
                         )?;
@@ -694,7 +727,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await;
                 let dispatch = match reply {
                     Ok(dispatch) => dispatch,
-                    Err(exit) => Dispatch::Interrupted(exit),
+                    Err(exit) => match wrap_state.observe(exit) {
+                        WriteState::ReceiptReadFailed(_) => return Err(ServeEnd::Disconnected),
+                        state => Dispatch::Interrupted(state),
+                    },
                 };
                 let dispatch = super::wake_exit::finish(
                     &admitted,
@@ -802,9 +838,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             Box::pin(services.route(authority, &mut admitted, command)),
                         )
                         .await
-                        .unwrap_or(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
-                            ReceiptReadFailure::Deadline,
-                        ))),
+                        .map_err(|_| ServeEnd::Disconnected)??,
                         Ok(Approach::Walk(steps)) => {
                             podium = Some(PodiumWalk {
                                 command_id: command.command_id,
@@ -816,14 +850,17 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             queue.set_podium_due(Some(services.step_due()));
                             continue;
                         }
-                        Ok(Approach::NoPath | Approach::Unavailable) | Err(_) => {
-                            super::wake_exit::resolve(
-                                &admitted,
-                                command,
-                                write,
-                                false,
-                                services.items.as_mut(),
-                            )?
+                        Ok(Approach::NoPath) => {
+                            Dispatch::Reply(CommandStatus::Rejected, Vec::new())
+                        }
+                        Ok(Approach::Unavailable) | Err(_) => {
+                            let _ = commands.cancel_undispatched(
+                                command.command_id,
+                                generation,
+                                admitted.continuity.server_sequence,
+                                &[],
+                            );
+                            return Err(ServeEnd::Disconnected);
                         }
                     }
                 } else {
@@ -853,7 +890,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .await;
                     write = routed_write;
                     match dispatch {
-                        Ok(dispatch) => dispatch,
+                        Ok(dispatch) => dispatch?,
                         Err(busy) => {
                             queue.park(super::command::park_retry(
                                 &mut commands,
@@ -1129,9 +1166,7 @@ impl PodiumWalk {
                         services.route(authority, admitted, command),
                     )
                     .await
-                    .unwrap_or(Dispatch::Interrupted(
-                        WriteState::ReceiptReadFailed(ReceiptReadFailure::Deadline),
-                    ));
+                    .map_err(|_| ServeEnd::Disconnected)??;
                     super::wake_exit::finish(
                         admitted,
                         command,
@@ -1140,9 +1175,8 @@ impl PodiumWalk {
                         None,
                     )?
                 }
-                Ok(Approach::Walk(_) | Approach::NoPath | Approach::Unavailable) | Err(_) => {
-                    self.refusal(admitted)?
-                }
+                Ok(Approach::Walk(_) | Approach::NoPath) => self.refusal(admitted)?,
+                Ok(Approach::Unavailable) | Err(_) => return Err(ServeEnd::Disconnected),
             };
             return Ok(PodiumTurn::Finish(dispatch));
         };

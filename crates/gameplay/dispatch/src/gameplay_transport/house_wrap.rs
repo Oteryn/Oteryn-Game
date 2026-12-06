@@ -360,7 +360,7 @@ pub(super) async fn execute(
             request,
         },
     );
-    let reply = owner
+    let outcome = owner
         .root
         .wrap_house_furniture(
             owner.holder,
@@ -398,17 +398,19 @@ pub(super) async fn execute(
                 u8::try_from(capacity).ok()
             },
         )
-        .await
-        .inspect_err(|error| {
-            if matches!(
-                error,
-                crate::durability::DurabilityError::CommitOutcomeUnknown
-                    | crate::durability::DurabilityError::CommitTransactionTimeout
-            ) {
-                super::record_unresolved();
-            }
-        })
-        .ok()?;
+        .await;
+    let reply = match outcome {
+        Ok(reply) => reply,
+        Err(crate::durability::DurabilityError::CommitTransactionTimeout) => {
+            // PostgreSQL 25P04 confirms rollback.
+            wire::Reply::Refused(wire::Refusal::Stale)
+        }
+        Err(crate::durability::DurabilityError::CommitOutcomeUnknown) => {
+            super::record_unresolved();
+            return None;
+        }
+        Err(_) => return None,
+    };
     // Keep durable replay and current authority outcomes intact. Only the
     // fresh pair rejected for our live placement check receives Blocked.
     Some(

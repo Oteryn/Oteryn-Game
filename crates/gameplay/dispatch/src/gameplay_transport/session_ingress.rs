@@ -364,7 +364,8 @@ impl SessionCommands {
         command: crate::foundation::CommandRef,
         reply: oteryn_protocol_oteryn::house_wrap::Reply,
     ) -> Option<()> {
-        self.complete_reconciled(command, false, &reply.encode())
+        let rejected = matches!(reply, oteryn_protocol_oteryn::house_wrap::Reply::Refused(_));
+        self.complete_reconciled(command, rejected, &reply.encode())
     }
 
     pub(super) fn complete_item_move(

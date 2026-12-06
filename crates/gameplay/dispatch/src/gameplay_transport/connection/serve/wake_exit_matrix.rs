@@ -1,7 +1,7 @@
 //! Inject receipt facts after production ingress reserves the original wire command.
 use super::*;
 use crate::gameplay_transport::session_ingress::{SessionCommands, UseReceipt};
-use crate::gameplay_transport::{PendingCommand, ReceiptReadFailure, WriteState};
+use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
 use oteryn_protocol_oteryn::{ClientCommandValue, ClientCommandView, encode_client_command};
 
 #[derive(Clone, Copy, Debug)]
@@ -46,6 +46,7 @@ pub(super) fn probe(
 #[derive(Default)]
 struct Authority {
     commands: SessionCommands,
+    unavailable_calls: std::cell::Cell<u32>,
 }
 
 impl FreshAdmissionAuthority for Authority {
@@ -69,6 +70,38 @@ impl FreshAdmissionAuthority for Authority {
                 floor: 7,
             },
         })
+    }
+
+    async fn house_transfer(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        _: &[u8],
+    ) -> crate::gameplay_transport::house_transfer::TransferResult {
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable)
+    }
+
+    async fn house_podium_approach(
+        &self,
+        _: AdmittedSession,
+        _: [u8; 16],
+    ) -> crate::gameplay_transport::house_podium::Approach {
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        crate::gameplay_transport::house_podium::Approach::Unavailable
+    }
+
+    async fn house_podium(
+        &self,
+        _: AdmittedSession,
+        request: crate::gameplay_transport::house_podium::Request,
+    ) -> Option<Vec<u8>> {
+        assert!(matches!(
+            request,
+            crate::gameplay_transport::house_podium::Request::Set(_)
+        ));
+        self.unavailable_calls.set(self.unavailable_calls.get() + 1);
+        None
     }
 
     async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
@@ -97,6 +130,49 @@ fn admitted_for_matrix(selected: SelectedCapabilities) -> Result<AdmittedSession
     })
 }
 
+async fn serve_case(
+    mut server: tokio::io::DuplexStream,
+    authority: &Authority,
+    admitted: AdmittedSession,
+    house: bool,
+) -> Result<ConnectionEnd, Box<dyn std::error::Error + Send + Sync>> {
+    let end = if house {
+        let mut integrity = integrity::Integrity::default();
+        match Box::pin(house_transfer::serve(
+            &mut server,
+            admitted,
+            authority,
+            authority,
+            &mut None,
+            house_transfer::Join {
+                policy: IDLE_LIVENESS,
+                integrity: &mut integrity,
+                require_session_binding: false,
+                deadline: None,
+                repaired_io: None,
+            },
+        ))
+        .await
+        {
+            Ok(result) => {
+                return Err(
+                    format!("unexpected House transition: {:?}", result.game_session_id).into(),
+                );
+            }
+            Err(end) => *end,
+        }
+    } else {
+        Box::pin(crate::gameplay_transport::connection::serve_admitted(
+            &mut server,
+            admitted,
+            authority,
+            IDLE_LIVENESS,
+        ))
+        .await
+    };
+    Ok(end)
+}
+
 async fn matrix_case(
     selected: SelectedCapabilities,
     house: bool,
@@ -106,48 +182,9 @@ async fn matrix_case(
     let admitted = admitted_for_matrix(selected)?;
     let authority = Authority::default();
     authority.commands.admit(admitted.game_session_id);
-    let (mut server, mut client) = tokio::io::duplex(1 << 17);
+    let (server, mut client) = tokio::io::duplex(1 << 17);
     let wire = [0xA7, 0x18];
-    let serving = async {
-        let end = if house {
-            let mut integrity = integrity::Integrity::default();
-            match Box::pin(house_transfer::serve(
-                &mut server,
-                admitted,
-                &authority,
-                &authority,
-                &mut None,
-                house_transfer::Join {
-                    policy: IDLE_LIVENESS,
-                    integrity: &mut integrity,
-                    require_session_binding: false,
-                    deadline: None,
-                    repaired_io: None,
-                },
-            ))
-            .await
-            {
-                Ok(result) => {
-                    return Err(format!(
-                        "unexpected House transition: {:?}",
-                        result.game_session_id
-                    )
-                    .into());
-                }
-                Err(end) => *end,
-            }
-        } else {
-            Box::pin(crate::gameplay_transport::connection::serve_admitted(
-                &mut server,
-                admitted,
-                &authority,
-                IDLE_LIVENESS,
-            ))
-            .await
-        };
-        drop(server);
-        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(end)
-    };
+    let serving = serve_case(server, &authority, admitted, house);
     let drive = async {
         let encode = |command_id, command_type, payload| {
             encode_client_command(
@@ -298,4 +335,116 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
         })?
         .join()
         .map_err(|_| "serve-loop matrix thread panicked")?
+}
+
+fn assert_opaque_house_failure_disconnects(
+    capability: u32,
+    command_type: u32,
+    payload: Vec<u8>,
+    house: bool,
+) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> TestResult {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(async {
+                use crate::gameplay_transport::capabilities::OfferedCapability;
+                use oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_V1;
+                use oteryn_protocol_oteryn::house_podium::CAPABILITY_HOUSE_PODIUM_V1;
+                let offers = [
+                    OfferedCapability {
+                        id: CAPABILITY_HOUSE_V1,
+                        requires: &[],
+                    },
+                    OfferedCapability {
+                        id: capability,
+                        requires: if capability == CAPABILITY_HOUSE_PODIUM_V1 {
+                            &[CAPABILITY_HOUSE_V1]
+                        } else {
+                            &[]
+                        },
+                    },
+                ];
+                let selected =
+                    SelectedCapabilities::select(&offers, &[CAPABILITY_HOUSE_V1, capability])
+                        .ok_or("capability selection")?;
+                assert!(selected.command_selected(command_type));
+                let admitted = admitted_for_matrix(selected)?;
+                let authority = Authority::default();
+                authority.commands.admit(admitted.game_session_id);
+                let (server, mut client) = tokio::io::duplex(1 << 17);
+                let frame = encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type,
+                        payload: &payload,
+                    },
+                )?;
+                write_frame(&mut client, &frame).await?;
+                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                let (end, reply) = tokio::join!(
+                    serve_case(server, &authority, admitted, house),
+                    read_result(&mut client)
+                );
+                assert_eq!(authority.unavailable_calls.get(), 1);
+                assert!(matches!(end?, ConnectionEnd::AdmittedThenDisconnected(_)));
+                assert_eq!(
+                    reply?, None,
+                    "opaque failure must leave the ordinal unresolved"
+                );
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "serve case panicked")?
+}
+
+#[test]
+fn house_transfer_source_readback_failure_disconnects_without_result_in_both_loops() -> TestResult {
+    use oteryn_protocol_oteryn::house_transfer::{
+        CAPABILITY_HOUSE_TRANSFER_V1, COMMAND_TYPE_HOUSE_TRANSFER,
+    };
+    let house_key = b"oteryn:content.house.admiral_s_avenue_1";
+    for house in [false, true] {
+        let mut intent = vec![8, 1 + u8::from(house), 18, u8::try_from(house_key.len())?];
+        intent.extend(house_key);
+        assert_opaque_house_failure_disconnects(
+            CAPABILITY_HOUSE_TRANSFER_V1,
+            COMMAND_TYPE_HOUSE_TRANSFER,
+            intent,
+            house,
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn house_podium_set_opaque_mutation_failure_disconnects_without_result() -> TestResult {
+    use oteryn_protocol_oteryn::house_podium::{
+        CAPABILITY_HOUSE_PODIUM_V1, COMMAND_SET, SetRequest,
+    };
+    let payload = SetRequest {
+        item: [7; 16],
+        expected_revision: 9,
+        display_kind: 1,
+        direction: 3,
+        key: "oteryn:content.outfit.citizen".into(),
+    }
+    .encode()
+    .ok_or("SET payload")?;
+    assert_opaque_house_failure_disconnects(CAPABILITY_HOUSE_PODIUM_V1, COMMAND_SET, payload, true)
+}
+
+#[test]
+fn house_podium_query_unavailable_approach_disconnects_without_result() -> TestResult {
+    use oteryn_protocol_oteryn::house_podium::{CAPABILITY_HOUSE_PODIUM_V1, COMMAND_QUERY};
+    assert_opaque_house_failure_disconnects(
+        CAPABILITY_HOUSE_PODIUM_V1,
+        COMMAND_QUERY,
+        vec![7; 16],
+        true,
+    )
 }

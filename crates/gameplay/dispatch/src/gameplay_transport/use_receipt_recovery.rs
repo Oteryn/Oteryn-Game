@@ -107,8 +107,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(Some(reply @ oteryn_protocol_oteryn::house_wrap::Reply::Committed(_))) => {
                         ingress.complete_house_wrap(reference, reply)
                     }
-                    Ok(Some(oteryn_protocol_oteryn::house_wrap::Reply::Refused(_)) | None)
-                    | Err(_) => None,
+                    Ok(None) => ingress.complete_house_wrap(
+                        reference,
+                        oteryn_protocol_oteryn::house_wrap::Reply::Refused(
+                            oteryn_protocol_oteryn::house_wrap::Refusal::Stale,
+                        ),
+                    ),
+                    // A fenced refusal can conceal existing evidence, so it cannot prove
+                    // rollback. A failed read likewise leaves the reservation pending.
+                    Ok(Some(oteryn_protocol_oteryn::house_wrap::Reply::Refused(_))) | Err(_) => {
+                        None
+                    }
                 };
             }
             ItemMutationReceipt::Move => {
