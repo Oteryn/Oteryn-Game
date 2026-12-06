@@ -153,25 +153,27 @@ fn scenario() -> TestResult {
         .fetch_one(&h.pool)
         .await?;
         assert_eq!(release_count, 1);
-        let saved_release: serde_json::Value = sqlx::query_scalar(
-            "SELECT to_jsonb(p) FROM game_character_last_positions p WHERE character_id=encode($1,'hex')::uuid",
+        let saved_release: (serde_json::Value, String) = sqlx::query_as(
+            "SELECT to_jsonb(p), p.xmin::text FROM game_character_last_positions p WHERE character_id=encode($1,'hex')::uuid",
         )
         .bind(id(41).as_slice())
         .fetch_one(&h.pool)
         .await?;
+        // The replay reconciles the already-terminal session and reports Released again; it
+        // must not rewrite the saved row (same xmin) nor add a second session end.
         assert_eq!(
             owner.release_after_grace(deps.admitted).await,
-            GraceExpiryResult::NotApplicable
+            GraceExpiryResult::Released
         );
-        let replayed: (serde_json::Value, i64) = sqlx::query_as(
-            "SELECT (SELECT to_jsonb(p) FROM game_character_last_positions p WHERE character_id=encode($1,'hex')::uuid),(SELECT count(*) FROM game_character_session_ends WHERE game_session_id=encode($2,'hex')::uuid AND character_id=encode($1,'hex')::uuid)",
+        let replayed: (serde_json::Value, String, i64) = sqlx::query_as(
+            "SELECT (SELECT to_jsonb(p) FROM game_character_last_positions p WHERE character_id=encode($1,'hex')::uuid),(SELECT p.xmin::text FROM game_character_last_positions p WHERE character_id=encode($1,'hex')::uuid),(SELECT count(*) FROM game_character_session_ends WHERE game_session_id=encode($2,'hex')::uuid AND character_id=encode($1,'hex')::uuid)",
         )
         .bind(id(41).as_slice())
         .bind(deps.admitted.game_session_id.as_bytes().as_slice())
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(replayed.0, saved_release);
-        assert_eq!(replayed.1, 1);
+        assert_eq!((replayed.0, replayed.1), saved_release);
+        assert_eq!(replayed.2, 1);
 
         let now: i64 =
             sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
