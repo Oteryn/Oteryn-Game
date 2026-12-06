@@ -6,7 +6,8 @@ use oteryn_session::{
     ActorPosition, AppliedDelta, EntityDetail, EntityKind, EntityRef, GatedSnapshot, SessionEvent,
     SpellTargetPosition, StepDirection, WorldSpatialEntity,
     spell_catalog::{
-        STATE_DOMAIN_ACTOR_SPELL_CATALOG, SpellCatalogEntry, encode_catalog_for_session,
+        STATE_DOMAIN_ACTOR_SPELL_CATALOG, SpellCatalog, SpellCatalogEntry,
+        encode_catalog_for_session,
     },
 };
 use std::num::NonZeroU32;
@@ -173,5 +174,61 @@ fn spell_catalog_replacement_updates_an_assigned_spells_cursor_route() -> Result
         link.cast_spell_slot(NonZeroU32::MIN);
         assert_eq!(commands.try_recv()?, expected, "revision {revision}");
     }
+    Ok(())
+}
+
+#[test]
+fn position_spell_keeps_cast_at_when_field_12_is_true_and_field_13_is_not_true() -> Result<(), Error>
+{
+    let (link, mut commands, outbox) = play_channel();
+    let mut entry = spell("Death Echo", "exevo mort ora", 120, 150, None);
+    entry.needs_direction = Some(true);
+    assign_cursor_spell(&link, &outbox, &entry);
+
+    for flag in [None, Some(false)] {
+        entry.target_or_direction = flag;
+        let selected = flag.is_some();
+        let encoded = encode_catalog_for_session(std::slice::from_ref(&entry), true, selected)
+            .map_err(|error| format!("{error:?}"))?;
+        outbox.spell_catalog_initialize_for_session(true, true, selected, Some(encoded))?;
+        link.cast_spell_slot(NonZeroU32::MIN);
+        assert_eq!(commands.try_recv()?, CAST_AT, "field 13: {flag:?}");
+    }
+    Ok(())
+}
+
+#[test]
+fn rune_uses_the_wire_flag_and_skips_the_shipped_targeting_table() -> Result<(), Error> {
+    let (link, mut commands, outbox) = play_channel();
+    let mut entry = spell("Sudden Death Rune", "", 45, 0, Some(true));
+    entry.rune_item = Some(3155);
+    outbox.spell_catalog_initialize_for_session(true, false, true, Some(payload(&entry, true)?))?;
+    assign_cursor_spell(&link, &outbox, &entry);
+    link.cast_spell_slot(NonZeroU32::MIN);
+    assert_eq!(commands.try_recv()?, CAST_CURSOR);
+
+    let facing = PlayCommand::Combat(CombatCommand::CastFacing {
+        spell: NonZeroU32::MIN,
+        direction: Some(StepDirection::East),
+    });
+    entry.target_or_direction = None;
+    outbox.spell_catalog_initialize_for_session(true, false, true, Some(payload(&entry, true)?))?;
+    link.cast_spell_slot(NonZeroU32::MIN);
+    assert_eq!(commands.try_recv()?, facing);
+
+    // The wire requires empty rune words. A local collision isolates the fallback guard.
+    entry.words = "exori flam".into();
+    let shipped: &[&str] = include!(concat!(env!("OUT_DIR"), "/spell_target_or_direction.rs"));
+    assert!(shipped.contains(&entry.words.as_str()));
+    assign_cursor_spell(&link, &outbox, &entry);
+    lock(&link.mailbox)
+        .spell_catalog
+        .catalog
+        .replace(SpellCatalog {
+            revision: 1,
+            entries: vec![entry],
+        });
+    link.cast_spell_slot(NonZeroU32::MIN);
+    assert_eq!(commands.try_recv()?, facing);
     Ok(())
 }

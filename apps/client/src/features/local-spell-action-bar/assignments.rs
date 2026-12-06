@@ -411,8 +411,7 @@ fn activate_action(
                         y: cursor.position.y,
                         floor: cursor.position.floor,
                     };
-                    let cursor_aim = cursor_aim_supported(entry);
-                    if !cursor_aim && ordinary_position_spell(entry) {
+                    if entry.target_or_direction != Some(true) && ordinary_position_spell(entry) {
                         crate::combat_input::CombatCommand::CastAt {
                             spell: index,
                             position,
@@ -425,7 +424,7 @@ fn activate_action(
                             (actor.position.x, actor.position.y),
                             (position.x, position.y),
                         );
-                        if cursor_aim {
+                        if cursor_aim_supported(entry) {
                             crate::combat_input::CombatCommand::CastCursor {
                                 spell: index,
                                 position,
