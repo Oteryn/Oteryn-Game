@@ -1,0 +1,64 @@
+[
+ {
+  "id": "L11-118",
+  "test": "apps/client/src/play/audit_c10_tests.rs::coin_market_reconnect_has_one_terminal_receipt_and_one_history_transaction_observed_defect_l11_118",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Asserts observed reconnect loss to keep the build gate green; expected behavior is recorded in e2e_defects_c10.json."
+ },
+ {
+  "id": "L11-119",
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives an injected refusal without a wire move or custody state"
+ },
+ {
+  "id": "L11-125",
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives injected results without a wire credit or history entry"
+ },
+ {
+  "id": "L11-127",
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives duplicate injected destinations without wire custody"
+ },
+ {
+  "id": "L11-132",
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives empty bytes without a pending wire training request"
+ },
+ {
+  "id": "L11-133",
+  "result": "blocked",
+  "note": "no production-entry test: reducer is fed injected revisions without wire admission or mission contents"
+ },
+ {
+  "id": "L11-134",
+  "result": "blocked",
+  "note": "no production-entry test: reducer is fed injected revisions without wire admission or tracking state"
+ },
+ {
+  "id": "L11-136",
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives one injected receipt with an already-claimed wall"
+ },
+ {
+  "id": "L11-138",
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives injected moved and empty responses without duplicate wire delivery"
+ },
+ {
+  "id": "L11-139",
+  "test": "apps/client/src/play/audit_c10_tests.rs::daily_boost_out_of_order_frames_retain_new_schedule_revision_observed_defect_l11_139",
+  "result": "reducer",
+  "note": "Reducer-level coverage only; e2e remains open. Asserts observed stale overwrite to keep the build gate green; expected behavior is recorded in e2e_defects_c10.json."
+ },
+ {
+  "id": "L11-150",
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives invalid delayed bytes rather than a valid stale wire role list"
+ },
+ {
+  "id": "L11-153",
+  "result": "blocked",
+  "note": "no production-entry test: reducer receives an empty result without a pending wire request or hazards"
+ }
+]

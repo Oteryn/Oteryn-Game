@@ -12,6 +12,34 @@ mod list_options;
 mod snapshot;
 
 #[test]
+fn completion_before_delayed_progress_keeps_quest_final_and_notices_once() {
+    // audit row L13-319
+    use oteryn_client_runtime::quest_log::{QuestLine, QuestMission};
+    let (link, _commands, outbox) = play_channel();
+    let log = |completed, text: &str| QuestLog { map_marks: vec![], view: Some(QuestLogView::Line(QuestLine {
+        quest_index: 7, completed,
+        missions: vec![QuestMission { mission_index: 1, name: "Trial".into(), text: text.into(), done: completed }],
+    })), tracked: vec![] };
+    {
+        let mut mailbox = mailbox::lock(&outbox.0);
+        mailbox.quest.state.selected = true;
+        mailbox.quest.state.revision = Some(0);
+        mailbox.quest.state.log = log(false, "started");
+        mailbox.quest.state.list = vec![QuestListEntry { quest_index: 7, completed: false }];
+        mailbox.quest.tracker.auto_add = true;
+    }
+    outbox.push(vec![SessionEvent::QuestLog(AppliedDelta { server_sequence: 2, base_revision: 0,
+        new_revision: 2, value: log(true, "complete") })]);
+    outbox.push(vec![SessionEvent::QuestLog(AppliedDelta { server_sequence: 1, base_revision: 0,
+        new_revision: 1, value: log(false, "halfway") })]);
+    let panel = link.quest_panel();
+    assert_eq!(panel.state.revision, Some(2));
+    assert!(matches!(&panel.state.log.view, Some(QuestLogView::Line(line)) if line.completed && line.missions[0].text == "complete"));
+    #[cfg(bevy_shell)]
+    assert_eq!(mailbox::lock(&outbox.0).achievement_banners.len(), 1);
+}
+
+#[test]
 fn tracker_read_only_reply_preserves_the_current_quest_and_revision() -> Result<(), String> {
     use oteryn_client_runtime::quest_log::{QuestLine, QuestLogQuery};
     let (link, mut commands, outbox) = play_channel();

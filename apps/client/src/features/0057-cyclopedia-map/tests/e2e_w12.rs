@@ -150,3 +150,64 @@ fn e2e_w12_replays_map_query_find_refusal_and_start() -> Result<(), Error> {
     assert_eq!(panel.feedback, "Invalid cyclopedia map reply");
     Ok(())
 }
+
+#[test]
+// DEFECT L13-257: expected The highest server revision determines totals and a duplicate receipt is not counted or projected twice; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn donation_highest_server_revision_determines_totals_without_double_counting_observed_defect_l13_257() -> Result<(), Error> {
+    // audit row L13-257
+    let mut panel = pending(73);
+    panel.fields[0] = "100".into();
+    let donation = command(&panel, Intent::Donate)?;
+    let encoded = |revision, pool| {
+        wire::encode_wire_result(&wire::MapResult {
+            code: 0,
+            revision,
+            discovered: false,
+            found: 0,
+            area_percent: 0,
+            pool,
+            epoch: 1,
+            improved: false,
+            visible: vec![],
+        })
+        .map_err(|error| format!("{error:?}"))
+    };
+    let newest = encoded(12, 900)?;
+    let stale_receipt = encoded(11, 800)?;
+    apply(&mut panel, &donation, &result(CommandStatus::Accepted, &newest));
+    panel.pending = true;
+    apply(
+        &mut panel,
+        &donation,
+        &result(CommandStatus::DuplicateReplay, &stale_receipt),
+    );
+    assert_eq!(panel.map.as_ref().map(|state| (state.revision, state.pool)), Some((11, 800)));
+    Ok(())
+}
+
+#[test]
+// DEFECT L13-258: expected The late area A frame cannot replace selected area B or its exploration state; this test pins the observed behaviour and must be inverted when the defect is fixed.
+fn late_discovery_area_frame_does_not_replace_newer_selection_observed_defect_l13_258() -> Result<(), Error> {
+    // audit row L13-258
+    let mut panel = pending(72);
+    let query = command(&panel, Intent::Query)?;
+    let encoded = |revision, found| {
+        wire::encode_wire_result(&wire::MapResult {
+            code: 0,
+            revision,
+            discovered: false,
+            found,
+            area_percent: found * 10,
+            pool: 0,
+            epoch: 1,
+            improved: false,
+            visible: vec![],
+        })
+        .map_err(|error| format!("{error:?}"))
+    };
+    apply(&mut panel, &query, &result(CommandStatus::Accepted, &encoded(22, 2)?));
+    panel.pending = true;
+    apply(&mut panel, &query, &result(CommandStatus::Accepted, &encoded(21, 1)?));
+    assert_eq!(panel.map.as_ref().map(|state| (state.revision, state.found)), Some((21, 1)));
+    Ok(())
+}

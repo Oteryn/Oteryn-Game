@@ -20,6 +20,7 @@ fn multi_action_uses_first_ready_spell_through_play_queue_and_persists()
             cooldown_groups: vec![id],
             rune_item: None,
             needs_direction: None,
+            target_or_direction: None,
         })
         .collect::<Vec<_>>();
     outbox.spell_catalog_initialize(
@@ -292,10 +293,11 @@ fn spell_aim_modes_and_diagonal_cursor_use_real_play_queue()
         cooldown_groups: vec![],
         rune_item: None,
         needs_direction: Some(true),
+        target_or_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,
-        Some(encode_catalog_for_session(&[entry], true).map_err(|e| format!("{e:?}"))?),
+        Some(encode_catalog_for_session(&[entry], true, false).map_err(|e| format!("{e:?}"))?),
     )?;
     let actor = WorldSpatialEntity {
         motion: None,
@@ -425,6 +427,7 @@ fn native_battle_keys_cast_catalogue_bindings_and_obey_death_gate()
             cooldown_groups: vec![],
             rune_item: None,
             needs_direction: None,
+            target_or_direction: None,
         };
         outbox.spell_catalog_initialize(
             true,
@@ -608,6 +611,7 @@ fn multiaction_skips_unaffordable_mana_and_soul_in_labels_and_activation()
                 cooldown_groups: vec![],
                 rune_item: None,
                 needs_direction: None,
+                target_or_direction: None,
             },
             SpellCatalogEntry {
                 cast_index: 2,
@@ -622,6 +626,7 @@ fn multiaction_skips_unaffordable_mana_and_soul_in_labels_and_activation()
                 cooldown_groups: vec![],
                 rune_item: None,
                 needs_direction: None,
+                target_or_direction: None,
             },
         ];
         outbox.spell_catalog_initialize(
@@ -678,6 +683,7 @@ fn auto_insert_survives_archive_resolution_and_records_identity_edit()
         cooldown_groups: vec![],
         rune_item: None,
         needs_direction: None,
+        target_or_direction: None,
     };
     outbox.spell_catalog_initialize(
         true,
@@ -881,11 +887,12 @@ fn s6_facing_default_auto_insert_uses_negotiated_direction_classification()
             cooldown_groups: vec![],
             rune_item: None,
             needs_direction: directional,
+            target_or_direction: None,
         };
         outbox.spell_catalog_initialize(
             true,
             Some(
-                encode_catalog_for_session(&[entry], directional.is_some())
+                encode_catalog_for_session(&[entry], directional.is_some(), false)
                     .map_err(|error| format!("{error:?}"))?,
             ),
         )?;
