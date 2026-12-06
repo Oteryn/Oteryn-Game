@@ -37,6 +37,22 @@ impl DurabilityRoot {
             .await
     }
 
+    /// Settle a retained write under its original receipt binding, after the writer lock.
+    pub async fn read_retained_kooldown_aid_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        wire: Vec<u8>,
+    ) -> Result<bool> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(ItemUseError::InvalidInput);
+        }
+        read_fenced_use(self, authority, None, fence, move |connection| {
+            Box::pin(async move { read_receipt(connection, fence, command, &wire).await })
+        }).await
+    }
+
     async fn find_kooldown_aid_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -56,30 +72,13 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    let matches: Option<bool> = sqlx::query_scalar(
-                        "SELECT (u.character_id=encode($3,'hex')::uuid AND e.original_fence=$4
-                                   AND e.wire_intent=$5) IS TRUE
-                           FROM game_item_use_records u
-                           LEFT JOIN game_character_concoction_effects e USING(transaction_id)
-                          WHERE u.game_session_id=encode($1,'hex')::uuid
-                            AND u.command_id=$2::text::numeric AND u.cause_kind=527
-                            AND u.source_definition_production_key='oteryn:item.tibia.i36723'",
-                    )
-                    .bind(command.game_session_id().as_bytes().as_slice())
-                    .bind(command.command_id().get().to_string())
-                    .bind(fence.character_id.as_bytes().as_slice())
-                    .bind(encode_receipt_fence(fence))
-                    .bind(&wire)
-                    .fetch_optional(&mut *tx)
-                    .await?;
-                    let result = match matches {
-                        None => Ok(false),
-                        Some(true) => Ok(true),
-                        Some(false) => Err(ItemUseError::ConflictingCommand),
-                    };
-                    if result.is_err() {
-                        return Ok(result);
+                    let result = read_receipt(&mut tx, fence, command, &wire).await;
+                    match result {
+                        Err(ItemUseError::Unavailable(error)) => return Err(error),
+                        Err(_) => return Ok(result),
+                        Ok(_) => {}
                     }
+                    let live_node_was_checked = live_node.is_some();
                     if let Some(node) = live_node {
                         lock_admission_relations(&mut tx).await?;
                         match assert_item_only_fence(&mut tx, &fence, &node).await? {
@@ -90,6 +89,11 @@ impl DurabilityRoot {
                             Err(_) => return Ok(Err(ItemUseError::AuthorityRejected)),
                         }
                     }
+                    let result = if live_node_was_checked && matches!(result, Ok(false)) {
+                        read_receipt(&mut tx, fence, command, &wire).await
+                    } else {
+                        result
+                    };
                     commit_semantic_read(tx, deadline).await?;
                     Ok(result)
                 })
@@ -185,5 +189,35 @@ impl DurabilityRoot {
                 })
             })
             .await?
+    }
+}
+
+
+async fn read_receipt(
+    connection: &mut PgConnection,
+    fence: CurrentCharacterItemFence,
+    command: CommandRef,
+    wire: &[u8],
+) -> Result<bool> {
+                    let matches: Option<bool> = sqlx::query_scalar(
+                        "SELECT (u.character_id=encode($3,'hex')::uuid AND e.original_fence=$4
+                                   AND e.wire_intent=$5) IS TRUE
+                           FROM game_item_use_records u
+                           LEFT JOIN game_character_concoction_effects e USING(transaction_id)
+                          WHERE u.game_session_id=encode($1,'hex')::uuid
+                            AND u.command_id=$2::text::numeric AND u.cause_kind=527
+                            AND u.source_definition_production_key='oteryn:item.tibia.i36723'",
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .bind(fence.character_id.as_bytes().as_slice())
+                    .bind(encode_receipt_fence(fence))
+                    .bind(wire)
+                    .fetch_optional(connection)
+                    .await?;
+    match matches {
+        None => Ok(false),
+        Some(true) => Ok(true),
+        Some(false) => Err(ItemUseError::ConflictingCommand),
     }
 }

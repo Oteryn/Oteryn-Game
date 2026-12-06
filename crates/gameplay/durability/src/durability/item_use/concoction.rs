@@ -26,7 +26,6 @@ impl DurabilityRoot {
     pub async fn read_wealth_duplex_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: ItemUseRequest,
         wire: Vec<u8>,
@@ -37,7 +36,7 @@ impl DurabilityRoot {
             return Err(ItemUseError::InvalidInput);
         }
         request.validate()?;
-        read_fenced_use(self, authority, node, fence, move |connection| {
+        read_fenced_use(self, authority, None, fence, move |connection| {
             Box::pin(async move {
                 if !receipt_matches(connection, &fence, &request, &wire).await? {
                     return Ok(false);

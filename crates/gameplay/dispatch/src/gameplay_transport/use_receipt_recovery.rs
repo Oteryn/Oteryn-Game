@@ -297,10 +297,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Some(());
         };
-        let fence = lost.item_fence?;
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
+        if let UseReceipt::Consumable(retained) = &receipt {
+            return self
+                .recover_consumable(
+                    lost.runtime_actor,
+                    UseCommand {
+                        game_session_id: lost.game_session_id,
+                        command_id: reference.command_id().get(),
+                        item_fence: Some(retained.fence),
+                    },
+                    &wire,
+                    &retained.receipt,
+                )
+                .await;
+        }
+        let fence = lost.item_fence?;
         use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
         let rotation = match &receipt {
             UseReceipt::ItemMutation(mutation) => match mutation.as_ref() {
@@ -398,7 +412,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::ItemMutation(_) => return None,
+            UseReceipt::ItemMutation(_) | UseReceipt::Consumable(_) => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &wire, &encoded)
                     .await?

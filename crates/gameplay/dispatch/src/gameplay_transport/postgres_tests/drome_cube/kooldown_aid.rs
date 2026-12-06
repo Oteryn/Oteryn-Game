@@ -123,15 +123,16 @@ pub(super) async fn run(
     }
 
     ComposedFreshAdmission::lose_next_kooldown_ack();
-    let lost = wire::exchange(
+    let lost = wire::exchange_commands(
         owner,
         cases::admitted(owner, actor, session)?,
-        &[open.clone(), used.clone()],
+        [(1, &open), (2, &used)],
+        true,
     )
     .await?;
     assert_eq!(lost.results, vec![UseDisposition::Committed]);
     assert!(lost.notices.is_empty());
-    assert_eq!(lost.retained.continuity.next_command_id, 2);
+    assert_eq!(lost.retained.continuity.next_command_id, 3);
     assert_eq!(source_quantity(harness).await?, 0);
     assert_eq!(harness.count("game_item_use_records").await?, 1);
     assert_eq!(harness.count("game_character_concoction_effects").await?, 1);
@@ -152,18 +153,28 @@ pub(super) async fn run(
             intent.clone(),
             None,
         )
-        .await
-        .map_err(|_| "stale fence must produce a typed refusal")?
-        .ok_or("stale fence result")?;
-    assert_eq!(stale_receipt.disposition, UseDisposition::Rejected);
+        .await;
+    assert!(stale_receipt.is_err(), "the retained attempt must stay unresolved");
     assert_eq!(snapshot(owner, actor, session).await?, before);
 
-    let replayed = wire::exchange(owner, lost.retained, std::slice::from_ref(&used)).await?;
-    assert_eq!(replayed.results, vec![UseDisposition::Committed]);
+    let mut retained = lost.retained;
+    let ingress = &owner.states.command_ingress;
+    owner.recover_pending_use_receipt(&retained).await.ok_or("recover the original activation")?;
+    ingress.recover_trade_continuity(&mut retained).ok_or("restore the recovered ordinal")?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        assert!(owner.finish_resumed_kooldown_aid(&runtime, &mut states, actor, session));
+        assert!(!owner.finish_resumed_kooldown_aid(&runtime, &mut states, actor, session));
+    }
+    owner.kooldown_aid_notice(session);
     assert_eq!(
-        replayed.notices,
-        vec![TutorialNotice::StatusText(TEXT.into())]
+        owner.take_tutorial_notice(session),
+        Some(TutorialNotice::StatusText(TEXT.into()))
     );
+    let replayed = wire::exchange_commands(owner, retained, [(2, &used)], true).await?;
+    assert_eq!(replayed.results, vec![UseDisposition::Committed]);
+    assert_eq!(replayed.statuses, [crate::foundation::CommandStatus::DuplicateReplay]);
     let reset = snapshot(owner, actor, session).await?;
     let after = owner.owner_now();
     assert_eq!(

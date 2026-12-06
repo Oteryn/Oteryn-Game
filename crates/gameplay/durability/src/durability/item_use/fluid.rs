@@ -92,13 +92,12 @@ impl DurabilityRoot {
     pub async fn read_item_fluid_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
-        node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         request: ItemFluidRequest,
         wire: Vec<u8>,
     ) -> Result<bool> {
         request.validate()?;
-        read_fenced_use(self, authority, node, fence, move |connection| {
+        read_fenced_use(self, authority, None, fence, move |connection| {
             Box::pin(async move {
                 Ok(replay(connection, &fence, &request, &wire)
                     .await?.is_some())
@@ -113,7 +112,7 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
     ) -> Result<Option<u32>> {
-        read_fenced_use(self, authority, node, fence, move |connection| {
+        read_fenced_use(self, authority, Some(node), fence, move |connection| {
             Box::pin(async move {
                 let town = sqlx::query_scalar::<_, i32>(
                     "SELECT town_id FROM game_character_home_towns \

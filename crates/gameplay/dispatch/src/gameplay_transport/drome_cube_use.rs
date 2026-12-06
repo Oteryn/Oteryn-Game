@@ -42,13 +42,15 @@ fn refusal(error: &DromeCubeError) -> UseDisposition {
     }
 }
 
-fn item_use_commit_unknown(error: &ItemUseError) -> bool {
+pub(super) fn item_use_commit_unknown(error: &ItemUseError) -> bool {
+    // The holder return can fail after the transaction has acknowledged COMMIT.
     matches!(
         error,
         ItemUseError::Unavailable(
             DurabilityError::CommitOutcomeUnknown
                 | DurabilityError::RootPassDeadlineExceeded
                 | DurabilityError::RootTaskFailed
+                | DurabilityError::InvalidStoredState
         )
     )
 }
@@ -100,11 +102,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Some(pending) = &gate.cube_pending
             && pending.request.command_id == command.command_id
         {
-            return if pending.request.kind == ItemUseKind::Concoction {
-                Ok(Some(reject_unavailable_use()))
-            } else {
-                Err(())
-            };
+            return Err(());
         }
         if gate.last.is_some_and(|(id, _)| id >= command.command_id) {
             return Err(());
@@ -396,17 +394,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
-            if let Some(pending) = states
+            if let Some(gate) = states
                 .item_uses
                 .gate(&runtime, actor, command.game_session_id)
-                .and_then(|gate| gate.cube_pending.as_mut())
-                && pending.request.command_id == command.command_id
-                && pending.request.kind == ItemUseKind::Concoction
-                && pending.concoction_wire.as_deref() == Some(wire)
             {
-                // The durable effect is proven. Apply its live cooldown reset only
-                // after reconnect restores this actor, including on a later attempt.
-                pending.recovered_concoction = true;
+                gate.recover_kooldown_aid(command.command_id, wire);
             }
             return Some(UseDisposition::Committed);
         }

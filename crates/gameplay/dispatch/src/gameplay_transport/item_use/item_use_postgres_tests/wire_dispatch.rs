@@ -17,6 +17,16 @@ pub(super) async fn exchange_commands<'a>(
     admitted: AdmittedSession,
     commands: impl IntoIterator<Item = (u64, &'a Vec<u8>)>,
 ) -> TestResult<Vec<u8>> {
+    exchange_retained(owner, admitted, commands)
+        .await
+        .map(|(_, output)| output)
+}
+
+pub(super) async fn exchange_retained<'a>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    commands: impl IntoIterator<Item = (u64, &'a Vec<u8>)>,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     for (command_id, payload) in commands {
         let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -40,15 +50,13 @@ pub(super) async fn exchange_commands<'a>(
         crate::gameplay_transport::connection::IDLE_LIVENESS,
     )
     .await;
-    assert!(
-        matches!(
-            end,
-            crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(_)
-        ),
-        "{end:?}"
-    );
+    let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(retained) =
+        end
+    else {
+        return Err(format!("{end:?}").into());
+    };
     drop(server);
     let mut output = Vec::new();
     client.read_to_end(&mut output).await?;
-    Ok(output)
+    Ok((retained, output))
 }

@@ -110,6 +110,7 @@ enum DrinkCase {
     LateDrink,
     LateWealthDuplex,
     ReceiptKey { drink: bool },
+    LostReceipt { drink: bool },
 }
 
 #[test]
@@ -149,6 +150,26 @@ fn wealth_duplex_receipt_guards_the_original_wire_and_fence() -> TestResult {
         false,
         false,
         Some(DrinkCase::ReceiptKey { drink: false }),
+    )
+}
+
+#[test]
+fn fluid_ack_and_receipt_loss_preserves_the_original_use() -> TestResult {
+    run_scenario_items_with_drink_conditions(
+        None,
+        false,
+        false,
+        Some(DrinkCase::LostReceipt { drink: true }),
+    )
+}
+
+#[test]
+fn wealth_ack_and_receipt_loss_preserves_the_original_use() -> TestResult {
+    run_scenario_items_with_drink_conditions(
+        None,
+        false,
+        false,
+        Some(DrinkCase::LostReceipt { drink: false }),
     )
 }
 
@@ -224,6 +245,8 @@ async fn scenario(
             Some(DrinkCase::LateWealthDuplex) => "wealth_late_ack",
             Some(DrinkCase::ReceiptKey { drink: true }) => "fluid_receipt_key",
             Some(DrinkCase::ReceiptKey { drink: false }) => "wealth_receipt_key",
+            Some(DrinkCase::LostReceipt { drink: true }) => "fluid_lost_receipt",
+            Some(DrinkCase::LostReceipt { drink: false }) => "wealth_lost_receipt",
             None => "bags_use_wire",
         },
         Some(Case::LastCharge) => "bags_use_last",
@@ -457,7 +480,8 @@ async fn scenario(
         test @ (DrinkCase::LivePoison
         | DrinkCase::LateDrink
         | DrinkCase::LateWealthDuplex
-        | DrinkCase::ReceiptKey { .. }),
+        | DrinkCase::ReceiptKey { .. }
+        | DrinkCase::LostReceipt { .. }),
     ) = drink_case
     {
         let result = if matches!(test, DrinkCase::LivePoison) {
@@ -468,11 +492,7 @@ async fn scenario(
             };
             verify_live_poison(&owner, &harness, actor, command, index).await
         } else {
-            let (drink, replay) = match test {
-                DrinkCase::ReceiptKey { drink } => (drink, false),
-                _ => (matches!(test, DrinkCase::LateDrink), true),
-            };
-            verify_late_consumable(&owner, &harness, admitted, index, drink, replay).await
+            verify_late_consumable(&owner, &harness, admitted, index, test).await
         };
         drop(owner);
         drop(authority);
@@ -656,7 +676,8 @@ async fn scenario(
             DrinkCase::LivePoison
             | DrinkCase::LateDrink
             | DrinkCase::LateWealthDuplex
-            | DrinkCase::ReceiptKey { .. },
+            | DrinkCase::ReceiptKey { .. }
+            | DrinkCase::LostReceipt { .. },
         ) => {
             unreachable!("these cases use the fresh actor fixture")
         }
@@ -712,9 +733,13 @@ async fn verify_late_consumable(
     harness: &Harness,
     admitted: AdmittedSession,
     index: &crate::content::item_ref::ItemDefinitionIndex,
-    drink: bool,
-    replay: bool,
+    case: DrinkCase,
 ) -> TestResult {
+    let (drink, replay, lose_receipt) = match case {
+        DrinkCase::LostReceipt { drink } => (drink, true, true),
+        DrinkCase::ReceiptKey { drink } => (drink, false, false),
+        _ => (matches!(case, DrinkCase::LateDrink), true, false),
+    };
     let (key, subtype, table) = if drink {
         (
             "oteryn:item.tibia.i2874",
@@ -754,13 +779,43 @@ async fn verify_late_consumable(
     };
     STALL_NEXT_CONSUMABLE_ACK.set(true);
     let cases = [(1, &payload), (1, &payload)];
-    let output = wire_dispatch::exchange_commands(
+    FAIL_NEXT_CONSUMABLE_LOOKUP.set(lose_receipt);
+    let (mut retained, output) = wire_dispatch::exchange_retained(
         owner,
         admitted,
-        cases.into_iter().take(if replay { 2 } else { 1 }),
+        cases
+            .into_iter()
+            .take(if replay && !lose_receipt { 2 } else { 1 }),
     )
     .await?;
-    let results = wire_results(&output)?;
+    let mut results = wire_results(&output)?;
+    if lose_receipt {
+        assert!(
+            results.is_empty(),
+            "an unresolved issued USE has no terminal result"
+        );
+        let ingress = &owner.states.command_ingress;
+        let (original, wire, _) = ingress
+            .pending_use_receipt(command.game_session_id)
+            .flatten()
+            .ok_or("retain the original writes")?;
+        assert_eq!(original.command_id().get(), 1);
+        assert_eq!(wire, payload);
+        owner
+            .recover_pending_use_receipt(&retained)
+            .await
+            .ok_or("recover exact receipt")?;
+        ingress
+            .recover_trade_continuity(&mut retained)
+            .ok_or("restore continuity")?;
+        {
+            let runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            owner.finish_resumed_drink(&runtime, &mut states, actor, command.game_session_id);
+        }
+        let output = wire_dispatch::exchange_commands(owner, retained, [(1, &payload)]).await?;
+        results = wire_results(&output)?;
+    }
     assert_eq!(
         harness.count(table).await?,
         1,
@@ -769,7 +824,9 @@ async fn verify_late_consumable(
     let committed =
         oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::Committed)
             .map_err(debug)?;
-    let expected = if replay {
+    let expected = if lose_receipt {
+        vec![(1, CommandStatus::DuplicateReplay, committed)]
+    } else if replay {
         vec![
             (1, CommandStatus::Accepted, committed.clone()),
             (1, CommandStatus::DuplicateReplay, committed),

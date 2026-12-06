@@ -81,6 +81,20 @@ impl super::super::ItemUseGate {
         Ok(())
     }
 
+    pub(in crate::gameplay_transport::item_use) fn recover_kooldown_aid(
+        &mut self,
+        command: u64,
+        wire: &[u8],
+    ) {
+        if let Some(pending) = self.cube_pending.as_mut()
+            && pending.request.command_id == command
+            && pending.request.kind == ItemUseKind::Concoction
+            && pending.concoction_wire.as_deref() == Some(wire)
+        {
+            pending.recovered_concoction = true;
+        }
+    }
+
     pub(super) fn mark_cube_unknown(&mut self, command: u64) {
         if self
             .cube_pending
@@ -92,7 +106,11 @@ impl super::super::ItemUseGate {
         }
     }
 
-    pub(super) fn finish_cube(&mut self, command: u64, result: UseDisposition) -> bool {
+    pub(in crate::gameplay_transport::item_use) fn finish_cube(
+        &mut self,
+        command: u64,
+        result: UseDisposition,
+    ) -> bool {
         let Some(pending) = self.cube_pending.as_ref() else {
             return false;
         };
