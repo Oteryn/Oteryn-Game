@@ -463,4 +463,5 @@ pub(super) const SERENE_VITALS: ActorVitals = ActorVitals {
     soul: 100,
     harmony: 2,
     serene: true,
+    death_occurrence_id: None,
 };

@@ -187,7 +187,7 @@ async fn finish<A: FreshAdmissionAuthority>(
         }
         ItemMoveStep::RetryPrecommitSql => Dispatch::WakeUnavailable,
         ItemMoveStep::RetryReceiptSql | ItemMoveStep::ReceiptUnavailable => {
-            Dispatch::ItemMoveReadUnavailable
+            Dispatch::ReceiptReadUnavailable
         }
         ItemMoveStep::IssuedUnknown => {
             transport::advance_write(transport::WriteState::Unresolved);

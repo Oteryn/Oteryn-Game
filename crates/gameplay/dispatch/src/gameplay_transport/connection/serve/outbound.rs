@@ -203,7 +203,7 @@ where
         session.inventory_capacity_refresh_at = None;
     }
     match dispatch {
-        Dispatch::WakeUnavailable | Dispatch::ItemMoveReadUnavailable => {
+        Dispatch::WakeUnavailable | Dispatch::ReceiptReadUnavailable => {
             return Err(ServeEnd::ControlLost("wake_exit_missing"));
         }
         Dispatch::NoLogout | Dispatch::Logout(LogoutResult::InFight { .. }) => {

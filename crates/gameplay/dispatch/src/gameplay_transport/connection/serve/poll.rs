@@ -211,6 +211,35 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     }
 }
 
+pub(super) fn is_receipt_input(frame: &[u8], generation: u64) -> bool {
+    decode_wire_envelope(frame)
+        .and_then(|envelope| envelope.client_command(generation))
+        .is_ok_and(|command| {
+            crate::durability::command_replay::ReceiptKey::covers(command.command_type)
+        })
+}
+
+/// One nonblocking look ahead when a timer wins. Non-receipt frames keep
+/// their normal order and a partial frame stays in the cancel-safe reader.
+pub(super) async fn ready_receipt_input(
+    stream: &mut (impl AsyncRead + Unpin),
+    frames: &mut FrameReader,
+    generation: u64,
+) -> Option<Vec<u8>> {
+    let read = {
+        let mut read = std::pin::pin!(frames.next(stream));
+        std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await
+    };
+    match read {
+        std::task::Poll::Ready(Ok(frame)) if is_receipt_input(&frame, generation) => Some(frame),
+        std::task::Poll::Ready(frame) => {
+            frames.put_back(frame);
+            None
+        }
+        std::task::Poll::Pending => None,
+    }
+}
+
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "poll_tests.rs"]
 mod tests;

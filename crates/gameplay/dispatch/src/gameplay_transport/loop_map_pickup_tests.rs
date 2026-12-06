@@ -10,7 +10,7 @@ fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
     // retry resumes from the receipt (#3760 slice D).
     assert!(compact.contains("ItemMoveStep::RetryPrecommitSql=>Dispatch::WakeUnavailable"));
     assert!(compact.contains(
-        "ItemMoveStep::RetryReceiptSql|ItemMoveStep::ReceiptUnavailable=>{Dispatch::ItemMoveReadUnavailable}"
+        "ItemMoveStep::RetryReceiptSql|ItemMoveStep::ReceiptUnavailable=>{Dispatch::ReceiptReadUnavailable}"
     ));
     assert!(compact.contains(
         "ItemMoveStep::IssuedUnknown=>{transport::advance_write(transport::WriteState::Unresolved);Dispatch::WakeUnavailable}"

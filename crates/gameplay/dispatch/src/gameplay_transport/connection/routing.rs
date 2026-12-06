@@ -13,7 +13,7 @@ pub(super) enum Dispatch {
     /// The command turn ran out of durable work budget; the serve loop resolves it.
     WakeUnavailable,
     /// An item move could not be admitted or its receipt could not be read.
-    ItemMoveReadUnavailable,
+    ReceiptReadUnavailable,
     /// A complete command result with no subsequent mechanic-specific effects.
     Reply(crate::foundation::CommandStatus, Vec<u8>),
     /// A rule callback may acknowledge a committed release or close on uncertainty.

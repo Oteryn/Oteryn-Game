@@ -2838,6 +2838,29 @@ fn postgres_lock_timeout_millis(
         .map_err(|_| DurabilityError::RootPassDeadlineExceeded)
 }
 
+/// Read a terminal command receipt with no row locks. A lookup projects
+/// `uuid_send(character_id) AS character` and binds session and command as
+/// parameters $1 and $2. Keep conflicts distinct from an absent command.
+pub(super) async fn read_command_receipt(
+    connection: &mut sqlx::PgConnection,
+    query: &'static str,
+    command: crate::foundation::CommandRef,
+    character: crate::domain::CharacterId,
+) -> Result<Option<(bool, sqlx::postgres::PgRow)>, sqlx::Error> {
+    use sqlx::Row as _;
+
+    sqlx::query(query)
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command.command_id().get().to_string())
+        .fetch_optional(connection)
+        .await?
+        .map(|row| {
+            let matches_character = row.try_get::<Vec<u8>, _>("character")? == character.as_bytes();
+            Ok((matches_character, row))
+        })
+        .transpose()
+}
+
 /// The opener of every transaction that can insert a type-2 audit event (GOLD-FEE-ACT-PACKET-1
 /// §1.4): [`begin_semantic_transaction`], then the shared activation fence and the activation
 /// read as its first statements, bounded by the same deadline settings.

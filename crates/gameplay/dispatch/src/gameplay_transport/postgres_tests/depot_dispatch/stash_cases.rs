@@ -991,6 +991,49 @@ pub(super) async fn actions(
                 );
                 if action.changes_loot_list() {
                     count = i64::from(action == StashRowAction::LootAdd);
+                    let original = admitted.item_fence.ok_or("stash replay fence")?;
+                    super::super::set_receipt_replay_generation(
+                        pool,
+                        original,
+                        original.connection_generation.get() + 1,
+                    )
+                    .await?;
+                    let blocker = super::super::lock_character_root(pool).await?;
+                    let replay = owner
+                        .root
+                        .stash_row_action(
+                            &owner.optional_spell_lane_permit().await.ok_or("stash replay lane")?,
+                            owner.character,
+                            owner.holder,
+                            admitted.item_fence.ok_or("stash fence")?,
+                            crate::durability::character_stash::StashRowRequest {
+                                command: crate::foundation::CommandRef::new(
+                                    admitted.game_session_id,
+                                    crate::foundation::CommandId::new(command_id).map_err(debug)?,
+                                ),
+                                intent: StashRowIntent {
+                                    row: row.handle,
+                                    action,
+                                },
+                                wire: None,
+                                row_open: false,
+                                locker_reachable: false,
+                                steward: None,
+                            },
+                            owner
+                                .active_generation
+                                .and_then(|g| g.native_gameplay())
+                                .ok_or("native")?,
+                        )
+                        .await;
+                    blocker.rollback().await?;
+                    super::super::set_receipt_replay_generation(
+                        pool,
+                        original,
+                        original.connection_generation.get(),
+                    )
+                    .await?;
+                    assert_eq!(replay?, Some(expected_ref));
                 }
                 let actual: (i64, i64) = sqlx::query_as(
                     "SELECT count(*) FILTER (WHERE accepted),

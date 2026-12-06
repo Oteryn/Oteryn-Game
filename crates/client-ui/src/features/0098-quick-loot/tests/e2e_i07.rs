@@ -542,3 +542,43 @@ fn i07_refused_pouch_assignment_keeps_destinations() -> Result<(), Error> {
     );
     Ok(())
 }
+
+#[test]
+fn i07_refused_loot_run_clears_previous_result() -> Result<(), Error> {
+    let mut panel = Panel {
+        selected: true,
+        ..Panel::default()
+    };
+    request(&mut panel, Action::LootAll).ok_or("initial loot request")?;
+    let payload = encode_quick_loot_result(&QuickLootResult {
+        items: vec![QuickLootItemResult {
+            item: FIXTURE_POUCH,
+            accepted: true,
+        }],
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    assert!(apply_result(
+        &mut panel,
+        &ServerMechanicResponse {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload,
+        },
+    ));
+    assert!(panel_text(&panel).contains("Looted 1 of 1 items"));
+
+    request(&mut panel, Action::LootAll).ok_or("second loot request")?;
+    assert!(!apply_result(
+        &mut panel,
+        &ServerMechanicResponse {
+            command_id: 2,
+            status: CommandStatus::Rejected,
+            server_sequence: 2,
+            payload: Vec::new(),
+        },
+    ));
+    assert!(panel.result.is_none());
+    assert!(!panel_text(&panel).contains("Looted 1 of 1 items"));
+    Ok(())
+}

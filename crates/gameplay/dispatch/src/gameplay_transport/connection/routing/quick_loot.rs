@@ -13,6 +13,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     items: Option<&SessionItemView>,
 ) -> Option<Dispatch> {
+    let refusal = || {
+        super::super::serve::integrity::refusal(
+            &admitted.continuity.selected_capabilities,
+            command.command_type,
+        )
+    };
     let use_command = transport::connection::UseCommand {
         game_session_id: admitted.game_session_id,
         command_id: command.command_id,
@@ -30,15 +36,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         let request = wire::decode_quick_loot_view_request(command.payload, resolve)
             .ok()
             .filter(|request| request.action.command_type() == command.command_type);
-        let (status, payload) = authority
+        let reply = authority
             .quick_loot_destinations(
                 *admitted,
                 use_command,
                 (command.command_type, command.payload),
                 request,
             )
-            .await?;
-        return Some(Dispatch::Reply(status, payload));
+            .await;
+        return Some(match reply {
+            Some((CommandStatus::Rejected, payload)) if payload.is_empty() => refusal(),
+            Some((status, payload)) => Dispatch::Reply(status, payload),
+            None => return None,
+        });
     }
     let Ok(request) = wire::decode_quick_loot_request(command.payload) else {
         let Ok(request) = wire::decode_quick_loot_view_request(command.payload, resolve) else {
@@ -48,15 +58,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
         }
         // Preserve the original handle payload in the receipt and require the current actor.
-        let (status, payload) = authority
+        let reply = authority
             .quick_loot_destinations(
                 *admitted,
                 use_command,
                 (command.command_type, command.payload),
                 Some(request),
             )
-            .await?;
-        return Some(Dispatch::Reply(status, payload));
+            .await;
+        return Some(match reply {
+            Some((CommandStatus::Rejected, payload)) if payload.is_empty() => refusal(),
+            Some((status, payload)) => Dispatch::Reply(status, payload),
+            None => return None,
+        });
     };
     if request.action.command_type() != command.command_type {
         return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
@@ -64,6 +78,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let (status, result) = authority
         .quick_loot(*admitted, use_command, request)
         .await?;
+    if status == CommandStatus::Rejected && result.items.is_empty() {
+        return Some(refusal());
+    }
     Some(Dispatch::Reply(
         status,
         encode_quick_loot_result(&result).ok()?,
@@ -79,18 +96,17 @@ impl transport::ComposedFreshAdmission<'_, '_, '_> {
         payload: &[u8],
         items: &SessionItemView,
     ) -> Option<(CommandStatus, Vec<u8>)> {
-        match route(
-            self,
-            admitted,
-            ClientCommandView {
-                command_id,
-                command_type: wire::COMMAND_TYPE_QUICK_LOOT,
-                payload,
-            },
-            Some(items),
-        )
-        .await?
-        {
+        let command = ClientCommandView {
+            command_id,
+            command_type: wire::COMMAND_TYPE_QUICK_LOOT,
+            payload,
+        };
+        let dispatch = match super::receipt::replay(self, admitted, command).await {
+            Some(dispatch) => dispatch,
+            None => super::receipt::after_probe(admitted.game_session_id, command,
+                route(self, admitted, command, Some(items))).await?,
+        };
+        match dispatch {
             Dispatch::Reply(status, payload) => Some((status, payload)),
             _ => None,
         }

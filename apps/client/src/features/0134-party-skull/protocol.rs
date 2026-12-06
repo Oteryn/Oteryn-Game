@@ -25,6 +25,7 @@ pub(in crate::play) fn apply_to_mailbox(
     if !apply(panel, command, result, &mailbox.entities_wire) {
         return;
     }
+    super::view::pvp_status::show_incoming_attackers(panel, &mailbox.entities_wire);
     if let Some(reports) = &mut mailbox.capture_pvp_reports
         && std::mem::take(&mut reports.requested)
         && let Some(incoming) = &panel.incoming_ids

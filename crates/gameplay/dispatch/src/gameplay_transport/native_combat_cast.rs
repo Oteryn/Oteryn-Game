@@ -490,9 +490,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             }
             UnresolvedSpellCommit::ConditionPotion(attempt) => {
                 drop(states);
-                self.resolve_condition_potion_attempt(&mut permit, *attempt)
-                    .await;
-                return acquired(permit);
+                return match self
+                    .resolve_condition_potion_attempt(&mut permit, *attempt)
+                    .await
+                {
+                    Ok(()) => acquired(permit),
+                    Err(error) => CheckoutResult::classify(Err(error)),
+                };
             }
             UnresolvedSpellCommit::Pvp(hit) => {
                 drop(states);

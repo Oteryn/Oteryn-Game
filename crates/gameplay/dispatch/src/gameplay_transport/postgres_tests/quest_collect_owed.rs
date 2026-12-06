@@ -43,6 +43,7 @@ enum Case {
     RecoveredModernPickup,
     RecoveredInbox,
     ContendedModernInbox,
+    ContendedExactMailReplay,
     ReplayedInbox,
     ContainerPickup,
     AdditionalMintOutput,
@@ -67,6 +68,7 @@ impl Case {
             Self::RecoveredModernPickup => "qco_recovered_modern",
             Self::RecoveredInbox => "qco_recovered_inbox",
             Self::ContendedModernInbox => "qco_contended_inbox",
+            Self::ContendedExactMailReplay => "qco_exact_mail_replay",
             Self::ReplayedInbox => "qco_replayed_inbox",
             Self::ContainerPickup => "qco_container",
             Self::AdditionalMintOutput => "qco_extra_mint",
@@ -128,6 +130,11 @@ fn recovery_collects_pre_3598_inbox_withdrawal_postgres() -> TestResult {
 #[test]
 fn resume_replays_post_3598_inbox_withdrawal_under_root_lock_postgres() -> TestResult {
     scenario(Case::ContendedModernInbox)
+}
+
+#[test]
+fn exact_mail_replays_post_3598_withdrawal_under_root_lock_postgres() -> TestResult {
+    scenario(Case::ContendedExactMailReplay)
 }
 
 #[test]
@@ -372,7 +379,8 @@ async fn execute(admin: String, case: Case) -> TestResult {
         Case::RecoveredDrop | Case::RecoveredModernPickup => {
             Box::pin(ineligible_recovery(&mut owner, admitted, &h, &world, case)).await?;
         }
-        Case::RecoveredInbox | Case::ContendedModernInbox | Case::ReplayedInbox => {
+        Case::RecoveredInbox | Case::ContendedModernInbox | Case::ContendedExactMailReplay
+        | Case::ReplayedInbox => {
             Box::pin(inbox_recovery(&owner, admitted, &h, case)).await?;
         }
         Case::ContainerPickup | Case::AdditionalMintOutput => {
@@ -1264,7 +1272,7 @@ async fn inbox_recovery(
     ).bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;
 
-    let modern = matches!(case, Case::ContendedModernInbox);
+    let modern = matches!(case, Case::ContendedModernInbox | Case::ContendedExactMailReplay);
     if !modern {
         owed::remove_collect_schema(h).await?;
     }
@@ -1275,10 +1283,35 @@ async fn inbox_recovery(
         let native = owner.active_generation
             .and_then(|generation| generation.native_gameplay())
             .ok_or("native Inbox content")?;
-        let withdrawal = owner.root.withdraw_mail_root(
-            &permit, owner.character, owner.holder, fence, reference, &NativeItemWeights(native), parcel,
-        ).await?.map_err(debug)?;
+        let weights = NativeItemWeights(native);
+        let withdraw = || owner.root.withdraw_mail_root(
+            &permit, owner.character, owner.holder, fence, reference, &weights, parcel,
+        );
+        let withdrawal = withdraw().await?.map_err(debug)?;
         assert_eq!(withdrawal, DepotSearchRetrieval::Retrieved(1));
+        if matches!(case, Case::ContendedExactMailReplay) {
+            use crate::durability::quest_state::collect_outcome::with_collect_probe;
+            use crate::gameplay_transport::quest_collections::collect_probe;
+
+            let command = UseCommand {
+                game_session_id: reference.game_session_id(),
+                command_id: reference.command_id().get(),
+                item_fence: Some(fence),
+            };
+            let probe = collect_probe(owner, &command).ok_or("Collect probe")?;
+            // Keep a second connection's lock through the replay result, even
+            // if the retrieval owner waits until its semantic deadline.
+            let mut blocker = h.pool.begin().await?;
+            sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
+                .bind(fence.character_id.as_bytes().as_slice())
+                .fetch_one(&mut *blocker)
+                .await?;
+            let replay = with_collect_probe(Some(probe), withdraw()).await;
+            blocker.rollback().await?;
+            assert_eq!(replay?.map_err(debug)?, DepotSearchRetrieval::Retrieved(1));
+            assert_eq!(outcome_count(h).await?, 0);
+            return Ok(());
+        }
     }
     if !modern {
         owed::install_collect_schema(h).await?;

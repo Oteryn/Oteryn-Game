@@ -673,6 +673,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(next) => next,
+                Err(super::monster_profile_cycle::ProfileTurnStop::MonsterPushCommitted) => {
+                    // The same due movement can now read committed Ground.
+                    states.next_monster_ai_pass_us = now.get();
+                    return Ok(());
+                }
                 Err(super::monster_profile_cycle::ProfileTurnStop::GhuloshBeam(returning)) => {
                     let lane_fence = permit.read_fence();
                     #[cfg(test)]

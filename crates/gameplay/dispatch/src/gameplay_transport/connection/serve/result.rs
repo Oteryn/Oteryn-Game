@@ -53,7 +53,7 @@ pub(super) fn encode(
     session.integrity.observe(dispatch);
     inventory_capacity::reread_after_command(session, command.command_type, dispatch);
     let (status, result_payload) = match dispatch {
-        Dispatch::WakeUnavailable | Dispatch::ItemMoveReadUnavailable => {
+        Dispatch::WakeUnavailable | Dispatch::ReceiptReadUnavailable => {
             return Err(ServeEnd::ControlLost("wake_exit_missing"));
         }
 

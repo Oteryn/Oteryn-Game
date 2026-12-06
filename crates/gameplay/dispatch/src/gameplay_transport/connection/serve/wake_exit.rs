@@ -101,6 +101,12 @@ pub(crate) fn reject_parked_command(
         COMMAND_QUERY | COMMAND_PROJECTION => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
+        command_type if crate::durability::command_replay::ReceiptKey::covers(command_type) => {
+            match integrity::refusal(&selected, command_type) {
+                Dispatch::Reply(status, payload) => ParkedCommandExit::Reply(status, payload),
+                _ => ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new()),
+            }
+        }
         COMMAND_TYPE_LOGOUT_INTENT => ParkedCommandExit::Reply(
             CommandStatus::Rejected,
             encode_logout_result(LogoutResult::Busy).map_err(|_| "logout_refusal_encoding")?,
@@ -173,10 +179,10 @@ pub(super) fn finish(
     item_view: Option<&mut SessionItemView>,
 ) -> Result<Dispatch, ServeEnd> {
     let state = match result {
-        Dispatch::ItemMoveReadUnavailable if write == WriteState::Absent => {
+        Dispatch::ReceiptReadUnavailable if write == WriteState::Absent => {
             CommandExitState::ReceiptReadFailed
         }
-        Dispatch::WakeUnavailable | Dispatch::ItemMoveReadUnavailable => write.into(),
+        Dispatch::WakeUnavailable | Dispatch::ReceiptReadUnavailable => write.into(),
         result => return Ok(result),
     };
     resolve(admitted, command, state, false, item_view)
