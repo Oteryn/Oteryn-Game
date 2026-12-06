@@ -131,6 +131,14 @@ pub(super) async fn action_bar(
         .await
         .map_err(debug)?;
     assert_ne!(admitted.game_session_id, session);
+    assert!(
+        matches!(
+            admitted.first_entry,
+            FirstEntryOutcome::Positioned | FirstEntryOutcome::Reconciled
+        ),
+        "fresh first entry: {:?}",
+        admitted.first_entry
+    );
     let fresh_fence = admitted.item_fence.ok_or("fresh item fence")?;
     assert!(fresh_fence.character_lease_generation > fence.character_lease_generation);
     // The entry-room fixture bootstraps without a bundle map. Exercise the existing bundle
