@@ -492,6 +492,15 @@ fn detailed_spellbook_learned_only_filters_rows_and_selection() -> Result {
 
 #[test]
 fn spell_list_my_vocation_displays_refused_statistics_reply() -> Result {
+    check_refused_statistics_reply(false)
+}
+
+#[test]
+fn spell_list_group_change_keeps_pending_vocation_refusal_visible() -> Result {
+    check_refused_statistics_reply(true)
+}
+
+fn check_refused_statistics_reply(change_group: bool) -> Result {
     let (mut owner, mut commands, outbox) = host()?;
     outbox.bevy_cyclopedia_initialize(true, true, false);
     outbox.bevy_journal_spellbook_select();
@@ -535,6 +544,24 @@ fn spell_list_my_vocation_displays_refused_statistics_reply() -> Result {
             .any(|text| text.0.contains("Waiting for character vocation"))
     );
 
+    if change_group {
+        let group = app
+            .world_mut()
+            .query::<(Entity, &Action)>()
+            .iter(app.world())
+            .find_map(|(entity, action)| matches!(action.kind, Kind::Group).then_some(entity))
+            .ok_or("Group control")?;
+        app.world_mut().trigger(Activate { entity: group });
+        let PlayCommand::Feature(request) = commands.try_recv()? else {
+            return Err("expected Group filter request".into());
+        };
+        assert_eq!(
+            SpellQuery::decode(&request.payload).ok_or("query")?.group,
+            1
+        );
+        app.update();
+    }
+
     outbox.bevy_cyclopedia_result(&GatedCommandResult {
         status: CommandStatus::Rejected,
         ..result(vec![])
@@ -544,7 +571,8 @@ fn spell_list_my_vocation_displays_refused_statistics_reply() -> Result {
     assert!(
         feedback
             .iter(app.world())
-            .any(|text| text.0 == "The server refused the character statistics request.")
+            .any(|text| text.0 == "The server refused the character statistics request."),
+        "Journal status should show the statistics refusal"
     );
     Ok(())
 }

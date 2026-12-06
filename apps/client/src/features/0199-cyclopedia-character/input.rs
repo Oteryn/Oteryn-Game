@@ -10,6 +10,11 @@ impl PlayLink {
         lock(&self.mailbox).cyclopedia_character.badge_filter = filter;
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn take_own_vocation_error(&self) -> Option<&'static str> {
+        lock(&self.mailbox).cyclopedia_character.own_vocation_error.take()
+    }
+
     /// True when a command was sent; false when the builder refused (for example, while pending).
     pub fn cyclopedia_character_request(&self, intent: Intent) -> bool {
         let mut mailbox = lock(&self.mailbox);
