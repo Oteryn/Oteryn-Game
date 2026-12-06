@@ -1647,7 +1647,10 @@ struct UseCapabilities {
     rune_use: bool,
 }
 
-fn vitals_delta_publishable(value: &ActorVitals, death_occurrence_selected: bool) -> bool {
+pub(super) fn vitals_delta_publishable(
+    value: &ActorVitals,
+    death_occurrence_selected: bool,
+) -> bool {
     !death_occurrence_selected
         || value.health != 0
         || value.max_health == 0

@@ -4,9 +4,11 @@ use oteryn_client_runtime::death_protection::{
     DeathType,
 };
 
+const RECEIPT: [u8; 16] = [7, 7, 7, 7, 7, 7, 0x70, 7, 0x80, 7, 7, 7, 7, 7, 7, 7];
+
 fn base_reply() -> Vec<u8> {
     let mut bytes = vec![1];
-    bytes.extend_from_slice(&[7; 16]);
+    bytes.extend_from_slice(&RECEIPT);
     bytes.extend_from_slice(&[0, 2]);
     bytes.extend_from_slice(&1234_u64.to_le_bytes());
     bytes
@@ -81,7 +83,7 @@ fn death_outcome_decodes_full_and_empty_replies() -> Result<(), &'static str> {
 fn death_outcome_preserves_the_584_reply_layout() {
     let report = DeathReportReply(Some(DeathReport {
         protection: DeathProtection {
-            occurrence: [7; 16],
+            occurrence: RECEIPT,
             consumed: vec![],
         },
         death_type: DeathType::Pvp,

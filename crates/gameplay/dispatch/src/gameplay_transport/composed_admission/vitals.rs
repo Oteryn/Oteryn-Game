@@ -203,6 +203,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         continuity: &SessionContinuity,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
+        let death_occurrence_selected = continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1);
         if !self.prepare_actor_vitals(actor, game_session_id).await {
             return None;
         }
@@ -262,14 +265,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if let Some(death) = death {
             if let Some((revision, mut vitals)) = lethal {
-                if continuity
-                    .selected_capabilities
-                    .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1)
-                {
-                    vitals.death_occurrence_id = Some(
-                        self.lethal_vitals_occurrence(actor, game_session_id, death)
-                            .await?,
-                    );
+                if death_occurrence_selected {
+                    vitals.death_occurrence_id = self
+                        .lethal_vitals_occurrence(actor, game_session_id, death)
+                        .await
+                        .ok()?;
                 }
                 return Some((revision, vitals));
             }
@@ -384,6 +384,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         let _ = self.tick_familiar_defenses(actor, game_session_id).await;
         let _ = self.drain_native_ai_timers().await;
-        resting.or(fifth_taint).or(result).or(party_vitals)
+        // Periodic damage can register a new death after the settlement check above.
+        // Leave that lethal revision for the next cadence to qualify.
+        resting
+            .or(fifth_taint)
+            .or(result)
+            .or(party_vitals)
+            .filter(|(_, vitals)| {
+                super::super::connection::vitals_delta_publishable(
+                    vitals,
+                    death_occurrence_selected,
+                )
+            })
     }
 }

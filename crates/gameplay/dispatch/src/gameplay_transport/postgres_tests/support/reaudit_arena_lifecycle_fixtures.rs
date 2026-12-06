@@ -13,6 +13,7 @@ mod source_map;
 pub(super) enum Physical {
     Standard,
     DeathOccurrence,
+    DeathOccurrenceAtDeadline,
     Exploding,
     Grace,
     Source,
@@ -233,7 +234,7 @@ pub(super) fn physical_context(
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let mut supported = vec![4, 6, 17, 170];
-        if matches!(case, Physical::DeathOccurrence) {
+        if matches!(case, Physical::DeathOccurrence | Physical::DeathOccurrenceAtDeadline) {
             supported.push(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1);
         }
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -502,13 +503,24 @@ pub(super) fn physical_context(
         if public_native {
             return assert_public_native_wave(&owner, &mut admitted, &harness, entered).await;
         }
+        let wave_start = std::time::Instant::now() + std::time::Duration::from_secs(9);
         {
             let mut runtime = deps.runtime.lock().await;
-            crate::gameplay_transport::tibiadrome::tick_at(
-                &owner,
-                &mut runtime,
-                std::time::Instant::now() + std::time::Duration::from_secs(9),
-            );
+            crate::gameplay_transport::tibiadrome::tick_at(&owner, &mut runtime, wave_start);
+        }
+        if matches!(case, Physical::DeathOccurrence | Physical::DeathOccurrenceAtDeadline) {
+            observe_drome_death(
+                &owner, admitted, deps.actor, matches!(case, Physical::DeathOccurrenceAtDeadline).then_some(wave_start),
+            ).await?;
+            let receipts: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid",
+            )
+            .bind(id(41).as_slice())
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(receipts, 0);
+            eprintln!("DROME_DEATH_OCCURRENCE_EXECUTED");
+            return Ok(());
         }
         if large_hazards {
             return super::srx3_drome_hazards_fixtures::large_hazards_receipt(
@@ -1145,18 +1157,6 @@ pub(super) fn physical_context(
             assert_eq!(stored.get("active"), Some(&serde_json::Value::Bool(false)));
             return Ok(());
         }
-        if matches!(case, Physical::DeathOccurrence) {
-            observe_drome_death(&owner, admitted, deps.actor).await?;
-            let receipts: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid",
-            )
-            .bind(id(41).as_slice())
-            .fetch_one(&harness.pool)
-            .await?;
-            assert_eq!(receipts, 0);
-            eprintln!("DROME_DEATH_OCCURRENCE_EXECUTED");
-            return Ok(());
-        }
         let death = {
             let runtime = deps.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
@@ -1431,6 +1431,7 @@ async fn observe_drome_death(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     actor: crate::foundation::ExactActorRef,
+    wave_start: Option<std::time::Instant>,
 ) -> TestResult {
     use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
     use crate::gameplay_transport::tcp_tls::read_frame;
@@ -1458,7 +1459,13 @@ async fn observe_drome_death(
             }
         }
         let runtime_occurrence = {
-            let runtime = owner.runtime.lock().await;
+            let mut runtime = owner.runtime.lock().await;
+            let opponents_present = |runtime: &crate::foundation::ChannelRuntimeV1| {
+                runtime.visible_entities().creatures.iter().any(|creature| runtime.is_tibiadrome(creature.actor))
+            };
+            if wave_start.is_some() {
+                assert!(opponents_present(&runtime), "the wave must be active before defeat");
+            }
             let mut states = owner.states.spell_states.lock().await;
             assert!(runtime.is_tibiadrome(actor));
             let hit = states
@@ -1473,10 +1480,20 @@ async fn observe_drome_death(
                 )
                 .ok_or("lethal Drome hit")?;
             assert_eq!(hit.damage.health_after, 0);
-            states
+            let occurrence = states
                 .player_death(&runtime, actor, session)
                 .ok_or("Drome death")?
-                .occurrence
+                .occurrence;
+            drop(states);
+            if let Some(wave_start) = wave_start {
+                crate::gameplay_transport::tibiadrome::tick_at(
+                    owner, &mut runtime, wave_start + std::time::Duration::from_secs(
+                        u64::from(crate::durability::tibiadrome::WAVE_SECONDS),
+                    ),
+                );
+                assert!(!opponents_present(&runtime), "the deadline must retire the uncleared wave");
+            }
+            occurrence
         };
         let mut observed = false;
         loop {
@@ -1495,7 +1512,7 @@ async fn observe_drome_death(
                 assert_eq!(vitals.death_occurrence_id, None);
                 return Ok(());
             }
-            assert_eq!(vitals.health, 0);
+            assert_eq!(vitals.health, 0, "Drome defeat must arrive before restored vitals");
             let occurrence = vitals
                 .death_occurrence_id
                 .ok_or("negotiated Drome occurrence")?;

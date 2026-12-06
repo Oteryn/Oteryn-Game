@@ -10,7 +10,10 @@ committed death the server uses the occurrence from the committed receipt,
 also returned by commands 664 and 6331. The delta precedes the respawn.
 A Tibiadrome defeat uses the fresh runtime occurrence with UUID version bits
 set to 8. The receipt path accepts only UUIDv7 occurrences, so a Tibiadrome
-id cannot identify a death receipt.
+id cannot identify a death receipt. The live cadence publishes a pending
+defeat before a timed-out wave returns the player to the lobby. If settlement
+determines that the session cannot commit a death, the lethal delta carries
+zero health and omits field 8.
 
 The extension is emitted only for capability 742. The legacy payload and
 snapshot schema on the wire retain their original encoding and 32-byte

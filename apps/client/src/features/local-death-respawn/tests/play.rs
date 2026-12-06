@@ -284,7 +284,7 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
         matches!(command, crate::combat_input::PlayCommand::Feature(ref value) if value.capability == 382 && value.kind == 664)
     );
     let value = DeathProtectionReply(Some(DeathProtection {
-        occurrence: [7; 16],
+        occurrence: audit_cases::receipt_id(7),
         consumed: vec!["oteryn:blessing.twist_of_fate".into()],
     }));
     outbox.death_protection_result(&oteryn_session::GatedCommandResult {
@@ -303,7 +303,7 @@ fn death_protection_is_requested_at_login_and_after_respawn_and_shown_in_hud() -
             .as_ref()
             .ok_or("death receipt")?
             .occurrence,
-        [7; 16]
+        audit_cases::receipt_id(7)
     );
     for health in [0, 150] {
         outbox.vitals(Some(ActorVitals {
@@ -369,7 +369,7 @@ fn coalesced_alive_vitals_refreshes_death_receipt_without_query_feedback() -> Re
     );
     let value = oteryn_session::death_protection::DeathProtectionReply(Some(
         oteryn_session::death_protection::DeathProtection {
-            occurrence: [8; 16],
+            occurrence: audit_cases::receipt_id(8),
             consumed: vec!["oteryn:blessing.spiritual_shielding".into()],
         },
     ));
@@ -386,7 +386,7 @@ fn coalesced_alive_vitals_refreshes_death_receipt_without_query_feedback() -> Re
             .as_ref()
             .ok_or("death receipt")?
             .occurrence,
-        [8; 16]
+        audit_cases::receipt_id(8)
     );
     Ok(())
 }
@@ -538,7 +538,7 @@ fn death_details_use_only_a_fresh_post_death_protection_receipt() -> Result<(), 
     }
     // A login query can finish after death. It must not become this death's details.
     outbox.death_protection_result(&receipt(
-        [1; 16],
+        audit_cases::receipt_id(1),
         vec!["oteryn:blessing.twist_of_fate".into()],
     )?);
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
@@ -549,7 +549,7 @@ fn death_details_use_only_a_fresh_post_death_protection_receipt() -> Result<(), 
             .contains("Twist Of Fate")
     );
     assert!(outbox.death_command(&mut commands).is_ok());
-    outbox.death_protection_result(&receipt([2; 16], vec![])?);
+    outbox.death_protection_result(&receipt(audit_cases::receipt_id(2), vec![])?);
     view.tick(&link).map_err(|e| format!("{e:?}"))?;
     let notice = view.death_modal_notice().ok_or("notice")?;
     assert!(notice.contains("No blessings or Twist of Fate"));
@@ -602,7 +602,7 @@ fn death_report_renders_server_values_once_per_death() -> Result<(), String> {
             status: CommandStatus::Accepted,
             payload: DeathReportReply(Some(DeathReport {
                 protection: DeathProtection {
-                    occurrence: [id; 16],
+                    occurrence: audit_cases::receipt_id(id),
                     consumed: vec!["oteryn:blessing.spiritual_shielding".into()],
                 },
                 death_type,
@@ -897,7 +897,7 @@ fn death_outcome_renders_only_the_current_respawn_receipt() -> Result<(), String
             status: CommandStatus::Accepted,
             payload: DeathReportReply(Some(DeathReport {
                 protection: DeathProtection {
-                    occurrence: [id; 16],
+                    occurrence: audit_cases::receipt_id(id),
                     consumed: vec![],
                 },
                 experience_lost: 100,
@@ -957,7 +957,7 @@ fn respawn_acknowledgement_waits_for_projected_death_losses() -> Result<(), Stri
 
     let payload = DeathReportReply(Some(DeathReport {
         protection: DeathProtection {
-            occurrence: [1; 16],
+            occurrence: audit_cases::receipt_id(1),
             consumed: vec![],
         },
         experience_lost: 100,

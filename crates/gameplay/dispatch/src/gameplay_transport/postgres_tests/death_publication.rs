@@ -20,7 +20,9 @@ fn lethal_vitals_reach_the_session_before_temple_respawn() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("death-publication", || scenario(false))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("death-publication", || {
+        scenario(false, false)
+    })
 }
 
 #[test]
@@ -28,7 +30,30 @@ fn committed_death_occurrence_reaches_the_client() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("death-occurrence", || scenario(true))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("death-occurrence", || {
+        scenario(true, false)
+    })
+}
+
+#[test]
+fn negotiated_unbound_death_reaches_the_client_without_a_receipt() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("unbound-death", || scenario(true, true))
+}
+
+#[test]
+fn tibiadrome_defeat_at_the_deadline_reaches_the_client() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    use super::reaudit_arena_lifecycle_fixtures::{Physical, physical_context};
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "drome-deadline-death",
+        256 << 20,
+        || physical_context(0, true, false, Physical::DeathOccurrenceAtDeadline),
+    )
 }
 
 #[test]
@@ -47,7 +72,7 @@ fn tibiadrome_defeat_occurrence_reaches_the_client() -> TestResult {
 // Captured from the staging transport's lethal ActorVitals delta.
 const LEGACY_LETHAL_PAYLOAD: &[u8] = &[0x10, 0xb9, 0x01, 0x18, 0x5a, 0x20, 0x5a, 0x28, 0x64];
 
-fn scenario(with_occurrence: bool) -> TestResult {
+fn scenario(with_occurrence: bool, unbound: bool) -> TestResult {
     world_scenario!(
         "death_publication",
         |h,
@@ -95,6 +120,18 @@ fn scenario(with_occurrence: bool) -> TestResult {
                     {
                         break;
                     }
+                }
+                if unbound {
+                    // Exercise a live transport whose progression binding has been lost.
+                    assert!(
+                        observing_owner
+                            .states
+                            .progression_sessions
+                            .lock()
+                            .map_err(debug)?
+                            .remove(&session)
+                            .is_some()
+                    );
                 }
                 {
                     let runtime = observing_owner.runtime.lock().await;
@@ -144,6 +181,18 @@ fn scenario(with_occurrence: bool) -> TestResult {
                     }
                     assert_eq!(vitals.health, 0, "the first vitals delta must show death");
                     assert_eq!(position(observing_owner, actor).await?, death_cell);
+                    if unbound {
+                        assert_eq!(vitals.death_occurrence_id, None);
+                        let count: i64 = sqlx::query_scalar(
+                            "SELECT count(*) FROM game_character_death_receipts WHERE character_id = encode($1, 'hex')::uuid",
+                        )
+                        .bind(fence.character_id.as_bytes().as_slice())
+                        .fetch_one(pool)
+                        .await?;
+                        assert_eq!(count, 0);
+                        eprintln!("UNBOUND_LETHAL_VITALS_EXECUTED");
+                        return Ok(());
+                    }
                     if with_occurrence {
                         let occurrence = vitals
                             .death_occurrence_id
@@ -164,12 +213,19 @@ fn scenario(with_occurrence: bool) -> TestResult {
                     death_revision = Some(delta.new_revision);
                 }
             };
-            let (observed, ()): (TestResult, ()) =
-                tokio::time::timeout(Duration::from_secs(30), async {
-                    tokio::join!(biased; observing, serving)
-                })
-                .await
-                .map_err(|_| "timed out waiting for lethal and respawn vitals")?;
+            let budget = if unbound {
+                Duration::from_secs(5)
+            } else {
+                Duration::from_secs(30)
+            };
+            let observed = match tokio::time::timeout(budget, async {
+                tokio::join!(biased; observing, serving)
+            })
+            .await
+            {
+                Ok((observed, ())) => observed,
+                Err(_) => Err("timed out waiting for lethal vitals".into()),
+            };
             drop(owner);
             drop(authority);
             drop(seal);

@@ -4,23 +4,31 @@ use crate::gameplay_transport::spell_character_facts::level_maxima;
 use crate::spell::cast::PlayerSpellState;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Resolves the lethal delta's identity. An absent ID means a definitive
+    /// non-durable death. An error leaves the revision pending for another tick.
     pub(super) async fn lethal_vitals_occurrence(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         death: actor_spell::PlayerDeath,
-    ) -> Option<[u8; 16]> {
+    ) -> Result<Option<[u8; 16]>, ()> {
         if self.runtime.lock().await.is_tibiadrome(actor) {
             // The runtime already minted a fresh occurrence for this lethal hit.
             // Changing only its version preserves uniqueness within the Drome,
             // and the receipt type accepts only UUIDv7.
             let mut occurrence = *death.occurrence.as_bytes();
             occurrence[6] = 0x80 | (occurrence[6] & 0x0f);
-            return Some(occurrence);
+            return Ok(Some(occurrence));
         }
-        self.end_death_summons(actor, session, death).await?;
-        let (_, receipt) = self.settle_death(actor, session, death, false).await;
-        Some(*receipt?.occurrence.as_bytes())
+        self.end_death_summons(actor, session, death)
+            .await
+            .ok_or(())?;
+        let (settled, receipt) = self.settle_death(actor, session, death, false).await;
+        match (settled, receipt) {
+            (_, Some(receipt)) => Ok(Some(*receipt.occurrence.as_bytes())),
+            (SessionDeath::NoDurableDeath, None) => Ok(None),
+            (SessionDeath::Durable | SessionDeath::Retry, None) => Err(()),
+        }
     }
 
     pub(super) async fn end_death_summons(
