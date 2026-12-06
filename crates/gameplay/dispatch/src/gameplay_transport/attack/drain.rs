@@ -886,7 +886,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let race_key = snapshot.state.policy.definition_key.clone();
                 let (bestiary_class_id, boss_or_forged) = proficiency
-                    .filter(|effects| effects.has_bestiary_bonus() || effects.boss_numerator > 0)
+                    .filter(|effects| effects.bestiary_class_id != 0 || effects.boss_numerator > 0)
                     .map_or((None, false), |_| {
                         use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
                         let (class_id, boss) = content

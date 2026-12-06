@@ -394,6 +394,7 @@ impl ProductionProficiencyCatalogue {
             ..Default::default()
         };
         let mut replaced = Vec::new();
+        let mut shaped_bestiary_class = None;
         for (slot, row) in (1..).zip(modifications) {
             let Some(row) = row else { continue };
             if !proficiency_modification_active(resolved.shape, progress, selections, slot, row) {
@@ -421,11 +422,11 @@ impl ProductionProficiencyCatalogue {
                 "alpha_strike_damage" => AttackFraction::Alpha,
                 "omega_strike_damage" => AttackFraction::Omega,
                 "boss_damage" => AttackFraction::Boss,
-                identity if identity.starts_with("bestiary_class_damage:") => {
-                    let (_, suffix) = identity.split_once(':')?;
-                    let (id, _) = suffix.split_once(':')?;
-                    AttackFraction::Bestiary(id.parse().ok()?)
-                }
+                _ if identity.starts_with("bestiary_class_damage:") => identity
+                    .strip_prefix("bestiary_class_damage:")
+                    .and_then(|suffix| suffix.split(':').next())
+                    .and_then(|id| id.parse().ok())
+                    .map(AttackFraction::Bestiary)?,
                 _ => continue,
             };
             if unit != ImportedShapingUnit::Percent {
@@ -436,6 +437,9 @@ impl ProductionProficiencyCatalogue {
                 denominator: value.denominator.checked_mul(100)?,
             };
             effects.add_fraction(fraction, target)?;
+            if let AttackFraction::Bestiary(class_id) = target {
+                shaped_bestiary_class = Some(class_id);
+            }
         }
         for selected in resolved
             .shape
@@ -485,6 +489,10 @@ impl ProductionProficiencyCatalogue {
                 }
                 _ => {}
             }
+        }
+        // Crystal applies shaped class selections after the ordinary tree.
+        if let Some(class_id) = shaped_bestiary_class {
+            effects.bestiary_class_id = class_id;
         }
         Some(effects)
     }
@@ -568,8 +576,9 @@ pub struct ProficiencyAttackEffects {
     pub denominator: i64,
     pub alpha_numerator: i64,
     pub omega_numerator: i64,
-    pub(super) bestiary_numerators: [i64; 21],
-    pub(super) boss_numerator: i64,
+    pub bestiary_class_id: u16,
+    pub bestiary_numerator: i64,
+    pub boss_numerator: i64,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -598,9 +607,7 @@ impl ProficiencyAttackEffects {
         self.damage_numerator = self.damage_numerator.checked_mul(denominator)?;
         self.alpha_numerator = self.alpha_numerator.checked_mul(denominator)?;
         self.omega_numerator = self.omega_numerator.checked_mul(denominator)?;
-        for numerator in &mut self.bestiary_numerators {
-            *numerator = numerator.checked_mul(denominator)?;
-        }
+        self.bestiary_numerator = self.bestiary_numerator.checked_mul(denominator)?;
         self.boss_numerator = self.boss_numerator.checked_mul(denominator)?;
         let scaled = value.numerator.checked_mul(self.denominator)?;
         match target {
@@ -611,9 +618,9 @@ impl ProficiencyAttackEffects {
                 self.omega_numerator = self.omega_numerator.checked_add(scaled)?
             }
             AttackFraction::Bestiary(class_id) => {
-                let index = usize::from(class_id.checked_sub(1)?);
-                let numerator = self.bestiary_numerators.get_mut(index)?;
-                *numerator = numerator.checked_add(scaled)?;
+                // Crystal sums the percentages and uses the last selected class.
+                self.bestiary_class_id = class_id;
+                self.bestiary_numerator = self.bestiary_numerator.checked_add(scaled)?;
             }
             AttackFraction::Boss => {
                 self.boss_numerator = self.boss_numerator.checked_add(scaled)?
@@ -646,12 +653,6 @@ impl ProficiencyAttackEffects {
             .max(0)
     }
 
-    pub(super) fn has_bestiary_bonus(&self) -> bool {
-        self.bestiary_numerators
-            .iter()
-            .any(|&numerator| numerator > 0)
-    }
-
     pub(super) fn apply_target_percent(
         self,
         base_damage: i64,
@@ -660,22 +661,18 @@ impl ProficiencyAttackEffects {
         bestiary_class_id: Option<u16>,
         boss_or_forged: bool,
     ) -> i64 {
-        if base_damage <= 0 || self.denominator <= 0 {
+        if base_damage <= 0 || self.denominator <= 0 || target_max_health == 0 {
             return base_damage;
         }
-        // Crystal applies ceil to signed (negative) damage after blocking. With positive
-        // magnitudes the same bonus rounds down.
+        // Crystal applies ceil to negative damage after blocking (game.cpp:7285).
         let add_bonus = |value: i64, numerator: i64| {
             value.saturating_add(value.saturating_mul(numerator) / self.denominator)
         };
         let mut damage = base_damage;
-        if let Some(numerator) = bestiary_class_id
-            .and_then(|id| id.checked_sub(1))
-            .and_then(|index| self.bestiary_numerators.get(usize::from(index)))
-        {
-            damage = add_bonus(damage, *numerator);
+        if bestiary_class_id == Some(self.bestiary_class_id) && self.bestiary_class_id != 0 {
+            damage = add_bonus(damage, self.bestiary_numerator);
         }
-        if boss_or_forged && self.boss_numerator > 0 {
+        if boss_or_forged {
             damage = add_bonus(damage, self.boss_numerator);
         }
         self.apply_percent(damage, target_health, target_max_health)
@@ -686,10 +683,7 @@ impl ProficiencyAttackEffects {
             && self.damage_numerator >= 0
             && self.alpha_numerator >= 0
             && self.omega_numerator >= 0
-            && self
-                .bestiary_numerators
-                .iter()
-                .all(|&numerator| numerator >= 0)
+            && self.bestiary_numerator >= 0
             && self.boss_numerator >= 0
     }
 }
@@ -1120,16 +1114,15 @@ mod tests {
     #[test]
     fn bestiary_and_boss_damage_only_apply_to_matching_targets() {
         let catalogue = ProductionProficiencyCatalogue::embedded().expect("catalogue");
-        let effects = |key: &str, selections: &[(usize, u8)]| {
+        let effects = |key: &str, level: usize, perk| {
             let mut track = catalogue.empty_track(key).expect("track");
             track.progress = track.shape.track_shape().final_progress();
-            for &(level, perk) in selections {
-                track.selections[level] = Some(perk);
-            }
+            track.selections[level] = Some(perk);
             catalogue.refresh_effects(key, &mut track).expect("effects");
             track.effects
         };
-        let bestiary = effects("oteryn:item.tibia.i7408", &[(3, 0)]);
+        let bestiary = effects("oteryn:item.tibia.i7408", 3, 0);
+        assert_eq!(bestiary.bestiary_class_id, 6);
         assert_eq!(
             bestiary.apply_target_percent(101, 100, 100, Some(6), false),
             103
@@ -1138,21 +1131,32 @@ mod tests {
             bestiary.apply_target_percent(101, 100, 100, Some(5), false),
             101
         );
-        let boss = effects("oteryn:item.tibia.i27449", &[(2, 0)]);
+        let boss = effects("oteryn:item.tibia.i27449", 2, 0);
         assert_eq!(boss.apply_target_percent(101, 100, 100, None, true), 104);
         assert_eq!(boss.apply_target_percent(101, 100, 100, None, false), 101);
-        let multiple = effects("oteryn:item.tibia.i3278", &[(1, 0), (3, 0)]);
+    }
+
+    #[test]
+    fn multiple_bestiary_selections_accumulate_on_crystals_last_class() {
+        let catalogue = ProductionProficiencyCatalogue::embedded().expect("catalogue");
+        let key = "oteryn:item.tibia.i47371";
+        let mut track = catalogue.empty_track(key).expect("track");
+        track.progress = track.shape.track_shape().final_progress();
+        track.selections[2] = Some(1);
+        track.selections[4] = Some(2);
+
+        catalogue.refresh_effects(key, &mut track).expect("effects");
         assert_eq!(
-            multiple.apply_target_percent(101, 100, 100, Some(5), false),
-            111
-        );
-        assert_eq!(
-            multiple.apply_target_percent(101, 100, 100, Some(9), false),
-            111
-        );
-        assert_eq!(
-            multiple.apply_target_percent(101, 100, 100, Some(6), false),
+            track
+                .effects
+                .apply_target_percent(101, 100, 100, Some(2), false),
             101
+        );
+        assert_eq!(
+            track
+                .effects
+                .apply_target_percent(101, 100, 100, Some(5), false),
+            107
         );
     }
 }

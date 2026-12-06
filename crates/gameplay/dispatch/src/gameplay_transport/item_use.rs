@@ -49,7 +49,9 @@ use crate::durability::item_use::promotion_scroll::{
 use crate::durability::item_use::{
     ItemUseError, ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseOutcome, ItemUseRequest,
 };
-use crate::foundation::{ApplicationFacts, ConditionDefinition, ConditionSourceKind};
+use crate::foundation::{
+    ApplicationFacts, ConditionDefinition, ConditionSourceKind, DamageSchedule,
+};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use crate::interaction_chest_use::entry_chest;
 use crate::spell::Vocation;
@@ -1366,32 +1368,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
-        if known_commit
-            && let Some(restore) = effect.as_ref().and_then(|effect| effect.restore.clone())
-        {
-            if let Some(definition) = &analyser_supply {
-                states.analyser.supply(actor, session, definition, 1);
+        if known_commit && let Some(effect) = effect {
+            if let Some(restore) = effect.restore {
+                if let Some(definition) = &analyser_supply {
+                    states.analyser.supply(actor, session, definition, 1);
+                }
+                apply_effect(
+                    &runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    command.command_id,
+                    &Effect::Potion(vec![restore]),
+                    self.owner_ms(),
+                );
             }
-            apply_effect(
-                &runtime,
-                &mut states,
-                actor,
-                session,
-                command.command_id,
-                &Effect::Potion(vec![restore]),
-                self.owner_ms(),
-            );
-        }
-        if known_commit && let Some(condition) = effect.and_then(|effect| effect.condition) {
-            apply_drink_condition(
-                &runtime,
-                &mut states,
-                actor,
-                session,
-                command.command_id,
-                &condition,
-                self.owner_now().get(),
-            );
+            if let Some(condition) = effect.condition {
+                apply_drink_condition(
+                    &runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    command.command_id,
+                    &condition,
+                    self.owner_now().get(),
+                );
+            }
         }
         if let Some(gate) = states.item_uses.gate(&runtime, actor, session) {
             gate.settle(
@@ -1482,7 +1484,7 @@ fn fluid_source_subtype(id: u32) -> Option<u8> {
     }
 }
 
-/// Crystal `data-global/scripts/actions/other/fluids.lua:130-135` resource restores.
+/// Crystal `data-global/scripts/actions/other/fluids.lua:130-135` drink effects.
 fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
     let (resource, min, max) = match fluid {
         10 => (ReferenceRestoreResource::Mana, 50, 150),
@@ -1492,7 +1494,6 @@ fn drink_restore(fluid: u8) -> Option<ReferencePotionRestore> {
     Some(ReferencePotionRestore { resource, min, max })
 }
 
-/// Crystal `data-global/scripts/actions/other/fluids.lua:1-10,120-129`.
 fn drink_effect(fluid: u8) -> DrinkEffect {
     let condition = match fluid {
         2 | 3 | 13 | 16 => ConditionDefinition::new(
@@ -1507,12 +1508,12 @@ fn drink_effect(fluid: u8) -> DrinkEffect {
             "crystal:fluid.poison",
             1,
             crate::domain::condition::DotElement::Poison,
-            oteryn_gameplay_foundation::foundation::condition::DamageSchedule::Decreasing {
-                delayed: true,
+            DamageSchedule::Decreasing {
                 minimum: 50,
                 maximum: 120,
                 initial: Some(5),
                 interval_ms: 4_000,
+                delayed: true,
             },
         ),
         _ => None,
@@ -1532,43 +1533,31 @@ fn apply_drink_condition(
     definition: &ConditionDefinition,
     now_us: u64,
 ) {
+    if states.is_dead(actor) {
+        return;
+    }
     let Some(current) = states.get(runtime, actor, session) else {
         return;
     };
     let mut next = current.clone();
     let mut conditions = current.owned_conditions().clone();
-    if matches!(
-        definition.values(),
-        crate::domain::condition::ConditionValues::DamageSchedule {
-            element: crate::domain::condition::DotElement::Poison,
-        }
-    ) {
-        // Crystal fluids.lua sets FORCEUPDATE on poison from the vessel.
-        conditions.dispel_key(crate::domain::condition::ConflictKey::Element(
-            crate::domain::condition::DotElement::Poison,
-        ));
-    }
     let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
-    if conditions
-        .apply(
-            definition,
-            None,
-            ConditionSourceKind::SelfUse,
-            &[],
-            &ApplicationFacts {
-                now: now_us,
-                base_speed: u16::try_from(current.owned_base_speed()).unwrap_or(u16::MAX),
-                mana_shield_capacity: 0,
-                target_reentry_protected: false,
-                source_reentry_protected: false,
-                target_is_player: true,
-                decision_root: &root,
-                occurrence: DecisionOccurrenceId::from_bytes(occurrence(
-                    actor, session, command_id,
-                )),
-            },
-        )
-        .is_ok()
+    let facts = ApplicationFacts {
+        now: now_us,
+        base_speed: u16::try_from(current.owned_base_speed()).unwrap_or(u16::MAX),
+        mana_shield_capacity: 0,
+        target_reentry_protected: false,
+        source_reentry_protected: false,
+        target_is_player: true,
+        decision_root: &root,
+        occurrence: DecisionOccurrenceId::from_bytes(occurrence(actor, session, command_id)),
+    };
+    let applied = if definition.source_damage_schedule().is_some() {
+        conditions.apply_forced_self_damage_schedule(definition, &facts)
+    } else {
+        conditions.apply(definition, None, ConditionSourceKind::SelfUse, &[], &facts)
+    };
+    if applied.is_ok()
         && next
             .apply_batch_conditions(current.owned_conditions(), &conditions)
             .is_ok()
