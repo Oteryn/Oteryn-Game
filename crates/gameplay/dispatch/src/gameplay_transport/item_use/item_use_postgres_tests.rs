@@ -76,8 +76,13 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
 }
 
 #[test]
-fn beer_poison_and_water_apply_donor_conditions_through_real_use_handler() -> TestResult {
+fn nested_food_hotkey_and_potion_handle_commit_through_wire_dispatch_on_postgres() -> TestResult {
     run_scenario(None)
+}
+
+#[test]
+fn beer_poison_and_water_apply_donor_conditions_through_real_use_handler() -> TestResult {
+    run_scenario_items_with_drink_conditions(None, false, false, true)
 }
 
 fn run_scenario(case: Option<item_use_view_refresh_tests::Case>) -> TestResult {
@@ -93,6 +98,15 @@ fn run_scenario_items(
     crystal: bool,
     appearances: bool,
 ) -> TestResult {
+    run_scenario_items_with_drink_conditions(case, crystal, appearances, false)
+}
+
+fn run_scenario_items_with_drink_conditions(
+    case: Option<item_use_view_refresh_tests::Case>,
+    crystal: bool,
+    appearances: bool,
+    drink_conditions: bool,
+) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -101,7 +115,15 @@ fn run_scenario_items(
         .spawn(move || {
             postgres_fixture::runtime()
                 .map_err(|error| error.to_string())?
-                .block_on(scenario(admin, case, crystal, None, appearances, None))
+                .block_on(scenario(
+                    admin,
+                    case,
+                    crystal,
+                    None,
+                    appearances,
+                    None,
+                    drink_conditions,
+                ))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -116,10 +138,12 @@ async fn scenario(
     current_potion: Option<u32>,
     appearances: bool,
     food_override: Option<(u32, i32)>,
+    drink_conditions: bool,
 ) -> TestResult {
     use item_use_view_refresh_tests::Case;
     let tag = match case {
         None if crystal => "crystal_use_wire",
+        None if drink_conditions => "fluid_conditions",
         None => "bags_use_wire",
         Some(Case::LastCharge) => "bags_use_last",
         Some(Case::PotionFlask) => "bags_use_flask",
@@ -522,41 +546,28 @@ async fn scenario(
         UseDisposition::NothingToUse
     );
     assert_eq!(harness.count("game_item_use_records").await?, 3);
-    drink_from_a_vial(&mut owner, &harness, actor, command, index).await?;
+    if drink_conditions {
+        verify_drink_conditions(&owner, &harness, actor, command, index).await?;
+    } else {
+        drink_from_a_vial(&mut owner, &harness, actor, command, index).await?;
+    }
     drop(owner);
     drop(authority);
     drop(seal);
     harness.cleanup().await
 }
 
-/// I10a: a carried vial of mana fluid (Crystal `fluids.lua`, sub-type 7) is drunk through the
-/// real use path: the container stays, its fluid is gone, and an empty vial is `NothingToUse`.
-async fn drink_from_a_vial(
-    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+async fn verify_drink_conditions(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     actor: ExactActorRef,
     command: impl Fn(u64) -> UseCommand,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult {
     let vial = "oteryn:item.tibia.i2874";
-    let mut tx = harness.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role = replica")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
-        .bind(id(130).as_slice()).bind(id(42).as_slice()).bind(vial).bind(index.revision(vial).expect("vial revision")).bind(id(131).as_slice()).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($5,'hex')::uuid)")
-        .bind(id(130).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(132).as_slice()).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_item_fluid_states(item_instance_id,world_id,fluid_subtype,last_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,7,encode($3,'hex')::uuid)")
-        .bind(id(130).as_slice()).bind(id(42).as_slice()).bind(id(133).as_slice()).execute(&mut *tx).await?;
-    tx.commit().await?;
-    let drink = |command_id| owner.use_item(actor, command(command_id), ItemKey::Instance(id(130)));
-    assert_eq!(drink(8).await.disposition, UseDisposition::Committed);
-    assert_eq!(harness.count("game_item_fluid_states").await?, 0);
-    assert_eq!(harness.count("game_item_fluid_transitions").await?, 1);
     // Crystal fluids.lua: beer installs the donor's 60-second drunk condition, poison installs
     // its delayed 5/50..120/4000 condition, and water installs neither.
-    for (seed, subtype, command_id) in [(140_u8, 3_i16, 30_u64), (144, 6, 31), (148, 1, 32)] {
+    for (seed, subtype, command_id) in [(140_u8, 1_i16, 30_u64), (144, 3, 31), (148, 6, 32)] {
         let mut tx = harness.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role = replica")
             .execute(&mut *tx)
@@ -604,23 +615,61 @@ async fn drink_from_a_vial(
                     ))
                     .ok_or("fluid poison condition")?;
                 assert!(matches!(
-                    poison.definition().values(),
-                    crate::domain::condition::ConditionValues::DamageOverTime {
-                        element: crate::domain::condition::DotElement::Poison,
-                        total_min: 50,
-                        total_max: 120,
-                        per_tick: 5,
+                    poison.definition().source_damage_schedule(),
+                    Some(crate::foundation::DamageSchedule::Decreasing {
+                        minimum: 50,
+                        maximum: 120,
+                        initial: Some(5),
                         interval_ms: 4_000,
                         delayed: true,
-                    }
+                    })
                 ));
             }
             1 => {
-                assert_eq!(conditions.instances().len(), 2, "water adds no condition");
+                use crate::domain::condition::{ConflictKey, DotElement, StatusKind};
+                assert!(
+                    conditions
+                        .get(ConflictKey::Status(StatusKind::Drunk))
+                        .is_none()
+                );
+                assert!(
+                    conditions
+                        .get(ConflictKey::Element(DotElement::Poison))
+                        .is_none()
+                );
             }
             _ => return Err("unexpected fluid fixture".into()),
         }
     }
+    eprintln!("POSTGRES_COMPLETED fluid drink conditions");
+    Ok(())
+}
+
+/// I10a: a carried vial of mana fluid (Crystal `fluids.lua`, sub-type 7) is drunk through the
+/// real use path: the container stays, its fluid is gone, and an empty vial is `NothingToUse`.
+async fn drink_from_a_vial(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    actor: ExactActorRef,
+    command: impl Fn(u64) -> UseCommand,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+) -> TestResult {
+    let vial = "oteryn:item.tibia.i2874";
+    let mut tx = harness.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item',$3,$4,1,1,encode($5,'hex')::uuid)")
+        .bind(id(130).as_slice()).bind(id(42).as_slice()).bind(vial).bind(index.revision(vial).expect("vial revision")).bind(id(131).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,2,encode($5,'hex')::uuid)")
+        .bind(id(130).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(132).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_item_fluid_states(item_instance_id,world_id,fluid_subtype,last_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,7,encode($3,'hex')::uuid)")
+        .bind(id(130).as_slice()).bind(id(42).as_slice()).bind(id(133).as_slice()).execute(&mut *tx).await?;
+    tx.commit().await?;
+    let drink = |command_id| owner.use_item(actor, command(command_id), ItemKey::Instance(id(130)));
+    assert_eq!(drink(8).await.disposition, UseDisposition::Committed);
+    assert_eq!(harness.count("game_item_fluid_states").await?, 0);
+    assert_eq!(harness.count("game_item_fluid_transitions").await?, 1);
     let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id = encode($1,'hex')::uuid AND lifecycle = 1")
         .bind(id(130).as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(quantity, 1);
@@ -731,7 +780,7 @@ fn srx1_current_mana_potion_variants_wire_replay_postgres() -> TestResult {
                 .block_on(async {
                     for item in [53162, 53163, 53164] {
                         let started = std::time::Instant::now();
-                        scenario(admin.clone(), None, true, Some(item), false, None).await?;
+                        scenario(admin.clone(), None, true, Some(item), false, None, false).await?;
                         eprintln!(
                             "SRX1_PG current_potion={item} wire/replay/flask elapsed={:?}",
                             started.elapsed()
@@ -759,6 +808,7 @@ pub(crate) fn run_crystal_ordinary_food_wire(admin: String, id: u32, seconds: i3
                     None,
                     false,
                     Some((id, seconds)),
+                    false,
                 ))
                 .map_err(|error| error.to_string())
         })?

@@ -49,7 +49,9 @@ use crate::durability::item_use::promotion_scroll::{
 use crate::durability::item_use::{
     ItemUseError, ItemUseFlaskPlan, ItemUseInventory, ItemUseKind, ItemUseOutcome, ItemUseRequest,
 };
-use crate::foundation::{ApplicationFacts, ConditionDefinition, ConditionSourceKind};
+use crate::foundation::{
+    ApplicationFacts, ConditionDefinition, ConditionSourceKind, DamageSchedule,
+};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use crate::interaction_chest_use::entry_chest;
 use crate::spell::Vocation;
@@ -1366,32 +1368,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
-        if known_commit
-            && let Some(restore) = effect.as_ref().and_then(|effect| effect.restore.clone())
-        {
-            if let Some(definition) = &analyser_supply {
-                states.analyser.supply(actor, session, definition, 1);
+        if known_commit && let Some(effect) = effect {
+            if let Some(restore) = effect.restore {
+                if let Some(definition) = &analyser_supply {
+                    states.analyser.supply(actor, session, definition, 1);
+                }
+                apply_effect(
+                    &runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    command.command_id,
+                    &Effect::Potion(vec![restore]),
+                    self.owner_ms(),
+                );
             }
-            apply_effect(
-                &runtime,
-                &mut states,
-                actor,
-                session,
-                command.command_id,
-                &Effect::Potion(vec![restore]),
-                self.owner_ms(),
-            );
-        }
-        if known_commit && let Some(condition) = effect.and_then(|effect| effect.condition) {
-            apply_drink_condition(
-                &runtime,
-                &mut states,
-                actor,
-                session,
-                command.command_id,
-                &condition,
-                self.owner_now().get(),
-            );
+            if let Some(condition) = effect.condition {
+                apply_drink_condition(
+                    &runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    command.command_id,
+                    &condition,
+                    self.owner_now().get(),
+                );
+            }
         }
         if let Some(gate) = states.item_uses.gate(&runtime, actor, session) {
             gate.settle(
@@ -1502,14 +1504,14 @@ fn drink_effect(fluid: u8) -> DrinkEffect {
                 duration_ms: 60_000,
             },
         ),
-        6 => ConditionDefinition::new(
+        6 => ConditionDefinition::new_damage_schedule(
             "crystal:fluid.poison",
             1,
-            crate::domain::condition::ConditionValues::DamageOverTime {
-                element: crate::domain::condition::DotElement::Poison,
-                total_min: 50,
-                total_max: 120,
-                per_tick: 5,
+            crate::domain::condition::DotElement::Poison,
+            DamageSchedule::Decreasing {
+                minimum: 50,
+                maximum: 120,
+                initial: Some(5),
                 interval_ms: 4_000,
                 delayed: true,
             },
@@ -1537,26 +1539,22 @@ fn apply_drink_condition(
     let mut next = current.clone();
     let mut conditions = current.owned_conditions().clone();
     let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
-    if conditions
-        .apply(
-            definition,
-            None,
-            ConditionSourceKind::SelfUse,
-            &[],
-            &ApplicationFacts {
-                now: now_us,
-                base_speed: u16::try_from(current.owned_base_speed()).unwrap_or(u16::MAX),
-                mana_shield_capacity: 0,
-                target_reentry_protected: false,
-                source_reentry_protected: false,
-                target_is_player: true,
-                decision_root: &root,
-                occurrence: DecisionOccurrenceId::from_bytes(occurrence(
-                    actor, session, command_id,
-                )),
-            },
-        )
-        .is_ok()
+    let facts = ApplicationFacts {
+        now: now_us,
+        base_speed: u16::try_from(current.owned_base_speed()).unwrap_or(u16::MAX),
+        mana_shield_capacity: 0,
+        target_reentry_protected: false,
+        source_reentry_protected: false,
+        target_is_player: true,
+        decision_root: &root,
+        occurrence: DecisionOccurrenceId::from_bytes(occurrence(actor, session, command_id)),
+    };
+    let applied = if definition.source_damage_schedule().is_some() {
+        conditions.apply_forced_self_damage_schedule(definition, &facts)
+    } else {
+        conditions.apply(definition, None, ConditionSourceKind::SelfUse, &[], &facts)
+    };
+    if applied.is_ok()
         && next
             .apply_batch_conditions(current.owned_conditions(), &conditions)
             .is_ok()
