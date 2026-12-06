@@ -1,11 +1,13 @@
 use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
+use crate::gameplay_transport::item_view::{ItemHandleTable, ItemKey};
 use oteryn_protocol_oteryn::{ClientCommandView, CommandStatus, house_wrap as wire};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
+    handles: Option<&ItemHandleTable>,
 ) -> Option<Dispatch> {
     if !admitted
         .continuity
@@ -15,10 +17,27 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
     }
     if let Some(page) = wire::decode_catalogue_query(command.payload) {
-        return Some(match authority.house_furniture_catalogue(*admitted, page).await? {
-            Ok(catalogue) => Dispatch::Reply(CommandStatus::Accepted, catalogue.encode()?),
-            Err(refusal) => Dispatch::Reply(CommandStatus::Rejected, wire::Reply::Refused(refusal).encode()),
-        });
+        return Some(
+            match authority.house_furniture_catalogue(*admitted, page).await? {
+                Ok(catalogue) => {
+                    let with_handles = admitted
+                        .continuity
+                        .selected_capabilities
+                        .contains(wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1);
+                    let payload = if with_handles {
+                        catalogue
+                            .encode_with_handles(|item| handles?.handle(&ItemKey::Instance(item)))?
+                    } else {
+                        catalogue.encode()?
+                    };
+                    Dispatch::Reply(CommandStatus::Accepted, payload)
+                }
+                Err(refusal) => Dispatch::Reply(
+                    CommandStatus::Rejected,
+                    wire::Reply::Refused(refusal).encode(),
+                ),
+            },
+        );
     }
     let Some(request) = decode_request(
         admitted

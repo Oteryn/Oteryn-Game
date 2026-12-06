@@ -1,5 +1,6 @@
 //! HOUSE-ITEM-WIRE-1: explicit furniture wrapping, separate from ordinary item use.
 pub const CAPABILITY_HOUSE_FURNITURE_WRAP_V1: u32 = 207;
+pub const CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1: u32 = 737;
 pub const COMMAND_WRAP: u32 = 402;
 
 mod catalogue;

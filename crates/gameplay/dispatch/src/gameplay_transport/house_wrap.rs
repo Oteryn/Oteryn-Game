@@ -20,7 +20,10 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
     let mut out: Vec<_> = base
         .iter()
         .copied()
-        .filter(|c| c.id != wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1)
+        .filter(|c| {
+            c.id != wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1
+                && (available || c.id != wire::CAPABILITY_HOUSE_WRAP_CATALOGUE_HANDLES_V1)
+        })
         .collect();
     if available {
         let at = out.partition_point(|c| c.id < wire::CAPABILITY_HOUSE_FURNITURE_WRAP_V1);

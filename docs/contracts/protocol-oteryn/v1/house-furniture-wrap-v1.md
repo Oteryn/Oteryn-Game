@@ -42,6 +42,8 @@ UUID (16), revision (u64), action (u8, 1/2), UTF-8 name length (u8), name
 bytes. Decoders reject trailing bytes, truncation, duplicate UUIDs, zero
 UUIDs/revisions and out-of-range fields. Selecting an entry constructs the
 existing 45-byte mutation; reads never grant mutation authority.
+[Capability 737](house-wrap-catalogue-handles-v1.md) extends each entry with
+a session item handle when negotiated.
 
 The client prevents a second request while pending. A successful mutation or
 refusal invalidates cached selection. Refresh obtains new revisions. Admission
