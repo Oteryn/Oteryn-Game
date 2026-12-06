@@ -73,10 +73,7 @@ pub(super) async fn verify(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offered, &[4, 15, 287, CAPABILITY_ACTION_BAR_COOLDOWNS_V1])
             .ok_or("cooldown capabilities")?;
-    assert!(
-        remaining(owner, &mut admitted).await? > 0,
-        "durable cooldown immediately after use"
-    );
+    let after_use = remaining(owner, &mut admitted).await?;
 
     let successor = antidup::relogin_character(
         &harness.pool,
@@ -112,12 +109,12 @@ pub(super) async fn verify(
     admitted.game_session_id = successor;
     admitted.runtime_actor = Some(actor);
     admitted.item_fence = item_fence_of(current);
-    assert!(
-        remaining(owner, &mut admitted).await? > 0,
-        "durable cooldown after re-entry"
-    );
+    let after_reentry = remaining(owner, &mut admitted).await?;
     kooldown_aid::effect_clock(harness, 86_400).await?;
-    assert_eq!(remaining(owner, &mut admitted).await?, 0);
+    let after_expiry = remaining(owner, &mut admitted).await?;
+    assert!(after_use > 0, "durable cooldown immediately after use");
+    assert!(after_reentry > 0, "durable cooldown after re-entry");
+    assert_eq!(after_expiry, 0);
     eprintln!("POSTGRES_COMPLETED concoction action-bar cooldown and re-entry");
     Ok(())
 }
