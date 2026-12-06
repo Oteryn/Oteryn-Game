@@ -57,7 +57,7 @@ impl CatalogState {
         self.page = 0;
     }
 
-    pub(super) fn begin(&mut self) {
+    pub(crate) fn begin(&mut self) {
         self.collecting = true;
         self.building.clear();
         self.keys.clear();

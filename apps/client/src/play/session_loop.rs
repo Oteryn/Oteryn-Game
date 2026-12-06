@@ -206,7 +206,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             .map_or_else(|| outbox.scope_command(&commands), Ok);
         let ended = super::feature_0014_container_tree::protocol::dispatch! {
             command, session, outbox, held, publish;
-            Ok(command @ (PlayCommand::SkillsCombat(_) | PlayCommand::HudStamina)) => match outbox.hud_character_query(&mut session, command).await {
+            Ok(command @ (PlayCommand::SkillsCombat(_) | PlayCommand::HudStamina(_))) => match outbox.hud_character_query(&mut session, command).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
                     continue;
@@ -228,6 +228,11 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             Ok(PlayCommand::Feature(command)) => {
                 if !outbox.live_status_preflight(&command) { continue; }
                 let item_scope = outbox.bar_action_scope();
+                use super::feature_0199_cyclopedia_character::input::is_cyclopedia_command;
+                let cyclopedia_reply = if is_cyclopedia_command(&command) {
+                    let Some(reply) = outbox.start_cyclopedia_exchange(&command) else { continue };
+                    Some(reply)
+                } else { None };
                 let started = std::time::Instant::now();
                 outbox.feature_sent(command.capability);
                 #[cfg(bevy_shell)]
@@ -274,7 +279,13 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                             outbox.logged_out();
                             return;
                         }
-                        _ => feature_result::apply_feature_result(&outbox, &command, &result),
+                        _ => {
+                            if let Some(reply) = cyclopedia_reply {
+                                outbox.cyclopedia_reply(reply, &result);
+                            } else {
+                                feature_result::apply_feature_result(&outbox, &command, &result);
+                            }
+                        },
                     }
                     if !publish(&mut session, &outbox, &mut held) {
                         outbox.apply_live_status(&command, &result);

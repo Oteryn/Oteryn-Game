@@ -16,7 +16,12 @@ use bevy::{
     ui::Checked,
     ui_widgets::Activate,
 };
+use oteryn_client_ui::cyclopedia_character::{OwnStatisticsRefusal, OwnStatisticsStatus};
 use oteryn_client_ui_bevy as source;
+
+const WAITING_FOR_VOCATION: &str =
+    "Waiting for character vocation. Try again after character stats arrive.";
+const VOCATION_QUEUED: &str = "Vocation lookup queued behind another character request.";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Tab {
@@ -70,7 +75,13 @@ enum Field {
     Maximum,
 }
 type JournalControls = Or<(With<Field>, With<Action>)>;
-type JournalText = (&'static mut Text, Has<Detail>, Has<Status>, Has<Tracker>);
+type JournalText = (
+    &'static mut Text,
+    Has<Detail>,
+    Has<Status>,
+    Has<Tracker>,
+    Has<Validation>,
+);
 
 #[derive(Component)]
 struct Overlay;
@@ -78,6 +89,31 @@ struct Overlay;
 struct Detail;
 #[derive(Component)]
 struct Status;
+#[derive(Component)]
+struct Validation;
+
+enum ValidationError {
+    SearchTooLong,
+    VocationUnavailable,
+    MinimumLevel,
+    MaximumLevel,
+    ActorLevelUnavailable,
+    InvalidSpellFilter,
+}
+
+impl ValidationError {
+    fn message(&self) -> &'static str {
+        match self {
+            Self::SearchTooLong => "Search is too long.",
+            Self::VocationUnavailable => "Character vocation is unavailable in this session.",
+            Self::MinimumLevel => "Enter a valid minimum level.",
+            Self::MaximumLevel => "Enter a valid maximum level.",
+            Self::ActorLevelUnavailable => "Actor level has not been received.",
+            Self::InvalidSpellFilter => "Check the search and level range.",
+        }
+    }
+}
+
 #[derive(Component)]
 struct Tracker;
 #[derive(Component)]
@@ -99,7 +135,7 @@ struct State {
     selected_spell: Option<u32>,
     rows: Vec<model::Row>,
     missions: Vec<model::Row>,
-    feedback: String,
+    validation_error: Option<ValidationError>,
     quest_page: usize,
     hide_completed: bool,
     pending: Option<submission::Pending>,
@@ -235,7 +271,7 @@ fn project(
         state.rows.clear();
         state.missions.clear();
         state.quest_page = 0;
-        state.feedback.clear();
+        state.validation_error = None;
         let built = widgets::build(
             &mut commands,
             &skin,
@@ -301,17 +337,46 @@ fn project(
         );
         state.missions.clone_from(&projection.missions);
     }
-    for (mut text, detail, status, tracker) in &mut text {
+    let vocation = if tab == Tab::Spells {
+        play.link.own_vocation_status()
+    } else {
+        OwnStatisticsStatus::Ready
+    };
+    let vocation_status = match vocation {
+        OwnStatisticsStatus::Ready => None,
+        OwnStatisticsStatus::Queued => Some(VOCATION_QUEUED),
+        OwnStatisticsStatus::Pending => Some(WAITING_FOR_VOCATION),
+        OwnStatisticsStatus::Refused { reason, .. } => Some(match reason {
+            OwnStatisticsRefusal::Rejected => {
+                "The server refused the character statistics request."
+            }
+            OwnStatisticsRefusal::Expired => "The character statistics request expired.",
+            OwnStatisticsRefusal::InvalidVocation => {
+                "The server response did not contain a valid character vocation."
+            }
+        }),
+    };
+    let validation = state
+        .validation_error
+        .as_ref()
+        .map(ValidationError::message);
+    let status_text = vocation_status
+        .or(validation)
+        .unwrap_or(projection.status.as_str());
+    let validation_text = if vocation_status.is_some() {
+        validation.unwrap_or_default()
+    } else {
+        ""
+    };
+    for (mut text, detail, status, tracker, validation) in &mut text {
         let value = if detail {
             Some(projection.detail.as_str())
         } else if tracker {
             Some(projection.tracker.as_str())
         } else if status {
-            Some(if state.feedback.is_empty() {
-                projection.status.as_str()
-            } else {
-                state.feedback.as_str()
-            })
+            Some(status_text)
+        } else if validation {
+            Some(validation_text)
         } else {
             None
         };

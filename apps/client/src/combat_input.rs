@@ -15,7 +15,7 @@ pub struct BarFallback {
 /// What the shell asks of the session task.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PlayCommand {
-    HudStamina,
+    HudStamina(u64),
     SkillsCombat(oteryn_client_runtime::cyclopedia_character::CharacterTab),
     BrowseFieldMove(oteryn_session::ItemMoveIntent),
     /// A depot request and, for a deposit in Manual Sort Mode, its box slot.
