@@ -282,8 +282,8 @@ async fn fences(
         owner
             .item_forge(*admitted, admitted.continuity.next_command_id, action, None)
             .await,
-        Some(Vec::new()),
-        "even a retained receipt is session-generation fenced"
+        Some(original.1.to_string().into_bytes()),
+        "same-session occurrence replay survives a live generation change"
     );
     assert_eq!(balances(h).await?, after);
     let receipts: i64 = sqlx::query_scalar(
@@ -296,8 +296,7 @@ async fn fences(
         receipts, 2,
         "malformed, unselected and stale commands create no receipt"
     );
-    // A successor can operate under its new fence. The old occurrence blocks
-    // a second write, and its payload is bound to the original fence.
+    // A same-session successor can replay the occurrence under its new fence.
     let current =
         crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
             .current_session_at(admitted.game_session_id)
@@ -322,7 +321,7 @@ async fn fences(
     let payload = action.encode().ok_or("Forge request")?;
     assert_eq!(
         support::exchange_raw(owner, admitted, &payload).await?,
-        (CommandStatus::Rejected, Vec::new())
+        (CommandStatus::Accepted, original.1.to_string().into_bytes())
     );
     assert_eq!(balances(h).await?, after);
     let after_receipts: i64 = sqlx::query_scalar(

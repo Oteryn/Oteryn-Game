@@ -94,12 +94,14 @@ return their JSON result. For capability 0066, new mutations require a visible
 Forge on the same floor within one tile in each axis.
 
 Before live mutation gates, the server probes the receipt using the authenticated
-Character, command type, command ID, exact wire bytes and original fence. A
-retained row with no original fence blocks duplicate writes and returns a refusal.
-After a lost acknowledgement, the original receipt key recovers the committed
-result for either negotiated format. If the receipt cannot be proven during
-serving, the connection closes with the command pending. Resume checks the
-receipt under the original fence before validating live placement.
+Character, command type, command ID, exact wire bytes and original fence. Exact
+command replay requires that fence. After a lost acknowledgement, the original
+receipt key recovers the committed result for either negotiated format. If the
+receipt cannot be proven during serving, the connection closes with the command
+pending. Resume checks the receipt under the original fence before validating live
+placement. The reservation transaction records its command with the work charge.
+Recovery serializes with the effects transaction and returns Busy when it proves
+only preparation committed. A new ordinal can then retry the same occurrence.
 
 ## Authority, replay and state consumers
 
@@ -111,16 +113,20 @@ attempt. A service cannot spend items offered in a trade.
 
 Receipt lookup precedes current handle resolution, inventory, content, trade and
 cooldown decisions. When the exact command lookup misses, the receipt probe
-checks the same occurrence, wire bytes and original fence before live validation.
-A different intent or fence prevents that occurrence from entering another write. The reservation binds the original canonical 51-byte wire
-intent separately from the resolved native operands. An exact historical replay
+checks the same Character, GameSession, occurrence and wire bytes before live validation.
+A successor connection to that GameSession can replay the immutable result. A different
+intent or GameSession prevents a terminal occurrence from entering another write.
+Legacy DustLimit rows that cannot prove a GameSession still block duplicate spending.
+The reservation binds the original canonical 51-byte wire intent separately from
+the resolved native operands. An exact historical replay
 uses the original wire and fence even if the source was consumed or its handle
 expired.
 
-New Forge attempts and history reads share a 490 ms Character cooldown. An evaluated
-attempt starts this delay even when its resources or items are refused; a retained
-receipt replays before that gate. This follows Crystal's configured
-`uiActionsDelay = 500` minus 10 (`config.lua.dist:469`, `game.cpp:11018–11063`).
+New Forge mutations share a 490 ms Character cooldown. An evaluated attempt starts this
+delay even when its resources or items are refused, and a retained receipt replays before
+that gate. This follows Crystal's configured `uiActionsDelay = 500` minus 10
+(`config.lua.dist:469`, `game.cpp:11018–11063`). QueryHistory is read-only and
+does not charge mutation cooldown.
 
 After an accepted item mutation, the existing inventory and open-container projection
 refreshes in the same command turn. Item inspection reads the native tier rows.

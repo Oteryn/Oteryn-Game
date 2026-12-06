@@ -79,3 +79,43 @@ fn forge_guard_keeps_ambiguous_input_pending() -> Result<(), &'static str> {
     );
     Ok(())
 }
+
+#[test]
+fn forge_occurrence_accepts_successor_but_exact_ordinal_still_checks_fence()
+-> Result<(), &'static str> {
+    let storage = include_str!("../../../durability/src/durability/item_forge_live/storage.rs");
+    let (_, readers) = storage
+        .split_once("async fn read_reply(")
+        .ok_or("occurrence receipt")?;
+    let (occurrence, ordinal) = readers
+        .split_once("async fn read_command(")
+        .ok_or("ordinal receipt")?;
+    assert!(occurrence.contains("same_session"));
+    assert!(!occurrence.contains("replay_fence"));
+    assert!(ordinal.contains("replay_fence IS NOT DISTINCT FROM"));
+    Ok(())
+}
+
+#[test]
+fn forge_reservation_has_commit_evidence_and_history_is_read_only() -> Result<(), &'static str> {
+    let owner = include_str!("../../../durability/src/durability/item_forge_live.rs");
+    let (_, prepare) = owner
+        .split_once("let mut history_read")
+        .ok_or("history read")?;
+    let (history, prepare) = prepare
+        .split_once("match retained_reply")
+        .ok_or("reservation stage")?;
+    assert!(history.contains("commit_semantic_read"));
+    assert!(!history.contains("charge_cooldown"));
+    let charged = prepare
+        .find("storage::charge_attempt(")
+        .ok_or("work charge")?;
+    let receipt = prepare
+        .find("storage::record_prepared_command(")
+        .ok_or("preparation receipt")?;
+    let commit = prepare
+        .find("after_forge_commit(ForgeCommitPhase::Reservation)")
+        .ok_or("reservation COMMIT fault")?;
+    assert!(charged < receipt && receipt < commit);
+    Ok(())
+}

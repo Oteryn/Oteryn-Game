@@ -2711,7 +2711,7 @@ pub(super) async fn bound_periodic_lock_wait(
     Ok(())
 }
 
-async fn begin_transaction<'a>(
+pub(super) async fn begin_transaction<'a>(
     holder: &'a mut PoolConnection<Postgres>,
     deadline: TokioInstant,
     begin_sql: Option<&'static str>,

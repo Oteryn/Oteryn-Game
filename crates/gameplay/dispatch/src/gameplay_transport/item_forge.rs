@@ -7,7 +7,7 @@ use super::{
 };
 use crate::durability::{
     DurabilityError,
-    character_forge_dust::{ForgeDustLimitError, ForgeReply, ForgeResolvedItems},
+    character_forge_dust::{ForgeDustLimitError, ForgeRecovery, ForgeReply, ForgeResolvedItems},
     command_replay::{CommandReceipt, ReceiptKey},
     item_transfer::CurrentCharacterItemFence,
 };
@@ -272,9 +272,8 @@ pub(super) async fn execute(
         Err(ForgeDustLimitError::Unavailable(
             DurabilityError::CommitOutcomeUnknown,
         )) => {
-            // A holder return can lose evidence after COMMIT too. Drop the lane
-            // before reading the immutable receipt; never send a refusal on a miss.
-            drop(permit);
+            // Keep the lane until the receipt read finishes so another writer
+            // cannot interleave between the unknown COMMIT and its probe.
             owner.root.await_ready().await.ok()?;
             let result = read_issued_receipt(owner, command, fence, &intent).await?;
             Some(result_bytes(&admitted, result))
@@ -306,8 +305,19 @@ pub(super) async fn recover_pending(
     else {
         return Some(());
     };
-    let result = read_issued_receipt(owner, command, fence, &wire).await?;
-    let bytes = result_bytes(lost, result);
+    let request = Request::decode(&wire)?;
+    let bytes = if request.operation == Operation::QueryHistory {
+        // History is read-only. A lost reply can be retried without an effect.
+        refusal_detail(lost, RefusalReason::Busy).unwrap_or_default()
+    } else {
+        let key = ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: &wire };
+        match owner.root.recover_issued_item_forge(key, fence).await.ok()?? {
+            ForgeRecovery::Reply(reply) => result_bytes(lost, reply),
+            // The owner serialized with the effect transaction and proved that
+            // only preparation committed. A new ordinal can finish this occurrence.
+            ForgeRecovery::Prepared => refusal_detail(lost, RefusalReason::Busy).unwrap_or_default(),
+        }
+    };
     ingress.complete_reconciled(command, is_refused(&bytes), &bytes)
 }
 

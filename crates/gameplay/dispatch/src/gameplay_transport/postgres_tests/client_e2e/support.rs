@@ -19,8 +19,7 @@ pub(super) enum Case {
     HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
     ItemForge,
-    ItemForgeUnknownCommit,
-    ItemForgeUnknownCommitReadFailed,
+    ItemForgeCommitFault(crate::durability::character_forge_dust::ForgeCommitPhase, bool),
     ItemForgeTypedRefusal,
     ItemForgeReceiptReadFailed,
     ItemForgeOutOfReach,
@@ -115,7 +114,7 @@ fn body(case: Case, admin: String) -> TestResult {
         const FORGE_KEY: &str = "oteryn:item.tibia.i37122";
         if matches!(
             case,
-            Case::ItemForgeUnknownCommit | Case::ItemForgeUnknownCommitReadFailed | Case::ItemForgeTypedRefusal | Case::ItemForgeOutOfReach
+            Case::ItemForgeCommitFault(..) | Case::ItemForgeTypedRefusal | Case::ItemForgeOutOfReach
         ) {
             use oteryn_world_bundle::{
                 sector::{Attrs, Item},
@@ -278,8 +277,7 @@ fn body(case: Case, admin: String) -> TestResult {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
             }
             Case::ItemForge
-            | Case::ItemForgeUnknownCommit
-            | Case::ItemForgeUnknownCommitReadFailed
+            | Case::ItemForgeCommitFault(..)
             | Case::ItemForgeTypedRefusal
             | Case::ItemForgeReceiptReadFailed
             | Case::ItemForgeOutOfReach
@@ -290,8 +288,7 @@ fn body(case: Case, admin: String) -> TestResult {
         let mut supported = vec![capability];
         if matches!(
             case,
-            Case::ItemForgeUnknownCommit
-                | Case::ItemForgeUnknownCommitReadFailed
+            Case::ItemForgeCommitFault(..)
                 | Case::ItemForgeTypedRefusal
                 | Case::ItemForgeReceiptReadFailed
                 | Case::ItemForgeOutOfReach
@@ -333,13 +330,15 @@ fn body(case: Case, admin: String) -> TestResult {
             Case::HotkeyEquipOpenPvp => {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }
-            Case::ItemForge | Case::ItemForgeUnknownCommit | Case::ItemForgeUnknownCommitReadFailed => {
+            Case::ItemForge | Case::ItemForgeCommitFault(..) => {
                 super::item_forge::exercise(
                     &h,
                     &owner,
                     &mut admitted,
-                    matches!(case, Case::ItemForgeUnknownCommit | Case::ItemForgeUnknownCommitReadFailed),
-                    matches!(case, Case::ItemForgeUnknownCommitReadFailed),
+                    match case {
+                        Case::ItemForgeCommitFault(phase, fail_read) => Some((phase, fail_read)),
+                        _ => None,
+                    },
                 )
                 .await?;
             }

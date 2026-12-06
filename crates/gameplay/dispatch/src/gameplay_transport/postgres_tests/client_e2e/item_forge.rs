@@ -1,7 +1,10 @@
 use super::super::fixture::{Harness, debug, id};
 use super::TestResult;
 use super::support::{self, Case, count, exchange};
-use crate::gameplay_transport::{ComposedFreshAdmission, connection::AdmittedSession};
+use crate::durability::character_forge_dust::ForgeCommitPhase;
+use crate::gameplay_transport::{
+    ComposedFreshAdmission, connection::{AdmittedSession, FreshAdmissionAuthority},
+};
 use oteryn_protocol_oteryn::{
     CommandStatus, item_forge as wire, refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
 };
@@ -13,12 +16,27 @@ fn client_e2e_item_forge() -> TestResult {
 
 #[test]
 fn client_e2e_item_forge_replays_after_unknown_commit() -> TestResult {
-    support::scenario(Case::ItemForgeUnknownCommit)
+    support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::Effects, false))
 }
 
 #[test]
 fn client_e2e_item_forge_recovers_original_ordinal_after_failed_receipt_read() -> TestResult {
-    support::scenario(Case::ItemForgeUnknownCommitReadFailed)
+    support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::Effects, true))
+}
+
+#[test]
+fn client_e2e_item_forge_reconciles_a_committed_reservation_without_charging_it_twice() -> TestResult {
+    support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::Reservation, false))
+}
+
+#[test]
+fn client_e2e_item_forge_recovers_a_reservation_after_failed_receipt_read() -> TestResult {
+    support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::Reservation, true))
+}
+
+#[test]
+fn client_e2e_item_forge_history_survives_ack_loss_without_charging_cooldown() -> TestResult {
+    support::scenario(Case::ItemForgeCommitFault(ForgeCommitPhase::History, false))
 }
 
 #[test]
@@ -46,7 +64,6 @@ pub(super) async fn exercise_capability_unavailable(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> TestResult {
-    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
     let request = wire::Request {
         operation: wire::Operation::DustToSlivers,
         occurrence: id(111),
@@ -177,8 +194,7 @@ pub(super) async fn exercise(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
-    lose_commit_ack: bool,
-    lose_receipt_read: bool,
+    fault: Option<(ForgeCommitPhase, bool)>,
 ) -> TestResult {
     // Seed only the resource precondition, using the native Forge fixture's chain shape.
     let mut tx = h.pool.begin().await?;
@@ -195,15 +211,40 @@ pub(super) async fn exercise(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
-    // PlayLink::item_forge_request -> item_forge::command forwards this protocol
-    // Request unchanged; item_forge::apply_result retains the returned JSON bytes.
-    // Raising the limit leaves enough dust to pay for another upgrade.
-    let (operation, balances) = if lose_commit_ack {
+    if let Some((ForgeCommitPhase::History, fail_read)) = fault {
+        let request = wire::Request {
+            operation: wire::Operation::QueryHistory,
+            occurrence: [0; 16],
+            first_item: None,
+            second_item: None,
+            boost: false,
+            protect: false,
+            history_limit: 1,
+        };
+        let (reply, ack_lost, probe_failed) =
+            crate::durability::DurabilityRoot::with_forge_receipt_faults(
+                sequenced_reply(owner, admitted, 1, request),
+                ForgeCommitPhase::History,
+                fail_read,
+            ).await;
+        assert!(ack_lost && !probe_failed);
+        assert_eq!(reply?, (CommandStatus::Accepted, b"[]".to_vec()));
+        assert_eq!(
+            sequenced_reply(owner, admitted, 1, request).await?,
+            (CommandStatus::DuplicateReplay, b"[]".to_vec()),
+        );
+        assert_eq!(count(h, "SELECT count(*) FROM game_forge_cooldowns").await?, 0);
+        return Ok(());
+    }
+    let lose_receipt_read = fault.is_some_and(|(_, fail_read)| fail_read);
+    let reservation = fault.is_some_and(|(phase, _)| phase == ForgeCommitPhase::Reservation);
+    // Keep the DustLimit case for the legacy projection assertions below.
+    let (operation, balances) = if fault == Some((ForgeCommitPhase::Effects, false)) {
         (wire::Operation::DustLimit, (75, 120, 0, 0))
     } else {
         (wire::Operation::DustToSlivers, (40, 100, 3, 0))
     };
-    let payload = wire::Request {
+    let request = wire::Request {
         operation,
         occurrence: id(110),
         first_item: None,
@@ -211,14 +252,13 @@ pub(super) async fn exercise(
         boost: false,
         protect: false,
         history_limit: 0,
-    }
-    .encode()
-    .ok_or("forge request")?;
+    };
+    let payload = request.encode().ok_or("forge request")?;
     let detailed = admitted
         .continuity
         .selected_capabilities
         .contains(CAPABILITY_REFUSAL_DETAIL_V1);
-    assert_eq!(detailed, lose_commit_ack);
+    assert_eq!(detailed, fault.is_some());
     let command = super::super::cyclopedia_fixtures::support::exchange(
         owner,
         admitted,
@@ -226,10 +266,9 @@ pub(super) async fn exercise(
         wire::COMMAND_TYPE_ITEM_FORGE,
         &payload,
     );
-    let command_result = if lose_commit_ack {
+    let command_result = if let Some((phase, fail_read)) = fault {
         let (result, lost, read_failed) =
-            crate::durability::DurabilityRoot::with_forge_receipt_faults(command, lose_receipt_read)
-                .await;
+            crate::durability::DurabilityRoot::with_forge_receipt_faults(command, phase, fail_read).await;
         assert_eq!(read_failed, lose_receipt_read);
         assert!(
             lost,
@@ -240,7 +279,7 @@ pub(super) async fn exercise(
         command.await
     };
     let first = if lose_receipt_read {
-        use crate::gameplay_transport::{connection::FreshAdmissionAuthority, item_forge};
+        use crate::gameplay_transport::item_forge;
 
         assert!(command_result.is_err(), "uncertain COMMIT returned a terminal result");
         let ledger = owner.session_commands().ok_or("session ingress")?;
@@ -262,26 +301,27 @@ pub(super) async fn exercise(
             owner, admitted, 1, wire::COMMAND_TYPE_ITEM_FORGE, &payload,
         ).await?;
         assert_eq!(status, CommandStatus::DuplicateReplay);
-        (CommandStatus::Accepted, bytes)
+        if reservation {
+            assert_eq!(bytes, wire::RefusalReason::Busy.encode());
+            assert_eq!(count(h, "SELECT count(*) FROM game_forge_operations").await?, 0);
+            None
+        } else {
+            Some((CommandStatus::Accepted, bytes))
+        }
     } else {
-        command_result?
+        Some(command_result?)
     };
-    assert_eq!(
-        super::super::item_forge_fixtures::support::balances(h).await?,
-        balances
-    );
-    if lose_commit_ack {
+    if reservation {
+        assert_eq!(count(h, "SELECT sum(work_units_used)::bigint FROM game_forge_reservations").await?, 1);
+    }
+    if fault.is_some() {
         h.root.await_ready().await?;
         super::super::item_forge_fixtures::support::cooldown_elapsed(h).await?;
     }
     // A new transport command carrying the SAME occurrence reaches durable replay.
     let replay = exchange(owner, admitted, 2, wire::COMMAND_TYPE_ITEM_FORGE, &payload).await?;
     let receipt: serde_json::Value = serde_json::from_slice(&replay)?;
-    if lose_commit_ack {
-        assert_eq!(receipt["succeeded"], true);
-    } else {
-        assert_eq!(receipt["applied"], true);
-    }
+    assert_eq!(receipt["succeeded"], true);
     assert_eq!(
         super::super::item_forge_fixtures::support::balances(h).await?,
         balances
@@ -294,11 +334,13 @@ pub(super) async fn exercise(
         .await?,
         1
     );
-    assert_eq!(
-        first,
-        (CommandStatus::Accepted, replay),
-        "an unknown commit must return its stored receipt"
-    );
+    if let Some(first) = first {
+        assert_eq!(
+            first,
+            (CommandStatus::Accepted, replay.clone()),
+            "an unknown effects COMMIT must return its stored receipt"
+        );
+    }
     let invalid = super::super::cyclopedia_fixtures::support::exchange(
         owner,
         admitted,
@@ -318,7 +360,10 @@ pub(super) async fn exercise(
             }
         ),
     );
-    if lose_commit_ack {
+    if fault == Some((ForgeCommitPhase::Effects, true)) {
+        verify_replay_after_live_gates(h, owner, *admitted, request, &replay).await?;
+    }
+    if operation == wire::Operation::DustLimit {
         let root = &h.root;
         let fence = admitted.item_fence.ok_or("forge fence")?;
         let command_id = crate::foundation::CommandId::new(1).map_err(debug)?;
@@ -371,7 +416,8 @@ pub(super) async fn exercise(
         changed.character_lease_generation += 1;
         assert!(matches!(
             root.replay_or_fence(retry_key, changed).await?,
-            Some(crate::durability::command_replay::CommandReceipt::Stale)
+            Some(crate::durability::command_replay::CommandReceipt::Forge(Ok(result)))
+                if result.payload == receipt
         ));
         assert!(matches!(
             root.replay_or_fence(key, changed).await?,
@@ -435,5 +481,67 @@ pub(super) async fn exercise(
         );
         eprintln!("POSTGRES_CASE_COMPLETED item_forge_unknown_commit");
     }
+    Ok(())
+}
+
+async fn verify_replay_after_live_gates(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    request: wire::Request,
+    receipt: &[u8],
+) -> TestResult {
+    use crate::gameplay_transport::actor_spell::PlayerDeath;
+    let actor = admitted.runtime_actor.ok_or("Forge actor")?;
+    let before = super::super::item_forge_fixtures::support::balances(h).await?;
+    let ordinal = admitted.continuity.next_command_id;
+    let fresh = wire::Request { occurrence: id(116), ..request };
+    let cell = {
+        let mut runtime = owner.runtime.lock().await;
+        let before = runtime.read_actor_position(actor).map_err(debug)?;
+        let mut outside = before.position();
+        outside.x += 1;
+        runtime.borrow_movement_position().commit_cardinal(before, outside).map_err(debug)?;
+        outside
+    };
+    assert_eq!(
+        owner.item_forge(admitted, ordinal, fresh, None).await,
+        Some(wire::RefusalReason::NotAtForge.encode().to_vec())
+    );
+    assert_eq!(
+        owner.item_forge(admitted, ordinal, request, None).await.as_deref(),
+        Some(receipt),
+    );
+    owner.states.spell_states.lock().await.deaths.push((
+        actor, admitted.game_session_id, PlayerDeath {
+            public_cause: None,
+            occurrence: crate::durability::character_death::PlayerDeathOccurrence::from_bytes(id(117)).map_err(debug)?,
+            cell,
+        }
+    ));
+    assert_eq!(
+        owner.item_forge(admitted, ordinal + 1, fresh, None).await,
+        Some(wire::RefusalReason::CharacterDead.encode().to_vec())
+    );
+    assert_eq!(
+        owner.item_forge(admitted, ordinal + 1, request, None).await.as_deref(),
+        Some(receipt),
+    );
+
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1 WHERE game_session_id=encode($1,'hex')::uuid")
+        .bind(admitted.game_session_id.as_bytes().as_slice()).execute(&h.pool).await?;
+    let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+        .current_session_at(admitted.game_session_id).await?;
+    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("successor Forge fence")?;
+    assert_eq!(fence.connection_generation.get(), admitted.continuity.connection_generation + 1);
+    let mut successor = admitted;
+    successor.runtime_actor = None;
+    successor.item_fence = Some(fence);
+    successor.continuity.connection_generation = fence.connection_generation.get();
+    assert_eq!(
+        owner.item_forge(successor, ordinal + 2, request, None).await.as_deref(),
+        Some(receipt),
+    );
+    assert_eq!(super::super::item_forge_fixtures::support::balances(h).await?, before);
     Ok(())
 }
