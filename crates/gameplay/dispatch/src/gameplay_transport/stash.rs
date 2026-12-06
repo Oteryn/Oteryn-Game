@@ -5,7 +5,7 @@ use super::connection::UseCommand;
 use super::equipment_move::native_for_move;
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
-use crate::durability::character_stash::StashRequest;
+use crate::durability::{DurabilityError, character_stash::StashRequest};
 use crate::foundation::{CommandId, CommandRef, CommandStatus, ExactActorRef};
 use oteryn_protocol_oteryn::stash::*;
 use oteryn_protocol_oteryn::world_interaction::WorldInteractionWireError;
@@ -45,40 +45,35 @@ pub(super) async fn execute(
     filter: Option<StashFilter>,
     selected: Option<ItemKey>,
     row_open: bool,
-) -> StashReply {
+) -> Result<StashReply, DurabilityError> {
     let mut reply = rejected_reply(intent.page);
     let Some(fence) = command.item_fence else {
-        return reply;
+        return Ok(reply);
     };
-    let Ok((current, _)) = super::FreshAdmissionStore::from_root(admission.root.clone())
+    let (current, _) = super::FreshAdmissionStore::from_root(admission.root.clone())
         .current_session_at(command.game_session_id)
-        .await
-    else {
-        return reply;
-    };
+        .await?;
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(fence)
     {
-        return reply;
+        return Ok(reply);
     }
-    let Some(permit) = admission.spell_lane_permit().await else {
-        return reply;
-    };
+    let permit = admission
+        .spell_lane_permit()
+        .await
+        .ok_or(DurabilityError::Unavailable)?;
     let (native, reachable, hireling) = access(admission, actor, command).await;
     let reachable = reachable || hireling.is_some();
     let live_allowed = native.is_some();
     // Historical receipt identity is independent of current gameplay eligibility.
     // Never use it to reopen a view or reacquire current mutation authority.
-    let Some(replay_content) = admission
+    let replay_content = admission
         .active_generation
         .and_then(|generation| generation.native_gameplay())
-    else {
-        return reply;
-    };
+        .ok_or(DurabilityError::Unavailable)?;
     let native = native.unwrap_or(replay_content);
-    let Ok(command_id) = CommandId::new(command.command_id) else {
-        return reply;
-    };
+    let command_id =
+        CommandId::new(command.command_id).map_err(|_| DurabilityError::InvalidStoredState)?;
     let request = StashRequest {
         command: CommandRef::new(command.game_session_id, command_id),
         intent,
@@ -90,7 +85,7 @@ pub(super) async fn execute(
         access_refusal: (!reachable).then_some(StashOutcome::NoLocker),
     };
     if intent.action != StashAction::Browse {
-        let Ok(previous) = admission
+        let previous = admission
             .root
             .stash_conversion(
                 &permit,
@@ -102,17 +97,14 @@ pub(super) async fn execute(
                 &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
                 true,
             )
-            .await
-        else {
-            return reply;
-        };
+            .await?;
         let receipt = match previous {
             Some(previous) => previous,
-            None if !live_allowed => return reply,
+            None if !live_allowed => return Ok(reply),
             None => {
                 if !reachable {
                     reply.outcome = StashOutcome::NoLocker;
-                    return reply;
+                    return Ok(reply);
                 }
                 if intent.action.needs_stash_actions()
                     && !admission
@@ -120,7 +112,7 @@ pub(super) async fn execute(
                         .player_trades
                         .physical_service(command.game_session_id)
                 {
-                    return reply;
+                    return Ok(reply);
                 }
                 let weights = NativeItemWeights(native).for_admission(admission);
                 let conversion = if let Some(id) = hireling {
@@ -154,10 +146,7 @@ pub(super) async fn execute(
                         )
                         .await
                 };
-                let Ok(Some(receipt)) = conversion else {
-                    return reply;
-                };
-                receipt
+                conversion?.ok_or(DurabilityError::Unavailable)?
             }
         };
         reply.outcome = receipt.outcome;
@@ -173,7 +162,7 @@ pub(super) async fn execute(
         }
     } else {
         if !live_allowed {
-            return reply;
+            return Ok(reply);
         }
         reply.outcome = if reachable {
             StashOutcome::Opened
@@ -205,10 +194,10 @@ pub(super) async fn execute(
             Ok(page) => (reply.rows, reply.has_more) = page,
             // The mutation and its receipt are already durable. The page is a separate read.
             Err(_) if reply.transaction.is_some() => {}
-            Err(_) => reply.outcome = StashOutcome::Rejected,
+            Err(error) => return Err(error),
         }
     }
-    reply
+    Ok(reply)
 }
 
 async fn access<'g>(

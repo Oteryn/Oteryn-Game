@@ -999,7 +999,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         item: Option<item_view::ItemKey>,
         row_open: bool,
     ) -> Option<oteryn_protocol_oteryn::stash::StashReply> {
-        Some(stash::execute(self, actor, command, intent, None, item, row_open).await)
+        stash::execute(self, actor, command, intent, None, item, row_open)
+            .await
+            .ok()
     }
 
     async fn stash_filtered(
@@ -1010,8 +1012,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         filter: Option<oteryn_protocol_oteryn::stash::StashFilter>,
         item: Option<item_view::ItemKey>,
         row_open: bool,
-    ) -> Option<oteryn_protocol_oteryn::stash::StashReply> {
-        Some(stash::execute(self, actor, command, intent, filter, item, row_open).await)
+    ) -> Result<oteryn_protocol_oteryn::stash::StashReply, crate::durability::DurabilityError> {
+        stash::execute(self, actor, command, intent, filter, item, row_open).await
     }
 
     async fn stash_row_action(
