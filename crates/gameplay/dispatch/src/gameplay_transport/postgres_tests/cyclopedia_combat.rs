@@ -981,7 +981,8 @@ fn expected_creature_damage(
             }
             Case::BestiaryProficiency { matches } | Case::BossProficiency { matches } => {
                 let landed = settle(critical(raw)?)?;
-                let boosted = landed + (landed * 3 + 99) / 100;
+                // Crystal's ceil of a negative damage component rounds its magnitude down.
+                let boosted = landed + landed * 3 / 100;
                 if matches { (boosted, landed) } else { (landed, boosted) }
             }
             Case::AlphaPrey => {

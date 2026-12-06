@@ -663,23 +663,20 @@ impl ProficiencyAttackEffects {
         if base_damage <= 0 || self.denominator <= 0 {
             return base_damage;
         }
-        let ceil_bonus = |value: i64, numerator: i64| {
-            value.saturating_add(
-                value
-                    .saturating_mul(numerator)
-                    .saturating_add(self.denominator - 1)
-                    / self.denominator,
-            )
+        // Crystal applies ceil to signed (negative) damage after blocking. With positive
+        // magnitudes the same bonus rounds down.
+        let add_bonus = |value: i64, numerator: i64| {
+            value.saturating_add(value.saturating_mul(numerator) / self.denominator)
         };
         let mut damage = base_damage;
         if let Some(numerator) = bestiary_class_id
             .and_then(|id| id.checked_sub(1))
             .and_then(|index| self.bestiary_numerators.get(usize::from(index)))
         {
-            damage = ceil_bonus(damage, *numerator);
+            damage = add_bonus(damage, *numerator);
         }
         if boss_or_forged && self.boss_numerator > 0 {
-            damage = ceil_bonus(damage, self.boss_numerator);
+            damage = add_bonus(damage, self.boss_numerator);
         }
         self.apply_percent(damage, target_health, target_max_health)
     }
@@ -1135,23 +1132,23 @@ mod tests {
         let bestiary = effects("oteryn:item.tibia.i7408", &[(3, 0)]);
         assert_eq!(
             bestiary.apply_target_percent(101, 100, 100, Some(6), false),
-            104
+            103
         );
         assert_eq!(
             bestiary.apply_target_percent(101, 100, 100, Some(5), false),
             101
         );
         let boss = effects("oteryn:item.tibia.i27449", &[(2, 0)]);
-        assert_eq!(boss.apply_target_percent(101, 100, 100, None, true), 105);
+        assert_eq!(boss.apply_target_percent(101, 100, 100, None, true), 104);
         assert_eq!(boss.apply_target_percent(101, 100, 100, None, false), 101);
         let multiple = effects("oteryn:item.tibia.i3278", &[(1, 0), (3, 0)]);
         assert_eq!(
             multiple.apply_target_percent(101, 100, 100, Some(5), false),
-            112
+            111
         );
         assert_eq!(
             multiple.apply_target_percent(101, 100, 100, Some(9), false),
-            112
+            111
         );
         assert_eq!(
             multiple.apply_target_percent(101, 100, 100, Some(6), false),
