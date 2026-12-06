@@ -253,7 +253,7 @@ fn start(config: &DiagnosticsConfig) -> Result<Samples, E> {
     let sources = config.metrics.clone();
     let output = Arc::clone(&samples);
     // One bounded scrape at a time. Skip a tick rather than burst after delays.
-    tokio::spawn(async move {
+    oteryn_task_supervisor::spawn_lifecycle_supervised("admin.metrics_scrape", None, async move {
         let mut interval = tokio::time::interval(Duration::from_secs(10));
         interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
@@ -395,41 +395,45 @@ pub(super) async fn logs(
     static LOG_READER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
     let permit = LOG_READER.try_acquire().map_err(|_| E::AdmBusy)?;
     let path = source.path.clone();
-    let (bytes, first) = tokio::task::spawn_blocking(move || {
-        use std::io::{Read, Seek};
-        let _permit = permit;
-        if !std::fs::metadata(&path)
-            .map_err(|_| E::AdmTargetUnavailable)?
-            .is_file()
-        {
-            return Err(E::AdmTargetUnavailable);
-        }
-        let mut file = std::fs::File::open(path).map_err(|_| E::AdmTargetUnavailable)?;
-        let len = file.metadata().map_err(|_| E::AdmTargetUnavailable)?.len();
-        let offset = len.saturating_sub(LOG_BYTES);
-        let mut partial = false;
-        if offset > 0 {
-            file.seek(std::io::SeekFrom::Start(offset - 1))
+    let (bytes, first) = oteryn_task_supervisor::spawn_blocking_lifecycle_supervised(
+        "admin.log_read",
+        None,
+        move || {
+            use std::io::{Read, Seek};
+            let _permit = permit;
+            if !std::fs::metadata(&path)
+                .map_err(|_| E::AdmTargetUnavailable)?
+                .is_file()
+            {
+                return Err(E::AdmTargetUnavailable);
+            }
+            let mut file = std::fs::File::open(path).map_err(|_| E::AdmTargetUnavailable)?;
+            let len = file.metadata().map_err(|_| E::AdmTargetUnavailable)?.len();
+            let offset = len.saturating_sub(LOG_BYTES);
+            let mut partial = false;
+            if offset > 0 {
+                file.seek(std::io::SeekFrom::Start(offset - 1))
+                    .map_err(|_| E::AdmTargetUnavailable)?;
+                let mut previous = [0];
+                file.read_exact(&mut previous)
+                    .map_err(|_| E::AdmTargetUnavailable)?;
+                partial = previous[0] != b'\n';
+            }
+            let mut bytes = Vec::new();
+            file.take(LOG_BYTES)
+                .read_to_end(&mut bytes)
                 .map_err(|_| E::AdmTargetUnavailable)?;
-            let mut previous = [0];
-            file.read_exact(&mut previous)
-                .map_err(|_| E::AdmTargetUnavailable)?;
-            partial = previous[0] != b'\n';
-        }
-        let mut bytes = Vec::new();
-        file.take(LOG_BYTES)
-            .read_to_end(&mut bytes)
-            .map_err(|_| E::AdmTargetUnavailable)?;
-        let first = if partial {
-            bytes
-                .iter()
-                .position(|&byte| byte == b'\n')
-                .map_or(bytes.len(), |i| i + 1)
-        } else {
-            0
-        };
-        Ok::<_, E>((bytes, first))
-    })
+            let first = if partial {
+                bytes
+                    .iter()
+                    .position(|&byte| byte == b'\n')
+                    .map_or(bytes.len(), |i| i + 1)
+            } else {
+                0
+            };
+            Ok::<_, E>((bytes, first))
+        },
+    )
     .await
     .map_err(|_| E::AdmInternal)??;
     let limit = usize::try_from(number(&params.limit)?).map_err(|_| E::AdmInvalidParams)?;

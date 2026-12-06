@@ -4848,6 +4848,7 @@ dependencies = [
  "hmac",
  "oteryn-admin-contracts",
  "oteryn-error-codes",
+ "oteryn-task-supervisor",
  "reqwest",
  "serde",
  "serde_json",

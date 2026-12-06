@@ -20,6 +20,7 @@ serde_json.workspace = true
 sha2.workspace = true
 oteryn-admin-contracts = { version = "=0.1.0", path = "../contracts" }
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
+oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
 reqwest.workspace = true
 sqlx = { workspace = true, features = ["json"] }
 time = { version = "=0.3.55", features = ["parsing", "formatting"] }
