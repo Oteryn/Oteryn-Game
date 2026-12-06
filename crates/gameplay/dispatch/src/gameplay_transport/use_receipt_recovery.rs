@@ -95,10 +95,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 return match self
                     .root
-                    .read_house_wrap_receipt(
+                    .recover_house_wrap_receipt(
                         self.holder,
                         fence,
-                        house.clone(),
+                        house,
                         reference.command_id().get(),
                         *request,
                     )

@@ -13,6 +13,7 @@ use sqlx::Row;
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     static LOSE_WRAP_COMMIT: std::sync::Arc<std::sync::atomic::AtomicBool>;
+    static STALL_WRAP_COMMIT_RESPONSE: std::cell::Cell<bool>;
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -21,6 +22,22 @@ pub async fn with_house_wrap_commit_transport_loss<F: std::future::Future>(
     operation: F,
 ) -> F::Output {
     LOSE_WRAP_COMMIT.scope(armed, operation).await
+}
+
+/// Withhold the response to the wrap writer's successful COMMIT.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_house_wrap_stalled_commit_response<F: std::future::Future>(
+    operation: F,
+) -> (F::Output, bool) {
+    STALL_WRAP_COMMIT_RESPONSE
+        .scope(std::cell::Cell::new(false), async {
+            let result = operation.await;
+            (
+                result,
+                STALL_WRAP_COMMIT_RESPONSE.with(std::cell::Cell::get),
+            )
+        })
+        .await
 }
 
 mod purchased_kit;
@@ -91,6 +108,64 @@ impl DurabilityRoot {
             };
             super::command_replay::finish_receipt_read(tx, deadline).await?;
             Ok(result)
+        })).await
+    }
+
+    /// Recover a terminal wrap under the original session fence. The encoded
+    /// intent binds the original ACL revision, which may have since advanced.
+    pub async fn recover_house_wrap_receipt(
+        &self,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house: &HouseId,
+        command: u64,
+        request: Request,
+    ) -> Result<Option<Reply>, DurabilityError> {
+        if fence.runtime_scope != house.runtime_scope()? {
+            return Ok(Some(Reply::Refused(Refusal::NotInHouse)));
+        }
+        let node = node.clone();
+        let house = house.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            // Serialize a missing receipt with the original writer.
+            lock_admission_relations(&mut tx).await?;
+            let fact = node.fact();
+            let receipt: Option<Option<String>> = sqlx::query_scalar(
+                "SELECT CASE WHEN character_id=encode($2,'hex')::uuid
+                          AND world_id=encode($8,'hex')::uuid AND house_key=$9
+                          AND item_instance_id=encode($11,'hex')::uuid AND action=$12 AND intent=$13
+                          AND game_item_action_observe_house_current(
+                              game_session_id,character_id,$3::text::numeric,$4::text::numeric,
+                              $5::text::numeric,encode($6,'hex')::uuid,$7::text::numeric,world_id,house_key)
+                        THEN ((before_item->>'state_revision')::numeric+1)::text END
+                 FROM game_house_furniture_wrap_evidence
+                 WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$10::text::numeric",
+            )
+            .bind(fence.game_session_id.as_bytes().as_slice())
+            .bind(fence.character_id.as_bytes().as_slice())
+            .bind(fence.connection_generation.get().to_string())
+            .bind(fence.character_lease_generation.to_string())
+            .bind(fence.scope_ownership_generation.get().to_string())
+            .bind(fact.node_id().as_bytes().as_slice())
+            .bind(fact.registration_revision().to_string())
+            .bind(house.world_id().as_bytes().as_slice())
+            .bind(house.house_key())
+            .bind(command.to_string())
+            .bind(request.item.as_slice())
+            .bind(request.action as i16)
+            .bind(request.encode())
+            .fetch_optional(&mut *tx)
+            .await?;
+            let reply = match receipt {
+                None => None,
+                Some(Some(revision)) if super::runtime_scope_assignment::observe_current_incarnation(&mut tx, &node).await? => {
+                    Some(Reply::Committed(revision.parse().map_err(|_| DurabilityError::InvalidStoredState)?))
+                }
+                Some(_) => Some(Reply::Refused(Refusal::Stale)),
+            };
+            super::command_replay::finish_receipt_read(tx, deadline).await?;
+            Ok(reply)
         })).await
     }
 
@@ -209,6 +284,10 @@ impl DurabilityRoot {
             let commit = async {
                 if let Ok(armed) = LOSE_WRAP_COMMIT.try_with(Clone::clone) {
                     super::db::with_commit_transport_loss(armed, commit).await
+                } else if STALL_WRAP_COMMIT_RESPONSE.try_with(|_| ()).is_ok() {
+                    let (result, stalled) = super::db::with_stalled_commit_response(commit).await;
+                    STALL_WRAP_COMMIT_RESPONSE.with(|reached| reached.set(stalled));
+                    result
                 } else {
                     commit.await
                 }
