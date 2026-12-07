@@ -130,10 +130,12 @@ fn item_correction_wire_pins_signed_canonical_previews_and_terminal_receipts()
         .try_into()
         .map_err(|_| "wrong Game result key size")?;
     let key = VerifyingKey::from_bytes(&bytes)?;
-    for (preview, execution, projected, committed, refused) in [
+    let requester = ed25519_dalek::SigningKey::from_bytes(&[9; 32]).verifying_key();
+    for (preview, execution, conflict, projected, committed, refused) in [
         (
             fixture!("compensation.canonical-preview.json"),
             fixture!("compensation.execute.request.json"),
+            fixture!("compensation.conflict.request.json"),
             fixture!("compensation.preview.response.json"),
             fixture!("compensation.committed.response.json"),
             fixture!("compensation.refused.responses.json"),
@@ -141,6 +143,7 @@ fn item_correction_wire_pins_signed_canonical_previews_and_terminal_receipts()
         (
             fixture!("confiscation.canonical-preview.json"),
             fixture!("confiscation.execute.request.json"),
+            fixture!("confiscation.conflict.request.json"),
             fixture!("confiscation.preview.response.json"),
             fixture!("confiscation.committed.response.json"),
             fixture!("confiscation.refused.responses.json"),
@@ -149,6 +152,15 @@ fn item_correction_wire_pins_signed_canonical_previews_and_terminal_receipts()
         let preview: super::EffectPreview<super::ItemCorrectionPreviewImpact> =
             serde_json::from_str(preview)?;
         let execution: Request = serde_json::from_str(execution)?;
+        let conflict: Request = serde_json::from_str(conflict)?;
+        verify_signature(&execution, &execution.signature, &requester)?;
+        verify_signature(&conflict, &conflict.signature, &requester)?;
+        assert_eq!(conflict.admin_operation_id, execution.admin_operation_id);
+        assert_ne!(conflict.request_id, execution.request_id);
+        assert_eq!(
+            preview.require_match(&conflict),
+            Err(super::ErrorCode::AdmPreviewStale)
+        );
         assert_eq!(preview.digest()?, execution.params["preview_digest"]);
         assert!(preview.require_match(&execution).is_ok());
         let projected: super::Response = serde_json::from_str(projected)?;
@@ -166,6 +178,7 @@ fn item_correction_wire_pins_signed_canonical_previews_and_terminal_receipts()
             preview.digest()?
         );
         assert_eq!(committed.admin_operation_id, execution.admin_operation_id);
+        let mut found_conflict = false;
         for refusal in serde_json::from_str::<Vec<super::Response>>(refused)? {
             verify_signature(&refusal, &refusal.signature, &key)?;
             assert!(matches!(
@@ -174,7 +187,15 @@ fn item_correction_wire_pins_signed_canonical_previews_and_terminal_receipts()
             ));
             assert!(refusal.game_ledger_id.is_some());
             assert!(refusal.result.is_none());
+            if refusal.error.as_ref().map(|error| error.code)
+                == Some(super::ErrorCode::AdmIdempotencyConflict)
+            {
+                assert_eq!(refusal.request_id, conflict.request_id);
+                assert_eq!(refusal.admin_operation_id, conflict.admin_operation_id);
+                found_conflict = true;
+            }
         }
+        assert!(found_conflict);
     }
     Ok(())
 }

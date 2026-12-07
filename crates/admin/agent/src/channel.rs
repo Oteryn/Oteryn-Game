@@ -180,12 +180,26 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     pub async fn hello(&self) -> Result<(), E> {
         self.check_environment_trust()?;
         let operations = self.operations();
+        let item_lookup = self.config.environment_trust.is_some()
+            && (operations.contains(COMPENSATE_OPERATION)
+                || operations.contains(CONFISCATE_OPERATION));
+        let versions: Vec<_> = operations
+            .iter()
+            .flat_map(|op| {
+                let versions: &[u32] = match Operation::parse(op) {
+                    Some(Operation::PlayerInventoryGet) if item_lookup => &[1, 2],
+                    Some(Operation::PlayerKick) => &[2],
+                    _ => &[1],
+                };
+                versions
+                    .iter()
+                    .map(move |version| json!({"operation":op,"version":version}))
+            })
+            .collect();
         self.transport.post("hello", json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
             "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
-            "operations":operations.iter().map(|op| {
-                json!({"operation":op,"version":if op == Operation::PlayerKick.name() { 2 } else { 1 }})
-            }).collect::<Vec<_>>(),
+            "operations":versions,
             "worlds":self.config.worlds,"nodes":self.config.nodes,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?
         })).await?;
         Ok(())

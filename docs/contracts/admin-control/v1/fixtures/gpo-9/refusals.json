@@ -73,5 +73,10 @@
     "code": "CORRECTION_ALREADY_APPLIED",
     "message": "The correction line is already bound to a Game effect.",
     "retryable": false
+  },
+  {
+    "code": "ADM_IDEMPOTENCY_CONFLICT",
+    "message": "The operation ID is already bound to a different intent.",
+    "retryable": false
   }
 ]

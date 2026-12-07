@@ -298,5 +298,25 @@
     "result": null,
     "signature": "1a2tII_-DA_DElirDIx0-6fR5bCzq97XoGwwmKQLKm3YWux4JqMzYeCzDSFgjZtMPSOSZ4tvN_PQDLvcsRc7Bw",
     "status": "rejected"
+  },
+  {
+    "admin_operation_id": "52020304-0506-7008-800a-0b0c0d0e0f52",
+    "agent_build": "gpo-9-fixture",
+    "agent_id": "game-admin-staging",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-28T12:00:06Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_IDEMPOTENCY_CONFLICT",
+      "message": "The operation ID is already bound to a different intent.",
+      "retryable": false
+    },
+    "game_ledger_id": "6e020304-0506-7008-800a-0b0c0d0e0f6e",
+    "progress": null,
+    "request_id": "6d020304-0506-7008-800a-0b0c0d0e0f6d",
+    "result": null,
+    "signature": "NovYbyovKfUosbhygfsRkvzWbIi0dKpaYcvoRuCFNGRWe3_SCnnzkhNrDyQMJUfCATWxl138Oi6BkWSYdm9QDw",
+    "status": "rejected"
   }
 ]

@@ -1432,6 +1432,48 @@ fn item_correction_channel_preserves_typed_preview_and_committed_receipt() -> Re
         .map_err(|_| "item correction channel worker failed")?
 }
 
+#[tokio::test]
+async fn item_correction_channel_advertises_the_lookup_only_in_a_configured_environment()
+-> Result<(), WireError> {
+    let mut agent = agent()?;
+    let op = Operation::CharacterItemConfiscate;
+    let lookup = json!({"operation": Operation::PlayerInventoryGet.name(), "version": 2});
+    agent.hello().await.map_err(|error| format!("{error:?}"))?;
+    {
+        let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+        let baseline = calls.last().ok_or("missing hello")?.1["operations"]
+            .as_array()
+            .ok_or("missing operation list")?;
+        assert!(!baseline.contains(&lookup));
+        assert!(!baseline.contains(&json!({"operation": op.name(), "version": 1})));
+    }
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    enable_environment_trust(&mut agent, "staging", &result_key, NOW - 1, NOW + 1)?;
+    let world_id = agent.config.worlds.first().ok_or("missing world")?.clone();
+    agent.config.node_admin = Some(crate::config::NodeAdminConfig {
+        socket_path: std::env::temp_dir().join(uuid::Uuid::now_v7().to_string()),
+        world_id: world_id.clone(),
+        node_id: uuid::Uuid::now_v7().to_string(),
+        node_uid: 0,
+    });
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world_id].into(),
+        },
+    );
+    agent.hello().await.map_err(|error| format!("{error:?}"))?;
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    let active = calls.last().ok_or("missing hello")?.1["operations"]
+        .as_array()
+        .ok_or("missing operation list")?;
+    assert!(active.contains(&lookup));
+    assert!(active.contains(&json!({"operation": op.name(), "version": 1})));
+    Ok(())
+}
+
 async fn item_correction_node_round_trip() -> Result<(), WireError> {
     use crate::config::NodeAdminConfig;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};

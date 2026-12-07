@@ -84,6 +84,7 @@ response also carries the canonical GPO-0 approval digest described in §4.
 | `ADM_TARGET_NOT_FOUND` | Character unavailable under signed account and world | No |
 | `ADM_PRECONDITION_FAILED` | Active or reconnecting character, or missing offline authority evidence | No |
 | `ADM_PREVIEW_STALE` | Inventory or custody revision differs from the expected revision | No |
+| `ADM_IDEMPOTENCY_CONFLICT` | Operation ID is already bound to another intent | No |
 | `INVALID_ITEM_DEFINITION` | Definition identity differs from Game's persisted item | No |
 | `PROVENANCE_UNVERIFIED` | Mint transaction differs from Game's persisted item | No |
 | `ITEM_CUSTODY_MISMATCH` | Item moved, outside the admitted source, contains items, or requested quantity differs from the whole stack | No |
@@ -98,9 +99,8 @@ owned by the shared effect path.
 
 The fixture set contains signed ADM requests and preview, success and refusal
 responses for both operations, plus canonical preview artifacts, the R4
-approval and the test public key. Game commit
-`e416d276ec5e132e268884beec1ee9ab6694c30b` pins the expanded set. Verify the
-co-located `SHA256SUMS` manifest when copying the files. [fixtures/gpo-9](fixtures/gpo-9/)
+approval and the test public key. Use the Game commit containing this revision
+and verify the co-located `SHA256SUMS` manifest when copying the files. [fixtures/gpo-9](fixtures/gpo-9/)
 
 ## 3. Game-side effects
 
@@ -172,8 +172,9 @@ recovers the original receipt and a conflicting command binding returns
 ## 5. Item correction candidate reads
 
 `player.inventory.get` v2 is an R1 scoped read. It looks up one offline
-character under the signed account, character and world. The agent enables
-the read for the corresponding item operation's configured world.
+character under the signed account, character and world. A trusted environment
+advertises version 2 when its route enables either item operation. The agent
+authorizes the particular lookup against that item's configured world.
 Its closed parameters are `{kind:"compensation",loss_id}` or
 `{kind:"confiscation",item_instance_id}`. The closed result carries the
 same kind and one typed `candidate` with the exact source, definition,

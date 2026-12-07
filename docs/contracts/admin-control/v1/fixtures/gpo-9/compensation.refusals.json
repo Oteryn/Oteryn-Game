@@ -58,5 +58,10 @@
   {
     "code": "CORRECTION_ALREADY_APPLIED",
     "retryable": false
+  },
+  {
+    "code": "ADM_IDEMPOTENCY_CONFLICT",
+    "message": "The operation ID is already bound to a different intent.",
+    "retryable": false
   }
 ]
