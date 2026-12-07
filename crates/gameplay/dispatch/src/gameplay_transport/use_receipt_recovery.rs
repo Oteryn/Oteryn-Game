@@ -130,6 +130,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ItemMutationReceipt::Move => {
                 return self.recover_item_move(lost, reference, fence).await;
             }
+            ItemMutationReceipt::RopePull => {
+                use super::ReceiptOutcome;
+                use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+                let command = UseCommand {
+                    game_session_id: reference.game_session_id(),
+                    command_id: reference.command_id().get(),
+                    item_fence: Some(fence),
+                };
+                let disposition = match super::loop_move::committed_loop_move(self, command).await {
+                    ReceiptOutcome::Committed(ItemMoveOutcome::Moved) => UseDisposition::Committed,
+                    ReceiptOutcome::NotIssued => UseDisposition::Rejected,
+                    ReceiptOutcome::Committed(_)
+                    | ReceiptOutcome::ReceiptReadFailed(_)
+                    | ReceiptOutcome::IssuedUnknown(_) => return None,
+                };
+                return ingress.complete_item_use(reference, disposition);
+            }
             ItemMutationReceipt::UnissuedMove => {
                 return ingress.complete_item_move(
                     reference,
@@ -519,6 +536,116 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await?;
             return ingress.complete_reconciled(reference, rejected, &payload);
         }
+        if let UseReceipt::MiningPick { binding } = receipt {
+            let disposition = self
+                .root
+                .read_pick_refining_receipt(self.character, fence, reference, binding)
+                .await
+                .ok()?
+                .map_or(UseDisposition::Rejected, |_| UseDisposition::Committed);
+            return ingress.complete_item_use(reference, disposition);
+        }
+        if let UseReceipt::QuickLoot { command_type } = receipt {
+            let result = self
+                .root
+                .read_quick_loot_command_receipt(
+                    self.character,
+                    fence,
+                    reference,
+                    wire,
+                    command_type,
+                )
+                .await
+                .ok()?;
+            return match result {
+                Some(Ok(payload)) => ingress.complete_quick_loot(reference, false, &payload),
+                Some(Err(_)) | None => ingress.complete_quick_loot(reference, true, &[]),
+            };
+        }
+        if let UseReceipt::TaskBoard = receipt {
+            use crate::durability::quest_state::QuestCause;
+            use crate::durability::task_board::TaskBoardCommand;
+            use oteryn_protocol_oteryn::task_board as task_wire;
+
+            let (action, legacy) = super::task_board::decode_action(&wire)?;
+            let gameplay_fence = self
+                .current_quest_fence_durable(reference.game_session_id())
+                .await
+                .ok()??;
+            if gameplay_fence.item_fence() != fence {
+                return None;
+            }
+            let result = self
+                .root
+                .read_task_board_command_receipt(
+                    self.character,
+                    gameplay_fence,
+                    TaskBoardCommand {
+                        cause: QuestCause::Command(reference),
+                        action,
+                        payload_binding: wire,
+                        fee_change: None,
+                    },
+                )
+                .await
+                .ok()?;
+            let Some(result) = result else {
+                return ingress.complete_task_board(reference, true, &[]);
+            };
+            let selected = &lost.continuity.selected_capabilities;
+            let payload = if legacy {
+                super::task_board::projection::legacy(&result)
+                    .and_then(|reply| task_wire::encode_task_board_reply(&reply).ok())?
+            } else {
+                let catalogue = self.shared_task_board_catalogue()?;
+                let reply = super::task_board::projection::full(
+                    &result,
+                    selected.contains(task_wire::full::CAPABILITY_WEEKLY_RESULTS_V1),
+                    selected
+                        .contains(task_wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1)
+                        .then_some(&catalogue.items),
+                )?;
+                let generation = self.active_generation.and_then(|active| {
+                    let digest = active.identity().server_artifact_digest();
+                    (Some(digest) == catalogue.content_generation).then_some((
+                        digest,
+                        super::charm_progression::canonical_races()?,
+                        active.native_gameplay()?.creature_profiles(),
+                    ))
+                });
+                let markers =
+                    if selected.contains(task_wire::full::CAPABILITY_TASK_BOARD_MARKERS_V1) {
+                        super::task_board::projection::markers(
+                            &result,
+                            generation
+                                .as_ref()
+                                .map(|(digest, races, _)| (*digest, *races)),
+                            |key, revision| {
+                                catalogue
+                                    .creatures
+                                    .binary_search_by(|creature| creature.race.as_str().cmp(key))
+                                    .is_ok()
+                                    && generation.as_ref().is_some_and(|(_, _, profiles)| {
+                                        profiles.records.iter().any(|record| {
+                                            let target = &record.profile.target;
+                                            target.key == key && target.revision == revision
+                                        })
+                                    })
+                            },
+                        )
+                    } else {
+                        task_wire::full::Markers::default()
+                    };
+                task_wire::full::encode_reply_with_extensions(
+                    &reply,
+                    markers,
+                    selected
+                        .contains(task_wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1),
+                )
+                .ok()?
+            };
+            return ingress.complete_task_board(reference, false, &payload);
+        }
         use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
         if let UseReceipt::HousePodiumSet(original) = receipt {
             use oteryn_protocol_oteryn::house_podium::{COMMAND_SET, SetRefusal, SetResult};
@@ -641,12 +768,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let disposition = match receipt {
             UseReceipt::ItemMutation(_)
+            | UseReceipt::MiningPick { .. }
             | UseReceipt::HouseTransfer { .. }
             | UseReceipt::HousePodiumSet(_)
             | UseReceipt::Consumable(_)
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade
             | UseReceipt::HouseCommand(..) => return None,
+            UseReceipt::QuickLoot { .. } | UseReceipt::TaskBoard => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &wire, &encoded)
                     .await?

@@ -277,6 +277,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         drop((states, runtime));
                         let _ground_change =
                             loop_move::GroundChange(Some(&self.states.loop_ground));
+                        let reference = crate::foundation::CommandRef::new(
+                            command.game_session_id,
+                            crate::foundation::CommandId::new(command.command_id)
+                                .map_err(|_| RopeUseError::Preflight)?,
+                        );
+                        self.mark_item_mutation(
+                            reference,
+                            super::super::session_ingress::ItemMutationReceipt::RopePull,
+                        );
                         for to in landings {
                             match loop_move::relocate_source_item(
                                 self,
@@ -311,7 +320,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     | LoopMoveResult::TooFar
                                     | LoopMoveResult::Refused(_),
                                 )
-                                | Err(loop_move::SourceRelocationControlLost) => break,
+                                | Err(loop_move::SourceRelocationControlLost) => {
+                                    self.mark_use_receipt(command, None);
+                                    break;
+                                }
                             }
                         }
                         UseDisposition::NotPossible

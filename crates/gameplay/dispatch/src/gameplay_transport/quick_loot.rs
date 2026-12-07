@@ -198,6 +198,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_ok();
         let weights = super::item_ref_admission::NativeItemWeights(content)
             .for_pickup(self, fence.game_session_id);
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::QuickLoot { command_type }),
+        );
         let result = self
             .root
             .commit_quick_loot(
@@ -218,7 +222,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         match result {
             Ok(Ok(result)) => Some((CommandStatus::Accepted, result)),
-            Ok(Err(_)) => refused(),
+            Ok(Err(_)) => {
+                self.mark_use_receipt(command, None);
+                refused()
+            }
             Err(error)
                 if error.is_holder_unavailable()
                     || matches!(
@@ -227,6 +234,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             | crate::durability::DurabilityError::RootPassDeadlineExceeded
                     ) =>
             {
+                self.mark_use_receipt(command, None);
                 refused()
             }
             // The route probe handles read failures above. Preserve the writer's

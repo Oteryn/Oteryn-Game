@@ -18,7 +18,7 @@ use oteryn_protocol_oteryn::task_board as wire;
 #[path = "bounty_talisman.rs"]
 pub(super) mod bounty_talisman;
 #[path = "task_board_projection.rs"]
-mod projection;
+pub(super) mod projection;
 #[path = "task_board_quest_entries.rs"]
 mod quest_entries;
 #[path = "task_board/soulseals.rs"]
@@ -49,7 +49,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
         .collect()
 }
 
-fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
+pub(super) fn decode_action(payload: &[u8]) -> Option<(TaskBoardAction, bool)> {
     if let Ok(request) = wire::full::decode_request(payload) {
         let slot = u8::try_from(request.selection).ok()?;
         let action = match request.action {
@@ -303,10 +303,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             payload_binding: payload.to_vec(),
         };
+        self.mark_use_receipt(
+            super::connection::UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: id,
+                item_fence: Some(item_fence),
+            },
+            Some(super::session_ingress::UseReceipt::TaskBoard),
+        );
         let result = match self.commit_task_board(fence, request, Some(&permit)).await {
             Ok(result) => result,
             Err(CharacterProgressionError::TaskBoardReadFailed(_)) => {
-                return TaskBoardReply::Rejected;
+                return TaskBoardReply::Unavailable;
             }
             Err(CharacterProgressionError::Unavailable(error)) => {
                 super::flag_checkout(error);

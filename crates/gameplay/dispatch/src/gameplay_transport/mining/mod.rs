@@ -262,6 +262,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             flask,
         };
         let content = NativeItemWeights(native).for_admission(self);
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::MiningPick { binding }),
+        );
         match self
             .root
             .commit_pick_refining(self.character, self.holder, fence, request, &content)
@@ -281,6 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None)
             }
             Err(crate::durability::item_use::ItemUseError::StaleState) => {
+                self.mark_use_receipt(command, None);
                 Err(UseDisposition::StaleState)
             }
             Err(crate::durability::item_use::ItemUseError::ConflictingCommand) => {
@@ -295,6 +300,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             Err(error) => {
+                self.mark_use_receipt(command, None);
                 #[cfg(test)]
                 eprintln!("mining conversion refused: {error:?}");
                 let _ = error;

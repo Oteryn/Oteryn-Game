@@ -6,31 +6,38 @@ use crate::foundation::{CommandRef, GameSessionId};
 
 #[derive(Clone)]
 pub(in crate::gameplay_transport) enum UseReceipt {
-    Drome,
+    Coin,
     Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
+    Craft,
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
-    Craft,
+    Drome,
     Forge(CurrentCharacterItemFence),
-    RewardBag([u8; 16]),
     Harvest,
     House,
-    HousePodiumSet(CurrentCharacterItemFence),
     HouseCommand(
         CurrentCharacterItemFence,
         std::sync::Arc<super::super::use_receipt_recovery::HouseCommandReceipt>,
     ),
+    HousePodiumSet(CurrentCharacterItemFence),
     HouseTransfer {
         fence: CurrentCharacterItemFence,
         transition: u64,
         transfer: [u8; 16],
     },
+    ItemMutation(std::sync::Arc<ItemMutationReceipt>),
+    MiningPick {
+        binding: [u8; 32],
+    },
     MountTaming,
     PackedNpcTrade,
-    Terrain,
-    Coin,
     PromotionScroll(PromotionScrollReceiptKey),
-    ItemMutation(std::sync::Arc<ItemMutationReceipt>),
+    QuickLoot {
+        command_type: u32,
+    },
+    RewardBag([u8; 16]),
+    TaskBoard,
+    Terrain,
 }
 
 #[derive(Clone, Copy)]
@@ -42,6 +49,7 @@ pub(in crate::gameplay_transport) enum RotationReply {
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     Move,
+    RopePull,
     /// The original House move parked before its writer ran.
     UnissuedMove,
     MapPickup(crate::durability::map_item_mint::MapItemMintRequest),
