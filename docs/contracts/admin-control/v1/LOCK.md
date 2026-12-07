@@ -36,6 +36,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
+| `gpo-0.md` | `d8e19d5af3c20f5462dd728c17957974d1217bcab204b0a51d0a3707abb32efa` |
 | `fixtures/gpo-1/SHA256SUMS` | `f72b07077ebb33840610f79baeedc002dbb6d13d9bf37266028f9c13186e5ad5` |
 | `fixtures/gpo-1/maintenance-impact.v1.json` | `bce47542517a8045bb5243e70aa877ec4594e44b324e2936e7d47c001cbd465f` |
 | `fixtures/gpo-1/maintenance-impact.v1.schema.json` | `7542f35dd005f0e25853c23e541a4d9821865b59f5c868734bc2a09bda9cd670` |
