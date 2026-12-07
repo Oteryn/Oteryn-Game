@@ -202,11 +202,12 @@ pub(super) fn perform(
             link.coin_history(next)
         }
         Kind::TokenPayment => link.store_payment(
-            !panel
-                .catalogue
-                .as_ref()
-                .and_then(|p| p.offers.first())
-                .is_some_and(|o| o.currency == "COSMETIC_TOKEN"),
+            panel.cosmetic_tokens.is_none()
+                || !panel
+                    .catalogue
+                    .as_ref()
+                    .and_then(|p| p.offers.first())
+                    .is_some_and(|o| o.currency == "COSMETIC_TOKEN"),
         ),
         Kind::Close | Kind::Cancel => return false,
     };

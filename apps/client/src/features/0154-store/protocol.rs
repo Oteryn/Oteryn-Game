@@ -124,7 +124,7 @@ impl Outbox {
         } else if matches!(action, 185 | 6188)
             && let Some(purchase) = &panel.purchase
         {
-            format!("Purchase: {:?}", purchase.code)
+            oteryn_client_ui::store::purchase_result_text(purchase.code).into()
         } else if inbox_claim && let Some(claim) = &panel.claim
         {
             format!("Inbox claim: {:?}", claim.result)

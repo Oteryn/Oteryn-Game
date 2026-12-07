@@ -1,4 +1,5 @@
 use super::{StorePage, StorePanel, StoreSort};
+use oteryn_client_runtime::cui3::store::StorePurchaseCode;
 use std::fmt::Write;
 pub fn panel_text(panel: &StorePanel) -> String {
     let mut text = lfmt!("Store - {:?}", panel.page);
@@ -51,12 +52,29 @@ pub fn panel_text(panel: &StorePanel) -> String {
         let _ = write!(text, "\n{reason}");
     }
     if let Some(result) = &panel.purchase {
-        let _ = lwrite!(text, "\nPurchase: {:?}", result.code);
+        let _ = write!(text, "\n{}", purchase_result_text(result.code));
     }
     if let Some(feedback) = &panel.feedback {
         let _ = write!(text, "\n{feedback}");
     }
     text
+}
+
+pub fn purchase_result_text(code: StorePurchaseCode) -> &'static str {
+    match code {
+        StorePurchaseCode::Accepted => "Purchase completed.",
+        StorePurchaseCode::StaleQuote => {
+            "The price or catalogue changed. Refresh the Store and review the offer."
+        }
+        StorePurchaseCode::OfferUnavailable => "This offer is no longer available.",
+        StorePurchaseCode::PurchaseDisabled => "Store purchases are currently disabled.",
+        StorePurchaseCode::InsufficientBalance => {
+            "You do not have enough currency for this purchase."
+        }
+        StorePurchaseCode::AccountRestricted => {
+            "Your account is restricted from making this purchase."
+        }
+    }
 }
 
 /// Why a Cosmetic Token purchase is disabled: the selected quote costs more than the balance.

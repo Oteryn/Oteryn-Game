@@ -284,7 +284,7 @@ pub(super) fn render(
             commands,
             skin,
             root,
-            &format!("Purchase: {:?}", result.code),
+            store::purchase_result_text(result.code),
         );
     }
     if let Some(feedback) = &panel.feedback {

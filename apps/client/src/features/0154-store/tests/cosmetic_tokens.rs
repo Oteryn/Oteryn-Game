@@ -172,6 +172,16 @@ fn cosmetic_tokens_cross_real_session_loop_and_native_confirmation() -> Result<(
                         link.store_panel().purchase.ok_or("purchase")?.code,
                         store::StorePurchaseCode::Accepted
                     );
+                    let panel = link.store_panel();
+                    assert!(
+                        oteryn_client_ui::store::panel_text(&panel).contains("Purchase completed.")
+                    );
+                    let chat = link.chat_panel();
+                    let notices = chat
+                        .console
+                        .notices
+                        .text(chat.console.filters, chat.console.display);
+                    assert!(notices.contains("Purchase completed."));
                     link.store_request(6187, vec![]);
                     wait(&link, |p| !p.pending && p.cosmetic_tokens == Some(0)).await?;
                     let kinds: Vec<_> = seen
@@ -215,6 +225,10 @@ fn cosmetic_tokens_payment_recovers_after_balance_refusal() -> Result<(), Error>
                     wait(&link, |p| !p.pending && p.feedback.is_some()).await?;
                     assert_eq!(link.store_panel().cosmetic_tokens, None);
                     assert!(!link.store_panel().token_balance_refresh);
+                    assert_eq!(
+                        link.store_panel().feedback.as_deref(),
+                        Some("The server refused the Cosmetic Token balance request. Use Refresh token balance to try again.")
+                    );
 
                     let _ = link.store_payment(true);
                     assert!(link.store_panel().pending, "payment action must retry the balance");
