@@ -40,15 +40,15 @@ async fn main() -> Result<(), WireError> {
         })
         .transpose()?;
     let transport = HttpsTransport::new(&config)?;
-    let mut agent = Agent {
+    let mut agent = Agent::new(
         config,
         policy,
         transport,
         read_pool,
-        store: PostgresStore { pool },
-        clock: SystemClock,
+        PostgresStore { pool },
+        SystemClock,
         signing_key,
-    };
+    );
     agent
         .run()
         .await

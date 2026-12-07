@@ -240,6 +240,103 @@ fn kick_v2_requires_session_id_and_preserves_the_v1_shape() -> Result<(), WireEr
     assert_eq!(fs::read_to_string(path)?, encoded);
     verify_signature(&request, &request.signature, &signer.verifying_key())?;
     assert!(NodeCommand::decode(&request).is_ok());
-    Operation::PlayerKick.validate_result(&vector["result"])?;
+    Operation::PlayerKick.validate_versioned_result(2, &vector["result"])?;
+    Ok(())
+}
+
+#[test]
+fn signed_result_revision_round_trips_and_v1_is_unchanged() -> Result<(), WireError> {
+    let fixture = parse_json(include_bytes!(
+        "../../../../docs/contracts/fixtures/adm-gpo-0-v1/succeeded.json"
+    ))?;
+    let key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    let body = ResultSchemaRevision::V1.encode(fixture.clone(), &key)?;
+    assert_eq!(canonical(&body)?, canonical(&fixture)?);
+    let response = ResultSchemaRevision::V1.decode(body, &key.verifying_key())?;
+    assert_eq!(response.status, Status::Succeeded);
+
+    let foreign_key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+    assert!(
+        ResultSchemaRevision::V2
+            .encode(fixture.clone(), &foreign_key)
+            .is_err()
+    );
+    let body = ResultSchemaRevision::V2.encode(fixture, &key)?;
+    assert_eq!(body["result_schema_revision"], 2);
+    let response = ResultSchemaRevision::V2.decode(body.clone(), &key.verifying_key())?;
+    assert_eq!(response.status, Status::Succeeded);
+    assert!(
+        ResultSchemaRevision::V1
+            .decode(body.clone(), &key.verifying_key())
+            .is_err()
+    );
+
+    let mut tampered = body;
+    tampered
+        .as_object_mut()
+        .ok_or("result envelope")?
+        .remove("result_schema_revision");
+    assert!(
+        ResultSchemaRevision::V1
+            .decode(tampered, &key.verifying_key())
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn pending_account_results_have_null_payloads() -> Result<(), WireError> {
+    let vector = parse_json(include_bytes!(
+        "../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.ban.account-valid.json"
+    ))?;
+    let request: Request = serde_json::from_value(vector["request"].clone())?;
+    let key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+
+    for (pending, status, progress) in [
+        (PendingAccountResult::Accepted, "accepted", Value::Null),
+        (
+            PendingAccountResult::InProgress(Progress {
+                step: 1,
+                of: 2,
+                text: "Enforcing account restriction".into(),
+            }),
+            "in_progress",
+            json!({"step": 1, "of": 2, "text": "Enforcing account restriction"}),
+        ),
+    ] {
+        let response = pending.sign(&request, "test-agent", "test-build", None, &key)?;
+        let body = serde_json::to_value(response)?;
+        assert_eq!(body["request_id"], request.request_id);
+        assert_eq!(body["admin_operation_id"], request.admin_operation_id);
+        assert_eq!(body["status"], status);
+        for field in ["result", "error", "completed_at", "dry_run_preview"] {
+            assert_eq!(body.get(field), Some(&Value::Null));
+        }
+        assert_eq!(body["progress"], progress);
+        ResultSchemaRevision::V1.decode(body, &key.verifying_key())?;
+    }
+
+    let invalid = PendingAccountResult::InProgress(Progress {
+        step: 1,
+        of: 0,
+        text: String::new(),
+    });
+    assert!(
+        invalid
+            .sign(&request, "test-agent", "test-build", None, &key)
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn revision_two_schema_golden_check() -> Result<(), WireError> {
+    let path = contract_dir().join("revisions/2/result.schema.json");
+    let expected = result_schema_v2()?;
+    if std::env::var_os("UPDATE_ADMIN_GOLDENS").is_some() {
+        fs::create_dir_all(path.parent().ok_or("missing schema directory")?)?;
+        fs::write(&path, &expected)?;
+    }
+    assert_eq!(fs::read_to_string(path)?, expected);
     Ok(())
 }

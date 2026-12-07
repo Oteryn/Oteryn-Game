@@ -18,6 +18,8 @@ pub struct Config {
     pub db_url_env_name: String,
     pub read_db_url_env_name: Option<String>,
     pub owner_epoch: u64,
+    #[serde(default)]
+    pub(crate) negotiate_wire_versions: bool,
     pub worlds: Vec<String>,
     pub nodes: Vec<String>,
     pub build_revision: String,
