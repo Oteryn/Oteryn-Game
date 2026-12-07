@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, future::Future, time::Duration};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+mod adm_g18_migrations;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 pub trait Transport {
     fn post(&self, endpoint: &str, body: Value) -> impl Future<Output = Result<Value, E>> + Send;
@@ -161,6 +163,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        if self.config.adm_g18_migrations.is_some()
+            && self.config.environment_trust.is_some()
+            && self
+                .policy
+                .operations
+                .contains_key(Operation::DbMigrationsApply.name())
+        {
+            operations.insert(Operation::DbMigrationsApply.name().into());
+        }
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
@@ -259,7 +270,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             preview_digest,
             ..Evidence::default()
         };
-        let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
+        let params_digest = match verifier::authorize(r, &self.policy, op, &evidence, now) {
+            Err(error) if op == Operation::DbMigrationsApply && !nonce_seen => {
+                self.journal_migration_refusal(r, error).await?;
+                return Err(error.into());
+            }
+            authorized => authorized?,
+        };
         if op == Operation::PlayerKick && r.operation_version != 2 {
             return Err(E::AdmPreconditionFailed.into());
         }
@@ -289,7 +306,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .map_err(|_| E::AdmInternal)?
         };
         let replay_digest = match op {
-            op if op == Operation::OpsAlertsAck || op.is_sanction_write() => {
+            op if matches!(op, Operation::DbMigrationsApply | Operation::OpsAlertsAck)
+                || op.is_sanction_write() =>
+            {
                 digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
             }
             Operation::AnalyticsQuery if r.params["query_id"] == "top_wealth" => {
@@ -351,7 +370,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 return Ok((response, false));
             }
-            let result = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
+            let result = if matches!(op, Operation::DbMigrationsApply | Operation::OpsAlertsAck)
+                || op.is_sanction_write()
+            {
                 None
             } else {
                 Some(
@@ -378,7 +399,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             self.journal(r, &replay_digest, deadline).await?;
         }
         let params_digest = replay_digest;
-        let finished = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
+        let finished = if matches!(op, Operation::DbMigrationsApply | Operation::OpsAlertsAck)
+            || op.is_sanction_write()
+        {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
             let commit = crate::store::CommandCommit {
                 request: r,
@@ -390,10 +413,17 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 now,
                 deadline,
             };
-            if op.is_sanction_write() {
-                self.store.finish_sanction(commit).await
-            } else {
-                self.store.finish_ack(commit).await
+            match op {
+                Operation::DbMigrationsApply => {
+                    let route = self
+                        .config
+                        .adm_g18_migrations
+                        .as_ref()
+                        .ok_or(E::AdmForbidden)?;
+                    self.store.finish_g18_migrations(route, commit).await
+                }
+                Operation::OpsAlertsAck => self.store.finish_ack(commit).await,
+                _ => self.store.finish_sanction(commit).await,
             }
         } else {
             self.store
@@ -509,7 +539,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ) => Err(E::AdmTargetUnavailable),
             Err(FinishError::Rejected(E::AdmAgentSuperseded)) => Err(E::AdmAgentSuperseded),
             Err(FinishError::Rejected(error)) => {
-                if request.kind == Kind::Command {
+                if request.kind == Kind::Command
+                    && !(request.operation == Operation::DbMigrationsApply.name()
+                        && error == E::AdmIdempotencyConflict)
+                {
                     match self.reconcile_local_effect(request, Some(error)).await? {
                         StoredEffect::Legacy => {}
                         StoredEffect::Unknown => return Err(E::AdmTargetUnavailable),
@@ -605,20 +638,30 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             return Ok(());
         }
         let request_id = &request.request_id;
-        let stored = tokio::time::timeout(
-            DATABASE_REPLY_BUDGET,
-            self.store
-                .save_delivery(&self.config.agent_id, request_id, body),
-        )
-        .await;
-        let Ok(Ok(stored)) = stored else {
-            return Ok(());
+        let migration_conflict = adm_g18_migrations::is_conflicting_migration(request, body);
+        let stored = if migration_conflict {
+            let Some(stored) = self.retain_migration_conflict(request, body).await? else {
+                return Ok(());
+            };
+            stored
+        } else {
+            let stored = tokio::time::timeout(
+                DATABASE_REPLY_BUDGET,
+                self.store
+                    .save_delivery(&self.config.agent_id, request_id, body),
+            )
+            .await;
+            let Ok(Ok(stored)) = stored else {
+                return Ok(());
+            };
+            stored
         };
         // The journal may already hold a different envelope. Verify what we send.
         if !self.result_can_be_published(request, &stored) {
             return Ok(());
         }
         if request.kind == Kind::Command
+            && !migration_conflict
             && !matches!(
                 tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,

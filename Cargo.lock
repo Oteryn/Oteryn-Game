@@ -4849,6 +4849,7 @@ dependencies = [
  "oteryn-admin-contracts",
  "oteryn-error-codes",
  "oteryn-gameplay-durability",
+ "oteryn-gameplay-node-files",
  "oteryn-task-supervisor",
  "reqwest",
  "serde",

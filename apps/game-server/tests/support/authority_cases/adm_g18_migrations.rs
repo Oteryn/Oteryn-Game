@@ -154,7 +154,7 @@ async fn check_maintenance_window(pool: &PgPool) -> TestResult {
     let plan = pending_migrations(pool, deadline()).await?;
     let operation_id = id(7);
     let mut batch = MigrationBatch::begin(pool, deadline()).await?;
-    batch.lock_maintenance(&approved, &operation_id).await?;
+    batch.lock_maintenance(&approved, &operation_id, approved.closes_at()).await?;
     let staged = batch.stage(&plan).await?;
     staged.commit().await?;
     let receipt_exists: bool = sqlx::query_scalar(

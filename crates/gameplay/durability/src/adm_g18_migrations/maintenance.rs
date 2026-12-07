@@ -1,4 +1,5 @@
 use super::MigrationBatchError;
+use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use tokio::time::{Instant, timeout_at};
 
@@ -10,6 +11,7 @@ pub struct MaintenanceWindow {
     opens_at: String,
     closes_at: String,
     worlds: Vec<(String, String)>,
+    assignment_fence_digest: String,
 }
 
 impl MaintenanceWindow {
@@ -23,6 +25,10 @@ impl MaintenanceWindow {
 
     pub fn worlds(&self) -> &[(String, String)] {
         &self.worlds
+    }
+
+    pub fn assignment_fence_digest(&self) -> &str {
+        &self.assignment_fence_digest
     }
 }
 
@@ -48,34 +54,44 @@ pub(super) async fn lock_window(
     tx: &mut Transaction<'static, Postgres>,
     approved: &MaintenanceWindow,
     operation_id: &[u8; 16],
+    credential_expires: &str,
     deadline: Instant,
 ) -> Result<(), MigrationBatchError> {
     super::check_deadline(deadline)?;
     timeout_at(deadline, async {
-        // The normal world admission writer takes the session relation first.
-        sqlx::query(
-            "LOCK TABLE game_durability_reconnect_sessions, admin_world_admission,
-                        game_runtime_scope_assignments IN SHARE MODE NOWAIT",
-        )
-        .execute(&mut **tx)
-        .await?;
-        let live = read_window(tx, &approved.database_id, &approved.window_id, true).await?;
+        let live = lock_and_read(tx, &approved.database_id, &approved.window_id).await?;
         if live != *approved {
             return Err(MigrationBatchError::StalePlan);
         }
         sqlx::query(
             "INSERT INTO admin_g18_migration_window_receipts (operation_id, window_id, closes_at)
-             SELECT encode($1, 'hex')::uuid, window_id, closes_at
+             SELECT encode($1, 'hex')::uuid, window_id, LEAST(closes_at, $3::text::timestamptz)
              FROM admin_g18_maintenance_windows WHERE window_id = $2",
         )
         .bind(operation_id.as_slice())
         .bind(&live.window_id)
+        .bind(credential_expires)
         .execute(&mut **tx)
         .await?;
         Ok(())
     })
     .await
     .map_err(|_| MigrationBatchError::Expired)?
+}
+
+pub(super) async fn lock_and_read(
+    tx: &mut Transaction<'static, Postgres>,
+    database: &str,
+    window: &str,
+) -> Result<MaintenanceWindow, MigrationBatchError> {
+    // The normal world admission writer takes the session relation first.
+    sqlx::query(
+        "LOCK TABLE game_durability_reconnect_sessions, admin_world_admission,
+                    game_runtime_scope_assignments IN SHARE MODE NOWAIT",
+    )
+    .execute(&mut **tx)
+    .await?;
+    read_window(tx, database, window, true).await
 }
 
 async fn read_window(
@@ -128,16 +144,34 @@ async fn read_window(
          )
          ORDER BY world_id LIMIT 65",
     )
-    .fetch_all(connection)
+    .fetch_all(&mut *connection)
     .await?;
     if worlds.len() > 64 || worlds.iter().any(|(_, _, maintenance)| !maintenance) {
         return Err(MigrationBatchError::NotInMaintenance);
+    }
+    let active_assignments: Vec<String> = sqlx::query_scalar(
+        "SELECT jsonb_build_array(encode(scope_key, 'hex'), ownership_generation::text,
+                    source_revision::text, holder_node_id::text, holder_registration_revision::text)::text
+         FROM game_runtime_scope_assignments WHERE state = 1 ORDER BY scope_key LIMIT 1025",
+    )
+    .fetch_all(connection)
+    .await?;
+    if active_assignments.len() > 1024 {
+        return Err(MigrationBatchError::NotInMaintenance);
+    }
+    // scope_key already binds the scope discriminator and typed World and
+    // Channel/instance IDs in the assignment owner's canonical representation.
+    let mut digest = Sha256::new();
+    for assignment in active_assignments {
+        digest.update(assignment.as_bytes());
+        digest.update(b"\n");
     }
     Ok(MaintenanceWindow {
         database_id: database.to_owned(),
         window_id: window.to_owned(),
         opens_at,
         closes_at,
+        assignment_fence_digest: super::lower_hex(&digest.finalize()),
         worlds: worlds
             .into_iter()
             .map(|(world, revision, _)| (world, revision))

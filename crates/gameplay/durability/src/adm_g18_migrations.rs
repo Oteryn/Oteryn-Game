@@ -190,6 +190,29 @@ impl MigrationBatch {
         .map_err(|_| MigrationBatchError::Expired)?
     }
 
+    pub fn plan(&self) -> &MigrationPlan {
+        &self.plan
+    }
+
+    pub async fn observe_maintenance(
+        &mut self,
+        database: &str,
+        window: &str,
+    ) -> Result<MaintenanceWindow, MigrationBatchError> {
+        check_deadline(self.deadline)?;
+        timeout_at(
+            self.deadline,
+            maintenance::lock_and_read(&mut self.transaction, database, window),
+        )
+        .await
+        .map_err(|_| MigrationBatchError::Expired)?
+    }
+
+    /// Return the locked transaction for an authorized preview with no DDL.
+    pub fn into_preview_transaction(self) -> Transaction<'static, Postgres> {
+        self.transaction
+    }
+
     /// Hold operation-owned maintenance fences in the same transaction as DDL.
     pub fn connection(&mut self) -> &mut PgConnection {
         &mut self.transaction
@@ -200,8 +223,16 @@ impl MigrationBatch {
         &mut self,
         approved: &MaintenanceWindow,
         operation_id: &[u8; 16],
+        credential_expires: &str,
     ) -> Result<(), MigrationBatchError> {
-        maintenance::lock_window(&mut self.transaction, approved, operation_id, self.deadline).await
+        maintenance::lock_window(
+            &mut self.transaction,
+            approved,
+            operation_id,
+            credential_expires,
+            self.deadline,
+        )
+        .await
     }
 
     /// Apply only the approved plan. The ADM owner adds its receipt and makes

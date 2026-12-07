@@ -44,6 +44,17 @@ pub struct PreviewSession {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PreviewImpact {
+    DbMigrationsApply {
+        database_id: String,
+        maintenance_window_id: String,
+        opens_at: String,
+        closes_at: String,
+        world_revisions: Vec<(String, String)>,
+        assignment_fence_digest: String,
+        applied_head: Option<String>,
+        build_revision: String,
+        migration_plan_digest: String,
+    },
     PlayerKick {
         node_id: String,
         channel_id: String,
@@ -74,6 +85,7 @@ pub struct EffectPreview {
 impl EffectPreview {
     pub fn new(request: &Request, impact: PreviewImpact) -> Result<Self, WireError> {
         let operation = match &impact {
+            PreviewImpact::DbMigrationsApply { .. } => crate::Operation::DbMigrationsApply,
             PreviewImpact::PlayerKick { .. } => crate::Operation::PlayerKick,
             PreviewImpact::WorldState { .. } => crate::Operation::WorldStateSet,
         };

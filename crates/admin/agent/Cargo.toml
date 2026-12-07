@@ -20,6 +20,7 @@ serde_json.workspace = true
 sha2.workspace = true
 oteryn-admin-contracts = { version = "=0.1.0", path = "../contracts" }
 oteryn-gameplay-durability = { version = "=0.1.0", path = "../../gameplay/durability" }
+oteryn-gameplay-node-files = { version = "=0.1.0", path = "../../gameplay/node-files" }
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
 oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
 reqwest.workspace = true

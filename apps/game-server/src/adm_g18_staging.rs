@@ -163,7 +163,7 @@ mod tests {
 
     #[test]
     fn adm_g18_staging_binds_backup_identity_database_and_explicit_wal_coverage()
-    -> Result<(), Box<dyn std::error::Error>> {
+    -> Result<(), oteryn_admin_contracts::WireError> {
         let mut manifest = json!({
             "version": 1,
             "backup": {
