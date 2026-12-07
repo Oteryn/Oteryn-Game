@@ -401,6 +401,96 @@ fn gpo_1_window_lock_requires_current_time_and_serializes_cancellation() -> Test
     })
 }
 
+#[test]
+fn gpo_1_scope_impact_reads_the_exact_world_or_node_cohort_with_its_window() -> TestResult {
+    run_case("gpo_1_scope_impact", |h| {
+        Box::pin(async move {
+            use crate::bestiary_postgres_harness::id;
+            use crate::foundation::{ChannelId, RuntimeScopeRefV1};
+
+            let scope_fixtures: Value = serde_json::from_str(include_str!(
+                "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-1/maintenance-scope-impact.v1.json"
+            ))?;
+            let fixture: Value = serde_json::from_str(FIXTURES)?;
+            let first = &fixture["request"];
+            let world = first["world_id"].as_str().ok_or("missing fixture World")?;
+            let initial_scope = scope()?;
+            let second_id = ChannelId::decode(&id(44)).map_err(debug)?;
+            sqlx::query(
+                "INSERT INTO game_control_scope_grants (control_role,world_id,channel_id,operation)
+                 VALUES (session_user,$1::text::uuid,encode($2,'hex')::uuid,1)",
+            )
+            .bind(world)
+            .bind(second_id.as_bytes().as_slice())
+            .execute(&h.pool)
+            .await?;
+            let node = register(&h.root, 2).await?;
+            let assignment = h
+                .writer
+                .submit(&AssignmentRequest {
+                    actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+                    operation_key: OperationKey::from_bytes([9; 32]),
+                    command: AssignmentCommand::Assign {
+                        scope: RuntimeScopeRefV1::channel(initial_scope.world_id(), second_id),
+                        target: node.fact(),
+                    },
+                })
+                .await
+                .map_err(debug)?;
+            assert!(matches!(assignment, AssignmentOutcome::Committed(_)));
+
+            enable_windows(h).await?;
+            sqlx::query("GRANT EXECUTE ON FUNCTION public.game_maintenance_scope_impact_v1(uuid,uuid,uuid) TO oteryn_game_runtime")
+                .execute(&h.pool).await?;
+            let mut control = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_control")
+                .execute(&mut *control)
+                .await?;
+            let created: String = sqlx::query_scalar(
+                "SELECT public.game_register_maintenance_window_v1($1::text::uuid,$2::text::uuid,'2099-01-01T00:00:00Z','2099-01-02T00:00:00Z')",
+            ).bind(WINDOW).bind(world).fetch_one(&mut *control).await?;
+            assert_eq!(created, "created");
+            control.commit().await?;
+
+            let mut runtime = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+                .execute(&mut *runtime)
+                .await?;
+            let impact = "SELECT public.game_maintenance_scope_impact_v1($1::text::uuid,$2::text::uuid,$3::text::uuid)";
+            let world_snapshot: Value = sqlx::query_scalar(impact)
+                .bind(WINDOW)
+                .bind(world)
+                .bind(Option::<&str>::None)
+                .fetch_one(&mut *runtime)
+                .await?;
+            assert_eq!(world_snapshot, scope_fixtures["world_snapshot"]);
+
+            let first_node = first["node_id"].as_str().ok_or("missing fixture node")?;
+            let node_snapshot: Value = sqlx::query_scalar(impact)
+                .bind(WINDOW)
+                .bind(world)
+                .bind(first_node)
+                .fetch_one(&mut *runtime)
+                .await?;
+            assert_eq!(node_snapshot["node_id"], first_node);
+            assert_eq!(node_snapshot["window"], world_snapshot["window"]);
+            assert_eq!(node_snapshot["channels"], json!([fixture["snapshot"]]));
+            let wrong_world: Value = sqlx::query_scalar(impact)
+                .bind(WINDOW)
+                .bind(OTHER_WORLD)
+                .bind(first_node)
+                .fetch_one(&mut *runtime)
+                .await?;
+            assert_eq!(
+                wrong_world,
+                json!({"outcome":"not_issued","code":"ADM_PRECONDITION_FAILED"})
+            );
+            runtime.rollback().await?;
+            Ok(())
+        })
+    })
+}
+
 async fn enable_windows(h: &Harness) -> TestResult {
     sqlx::query(
         "GRANT EXECUTE ON FUNCTION

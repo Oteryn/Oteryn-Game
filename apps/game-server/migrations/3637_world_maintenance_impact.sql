@@ -196,3 +196,69 @@ REVOKE ALL ON FUNCTION
     public.game_read_maintenance_window_v1(uuid, uuid),
     public.game_lock_maintenance_window_v1(uuid, uuid)
     FROM PUBLIC;
+
+-- Preview inputs for the complete selected cohort. Every Channel observation
+-- is resolved by the existing durable owner in the same statement snapshot.
+CREATE FUNCTION public.game_maintenance_scope_impact_v1(
+    p_window_id uuid, p_world_id uuid, p_node_id uuid
+) RETURNS jsonb
+LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    v_window record;
+    v_channel record;
+    v_impact jsonb;
+    v_channels jsonb := '[]'::jsonb;
+BEGIN
+    IF NOT public.game_node_is_uuid_v7(p_window_id)
+        OR NOT public.game_node_is_uuid_v7(p_world_id)
+        OR (p_node_id IS NOT NULL AND NOT public.game_node_is_uuid_v7(p_node_id))
+    THEN
+        RETURN jsonb_build_object('outcome', 'not_issued', 'code', 'ADM_INVALID_PARAMS');
+    END IF;
+
+    SELECT * INTO v_window
+    FROM public.game_read_maintenance_window_v1(p_window_id, p_world_id);
+    IF NOT FOUND THEN
+        RETURN jsonb_build_object('outcome', 'not_issued', 'code', 'ADM_PRECONDITION_FAILED');
+    END IF;
+
+    -- The shared Game effect authority can bind at most 64 targets.
+    FOR v_channel IN
+        SELECT a.channel_id, a.holder_node_id, a.holder_registration_revision, a.ownership_generation
+        FROM public.game_runtime_scope_assignments a
+        WHERE a.world_id = p_world_id AND a.scope_kind = 1 AND a.state = 1
+          AND (p_node_id IS NULL OR a.holder_node_id = p_node_id)
+        ORDER BY a.channel_id LIMIT 65
+    LOOP
+        IF jsonb_array_length(v_channels) = 64 THEN
+            RETURN jsonb_build_object('outcome', 'not_issued', 'code', 'ADM_LIMIT_EXCEEDED');
+        END IF;
+        v_impact := public.game_maintenance_channel_impact_v1(
+            p_world_id, v_channel.channel_id, v_channel.holder_node_id,
+            v_channel.holder_registration_revision, v_channel.ownership_generation
+        );
+        IF v_impact->>'outcome' IS DISTINCT FROM 'snapshot' THEN
+            RETURN v_impact;
+        END IF;
+        v_channels := v_channels || jsonb_build_array(v_impact);
+    END LOOP;
+
+    IF jsonb_array_length(v_channels) = 0 THEN
+        RETURN jsonb_build_object('outcome', 'not_issued', 'code', 'ADM_TARGET_UNAVAILABLE');
+    END IF;
+
+    RETURN jsonb_build_object(
+        'outcome', 'snapshot',
+        'world_id', p_world_id,
+        'node_id', p_node_id,
+        'window', jsonb_build_object(
+            'window_id', p_window_id,
+            'starts_at_unix_us', (extract(epoch FROM v_window.starts_at) * 1000000)::numeric(30, 0)::text,
+            'ends_at_unix_us', (extract(epoch FROM v_window.ends_at) * 1000000)::numeric(30, 0)::text
+        ),
+        'channels', v_channels
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.game_maintenance_scope_impact_v1(uuid, uuid, uuid) FROM PUBLIC;

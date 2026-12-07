@@ -36,6 +36,12 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
+| `fixtures/gpo-1/SHA256SUMS` | `f72b07077ebb33840610f79baeedc002dbb6d13d9bf37266028f9c13186e5ad5` |
+| `fixtures/gpo-1/maintenance-impact.v1.json` | `bce47542517a8045bb5243e70aa877ec4594e44b324e2936e7d47c001cbd465f` |
+| `fixtures/gpo-1/maintenance-impact.v1.schema.json` | `7542f35dd005f0e25853c23e541a4d9821865b59f5c868734bc2a09bda9cd670` |
+| `fixtures/gpo-1/maintenance-scope-impact.v1.json` | `10f8ca7b617c37f49ccf650b1f1e6521ac59cd77921e443980196d4091e3427c` |
+| `fixtures/gpo-1/maintenance-scope-impact.v1.schema.json` | `5424c3d3729ebf82ebfe9b798e7e6e14e9273231ab0c4bbe92d0f130b9c678e1` |
+| `gpo-1.md` | `1b073ba2e8d262154e325a58920f85393a3b0184273216195e550256555bed75` |
 | `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
 | `node-admin.reply.schema.json` | `5995b18c2e464d064230d61d2be0c6c8e3d91605ba5522f5c589c819ba78c2ed` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |

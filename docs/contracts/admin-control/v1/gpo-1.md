@@ -50,6 +50,14 @@ For preview, `game_read_maintenance_window_v1(window_id, world_id)` returns the 
 
 Migration 3637 grants no function execution by default. An opted-in Game environment grants the two provisioning functions to `oteryn_game_control` and the two readers to `oteryn_game_runtime`. Game control owns provisioning and cancellation. The Platform and ADM delivery agent do not have direct write access to the window owner.
 
+## Scoped impact read (version 1)
+
+`game_maintenance_scope_impact_v1(window_id, world_id, node_id)` resolves the Game-owned window and every currently assigned Channel within the requested World in one database snapshot. A null `node_id` selects the World cohort. A node ID selects only its Channels within that World. The read checks each assignment and registration through the Channel impact owner above. The closed `snapshot` contains the World ID, nullable node ID, window ID and bounds as decimal Unix microsecond strings, and up to 64 Channel snapshots ordered by Channel ID. Stage authorization, host-wide impact, build qualification, and restart readiness still require their corresponding Game or supervisor evidence.
+
+The closed `not_issued` result uses `ADM_INVALID_PARAMS` for malformed IDs, `ADM_PRECONDITION_FAILED` for a missing, cancelled, expired or differently scoped window, `ADM_TARGET_UNAVAILABLE` for an empty or unavailable Channel cohort, and `ADM_LIMIT_EXCEEDED` for a cohort or Channel population over its bound. Retryability follows the Game error convention. A Channel refusal fails the whole read. Deployment opts in by granting function execution to `oteryn_game_runtime` in the Game environment.
+
+[Pinned scoped request and results](fixtures/gpo-1/maintenance-scope-impact.v1.json) · [Version 1 schema](fixtures/gpo-1/maintenance-scope-impact.v1.schema.json) · [SHA-256 manifest](fixtures/gpo-1/SHA256SUMS)
+
 ## ADM operation awaiting integration (§11)
 
 `world.maintenance.control` version 1 is an R4 command. The signed World ID, optional node target where applicable and `reason.ticket_ref` come from the ADM envelope. Node-targeted work requires a node target, and any Channel target must resolve under the signed World. Closed `params` carry `action`, `maintenance_window_id`, `expected_runtime_revision`, `expected_owner_epoch`, `expected_build_revision`, and `readiness_ref`. Approved execution also carries `preview_digest`. Action grants are `game.world.maintenance.set` for `ENTER_MAINTENANCE` and `EXIT_MAINTENANCE`, `game.world.drain` for `DRAIN`, and `game.world.restart` for `RESTART`.

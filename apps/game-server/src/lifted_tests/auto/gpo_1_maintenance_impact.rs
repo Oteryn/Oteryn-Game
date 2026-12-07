@@ -31,3 +31,19 @@ fn gpo_1_maintenance_windows_are_installed_by_the_production_migrator() -> Resul
     }
     Ok(())
 }
+
+#[test]
+fn gpo_1_maintenance_scope_reader_is_installed_by_the_production_migrator()
+-> Result<(), &'static str> {
+    let migration = oteryn_gameplay_durability::GAME_MIGRATOR
+        .iter()
+        .find(|migration| migration.version == 3637)
+        .ok_or("the Game migrator must embed migration 3637")?;
+    assert!(
+        migration
+            .sql
+            .as_str()
+            .contains("CREATE FUNCTION public.game_maintenance_scope_impact_v1(")
+    );
+    Ok(())
+}
