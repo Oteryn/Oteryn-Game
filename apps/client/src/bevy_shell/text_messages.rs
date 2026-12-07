@@ -84,13 +84,22 @@ impl ScreenMessages {
             {
                 continue;
             }
+            use std::borrow::Cow;
             let (area, text, colour) = match &message.value {
-                ServerMessage::StatusText(text) => (Area::Bottom, text, [255; 3]),
-                ServerMessage::Warning(text) => (Area::Center, text, [245, 94, 94]),
-                ServerMessage::Advance(text) => (Area::Top, text, [255; 3]),
-                ServerMessage::BossDefeated(_) => continue,
+                ServerMessage::StatusText(text) => {
+                    (Area::Bottom, Cow::Borrowed(text.as_str()), [255; 3])
+                }
+                ServerMessage::Warning(text) => {
+                    (Area::Center, Cow::Borrowed(text.as_str()), [245, 94, 94])
+                }
+                ServerMessage::Advance(text) => (Area::Top, Cow::Borrowed(text.as_str()), [255; 3]),
+                ServerMessage::BossDefeated(creature) => (
+                    Area::Top,
+                    Cow::Owned(oteryn_client_ui::boss_defeated::defeat_text(creature)),
+                    [255; 3],
+                ),
             };
-            self.show(area, text, colour, now);
+            self.show(area, &text, colour, now);
             self.last_sequence = Some(message.server_sequence);
         }
     }
