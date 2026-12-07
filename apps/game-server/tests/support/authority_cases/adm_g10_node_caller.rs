@@ -140,12 +140,14 @@ async fn exercise_grant(h: &Harness) -> TestResult {
     let replay = completed(route.process(request.clone()).await)?;
     assert_eq!(serde_json::to_value(&first)?, serde_json::to_value(replay)?);
     let mut conflicting = request;
+    let original_digest = effect_command_digest(&conflicting.request).map_err(debug)?;
     conflicting.request.params["principal"] = json!("other-principal");
     conflicting.request.signature = sign(
         &conflicting.request,
         &ed25519_dalek::SigningKey::from_bytes(&[7; 32]),
     )
     .map_err(debug)?;
+    assert_new_delivery_conflict(h, &conflicting, &original_digest, 108).await?;
     assert_eq!(
         rejected(route.process(conflicting).await)?,
         ErrorCode::AdmIdempotencyConflict
@@ -356,12 +358,14 @@ async fn exercise_stats(h: &Harness) -> TestResult {
         ErrorCode::AdmPreviewStale
     );
     let mut conflict = committed_request;
+    let original_digest = effect_command_digest(&conflict.request).map_err(debug)?;
     conflict.request.params["changes"]["stamina_minutes"] = json!(2399);
     conflict.request.signature = sign(
         &conflict.request,
         &ed25519_dalek::SigningKey::from_bytes(&[7; 32]),
     )
     .map_err(debug)?;
+    assert_new_delivery_conflict(h, &conflict, &original_digest, 117).await?;
     assert_eq!(
         rejected(route.process(conflict).await)?,
         ErrorCode::AdmIdempotencyConflict
@@ -420,5 +424,60 @@ async fn assert_revoked(
         rejected(route.process(input).await)?,
         ErrorCode::AdmIdempotencyConflict
     );
+    Ok(())
+}
+
+async fn assert_new_delivery_conflict(
+    h: &Harness,
+    request: &NodeAdminRequest,
+    original_digest: &str,
+    number: u8,
+) -> TestResult {
+    let mut conflict = signed(request.request.clone(), number)?;
+    conflict
+        .request
+        .admin_operation_id
+        .clone_from(&request.request.admin_operation_id);
+    conflict.request.signature = sign(
+        &conflict.request,
+        &ed25519_dalek::SigningKey::from_bytes(&[7; 32]),
+    )
+    .map_err(debug)?;
+    let digest = effect_command_digest(&conflict.request).map_err(debug)?;
+    assert_ne!(digest, original_digest);
+    let mut tx = h.pool.begin().await?;
+    assert_eq!(
+        register_effect_attempt(
+            &mut tx,
+            &serde_json::to_value(&conflict.request)?,
+            &digest,
+            &conflict.agent_id,
+            1,
+        )
+        .await
+        .map_err(debug)?,
+        Attempt::ConflictRecorded,
+    );
+    tx.commit().await?;
+    let query = EffectLedgerRead {
+        issuer: "platform/test",
+        operation_id: &conflict.request.admin_operation_id,
+        intent_digest: original_digest,
+        previous_request_id: &conflict.request.request_id,
+        agent_id: &conflict.agent_id,
+        owner_epoch: 1,
+    };
+    let mut tx = h.pool.begin().await?;
+    let evidence: EffectLedgerEvidence = serde_json::from_value(
+        read_effect_ledger(&mut tx, &query, None)
+            .await?
+            .ok_or("missing durable conflict refusal")?,
+    )?;
+    tx.commit().await?;
+    assert_eq!(evidence.status, EffectLedgerStatus::NoEffect);
+    assert!(matches!(
+        evidence.receipt,
+        Some(EffectLedgerReceipt::NoEffect(receipt)) if receipt.reason == ErrorCode::AdmIdempotencyConflict
+    ));
     Ok(())
 }

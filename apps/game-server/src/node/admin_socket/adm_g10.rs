@@ -9,7 +9,7 @@ use oteryn_admin_contracts::adm_g10::{
     StatsSetParams, ValueChangeImpact,
 };
 use oteryn_admin_contracts::{
-    Effect, NodeCommand, NodeResult, Operation, PreviewImpact, PreviewSession, Request, RiskClass,
+    Effect, NodeCommand, NodeResult, Operation, PreviewSession, Request, RiskClass,
 };
 use oteryn_gameplay_content::content::{
     blessing_catalogue::BlessingCatalogue, native_gameplay::NativeGameplayState,
@@ -191,7 +191,7 @@ async fn grant(
         .await
         .map_err(domain_error)?;
     let revision = plan.grant_revision.to_string();
-    let impact = ValueChangeImpact::PlayerGmGrant(GmGrantImpact {
+    let impact = ValueChangeImpact::PlayerGmGrant(Box::new(GmGrantImpact {
         environment: actor.environment.to_owned(),
         roster_revision: plan.roster_revision.clone(),
         enrollment_revision: plan.enrollment_revision.to_string(),
@@ -208,7 +208,7 @@ async fn grant(
                 game_session_id: id.to_string(),
                 generation: generation.clone(),
             }),
-    });
+    }));
     let digest = bind_effect_preview(character.connection(), actor.request, impact).await?;
     let (audit_event_id, preview) = if actor.request.dry_run {
         let effect = Effect {

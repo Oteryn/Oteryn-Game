@@ -1,13 +1,12 @@
 use super::{
     Actor, CorrectionAudit, CorrectionRules, E, Effect, LockedCharacter, NodeResult, Owner,
-    Preview, PreviewImpact, Reply, StatsPatch, StatsSetParams, bind_effect_preview, domain_error,
-    refused,
+    Preview, Reply, StatsPatch, StatsSetParams, bind_effect_preview, domain_error, refused,
 };
 use crate::durability::admin_value::stats::{CorrectionPlan, StatsSnapshot};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use oteryn_admin_contracts::adm_g10::{
     NodeStatsSetResult, StatChanges, StatMagic, StatProgression, StatSkill, StatSkills,
-    StatsSetImpact, StatsSetResult,
+    StatsSetImpact, StatsSetResult, ValueChangeImpact,
 };
 use oteryn_admin_contracts::effect_intent_digest;
 
