@@ -8,6 +8,8 @@ use oteryn_simulation_determinism::{
 };
 use sha2::{Digest, Sha256};
 
+mod trigger;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FiringState {
     Running,
@@ -69,6 +71,12 @@ pub enum RaidAction {
     Reset {
         reset_epoch: u64,
         now_ms: i64,
+    },
+    /// An explicit selection by the fenced World raid owner.
+    Trigger {
+        now_ms: i64,
+        firing_id: [u8; 16],
+        bundle_digest: [u8; 32],
     },
     Retire,
 }
@@ -351,6 +359,11 @@ impl RaidSchedule {
                     .ok_or(RaidError::Exhausted)?;
                 cancel_running(&mut after);
             }
+            RaidAction::Trigger {
+                now_ms,
+                firing_id,
+                bundle_digest,
+            } => after.trigger(definition, now_ms, firing_id, bundle_digest)?,
             RaidAction::Retire => {
                 after.retired = true;
                 cancel_running(&mut after);
