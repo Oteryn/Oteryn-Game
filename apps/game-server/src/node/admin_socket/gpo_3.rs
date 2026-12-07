@@ -68,6 +68,7 @@ pub async fn execute_character_session_disconnect(
         channel: uuid_text(channel.as_bytes()),
         registration,
         generation: scope_generation,
+        staff_rename_recovery: None,
     };
     let input = match Validated::new(&scope, envelope) {
         Ok(input) => input,

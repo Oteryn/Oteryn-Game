@@ -45,6 +45,7 @@ pub async fn execute_character_rescue(
         channel: uuid_text(map.channel.as_bytes()),
         registration: map.registration,
         generation: map.generation,
+        staff_rename_recovery: None,
     };
     let input = match Input::decode(&scope, &envelope) {
         Ok(input) => input,
