@@ -12,7 +12,7 @@
   "active_instances": [
     {
       "event_instance_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
-      "event_definition_id": "oteryn:raid.ab_dendriel_raids.wasp_and_bear_raid_near_ab_dendriel",
+      "event_definition_id": "raid:abdendriel.bearsandwasps",
       "bundle_digest": "0707070707070707070707070707070707070707070707070707070707070707",
       "fired_at_ms": "1790000000000",
       "deadline_ms": "1790000060000"

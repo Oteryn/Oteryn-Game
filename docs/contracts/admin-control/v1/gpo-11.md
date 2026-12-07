@@ -78,8 +78,8 @@ The pinned request and response fixtures are
 [`observation-active.json`](fixtures/gpo-11/observation-active.json),
 [`observation-empty.json`](fixtures/gpo-11/observation-empty.json), and
 [`observation-replies.json`](fixtures/gpo-11/observation-replies.json).
-Fixtures are pinned at Game commit `a460604877f028d52b084812e45c8dcf5730b8d6`
-and fixture tree `bcc93bdd582314a7306ba8100d8c14ca3b9653fe`.
+Fixtures are pinned at Game fixture tree `c23e466f2eb839d2b94fe12968117399978f1f05`.
+The active example uses the admitted Ab'Dendriel bears-and-wasps raid definition.
 
 ## 10.2 Pending ADM v1 command
 
@@ -115,6 +115,37 @@ Deferred stages require stable effect keys and separate, current authorization. 
 also needs a bounded authoritative asset manifest and a fenced cleanup owner.
 The command must keep unissued attempts, failed reads, unknown issued
 outcomes, and committed effects distinct.
+
+## 10.3 Game effect for a reserved raid cancellation
+
+Migration 3647 adds the Game database owner functions
+`game_event_reserved_raid_cancel_plan` and `game_event_cancel_reserved_raid`.
+They cover whole-World cancellation of an existing legacy raid scheduler
+reservation before its start and before the first issued stage, including
+advance announcements. Feroxa has a separate occurrence owner and falls
+outside this effect. Scheduled reservations are bound to the active World
+reset and admitted bundle. The plan includes the frozen Channel generations,
+the schedule window and the current scheduler revision. It classifies every
+supported cancellation as R4 and reports zero reward and cleanup impact.
+
+The write locks the reserved firing, recomputes the plan under the scheduler
+and reset fences, and compares it to the plan presented by the trusted
+caller. It checks the execution deadline and the reserved start time against
+the database clock while holding those locks. The transaction cancels the
+firing, advances the scheduler revision, and records the receipt together.
+The durable receipt key is issuer and logical operation ID. Reuse must match
+the intent digest, World, instance and exact approved plan. The live raid
+runner checks the receipt after locking a cancelled firing, so a queued
+poll cannot issue an announcement, wave or LOST cleanup for the reservation.
+
+The ADM caller and the runtime and control database roles lack execute
+privilege on the two database owner functions. The runtime role can read only the
+firing IDs in the withdrawal view. The future GPO-0 owner must establish the
+actor's and approver's current scoped grants, signature and approval
+bindings in the same transaction before invoking the write. Its delivery
+ledger must authorize disclosure of retained receipts. These functions are
+an internal database interface. The Game ADM agent and socket registration,
+command fixtures, `START`, and `STOP` are pending.
 
 [proposal]: https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#10-game-event-controls
 [matrix]: https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/architecture/PANELS_CAPABILITY_MATRIX.md
