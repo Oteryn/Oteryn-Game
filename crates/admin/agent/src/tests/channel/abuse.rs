@@ -19,19 +19,14 @@ fn last_result(agent: &TestAgent) -> Result<Value, WireError> {
     Ok(body)
 }
 
-fn assert_no_commit(agent: &TestAgent, label: &str) {
+fn assert_no_commit(agent: &TestAgent, label: &str) -> Result<(), WireError> {
     assert!(
         !agent.store.commit_attempted.load(Ordering::SeqCst),
         "{label}: commit called"
     );
-    assert!(
-        agent
-            .store
-            .pending
-            .lock()
-            .is_ok_and(|pending| pending.is_empty()),
-        "{label}: effect journaled"
-    );
+    let pending = agent.store.pending.lock().map_err(|_| "poisoned pending")?;
+    assert!(pending.is_empty(), "{label}: effect journaled");
+    Ok(())
 }
 
 async fn rejected(
@@ -78,12 +73,12 @@ async fn rejected(
         retained,
         "{label}"
     );
-    assert_no_commit(agent, label);
+    assert_no_commit(agent, label)?;
     Ok(result)
 }
 
 fn assert_no_store_activity(agent: &TestAgent, label: &str) -> Result<(), WireError> {
-    assert_no_commit(agent, label);
+    assert_no_commit(agent, label)?;
     assert!(
         agent
             .store
@@ -449,7 +444,7 @@ async fn rejects_nonce_replay_and_operation_id_conflict_without_a_second_commit(
         committed,
         "identical intent returns the retained result"
     );
-    assert_no_commit(&agent, "identical intent");
+    assert_no_commit(&agent, "identical intent")?;
     assert_eq!(agent.store.rejected_audits, audits);
 
     retry.request_id = uuid::Uuid::now_v7().to_string();

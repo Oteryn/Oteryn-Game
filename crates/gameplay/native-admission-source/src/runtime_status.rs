@@ -202,6 +202,10 @@ pub(crate) fn leaf_spki(chain: &[CertificateDer<'_>]) -> Result<Vec<u8>, SourceE
 }
 
 impl RuntimeStatusDescriptor {
+    pub(crate) fn producer(&self) -> &ProducerDescriptor {
+        &self.0
+    }
+
     /// `other_purposes` are the certificate chains of every other Platform
     /// identity this host holds. The runtime-status certificate and key must
     /// carry a public key (SPKI) that none of them uses.

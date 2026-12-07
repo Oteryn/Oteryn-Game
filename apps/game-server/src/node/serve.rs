@@ -8,6 +8,12 @@
 //! signal or the end of any loop. Events are single stderr lines without
 //! secrets (D6).
 
+use super::{
+    boot_report::{self, Step},
+    runtime_status::workers::{self, Worker},
+    scheduler_diagnostics::pass,
+};
+
 mod audit_collector;
 mod channel_boot;
 mod journal_worker;
@@ -235,7 +241,8 @@ impl From<StartupError> for BootError {
     }
 }
 
-static BOOT_TRACE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static PROCESS_STARTED_AT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+pub(super) static BOOT_TRACE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 static LAST_ERRORS: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<OpsError>>> =
     std::sync::OnceLock::new();
 pub(super) const PROCESS: &str = "oteryn-game-server";
@@ -254,11 +261,14 @@ struct OpsError {
 pub fn emit(process: &str, line: &oteryn_error_codes::Line<'_>) {
     record_error(line);
     if oteryn_error_codes::filter().allows(line.level, line.module, line.code.is_some()) {
-        eprintln!("{}", line.render(process, oteryn_error_codes::unix_ms()));
+        let at = oteryn_error_codes::unix_ms();
+        eprintln!("{}", line.render(process, at));
+        super::log_file::write(process, line, at);
     }
 }
 
 fn record_error(line: &oteryn_error_codes::Line<'_>) {
+    super::metrics_exporter::record_error(line);
     if let Some(code) = line.code {
         let errors = LAST_ERRORS.get_or_init(Default::default);
         let mut errors = errors
@@ -279,7 +289,14 @@ fn record_error(line: &oteryn_error_codes::Line<'_>) {
 
 pub(super) fn install_error_sink() {
     static INSTALL: std::sync::Once = std::sync::Once::new();
-    INSTALL.call_once(|| oteryn_error_codes::install_observer(record_error));
+    INSTALL.call_once(|| {
+        oteryn_error_codes::install_observer(|line| {
+            record_error(line);
+            if oteryn_error_codes::filter().allows(line.level, line.module, line.code.is_some()) {
+                super::log_file::write(PROCESS, line, oteryn_error_codes::unix_ms());
+            }
+        });
+    });
 }
 
 /// Start of a game-server process, before anything else: mint the boot trace, install the
@@ -302,13 +319,15 @@ pub fn begin_process(
     let spec = std::env::var_os("OTERYN_LOG").map(|value| value.to_string_lossy().into_owned());
     let filtered = oteryn_error_codes::init_filter(spec.as_deref());
     let start = Line::new(Level::Info, "process", "process_start").build(&build);
+    let started_at = oteryn_error_codes::unix_ms();
+    PROCESS_STARTED_AT.get_or_init(|| started_at);
     // The first line of every process carries the build whatever the filter says.
     eprintln!(
         "{}",
         trace
             .as_deref()
             .map_or(start.clone(), |trace| start.clone().trace(trace))
-            .render(process, oteryn_error_codes::unix_ms())
+            .render(process, started_at)
     );
     if let Err(error) = filtered {
         let detail = error.to_string();
@@ -386,27 +405,32 @@ pub fn boot_failed_line(
     trace: Option<&str>,
     ts_ms: u64,
 ) -> String {
-    use oteryn_error_codes::{Level, Line};
     let detail = error.to_string();
-    let mut line = Line::new(Level::Error, "node", "boot_failed")
-        .code(error.code())
-        .detail(&detail);
-    if let Some(trace) = trace {
-        line = line.trace(trace);
-    }
-    line.render(process, ts_ms)
+    boot_failure(error, trace, &detail).render(process, ts_ms)
+}
+
+fn boot_failure<'a>(
+    error: &BootError,
+    trace: Option<&'a str>,
+    detail: &'a str,
+) -> oteryn_error_codes::Line<'a> {
+    let mut line =
+        oteryn_error_codes::Line::new(oteryn_error_codes::Level::Error, "node", "boot_failed")
+            .code(error.code())
+            .detail(detail);
+    line.trace = trace;
+    line
 }
 
 /// Write the `boot_failed` line for `error` (always written: it is coded).
 pub fn report_boot_failure(error: &BootError) {
-    eprintln!(
-        "{}",
-        boot_failed_line(
-            PROCESS,
+    emit(
+        PROCESS,
+        &boot_failure(
             error,
             BOOT_TRACE.get().map(String::as_str),
-            oteryn_error_codes::unix_ms()
-        )
+            &error.to_string(),
+        ),
     );
 }
 
@@ -416,14 +440,28 @@ pub(super) fn event(line: &str) {
     event_traced(line, BOOT_TRACE.get().map(String::as_str));
 }
 
+fn coded_event(line: &str, kind: BootErrorKind) {
+    emit_event(line, BOOT_TRACE.get().map(String::as_str), Some(kind));
+}
+
 fn event_traced(line: &str, trace: Option<&str>) {
-    let (level, module, event, detail) = split_event(line);
+    emit_event(line, trace, None);
+}
+
+fn emit_event(line: &str, trace: Option<&str>, kind: Option<BootErrorKind>) {
+    let (mut level, module, event, detail) = split_event(line);
+    if kind.is_some() {
+        level = oteryn_error_codes::Level::Warn;
+    }
     let mut out = oteryn_error_codes::Line::new(level, module, event);
     if let Some(trace) = trace {
         out = out.trace(trace);
     }
     if !detail.is_empty() {
         out = out.detail(detail);
+    }
+    if let Some(kind) = kind {
+        out = out.code(kind.code());
     }
     emit(PROCESS, &out);
 }
@@ -647,6 +685,22 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         super::config::MAX_CONFIG_BYTES,
     )?;
     let config = NodeConfig::parse(&document).map_err(|error| invalid(error.key))?;
+    boot_report::revision(&config.readiness.content_revision);
+    if let Some(path) = &config.diagnostic_log_file {
+        super::log_file::configure(path, &config.scope.world_id, &config.scope.channel_id)
+            .map_err(|_| BootError::Bind("diagnostic log file"))?;
+        if let Some(at) = PROCESS_STARTED_AT.get() {
+            let build = oteryn_error_codes::build_id(env!("CARGO_PKG_VERSION"));
+            let mut line = oteryn_error_codes::Line::new(
+                oteryn_error_codes::Level::Info,
+                "process",
+                "process_start",
+            )
+            .build(&build);
+            line.trace = BOOT_TRACE.get().map(String::as_str);
+            super::log_file::write(PROCESS, &line, *at);
+        }
+    }
     let secret = |key: &'static str, path: &Path, max: usize| {
         read_file(key, path, FileClass::Secret, owner, max)
     };
@@ -1642,7 +1696,14 @@ pub async fn decide_character_service_for_node(
 ) -> Decision {
     let (command, operation_id, source_revision) = entry;
     let prior = match root
-        .replay_character_service(authority, proof, command, operation_id, input)
+        .replay_character_service(
+            authority,
+            proof,
+            command,
+            operation_id,
+            source_revision,
+            input,
+        )
         .await
     {
         Ok(prior) => prior,
@@ -1667,17 +1728,9 @@ pub async fn decide_character_service_for_node(
     }
 
     let account = match input {
-        Input::Intent(raw) => {
-            crate::native_admission_source::character_services_v2::CharacterCommandIntentV2::decode(
-                raw,
-            )
+        Input::Intent(raw) => crate::native_admission_source::character_services_v2::CharacterCommandIntentV2::binding(raw)
             .ok()
-            .and_then(|i| {
-                i.field("account_id")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned)
-            })
-        }
+            .and_then(|binding| binding.account_id),
         Input::ReadConflict => return Decision::Conflict,
         _ => None,
     };
@@ -2302,8 +2355,13 @@ async fn register(
                 return Err(BootError::Registration);
             }
             Err(RegistrationError::Unavailable(_)) => {
+                boot_report::retry(
+                    Step::Registration,
+                    BootErrorKind::DatabaseUnavailable.code(),
+                );
                 root.request_ready();
                 backoff(&mut attempt).await;
+                boot_report::start(Step::Registration);
             }
         }
     }
@@ -2373,7 +2431,7 @@ fn character_authority_retryable(
 /// deadline expired) is confirmed by that read, never applied twice.
 async fn with_retries<T, E, F, Fut>(
     root: &DurabilityRoot,
-    step: &str,
+    stage: (Step, BootErrorKind),
     deadline: Duration,
     retryable: impl Fn(&E) -> bool,
     busy: impl Fn(&E) -> bool,
@@ -2384,29 +2442,46 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<T, E>>,
 {
+    let (step, failure) = stage;
     let mut attempt = 0;
     let mut runs = 0;
     loop {
+        boot_report::start(step);
         // Earlier boot reads can retire their holder while returning valid
         // results. Prepare a real ready holder before the custody operation;
         // the operation still supplies its own authoritative typed outcome.
-        let _ = root.await_ready().await;
+        if root.await_ready().await.is_err() {
+            coded_event(
+                "event=boot_holder_unavailable",
+                BootErrorKind::DatabaseUnavailable,
+            );
+        }
         let result = {
             let _boot = root.boot_pass_deadline(deadline);
             operation().await
         };
         let error = match result {
-            Ok(value) => return Ok(value),
+            Ok(value) => {
+                boot_report::ok(step);
+                return Ok(value);
+            }
             Err(error) => error,
         };
         runs += 1;
         if runs >= PENDING_RECONCILE_ATTEMPTS || !retryable(&error) {
-            boot_step_failed(step, &error);
+            let detail = boot_step_detail(step.name(), &error);
+            boot_report::failed_detail(step, failure.code(), Some(&detail));
             return Err(error);
         }
-        event(&boot_step_retry_line(step, runs, &error));
+        let detail = boot_step_retry_detail(step.name(), runs, &error);
+        boot_report::retry_detail(step, failure.code(), Some(&detail));
         root.request_ready();
-        let _ = root.maintain_ready_once().await;
+        if root.maintain_ready_once().await.is_err() {
+            coded_event(
+                "event=boot_holder_maintenance_failed",
+                BootErrorKind::DatabaseUnavailable,
+            );
+        }
         if busy(&error) {
             // The maintenance window waited its turn for the holder and returned it to idle:
             // retry now, not after a backoff that a background pass outruns (NODEBOOT-1). If
@@ -2430,24 +2505,8 @@ fn boot_step_detail(step: &str, error: &impl std::fmt::Debug) -> String {
     format!("step=\"{step}\" error={error:?}")
 }
 
-fn boot_step_retry_line(step: &str, runs: u32, error: &impl std::fmt::Debug) -> String {
-    format!(
-        "event=boot_step_retry run={runs} {}",
-        boot_step_detail(step, error)
-    )
-}
-
-/// A warn line (always written) naming the failed boot step and its error class, written
-/// before `boot_failed`, whose detail carries only the stage.
-fn boot_step_failed(step: &str, error: &impl std::fmt::Debug) {
-    let detail = boot_step_detail(step, error);
-    let mut line =
-        oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "node", "boot_step_failed")
-            .detail(&detail);
-    if let Some(trace) = BOOT_TRACE.get() {
-        line = line.trace(trace);
-    }
-    emit(PROCESS, &line);
+fn boot_step_retry_detail(step: &str, runs: u32, error: &impl std::fmt::Debug) -> String {
+    format!("run={runs} {}", boot_step_detail(step, error))
 }
 
 /// D3 step 4: establish S2 custody, confirm the recorded descriptor and
@@ -2461,7 +2520,7 @@ async fn establish_custody(
     let deadline = material.config.boot_pass_deadline();
     let stored = with_retries(
         root,
-        "read",
+        (Step::CustodyRead, BootErrorKind::SourceCustodyFailed),
         deadline,
         boot_step_retryable,
         root_busy,
@@ -2477,6 +2536,7 @@ async fn establish_custody(
         }
         (None, Some(file)) => {
             let (provenance, descriptor) = s2_parts(file)?;
+            boot_report::start(Step::Initialize);
             let initialized = {
                 let _boot = root.boot_pass_deadline(deadline);
                 root.initialize_native_admission_source(
@@ -2486,11 +2546,12 @@ async fn establish_custody(
                 )
                 .await
             };
-            if let Err(error) = initialized {
+            if initialized.is_err() {
+                boot_report::retry(Step::Initialize, BootErrorKind::SourceCustodyFailed.code());
                 // An initialization whose response was lost: compare exactly.
                 let after = with_retries(
                     root,
-                    "initialize",
+                    (Step::Initialize, BootErrorKind::SourceCustodyFailed),
                     deadline,
                     boot_step_retryable,
                     root_busy,
@@ -2500,10 +2561,14 @@ async fn establish_custody(
                 .ok()
                 .flatten();
                 if after != Some((provenance, descriptor)) {
-                    boot_step_failed("initialize", &error);
+                    boot_report::failed(
+                        Step::Initialize,
+                        BootErrorKind::SourceCustodyFailed.code(),
+                    );
                     return Err(BootError::SourceCustody("initialize"));
                 }
             }
+            boot_report::ok(Step::Initialize);
         }
         (Some((stored, _)), Some(file)) => {
             let (provenance, _) = s2_parts(file)?;
@@ -2517,7 +2582,7 @@ async fn establish_custody(
     }
     with_retries(
         root,
-        "custody claim",
+        (Step::CustodyClaim, BootErrorKind::SourceCustodyFailed),
         deadline,
         boot_step_retryable,
         root_busy,
@@ -2527,7 +2592,7 @@ async fn establish_custody(
     .map_err(|_| BootError::SourceCustody("custody claim"))?;
     with_retries(
         root,
-        "descriptor",
+        (Step::Descriptor, BootErrorKind::SourceCustodyFailed),
         deadline,
         boot_step_retryable,
         root_busy,
@@ -2536,18 +2601,24 @@ async fn establish_custody(
     .await
     .map_err(|_| BootError::SourceCustody("descriptor"))?;
     for attempt in 0..PENDING_RECONCILE_ATTEMPTS {
+        boot_report::start(Step::Retained);
         match evidence.reconcile_retained(root, proof).await {
             Ok(0) => {
+                boot_report::ok(Step::Retained);
                 event("event=s2_custody state=established retained_slots=0");
                 return Ok(());
             }
             Ok(_) | Err(_) => {
+                boot_report::retry(Step::Retained, BootErrorKind::SourceCustodyFailed.code());
                 let mut step = attempt;
                 backoff(&mut step).await;
             }
         }
     }
-    Err(BootError::SourceCustody("retained publication slots"))
+    boot_report::complete(
+        Step::Retained,
+        Err(BootError::SourceCustody("retained publication slots")),
+    )
 }
 
 /// CHEST-QUEST-BIND-1 (ARCH-QUEST-WIRING-PACKETS-1 §0.1): a chest placement's quest transition must
@@ -2580,6 +2651,7 @@ pub(crate) fn check_chest_quest_transitions(
 /// Boot passes the node's declared served revision, `readiness.content_revision` (D634; §1.2's
 /// `REVISIONS[0]` is no valid quest or Character revision). Transitions with a `Computed` effect
 /// load and refuse `NOT_SUPPORTED` (§1.3).
+#[cfg(test)]
 pub(crate) use super::quest_log_content::load_quest_catalogue;
 
 /// #935 activation issuer: before the Channel runtime, listener or control socket exists, activate
@@ -2669,17 +2741,24 @@ async fn await_assignment(
     ));
     let deadline = tokio::time::Instant::now() + wait;
     while tokio::time::Instant::now() < deadline {
-        if let Ok(Some(assignment)) = root.read_runtime_scope_assignment(scope).await
-            && assignment.state == AssignmentState::Assigned
-            && assignment.holder == Some(fact)
-        {
-            event(&format!(
-                "event=assignment_received ownership_generation={}",
-                assignment.ownership_generation
-            ));
-            return Ok(assignment);
+        match root.read_runtime_scope_assignment(scope).await {
+            Ok(Some(assignment))
+                if assignment.state == AssignmentState::Assigned
+                    && assignment.holder == Some(fact) =>
+            {
+                event(&format!(
+                    "event=assignment_received ownership_generation={}",
+                    assignment.ownership_generation
+                ));
+                return Ok(assignment);
+            }
+            Err(_) => {
+                boot_report::retry(Step::Assignment, BootErrorKind::DatabaseUnavailable.code());
+            }
+            Ok(_) => {}
         }
         tokio::time::sleep(ASSIGNMENT_POLL).await;
+        boot_report::start(Step::Assignment);
     }
     Err(BootError::AssignmentWait)
 }
@@ -2782,11 +2861,20 @@ impl Readiness<'_> {
                         None => attempt >= PENDING_RECONCILE_ATTEMPTS,
                     };
                     if exhausted {
-                        event(&format!("event=readiness_guard_chain error={error:?}"));
+                        coded_event(
+                            &format!("event=readiness_guard_chain error={error:?}"),
+                            BootErrorKind::ReadinessFailed,
+                        );
                         return Err(BootError::Readiness("guard chain"));
+                    }
+                    if ready {
+                        boot_report::retry(Step::Readiness, BootErrorKind::ReadinessFailed.code());
                     }
                     self.root.request_ready();
                     backoff_within(&mut attempt, budget).await;
+                    if ready {
+                        boot_report::start(Step::Readiness);
+                    }
                 }
             }
         };
@@ -2933,8 +3021,17 @@ impl Readiness<'_> {
                         return Err(BootError::Readiness("not the current holder"));
                     }
                     Err(error) if readiness_publication_retryable(&error) => {
+                        if ready {
+                            boot_report::retry(
+                                Step::Readiness,
+                                BootErrorKind::ReadinessFailed.code(),
+                            );
+                        }
                         self.root.request_ready();
                         backoff_within(&mut attempt, budget).await;
+                        if ready {
+                            boot_report::start(Step::Readiness);
+                        }
                     }
                     Err(_) => return Err(BootError::Readiness("publication")),
                 }
@@ -3106,6 +3203,10 @@ async fn handle_control(stream: &mut UnixStream) -> Option<Vec<u8>> {
     Some(request)
 }
 
+fn control_health_reply(request: &[u8], root: &DurabilityRoot) -> Option<String> {
+    (request == b"health\n").then(|| control_health(root))
+}
+
 /// Bounded, privacy-safe node health for local read-only operations clients.
 fn control_health(root: &DurabilityRoot) -> String {
     let last_errors = LAST_ERRORS
@@ -3132,6 +3233,8 @@ fn control_health(root: &DurabilityRoot) -> String {
         "connections": 0,
         "stalled_tasks": stalled_tasks,
         "last_errors": last_errors,
+        "boot_report": boot_report::snapshot(),
+        "workers": workers::snapshot(),
     })
     .to_string()
 }
@@ -3201,13 +3304,16 @@ async fn control_loop(
         let connection = connection.as_deref();
         let served = tokio::time::timeout(CONTROL_DEADLINE, async {
             let request = handle_control(&mut stream).await;
-            let (answer, event_name) = match request {
-                Some(request) if request == b"health\n" => (control_health(root), "ops_health"),
-                Some(request) if control_diagnose(&request).is_some() => (
+            let health_reply = request
+                .as_deref()
+                .and_then(|request| control_health_reply(request, root));
+            let (answer, event_name) = match (health_reply, request) {
+                (Some(reply), _) => (reply, "ops_health"),
+                (_, Some(request)) if control_diagnose(&request).is_some() => (
                     control_diagnose(&request).unwrap_or_else(|| "[]".to_owned()),
                     "ops_diagnose",
                 ),
-                Some(request) if request.starts_with(b"qualify ") => (
+                (_, Some(request)) if request.starts_with(b"qualify ") => (
                     Box::pin(qualification_fixture::prepare(
                         root, authority, proof, config, native, premium, &request,
                     ))
@@ -3216,7 +3322,7 @@ async fn control_loop(
                     "character_bootstrap",
                 ),
                 #[cfg(any(test, feature = "qualification-spawn"))]
-                Some(request) if request.starts_with(b"inspect-damage ") => (
+                (_, Some(request)) if request.starts_with(b"inspect-damage ") => (
                     Box::pin(qualification_fixture::inspect_damage(
                         config, spawn, &request,
                     ))
@@ -3225,20 +3331,20 @@ async fn control_loop(
                     "qualification_damage",
                 ),
                 #[cfg(any(test, feature = "qualification-spawn"))]
-                Some(request) if request.starts_with(b"inspect-forge ") => (
+                (_, Some(request)) if request.starts_with(b"inspect-forge ") => (
                     qualification_fixture::inspect_forge(config, spawn, &request)
                         .await
                         .unwrap_or_else(|| "rejected reason=forge_census_unavailable".to_owned()),
                     "qualification_forge",
                 ),
-                Some(request) if is_control_spawn(&request) => (
+                (_, Some(request)) if is_control_spawn(&request) => (
                     Box::pin(qualification_fixture::spawn(
                         root, authority, proof, config, native, spawn, &request,
                     ))
                     .await,
                     "character_bootstrap",
                 ),
-                Some(request) if parse_operation_id(&request).is_some() => {
+                (_, Some(request)) if parse_operation_id(&request).is_some() => {
                     let Some(operation) = parse_operation_id(&request) else {
                         return;
                     };
@@ -3395,13 +3501,23 @@ pub async fn run_with_npc_data_project(
     config_path: &Path,
     npc_data: Option<(&Path, &str)>,
 ) -> Result<(), BootError> {
+    let result = run_node(config_path, npc_data).await;
+    boot_report::finish(&result);
+    result
+}
+
+async fn run_node(config_path: &Path, npc_data: Option<(&Path, &str)>) -> Result<(), BootError> {
     // D3 step 1: everything is read and checked before a socket is bound.
-    let material = load(config_path)?;
+    boot_report::start(Step::Configuration);
+    let material = boot_report::complete(Step::Configuration, load(config_path))?;
+    boot_report::start(Step::NpcCatalogue);
     let npc_catalogue = npc_data
         .map(|(root, digest)| crate::content::load_data_only_npc_catalogue(root, digest))
         .transpose()
-        .map_err(|_| BootError::Readiness("NPC data import"))?;
+        .map_err(|_| BootError::Readiness("NPC data import"));
+    let npc_catalogue = boot_report::complete(Step::NpcCatalogue, npc_catalogue)?;
     if let Some(catalogue) = &npc_catalogue {
+        boot_report::loaded(Step::NpcCatalogue, catalogue.npc_count());
         event(&format!(
             "event=npc_data_imported mode=data_only npcs={} dialogues={} services={} profiles={} source_tree_sha256={} spawned_actors=0 activated_services=0",
             catalogue.npc_count(),
@@ -3418,6 +3534,7 @@ pub async fn run_with_npc_data_project(
     ));
     // MAP-CUTOVER-1a: a bundle World is checked before any durable or fixture step.
     let mut npc_frame = None;
+    boot_report::start(Step::Bundle);
     let bundle = world_bundle_gate(config, |path| {
         let data = read_file(
             "world_bundle.path",
@@ -3428,7 +3545,9 @@ pub async fn run_with_npc_data_project(
         )?;
         npc_frame = Some(bundle_npcs::read(&data)?);
         Ok(data)
-    })?;
+    });
+    let bundle = boot_report::complete(Step::Bundle, bundle)?;
+    boot_report::start(Step::NpcBinding);
     let npc_boot = bundle_npcs::prepare(
         npc_frame,
         npc_catalogue
@@ -3438,7 +3557,8 @@ pub async fn run_with_npc_data_project(
             .world_bundle
             .as_ref()
             .is_some_and(|bundle| bundle.production),
-    )?;
+    );
+    let npc_boot = boot_report::complete(Step::NpcBinding, npc_boot)?;
     let signalled = CancellationToken::new();
     let watcher = {
         let signalled = signalled.clone();
@@ -3452,7 +3572,13 @@ pub async fn run_with_npc_data_project(
         )
     };
     // D3 step 2.
-    let root = connect_root(&config.database, effective_uid()).await?;
+    boot_report::start(Step::Database);
+    let root = boot_report::complete(
+        Step::Database,
+        connect_root(&config.database, effective_uid())
+            .await
+            .map_err(BootError::from),
+    )?;
     let stop_maintenance = CancellationToken::new();
     let maintenance_root = root.clone();
     let maintenance_stop = stop_maintenance.clone();
@@ -3463,7 +3589,12 @@ pub async fn run_with_npc_data_project(
     );
     let result = boot_and_serve(&root, &material, bundle, npc_boot, &signalled).await;
     stop_maintenance.cancel();
-    let _ = maintenance.await;
+    if maintenance.await.is_err() {
+        coded_event(
+            "event=boot_maintenance_task_failed",
+            BootErrorKind::DatabaseUnavailable,
+        );
+    }
     watcher.abort();
     drop(npc_catalogue);
     result
@@ -3747,6 +3878,7 @@ pub(crate) async fn realize_bundle_spawns(
             }
         }
     }
+    let source_count = sources.len();
     let realized = realize_activation_paced(runtime, sources, signalled).await?;
     if realized.is_some() {
         for (source, cohort) in voice_sources {
@@ -3754,6 +3886,7 @@ pub(crate) async fn realize_bundle_spawns(
                 .bind_world_spawn_source(source, cohort, 1)
                 .map_err(|_| refuse())?;
         }
+        boot_report::loaded(Step::Spawns, source_count);
     }
     Ok(realized)
 }
@@ -3935,9 +4068,10 @@ pub(crate) fn prepare_platform_stream_clients<'leaf>(
         &lookup,
     )
     .unwrap_or_else(|error| {
-        event(&format!(
-            "event=premium_snapshot_client_disabled reason={error}"
-        ));
+        coded_event(
+            &format!("event=premium_snapshot_client_disabled reason={error}"),
+            BootErrorKind::ConfigInvalid,
+        );
         None
     });
     let premium_leaf = prepared_premium.as_ref().map(|(_, leaf)| leaf.as_str());
@@ -3963,9 +4097,10 @@ pub(crate) fn security_stream_startup<'leaf>(
     match StreamPuller::from_startup_lookup_with_native(
         lookup,
         |error| {
-            event(&format!(
-                "event=platform_loyalty_stream_disabled reason={error}"
-            ))
+            coded_event(
+                &format!("event=platform_loyalty_stream_disabled reason={error}"),
+                BootErrorKind::ConfigInvalid,
+            )
         },
         premium_leaf,
         |pullers| check_prepared_stream_identities(pullers, native),
@@ -3977,7 +4112,10 @@ pub(crate) fn security_stream_startup<'leaf>(
             Err(invalid(key))
         }
         Err(error) => {
-            event(&format!("event=platform_streams_disabled reason={error}"));
+            coded_event(
+                &format!("event=platform_streams_disabled reason={error}"),
+                BootErrorKind::ConfigInvalid,
+            );
             Ok(Vec::new())
         }
     }
@@ -4038,10 +4176,16 @@ async fn enforcement_owner<T, D, TF, DF>(
     while let Some(request) = receiver.recv().await {
         match request {
             StoreRequest::Transact(action, reply) => {
-                let _ = reply.send(transact(action).await);
+                let pass = pass(Worker::Enforcement, "enforcement_store_pass", None);
+                let result = transact(action).await;
+                pass.finish(result.is_ok());
+                let _ = reply.send(result);
             }
             StoreRequest::Decide(raw, reply) => {
-                let _ = reply.send(decide(raw).await);
+                let pass = pass(Worker::Enforcement, "enforcement_decision_pass", None);
+                let result = decide(raw).await;
+                pass.finish(result.is_ok());
+                let _ = reply.send(result);
             }
         }
     }
@@ -4056,6 +4200,7 @@ async fn boot_and_serve(
     signalled: &CancellationToken,
 ) -> Result<(), BootError> {
     let config = &material.config;
+    boot_report::start(Step::Platform);
     let journal = journal_worker::prepare(config, &material.gameplay_chain);
     let (premium_client, stream_pullers) = prepare_platform_stream_clients(
         |key| std::env::var_os(key),
@@ -4073,16 +4218,31 @@ async fn boot_and_serve(
         || platform_client_identities(config),
     )?;
     let bulletin_source = std::env::var_os("OTERYN_BULLETIN_FILE").and_then(|path| {
-        crate::gameplay_transport::bulletin::BulletinSource::new(path.into())
-            .ok()
-            .map(std::sync::Arc::new)
+        match crate::gameplay_transport::bulletin::BulletinSource::new(path.into()) {
+            Ok(source) => Some(std::sync::Arc::new(source)),
+            Err(_) => {
+                emit(
+                    PROCESS,
+                    &oteryn_error_codes::Line::new(
+                        oteryn_error_codes::Level::Warn,
+                        "node",
+                        "bulletin_source_unavailable",
+                    )
+                    .code(BootErrorKind::ConfigInvalid.code()),
+                );
+                None
+            }
+        }
     });
+    boot_report::ok(Step::Platform);
     let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
+    boot_report::start(Step::Registration);
     let Some(proof) = first(register(root, &material.launch), signalled.cancelled()).await else {
         stopped_before_ready();
         return Ok(());
     };
-    let proof = proof?;
+    let proof = boot_report::complete(Step::Registration, proof)?;
+    boot_report::start(Step::ServingConfig);
     // Serving configuration must reject boot before any ready publication.
     let cast = crate::gameplay_transport::cast::CastRuntimeConfig::from_env(
         *proof.fact().node_id().as_bytes(),
@@ -4090,9 +4250,10 @@ async fn boot_and_serve(
     .map_err(|_| BootError::Serve)?;
     let coins = crate::native_admission_source::coins::CoinClient::configured()
         .map_err(|_| BootError::Serve)?;
+    boot_report::ok(Step::ServingConfig);
     with_retries(
         root,
-        "staff trust configuration",
+        (Step::Staff, BootErrorKind::ServeConfigRejected),
         config.boot_pass_deadline(),
         boot_step_retryable,
         root_busy,
@@ -4101,8 +4262,13 @@ async fn boot_and_serve(
     .await
     .map_err(|_| BootError::Serve)?;
     let evidence = &material.evidence;
-    establish_custody(root, &proof, material, evidence).await?;
+    boot_report::start(Step::Custody);
+    boot_report::complete(
+        Step::Custody,
+        establish_custody(root, &proof, material, evidence).await,
+    )?;
     // D3 step 5.
+    boot_report::start(Step::CharacterFence);
     let store = CharacterRecoveryStore::open(
         &config.character.fence_directory,
         config.character.authority_scope_id.clone(),
@@ -4113,9 +4279,13 @@ async fn boot_and_serve(
         .seal_current()
         .map_err(|_| BootError::CharacterAuthority)?;
     let seal = &seal;
+    boot_report::ok(Step::CharacterFence);
     let authority = with_retries(
         root,
-        "character authority open",
+        (
+            Step::CharacterAuthority,
+            BootErrorKind::CharacterAuthorityUnavailable,
+        ),
         config.boot_pass_deadline(),
         character_authority_retryable,
         holder_busy,
@@ -4127,7 +4297,7 @@ async fn boot_and_serve(
     enforcement_store_startup(enforcement_clients.is_some(), async {
         with_retries(
             root,
-            "enforcement store configuration",
+            (Step::Enforcement, BootErrorKind::ServeConfigRejected),
             config.boot_pass_deadline(),
             boot_step_retryable,
             root_busy,
@@ -4144,6 +4314,7 @@ async fn boot_and_serve(
     })
     .await?;
 
+    boot_report::start(Step::Assignment);
     let Some(generation) = first(
         await_assignment(
             root,
@@ -4158,11 +4329,12 @@ async fn boot_and_serve(
         stopped_before_ready();
         return Ok(());
     };
-    let assignment = generation?;
+    let assignment = boot_report::complete(Step::Assignment, generation)?;
     let generation = assignment.ownership_generation;
     let fact = proof.fact();
     // The controller holds the active generation for the whole serve lifetime; the Channel
     // runtime pins exactly that generation.
+    boot_report::start(Step::Reset);
     let Some(reset_recovery) = first(
         world_reset::recover_retiring(root, material, &authority, &proof),
         signalled.cancelled(),
@@ -4172,8 +4344,9 @@ async fn boot_and_serve(
         stopped_before_ready();
         return Ok(());
     };
-    let reset_epoch = reset_recovery?;
-    let Some(channel) = channel_boot::prepare_channel(channel_boot::ChannelBoot {
+    let reset_epoch = boot_report::complete(Step::Reset, reset_recovery)?;
+    boot_report::start(Step::Channel);
+    let channel = channel_boot::prepare_channel(channel_boot::ChannelBoot {
         root,
         material,
         proof: &proof,
@@ -4183,10 +4356,11 @@ async fn boot_and_serve(
         reset_epoch,
         signalled,
     })
-    .await?
-    else {
+    .await;
+    let Some(channel) = channel? else {
         return Ok(());
     };
+    boot_report::ok(Step::Channel);
     let channel_boot::PreparedChannel {
         activity_templates,
         soulpit_template,
@@ -4211,7 +4385,17 @@ async fn boot_and_serve(
         stopped_before_ready();
         return Ok(());
     }
-    // D3 step 7: both sockets are bound before readiness.
+    // D3 step 7: bind configured listeners before publishing readiness.
+    boot_report::start(Step::Bind);
+    let metrics_listener = match &config.metrics {
+        Some(metrics) => Some(
+            super::metrics_http::bind(metrics.address)
+                .await
+                .map_err(|_| BootError::Bind("metrics listener"))?,
+        ),
+        None => None,
+    };
+    let runtime = std::sync::Arc::new(runtime);
     let listener = TcpListener::bind(config.listener.address)
         .await
         .map_err(|_| BootError::Bind("gameplay listener"))?;
@@ -4230,6 +4414,7 @@ async fn boot_and_serve(
         .local_addr()
         .map_err(|_| BootError::Bind("gameplay listener address"))?;
     event(&format!("event=listener_bound address={bound_address}"));
+    boot_report::ok(Step::Bind);
     let readiness = Readiness {
         root,
         proof: &proof,
@@ -4243,6 +4428,7 @@ async fn boot_and_serve(
         stopped_before_ready();
         return Ok(());
     }
+    boot_report::start(Step::Readiness);
     let committed = match first(readiness.publish(true, None), signalled.cancelled()).await {
         Some(Ok(publication)) => publication,
         failure => {
@@ -4260,6 +4446,7 @@ async fn boot_and_serve(
             return Ok(());
         }
     };
+    boot_report::ok(Step::Readiness);
     // Claim/restore the World occurrence at native boot after the same
     // readiness fence used by live scheduler ticks becomes current.
     if bundle.is_some() {
@@ -4290,6 +4477,7 @@ async fn boot_and_serve(
                         emit(
                             PROCESS,
                             &Line::new(Level::Warn, "node", "bank_robbery_boot")
+                                .code(BootErrorKind::ReadinessFailed.code())
                                 .field("state", FieldValue::Token("retry"))
                                 .field("error", FieldValue::Owned(format!("{error:?}"))),
                         );
@@ -4299,6 +4487,7 @@ async fn boot_and_serve(
             Err(error) => emit(
                 PROCESS,
                 &Line::new(Level::Warn, "node", "bank_robbery_boot")
+                    .code(BootErrorKind::ReadinessFailed.code())
                     .field("state", FieldValue::Token("retry"))
                     .field("error", FieldValue::Owned(error.to_string())),
             ),
@@ -4319,6 +4508,12 @@ async fn boot_and_serve(
             fact,
             generation,
             &committed,
+            config
+                .platform
+                .runtime_status
+                .as_ref()
+                .filter(|status| status.event_instances_enabled)
+                .map(|_| proof.clone()),
         )
     });
     // D3 step 9: three loops under one shutdown token.
@@ -4403,7 +4598,22 @@ async fn boot_and_serve(
     // Keep the authenticated clients prepared before readiness for this serving lifetime.
     let _platform_streams = crate::gameplay_transport::spawn_platform_streams(root, stream_pullers);
     let (requests, receiver) = store_channel();
+    let metrics = metrics_listener.map(|listener| {
+        super::metrics_exporter::ExporterTask::start(
+            listener,
+            root.clone(),
+            std::sync::Arc::clone(&runtime),
+            (material.world, material.channel),
+            requests.queue_depth_probe(),
+        )
+    });
+    boot_report::start(Step::Schedulers);
+    boot_report::loaded(Step::Schedulers, 0);
+    if enforcement_clients.is_some() {
+        workers::started(Worker::Enforcement);
+    }
     let _enforcement_tasks = Tasks::spawn(enforcement_clients, requests);
+    boot_report::ready();
     let authority = &authority;
     let proof = &proof;
     let enforcement_owner = Box::pin(enforcement_owner(
@@ -4463,14 +4673,39 @@ async fn boot_and_serve(
             material.store.source_authority().to_owned(),
         ),
     );
-    first(
-        first(first(serving, enforcement_owner), catalogue),
-        Box::pin(receipts),
+    let delivery_status = async {
+        if config.store_delivery_status_reconciliation {
+            crate::gameplay_transport::run_store_delivery_status_reconciliation(
+                root,
+                crate::native_admission_source::store::StoreClient::new(
+                    Box::new(
+                        crate::native_admission_source::store::MtlsStoreTransport::new(
+                            material.store.clone(),
+                        ),
+                    ),
+                    material.store.source_authority().to_owned(),
+                ),
+            )
+            .await;
+        }
+        std::future::pending::<()>().await;
+    };
+    let result = first(
+        first(
+            first(first(serving, enforcement_owner), catalogue),
+            Box::pin(receipts),
+        ),
+        Box::pin(delivery_status),
     )
     .await
     .flatten()
     .flatten()
-    .unwrap_or(Err(BootError::Serve))
+    .flatten()
+    .unwrap_or(Err(BootError::Serve));
+    if let Some(metrics) = metrics {
+        metrics.stop().await;
+    }
+    result
 }
 
 #[cfg(test)]
@@ -5479,12 +5714,10 @@ assignment_epoch = 1
             ),
             "step=\"custody claim\" error=Database(Database(None))"
         );
-        let line = boot_step_retry_line("descriptor", 2, &DurabilityError::RootNotReady);
-        let (level, module, event, detail) = split_event(&line);
-        assert_eq!(level, oteryn_error_codes::Level::Info);
-        assert_eq!(module, "node");
-        assert_eq!(event, "boot_step_retry");
-        assert_eq!(detail, "run=2 step=\"descriptor\" error=RootNotReady");
+        assert_eq!(
+            boot_step_retry_detail("descriptor", 2, &DurabilityError::RootNotReady),
+            "run=2 step=\"descriptor\" error=RootNotReady"
+        );
     }
 
     #[test]
@@ -6050,6 +6283,26 @@ assignment_epoch = 1
         assert!(!text.contains("character_id"));
     }
 
+    #[tokio::test]
+    async fn boot_report_is_returned_by_local_control_health()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
+        let (mut client, mut server) = UnixStream::pair()?;
+        client.write_all(b"health\n").await?;
+        client.shutdown().await?;
+        let request = handle_control(&mut server).await.ok_or("health request")?;
+        let reply = control_health_reply(&request, &root).ok_or("health response")?;
+        server.write_all(reply.as_bytes()).await?;
+        server.shutdown().await?;
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).await?;
+        let response: serde_json::Value = serde_json::from_slice(&response)?;
+        assert!(response["boot_report"]["build_id"].is_string());
+        assert!(response["boot_report"]["steps"].is_array());
+        assert_eq!(response["workers"].as_array().map(Vec::len), Some(8));
+        Ok(())
+    }
+
     #[test]
     fn diagnose_filter_accepts_only_a_registered_code_shape() {
         assert!(control_diagnose(b"diagnose\n").is_some());
@@ -6061,7 +6314,10 @@ assignment_epoch = 1
     #[test]
     fn scheduler_failures_reach_health_and_diagnose() {
         {
-            let mut span = super::super::scheduler_diagnostics::job("test_pass");
+            let mut span = super::super::scheduler_diagnostics::job(
+                oteryn_error_codes::Level::Info,
+                "test_pass",
+            );
             span.set_outcome("failed");
             span.set_code(
                 super::super::scheduler_diagnostics::SchedulerErrorKind::JobFailed.code(),
@@ -6158,7 +6414,7 @@ assignment_epoch = 1
             tokio::time::sleep(Duration::from_millis(20)).await;
             let result = with_retries(
                 &root,
-                "busy holder",
+                (Step::CustodyClaim, BootErrorKind::SourceCustodyFailed),
                 Duration::from_secs(2),
                 boot_step_retryable,
                 root_busy,

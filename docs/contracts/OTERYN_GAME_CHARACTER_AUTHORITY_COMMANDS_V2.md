@@ -111,12 +111,15 @@ For a fresh decision, refusal precedence for a cancel, in the order Game decides
    publication stop returns conflict rather than publishing it
    (`crates/gameplay/durability/src/durability/character_services.rs:87-105,203-226`);
 2. an operation already occupied by a v1, creation/bootstrap, Bazaar or account
-   deletion decision, or a readable operation/command binding mismatch, is an
+   deletion decision, or a command, operation-id or listed-revision binding
+   mismatch, is an
    existing-operation conflict (`character_services.rs:227-248`);
-3. an undecodable intent stores `CHAR_CMD_INTENT_INVALID`; a decodable intent
-   checks the stored `(variant, source_revision)`
-   uniqueness and returns `CHAR_CMD_OPERATION_CONFLICT` for a prior decided
-   pair; this is a stored refusal, distinct from the conflicts above
+3. canonical JSON with a unique matching command, operation id, source revision
+   and command variant stores `CHAR_CMD_INTENT_INVALID` when its remaining
+   payload is invalid. Opaque, oversized, non-canonical or ambiguous input
+   remains non-terminal. A fully decoded intent checks the stored
+   `(variant, source_revision)` uniqueness and leaves a contradictory prior
+   pair non-terminal
    (`character_services.rs:249-279`);
 4. intent time and account-closure checks produce `CHAR_CMD_INTENT_INVALID`,
    `CHAR_CMD_INTENT_EXPIRED` or `CHAR_CMD_ACCOUNT_NOT_ELIGIBLE`;
@@ -141,8 +144,9 @@ dependencies do not enter `execute` or create a durable refusal.
 ### Terminal finalization
 
 After the current process/incarnation and recovery fences, stored-receipt lookup
-precedes every fresh-decision check. When the same operation, command and exact
-intent has a stored receipt, Game returns that receipt byte-for-byte unless the
+precedes every fresh-decision check. When the same operation, command, listed
+source revision and exact intent has a stored receipt, Game returns that receipt
+byte-for-byte unless the
 durable publication-stop row applies; a stopped receipt or contradictory
 binding returns conflict (`crates/gameplay/durability/src/durability/character_services.rs:87-105,203-226`).
 
@@ -320,7 +324,9 @@ An absent initialized progression baseline therefore keeps a service pending;
 this path does not fabricate gameplay initialization metadata or an admitted
 session to obtain it. Existing gameplay initialization must establish that
 owning dependency first. Same-key contradictory heads remain conflicts even
-when another malformed member prevents full decoding.
+when another malformed member prevents full decoding. A canonical, unique and
+matching identity with an invalid payload is instead attributable and settles
+deterministically as `CHAR_CMD_INTENT_INVALID`.
 
 For retention the proposal says:
 
@@ -386,12 +392,17 @@ Terminal lifecycle-4 roots remain immutable history but do not occupy portfolio
 slots or enter a new CloseAccount manifest. The existing account-wide closure
 fence still covers their account; lifecycle 4 independently denies admission.
 Bazaar capacity uses the same live-root view. Receipt replay checks the original
-binding, process and recovery fences before any account-security refresh.
-For every v2 command, an oversized, malformed, non-canonical or listed-key
-contradictory intent returns conflict without execution or a terminal receipt.
-Exact stored-receipt replay remains byte-bound and precedes fresh decision
-checks. A disabled command receives `CHAR_CMD_UNSUPPORTED` only for a canonical
-matching intent.
+command, operation id, listed revision and intent-byte binding, process and
+recovery fences before any account-security refresh. An oversized, non-JSON,
+non-canonical, ambiguous or listed-key contradictory intent returns conflict
+without execution or a terminal receipt; historical command-only oversized
+markers are never replay bindings. Canonical JSON with a unique matching
+identity but an invalid payload receives terminal `CHAR_CMD_INTENT_INVALID`.
+Exact stored-receipt replay remains byte-bound and precedes fresh eligibility
+checks only after the listed revision matches. A disabled command receives
+`CHAR_CMD_UNSUPPORTED` only for a canonical matching intent. A pending page
+containing two operations for one command variant and source revision is
+rejected as a whole before either operation is decided.
 
 Resync rereads ownership under the portfolio and root locks and preserves
 same-epoch quarantine. Phase one pages by the existing CharacterId primary key,
