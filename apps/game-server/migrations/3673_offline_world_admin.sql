@@ -211,6 +211,47 @@ $$;
 
 REVOKE ALL ON FUNCTION game_admin_offline_lock_character(uuid,uuid,numeric,numeric) FROM PUBLIC;
 
+-- Cleanup belongs to the transaction that terminalizes this exact session.
+CREATE FUNCTION game_admin_offline_release_cleanup(p_session uuid)
+RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+    terminal public.game_durability_reconnect_sessions%ROWTYPE;
+    party uuid;
+BEGIN
+    IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
+        RAISE EXCEPTION 'offline release cleanup requires the offline role' USING ERRCODE = '42501';
+    END IF;
+    SELECT s.* INTO terminal FROM public.game_durability_reconnect_sessions s
+    WHERE s.game_session_id=p_session AND s.session_state=3
+      AND s.xmin=pg_current_xact_id()::xid AND s.runtime_scope_world_id=s.world_id;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'no terminal session from this transaction' USING ERRCODE = 'OA005';
+    END IF;
+    PERFORM public.game_admin_offline_lock_world(terminal.world_id);
+    DELETE FROM public.game_svargrond_pit_leases p
+    WHERE terminal.runtime_scope_kind=1 AND terminal.runtime_scope_house_key IS NULL
+      AND p.game_session_id=p_session AND p.character_id=terminal.character_id
+      AND p.world_id=terminal.world_id AND p.channel_id=terminal.runtime_scope_channel_id
+      AND p.scope_generation=terminal.scope_ownership_generation;
+
+    PERFORM FROM public.game_character_roots r
+    WHERE r.character_id=terminal.character_id AND r.world_id=terminal.world_id FOR SHARE;
+    IF NOT FOUND THEN RETURN; END IF;
+    PERFORM pg_advisory_xact_lock(45,hashtext(encode(uuid_send(terminal.world_id),'hex')));
+    SELECT m.party_id INTO party FROM public.game_party_members m
+    JOIN public.game_parties p USING (party_id)
+    WHERE m.character_id=terminal.character_id AND p.world_id=terminal.world_id FOR UPDATE OF m;
+    IF FOUND THEN
+        PERFORM public.game_party_remove_with_succession(party,terminal.character_id);
+    END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION game_admin_offline_release_cleanup(uuid) FROM PUBLIC;
+
 DO $$
 DECLARE
     group_oid oid;
@@ -230,7 +271,7 @@ BEGIN
     IF EXISTS (SELECT 1 FROM pg_auth_members WHERE member = group_oid) THEN
         RAISE EXCEPTION 'offline admin group is a member of another role' USING ERRCODE = '42501';
     END IF;
-    -- The emergency role has only the privileges exercised by the existing
+    -- Keep the role's grants aligned with the emergency procedures and the
     -- position, terminal lifecycle, enforcement and ADM receipt writers.
     CREATE TEMP TABLE offline_admin_grants ON COMMIT DROP AS
         SELECT object_name, attribute_name, object_kind, privileges,
@@ -260,18 +301,15 @@ BEGIN
             ('game_durability_session_use_memberships', NULL, 'TABLE', 'SELECT'),
             ('game_durability_transport_ref_reservations', NULL, 'TABLE', 'SELECT'),
             ('game_journal_export_settings', NULL, 'TABLE', 'SELECT'),
-            ('game_parties', NULL, 'TABLE', 'UPDATE, DELETE'),
-            ('game_party_members', NULL, 'TABLE', 'UPDATE, DELETE'),
-            ('game_party_membership_notices', NULL, 'TABLE', 'SELECT, INSERT, UPDATE'),
             ('game_platform_enforcement_configuration', NULL, 'TABLE', 'SELECT'),
             ('game_platform_enforcement_conflicts', NULL, 'TABLE', 'INSERT'),
             ('game_platform_enforcement_receipts', NULL, 'TABLE', 'SELECT, INSERT, UPDATE'),
             ('game_platform_enforcement_result_outbox', NULL, 'TABLE', 'INSERT'),
             ('game_platform_enforcement_result_outbox_delivery_position_seq', NULL, 'SEQUENCE', 'USAGE'),
             ('game_platform_enforcement_streams', NULL, 'TABLE', 'SELECT, INSERT, UPDATE'),
-            ('game_svargrond_pit_leases', NULL, 'TABLE', 'SELECT, DELETE'),
             ('game_admin_offline_recovery_fence()', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_lock_character(uuid,uuid,numeric,numeric)', NULL, 'FUNCTION', 'EXECUTE'),
+            ('game_admin_offline_release_cleanup(uuid)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_durability_reconnect_attempts', 'state', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_sessions', 'session_state', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_sessions', 'current_transport_ref', 'COLUMN', 'UPDATE'),
@@ -281,8 +319,6 @@ BEGIN
             ('game_admin_enforcement_fence(uuid,bigint,uuid,uuid)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_enforcement_generation()', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_enforcement_target(uuid,uuid,uuid[],boolean)', NULL, 'FUNCTION', 'EXECUTE'),
-            ('game_enqueue_party_membership_notice(uuid,uuid,smallint)', NULL, 'FUNCTION', 'EXECUTE'),
-            ('game_party_remove_with_succession(uuid,uuid)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_platform_enforcement_now_ms()', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_security_session_revoked(uuid)', NULL, 'FUNCTION', 'EXECUTE')
         ) AS grants(object_name, attribute_name, object_kind, privileges)

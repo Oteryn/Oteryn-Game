@@ -8,6 +8,7 @@ pub(super) struct TerminalEffect<'a> {
     pub rows: &'a [Option<AdmissionAuthorityPublicationChangeV1>],
     pub encoded_successors: &'a [String],
     pub decided_at: i64,
+    pub offline: bool,
 }
 
 impl FreshAdmissionStore {
@@ -24,6 +25,7 @@ impl FreshAdmissionStore {
             rows,
             encoded_successors,
             decided_at,
+            offline,
         } = effect;
         let session_id = current.current_game_session_id();
         Box::pin(super::super::journal::capture::capture(
@@ -40,21 +42,28 @@ impl FreshAdmissionStore {
         }
         // M51, Crystal201189f svargrond_arena.lua:259-313: terminal cleanup
         // shares the fenced release commit; never clear a newer session.
-        super::super::arena_match::terminal::release_terminal_pit(
-            tx,
-            super::super::item_transfer::CurrentCharacterItemFence {
-                character_id: crate::domain::CharacterId::from_bytes(
-                    *current.current_character_lease().character_id().as_bytes(),
-                )
-                .map_err(|_| DurabilityError::InvalidStoredState)?,
-                game_session_id: session_id,
-                connection_generation: current.current_connection_generation(),
-                character_lease_generation: current.current_character_lease().generation(),
-                runtime_scope: current.current_runtime_scope(),
-                scope_ownership_generation: current.current_scope_generation(),
-            },
-        )
-        .await?;
+        if offline {
+            sqlx::query("SELECT game_admin_offline_release_cleanup(encode($1,'hex')::uuid)")
+                .bind(session_id.as_bytes().as_slice())
+                .execute(&mut **tx)
+                .await?;
+        } else {
+            super::super::arena_match::terminal::release_terminal_pit(
+                tx,
+                super::super::item_transfer::CurrentCharacterItemFence {
+                    character_id: crate::domain::CharacterId::from_bytes(
+                        *current.current_character_lease().character_id().as_bytes(),
+                    )
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+                    game_session_id: session_id,
+                    connection_generation: current.current_connection_generation(),
+                    character_lease_generation: current.current_character_lease().generation(),
+                    runtime_scope: current.current_runtime_scope(),
+                    scope_ownership_generation: current.current_scope_generation(),
+                },
+            )
+            .await?;
+        }
         if let Some(node) = &self.house_release_node {
             super::super::character_last_position::release_terminal_house_entry(
                 tx,
@@ -69,7 +78,7 @@ impl FreshAdmissionStore {
             super::super::world_party::hold_terminal_member_in_transaction(tx, session_id)
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
-        } else {
+        } else if !offline {
             super::super::world_party::remove_terminal_member_in_transaction(tx, session_id)
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
@@ -240,6 +249,7 @@ impl FreshAdmissionStore {
                 rows: &rows,
                 encoded_successors: &encoded_successors,
                 decided_at,
+                offline: true,
             },
         )
         .await

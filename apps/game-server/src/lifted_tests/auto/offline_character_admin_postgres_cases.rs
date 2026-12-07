@@ -122,6 +122,18 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
     let world = uuid_text(&id(WORLD));
     let character = uuid_text(&id(CHARACTER));
     let session = uuid_text(&id(SESSION));
+    let error = sqlx::query("SELECT game_admin_offline_release_cleanup($1::text::uuid)")
+        .bind(&session)
+        .execute(&mut connection)
+        .await
+        .expect_err("cleanup requires this transaction to terminalize the session");
+    assert_eq!(
+        error
+            .as_database_error()
+            .and_then(|db| db.code())
+            .as_deref(),
+        Some("OA005")
+    );
     let make = |seed, action| WorldRequest {
         version: 1,
         operation_id: uuid_text(&id(seed)),
@@ -337,8 +349,16 @@ async fn assert_offline_login_cannot_write(connection: &mut PgConnection) -> Tes
         "UPDATE game_platform_enforcement_streams SET decision_revision = DEFAULT WHERE false",
         "DELETE FROM game_svargrond_pit_leases WHERE false",
     ] {
-        match sqlx::query(sqlx::AssertSqlSafe(probe)).execute(&mut *connection).await {
-            Err(error) if error.as_database_error().and_then(|error| error.code()).as_deref() == Some("42501") => {}
+        match sqlx::query(sqlx::AssertSqlSafe(probe))
+            .execute(&mut *connection)
+            .await
+        {
+            Err(error)
+                if error
+                    .as_database_error()
+                    .and_then(|error| error.code())
+                    .as_deref()
+                    == Some("42501") => {}
             Ok(_) => allowed.push(probe),
             Err(error) => return Err(error.into()),
         }
