@@ -163,9 +163,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
     }
 
+    fn clock_time(&self) -> Result<OffsetDateTime, E> {
+        OffsetDateTime::from_unix_timestamp(self.clock.now()).map_err(|_| E::AdmInternal)
+    }
+
     fn clock_text(&self) -> Result<String, E> {
-        OffsetDateTime::from_unix_timestamp(self.clock.now())
-            .map_err(|_| E::AdmInternal)?
+        self.clock_time()?
             .format(&Rfc3339)
             .map_err(|_| E::AdmInternal)
     }
@@ -253,6 +256,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         request: &Request,
         result: Result<Option<OperationResult>, E>,
     ) -> Result<Response, E> {
+        self.response_at(request, result, self.clock_time()?)
+    }
+
+    fn response_at(
+        &self,
+        request: &Request,
+        result: Result<Option<OperationResult>, E>,
+        completed_at: OffsetDateTime,
+    ) -> Result<Response, E> {
         let (status, error, result) = match result {
             Ok(value) => (Status::Succeeded, None, value),
             Err(code) => (
@@ -287,7 +299,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             audit_event_ids: Vec::new(),
             effective_revision,
             progress: None,
-            completed_at: Some(self.clock_text()?),
+            completed_at: Some(completed_at.format(&Rfc3339).map_err(|_| E::AdmInternal)?),
             agent_id: self.config.agent_id.clone(),
             agent_build: self.config.build_revision.clone(),
             signature: String::new(),
@@ -760,7 +772,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             if response.request_id != request.request_id {
                 // The retained signature and ledger belong to the original
                 // delivery. This delivery has its own terminal refusal.
-                let mut refusal = self.response(request, Err(E::AdmIdempotencyConflict))?;
+                let completed_at = self.clock_time()?;
+                let expires_at = OffsetDateTime::parse(&request.expires_at, &Rfc3339)
+                    .map_err(|_| E::AdmExpired)?;
+                let code = if completed_at >= expires_at {
+                    E::AdmExpired
+                } else {
+                    E::AdmIdempotencyConflict
+                };
+                let mut refusal = self.response_at(request, Err(code), completed_at)?;
                 refusal.game_ledger_id = None;
                 refusal.signature =
                     sign(&refusal, &self.signing_key).map_err(|_| E::AdmInternal)?;
