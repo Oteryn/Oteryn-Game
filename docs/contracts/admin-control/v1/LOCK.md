@@ -45,6 +45,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g18/db.restore.json` | `ca4580cdb79e46c9334177f6e5061729edf707082794cca665a335ea06700163` |
 | `fixtures/adm-g18/player.character.restore.json` | `dbe8c2ac29ea0f8b87ca7d6d804ef138ab29c98d3079ff46dc9010fe5a5bc48f` |
 | `fixtures/adm-g18/test-keys.json` | `09c4215a268954389482e8f5c251b7a069b08f8bf3c5c7f876b1745dca8e2e7b` |
+| `gpo-0.md` | `d8e19d5af3c20f5462dd728c17957974d1217bcab204b0a51d0a3707abb32efa` |
 | `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
 | `node-admin.reply.schema.json` | `5995b18c2e464d064230d61d2be0c6c8e3d91605ba5522f5c589c819ba78c2ed` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
