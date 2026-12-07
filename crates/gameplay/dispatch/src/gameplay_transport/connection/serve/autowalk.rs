@@ -196,10 +196,11 @@ where
             }
         }
         let deadline = deadline();
-        if tokio::time::Instant::now() >= deadline {
-            return Ok(WalkOutcome::Unavailable);
-        }
         let attempt = crate::durability::with_holder_deadline(deadline, async {
+            // Finish the claimed step through record_actor_step even if its budget expired.
+            if tokio::time::Instant::now() >= deadline {
+                return Err(WalkOutcome::Unavailable);
+            }
             let step_input = match crate::gameplay_transport::within_operation(
                 deadline,
                 authority.enter_input(session.admitted.game_session_id),
