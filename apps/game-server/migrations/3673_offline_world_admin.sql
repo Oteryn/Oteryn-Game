@@ -64,7 +64,7 @@ $$;
 
 REVOKE ALL ON FUNCTION game_admin_offline_lock_world(uuid) FROM PUBLIC;
 
--- Shared identity check for offline entry points. Only their owners can call it.
+-- Shared identity check for offline effects and retained receipt lookup.
 CREATE FUNCTION game_admin_offline_request(p_request bytea)
 RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -81,9 +81,8 @@ BEGIN
     END IF;
     request := convert_from(p_request,'UTF8')::jsonb;
     IF jsonb_typeof(request) IS DISTINCT FROM 'object'
-       OR request-ARRAY['version','operation_id','world_id','operator','reason','action'] <> '{}'::jsonb
+       OR request-ARRAY['version','operation_id','world_id','operator','reason','action','deployment'] <> '{}'::jsonb
        OR request->'version' IS DISTINCT FROM '1'::jsonb
-       OR request->>'operator' IS DISTINCT FROM session_user::text
        OR jsonb_typeof(request->'reason') IS DISTINCT FROM 'string'
        OR btrim(request->>'reason')=''
        OR octet_length(request->>'reason')>512
@@ -91,6 +90,19 @@ BEGIN
        OR COALESCE(request->>'world_id','') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
        OR COALESCE(request->>'operation_id','') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$' THEN
         RAISE EXCEPTION 'invalid offline request identity or reason' USING ERRCODE='OA001';
+    END IF;
+    -- Verify the database owner's deployment binding. A session or role
+    -- setting cannot authorize an offline invocation.
+    IF request->>'operator' IS DISTINCT FROM session_user::text
+       OR COALESCE(request->>'deployment','') !~
+           '^(test|staging):[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+       OR NOT EXISTS (
+           SELECT FROM pg_catalog.pg_db_role_setting s
+           JOIN pg_catalog.pg_database d ON d.oid=s.setdatabase
+           WHERE d.datname=current_database() AND s.setrole=0
+             AND ('oteryn.offline_deployment=' || (request->>'deployment'))=ANY(s.setconfig)
+       ) THEN
+        RAISE EXCEPTION 'offline operation is disabled for this deployment' USING ERRCODE='42501';
     END IF;
     RETURN request;
 END;
@@ -899,6 +911,7 @@ BEGIN
             ('admin_command_claims', NULL, 'TABLE', 'SELECT'),
             ('admin_command_ledger', NULL, 'TABLE', 'SELECT'),
             ('admin_node_receipts', NULL, 'TABLE', 'SELECT'),
+            ('game_admin_offline_request(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_maintenance(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_status(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_lock_world(uuid)', NULL, 'FUNCTION', 'EXECUTE'),

@@ -37,7 +37,8 @@ impl Drop for StateDirectory {
 
 fn config(state: &Path) -> Result<OpsConfig, Box<dyn std::error::Error>> {
     let document = format!(
-        r#"[operator]
+        r#"offline_deployment = "staging:0193f0c2-0000-7000-8000-000000000009"
+[operator]
 state_directory = "{}"
 service_uid = 990
 [database]
@@ -448,5 +449,48 @@ fn offline_cli_refuses_platform_owned_account_bans() -> Result<(), Box<dyn std::
             ))
         ));
     }
+    Ok(())
+}
+
+#[tokio::test]
+async fn offline_cli_refuses_production_before_retaining_a_request()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = StateDirectory::create()?;
+    let mut config = config(&directory.0)?;
+    config.offline_deployment = Some("production:0193f0c2-0000-7000-8000-000000000009".into());
+    let args = Arguments::parse(
+        [
+            "offline",
+            "world",
+            "maintenance-set",
+            "--world",
+            "0193f0c2-0000-7000-8000-000000000001",
+            "--expected-revision",
+            "0",
+            "--reason",
+            "production fixture",
+            "--request",
+            "request",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    )
+    .map_err(|error| error.to_string())?;
+    let outcome = execute(
+        &config,
+        secure_file::effective_uid(),
+        args,
+        |path, uid| directory.open(path, uid),
+        async |_| {
+            Err(Failure::Unavailable(
+                "offline submission was reached".into(),
+            ))
+        },
+    )
+    .await;
+    assert!(
+        matches!(outcome, Err(Failure::Rejected(reason)) if reason == "NotIssued: offline production is disabled")
+    );
+    assert!(!directory.0.join("request").try_exists()?);
     Ok(())
 }

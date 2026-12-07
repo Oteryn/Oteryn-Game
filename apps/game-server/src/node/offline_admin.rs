@@ -44,6 +44,7 @@ pub struct WorldRequest {
     pub version: u8,
     pub operation_id: String,
     pub world_id: String,
+    pub deployment: String,
     pub operator: String,
     pub reason: String,
     pub action: WorldAction,
@@ -54,6 +55,12 @@ impl WorldRequest {
         self.version == 1
             && v7(&self.operation_id).is_some()
             && self.world().is_some()
+            && self
+                .deployment
+                .split_once(':')
+                .is_some_and(|(environment, id)| {
+                    matches!(environment, "test" | "staging" | "production") && v7(id).is_some()
+                })
             && !self.operator.is_empty()
             && self.operator.len() <= 63
             && !self.operator.chars().any(char::is_control)
@@ -243,14 +250,12 @@ async fn prepare(
     context: Option<&CharacterContext<'_, '_>>,
 ) -> Result<Prepared, Failure> {
     let world_id = uuid_text(world.as_bytes());
-    let authorized: bool = sqlx::query_scalar(
-        "SELECT $1 = session_user AND pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE')",
-    )
-    .bind(&request.operator)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(read_failed)?;
-    require(authorized, Refusal::Forbidden)?;
+    let bytes = canonical(request).map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
+    sqlx::query("SELECT public.game_admin_offline_request($1)")
+        .bind(&bytes)
+        .execute(&mut **tx)
+        .await
+        .map_err(maintenance_failed)?;
 
     // Same per-world lock as the online writer, including receipt recovery.
     let locked: bool =
@@ -260,7 +265,6 @@ async fn prepare(
             .await
             .map_err(read_failed)?;
     require(locked, Refusal::Busy)?;
-    let bytes = canonical(request).map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
     let binding = digest(request).map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
     if let Some(receipt) = retained(tx, request, &bytes, &binding).await? {
         return Ok(Prepared::Recorded(receipt));

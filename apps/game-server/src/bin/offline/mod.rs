@@ -57,10 +57,15 @@ async fn execute(
         _ => commands::parse(&mut arguments)?,
     };
     let name = arguments.take("request")?;
+    let deployment = config
+        .offline_deployment
+        .as_ref()
+        .ok_or_else(|| Failure::Input("offline_deployment is required".into()))?;
     let mut request = WorldRequest {
         version: super::FILE_VERSION,
         operation_id: uuid_text(&uuid_v7().map_err(|_| Failure::Unavailable("randomness".into()))?),
         world_id: arguments.take("world")?,
+        deployment: deployment.clone(),
         operator: config.database.username.clone(),
         reason: arguments.take("reason")?,
         action,
@@ -68,6 +73,11 @@ async fn execute(
     arguments.finish()?;
     if !request.is_valid() {
         return Err(Failure::Input("invalid offline world request".into()));
+    }
+    if deployment.starts_with("production:") {
+        return Err(Failure::Rejected(
+            "NotIssued: offline production is disabled".into(),
+        ));
     }
     let state = open_state(&config.operator.state_directory, invoking)
         .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;

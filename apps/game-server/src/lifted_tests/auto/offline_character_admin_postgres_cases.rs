@@ -1,4 +1,5 @@
 //! Emergency control-login permissions, live refusal and real durable effects.
+use super::offline_world_admin_postgres_cases::label_deployment;
 use crate::bestiary_postgres_harness::{
     CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id, runtime,
 };
@@ -136,10 +137,12 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
             .as_deref(),
         Some("42501")
     );
+    let deployment = label_deployment(h, "staging").await?;
     let make = |seed, action| WorldRequest {
         version: 1,
         operation_id: uuid_text(&id(seed)),
         world_id: world.clone(),
+        deployment: deployment.clone(),
         operator: login.into(),
         reason: "offline emergency qualification".into(),
         action,
