@@ -92,20 +92,9 @@ impl DurabilityRoot {
         // reconnectable session and authored placement obligations keep
         // their own authority. Health/mana and rest survive this repair.
         let target: Option<Option<i32>> = sqlx::query_scalar(
-            "SELECT h.town_id FROM game_character_roots r
-             LEFT JOIN game_character_home_towns h USING (character_id)
-             WHERE r.character_id=encode($1,'hex')::uuid
-               AND r.world_id=encode($2,'hex')::uuid AND r.lifecycle=1
-               AND r.character_revision=$3::text::numeric
-               AND NOT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions s
-                   WHERE s.character_id=r.character_id AND s.session_state IN (1,2))
-               AND EXISTS (SELECT 1 FROM game_durability_admission_character_guards g
-                   WHERE g.character_id=r.character_id AND g.account_id=r.account_id AND g.world_id=r.world_id
-                      AND g.lease_generation=$4::text::numeric AND g.holder_game_session_id IS NULL)
-               AND NOT EXISTS (SELECT 1 FROM game_character_pending_respawns p WHERE p.character_id=r.character_id)
-               AND NOT EXISTS (SELECT 1 FROM game_character_pending_arrivals p WHERE p.character_id=r.character_id)
-               AND NOT EXISTS (SELECT 1 FROM game_character_tutorial t WHERE t.character_id=r.character_id AND t.step<>3)
-             FOR UPDATE OF r",
+            "SELECT town_id FROM game_admin_offline_lock_character(
+                encode($2,'hex')::uuid, encode($1,'hex')::uuid, $3::text::numeric, $4::text::numeric
+             )",
         )
         .bind(request.character.as_bytes().as_slice())
         .bind(request.world.as_bytes().as_slice())

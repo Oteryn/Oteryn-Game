@@ -1,5 +1,47 @@
 -- ADM-02 offline emergency authority. Provision membership only for the
 -- authenticated control login used by the root ops CLI.
+-- Lock the admission and assignment relations before proving that no node
+-- holds the World. The caller keeps these locks until its transaction ends.
+CREATE FUNCTION game_admin_offline_lock_world(p_world uuid)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    IF NOT pg_try_advisory_xact_lock(hashtextextended('admin-world:' || p_world::text, 0)) THEN
+        RAISE EXCEPTION 'world maintenance is busy' USING ERRCODE = '55P03';
+    END IF;
+    LOCK TABLE public.game_durability_admission_account_guards,
+               public.game_durability_admission_character_guards,
+               public.game_durability_reconnect_sessions IN EXCLUSIVE MODE NOWAIT;
+    LOCK TABLE public.game_runtime_scope_assignments IN SHARE MODE NOWAIT;
+    IF NOT public.game_node_registration_history_valid() THEN
+        RAISE EXCEPTION 'invalid registration history' USING ERRCODE = 'OA002';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.game_runtime_scope_assignments a
+                   WHERE a.world_id = p_world) THEN
+        RAISE EXCEPTION 'unknown World' USING ERRCODE = 'OA003';
+    END IF;
+    IF EXISTS (
+        SELECT FROM public.game_runtime_scope_assignments a
+        WHERE a.world_id = p_world AND a.state = 1
+          AND NOT EXISTS (
+              SELECT FROM public.game_node_registrations n
+              JOIN public.game_node_registration_endings e USING (node_id)
+              WHERE n.node_id = a.holder_node_id
+                AND n.registration_revision = a.holder_registration_revision
+                AND n.state = e.state AND n.ended_at = e.ended_at
+                AND n.superseded_by IS NOT DISTINCT FROM e.superseded_by
+                AND e.ending_revision > n.registration_revision
+          )
+    ) THEN
+        RAISE EXCEPTION 'World is held' USING ERRCODE = 'OA004';
+    END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION game_admin_offline_lock_world(uuid) FROM PUBLIC;
+
 -- An offline maintenance request changes the World admission state and
 -- records its claim, receipt and ledger together. The login cannot write
 -- the admission table directly or supply the effect or receipt.
@@ -54,35 +96,7 @@ BEGIN
         RAISE EXCEPTION 'invalid offline maintenance identifiers' USING ERRCODE = 'OA001';
     END IF;
 
-    IF NOT pg_try_advisory_xact_lock(hashtextextended('admin-world:' || target_world::text, 0)) THEN
-        RAISE EXCEPTION 'world maintenance is busy' USING ERRCODE = '55P03';
-    END IF;
-    LOCK TABLE public.game_durability_admission_account_guards,
-               public.game_durability_admission_character_guards,
-               public.game_durability_reconnect_sessions IN EXCLUSIVE MODE NOWAIT;
-    LOCK TABLE public.game_runtime_scope_assignments IN SHARE MODE NOWAIT;
-    IF NOT public.game_node_registration_history_valid() THEN
-        RAISE EXCEPTION 'invalid registration history' USING ERRCODE = 'OA002';
-    END IF;
-    IF NOT EXISTS (SELECT 1 FROM public.game_runtime_scope_assignments a
-                   WHERE a.world_id = target_world) THEN
-        RAISE EXCEPTION 'unknown World' USING ERRCODE = 'OA003';
-    END IF;
-    IF EXISTS (
-        SELECT FROM public.game_runtime_scope_assignments a
-        WHERE a.world_id = target_world AND a.state = 1
-          AND NOT EXISTS (
-              SELECT FROM public.game_node_registrations n
-              JOIN public.game_node_registration_endings e USING (node_id)
-              WHERE n.node_id = a.holder_node_id
-                AND n.registration_revision = a.holder_registration_revision
-                AND n.state = e.state AND n.ended_at = e.ended_at
-                AND n.superseded_by IS NOT DISTINCT FROM e.superseded_by
-                AND e.ending_revision > n.registration_revision
-          )
-    ) THEN
-        RAISE EXCEPTION 'World is held' USING ERRCODE = 'OA004';
-    END IF;
+    PERFORM public.game_admin_offline_lock_world(target_world);
 
     SELECT a.state, a.revision::text INTO old_state, old_revision
     FROM public.admin_world_admission a WHERE a.world_id = target_world;
@@ -163,6 +177,40 @@ $$;
 
 REVOKE ALL ON FUNCTION game_admin_offline_recovery_fence() FROM PUBLIC;
 
+-- A position repair needs a row lock on its exact Character revision. The
+-- login may take the checked lock without gaining any Character root writes.
+CREATE FUNCTION game_admin_offline_lock_character(
+    p_world uuid, p_character uuid, p_revision numeric, p_lease_generation numeric
+)
+RETURNS TABLE (town_id integer)
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
+        RAISE EXCEPTION 'offline Character lock requires the offline role' USING ERRCODE = '42501';
+    END IF;
+    PERFORM public.game_admin_offline_lock_world(p_world);
+    RETURN QUERY
+        SELECT h.town_id FROM public.game_character_roots r
+        LEFT JOIN public.game_character_home_towns h USING (character_id)
+        WHERE r.character_id=p_character AND r.world_id=p_world AND r.lifecycle=1
+          AND r.character_revision=p_revision
+          AND NOT EXISTS (SELECT FROM public.game_durability_reconnect_sessions s
+                          WHERE s.character_id=r.character_id AND s.session_state IN (1,2))
+          AND EXISTS (SELECT FROM public.game_durability_admission_character_guards g
+                      WHERE g.character_id=r.character_id AND g.account_id=r.account_id
+                        AND g.world_id=r.world_id AND g.lease_generation=p_lease_generation
+                        AND g.holder_game_session_id IS NULL)
+          AND NOT EXISTS (SELECT FROM public.game_character_pending_respawns p WHERE p.character_id=r.character_id)
+          AND NOT EXISTS (SELECT FROM public.game_character_pending_arrivals p WHERE p.character_id=r.character_id)
+          AND NOT EXISTS (SELECT FROM public.game_character_tutorial t WHERE t.character_id=r.character_id AND t.step<>3)
+        FOR UPDATE OF r;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION game_admin_offline_lock_character(uuid,uuid,numeric,numeric) FROM PUBLIC;
+
 DO $$
 DECLARE
     group_oid oid;
@@ -223,7 +271,7 @@ BEGIN
             ('game_platform_enforcement_streams', NULL, 'TABLE', 'SELECT, INSERT, UPDATE'),
             ('game_svargrond_pit_leases', NULL, 'TABLE', 'SELECT, DELETE'),
             ('game_admin_offline_recovery_fence()', NULL, 'FUNCTION', 'EXECUTE'),
-            ('game_character_roots', 'character_id', 'COLUMN', 'UPDATE'),
+            ('game_admin_offline_lock_character(uuid,uuid,numeric,numeric)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_durability_reconnect_attempts', 'state', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_sessions', 'session_state', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_sessions', 'current_transport_ref', 'COLUMN', 'UPDATE'),
