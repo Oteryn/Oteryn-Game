@@ -193,6 +193,9 @@ pub struct RuntimeStatusConfig {
     pub client_key_file: PathBuf,
     /// Declared ownership-authority epoch until its Game storage exists (U-RS5).
     pub assignment_epoch: u64,
+    /// GPO-11 event-instance observations are independently opt-in.
+    #[serde(default)]
+    pub event_instances_enabled: bool,
 }
 
 /// The existing intent issuer channel, using its own deployment credential.
@@ -1623,6 +1626,31 @@ client_key_file = "/etc/oteryn/node/runtime-status.key"
 assignment_epoch = 1
 
 [launch]"#;
+
+    #[test]
+    fn gpo11_event_instances_require_explicit_opt_in() -> Result<(), ConfigError> {
+        let status = NODE.replace("\n[launch]", STATUS);
+        let default = NodeConfig::parse(status.as_bytes())?;
+        assert_eq!(
+            default
+                .platform
+                .runtime_status
+                .map(|v| v.event_instances_enabled),
+            Some(false)
+        );
+        let enabled = status.replace(
+            "assignment_epoch = 1",
+            "assignment_epoch = 1\nevent_instances_enabled = true",
+        );
+        assert_eq!(
+            NodeConfig::parse(enabled.as_bytes())?
+                .platform
+                .runtime_status
+                .map(|v| v.event_instances_enabled),
+            Some(true)
+        );
+        Ok(())
+    }
 
     #[test]
     fn runtime_status_identity_is_separate_and_epoch_positive() {

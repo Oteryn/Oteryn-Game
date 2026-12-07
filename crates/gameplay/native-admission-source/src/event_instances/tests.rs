@@ -65,19 +65,31 @@ fn gpo11_observation_refuses_invalid_scope_expired_instances_and_truncated_sets(
         ),
         Err(SourceError::InvalidInput)
     ));
-    snapshot
-        .observed_at_ms
-        .clone_from(&snapshot.active_instances[0].deadline_ms);
+    let original_time = std::mem::replace(
+        &mut snapshot.observed_at_ms,
+        snapshot.active_instances[0].deadline_ms.clone(),
+    );
     assert!(matches!(
         encode(scope, &snapshot),
         Err(SourceError::InvalidInput)
     ));
-    snapshot.active_instances =
-        vec![snapshot.active_instances[0].clone(); usize::from(MAX_INSTANCES) + 1];
+    snapshot.observed_at_ms = original_time;
+    let template = &snapshot.active_instances[0];
+    snapshot.active_instances = (0..=MAX_INSTANCES)
+        .map(|ordinal| Instance {
+            event_instance_id: format!("35020304-0506-7008-800a-{ordinal:012x}"),
+            ..template.clone()
+        })
+        .collect();
     assert!(matches!(
         encode(scope, &snapshot),
         Err(SourceError::CapacityExceeded)
     ));
+    snapshot
+        .active_instances
+        .pop()
+        .ok_or("expected overflow row")?;
+    encode(scope, &snapshot)?;
     Ok(())
 }
 

@@ -4301,6 +4301,12 @@ async fn boot_and_serve(
             fact,
             generation,
             &committed,
+            config
+                .platform
+                .runtime_status
+                .as_ref()
+                .filter(|status| status.event_instances_enabled)
+                .map(|_| proof.clone()),
         )
     });
     // D3 step 9: three loops under one shutdown token.
