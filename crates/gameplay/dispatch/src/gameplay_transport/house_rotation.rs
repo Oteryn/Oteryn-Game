@@ -1,52 +1,12 @@
 //! W18: explicit, capability-gated rotation and current native House selection.
 use super::session_ingress::{ItemMutationReceipt, RotationReply};
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
-use crate::durability::consume_transform::{ConsumeTransformRequest, HouseActionContext};
+use crate::durability::consume_transform::{ConsumeTransformRequest, HouseActionContext, is_placed_house_rotatable};
 use crate::foundation::{CommandId, CommandRef};
 use crate::map::view::{self, MapFacts};
 use oteryn_protocol_oteryn::house_rotation as wire;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
-use serde::Deserialize;
-use std::sync::OnceLock;
-
-#[derive(Deserialize)]
-struct Rule {
-    item_id: u32,
-    kind: String,
-}
-#[derive(Deserialize)]
-struct Catalogue {
-    schema: String,
-    crystal_commit: String,
-    native_transforms: Vec<Rule>,
-}
-fn rotatable(key: &str) -> bool {
-    static RULES: OnceLock<Option<Catalogue>> = OnceLock::new();
-    let Some(id) = key
-        .strip_prefix("oteryn:item.tibia.i")
-        .and_then(|id| id.parse::<u32>().ok())
-    else {
-        return false;
-    };
-    RULES
-        .get_or_init(|| {
-            let rules: Catalogue = serde_json::from_str(include_str!(
-                "../../../../../tools/content-schema/native-gameplay/house-decoration-actions.json"
-            ))
-            .ok()?;
-            (rules.schema == "OTERYN_HOUSE_DECORATION_ACTIONS/v1"
-                && rules.crystal_commit == "201189f871d23597b82caf88fd611454a2ddefb8")
-                .then_some(rules)
-        })
-        .as_ref()
-        .is_some_and(|rules| {
-            rules
-                .native_transforms
-                .iter()
-                .any(|rule| rule.item_id == id && rule.kind == "ROTATE")
-        })
-}
 fn label(key: &str) -> String {
     let source = key
         .strip_prefix("oteryn:item.tibia.i")
@@ -253,7 +213,7 @@ async fn query(
         if pos[2] != at[2]
             || pos[0].abs_diff(at[0]) > 1
             || pos[1].abs_diff(at[1]) > 1
-            || !rotatable(&item.definition.production_key)
+            || !is_placed_house_rotatable(&item.definition.production_key)
         {
             continue;
         }

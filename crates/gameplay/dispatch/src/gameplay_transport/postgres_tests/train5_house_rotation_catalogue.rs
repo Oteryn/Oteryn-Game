@@ -32,20 +32,25 @@ const SOURCES: [&str; 4] = [
 
 #[test]
 fn train5_house_rotation_catalogue_omits_bound_placements() -> TestResult {
-    run_case(false, CHAIR)
+    run_case(None, CHAIR)
 }
 
 #[test]
 fn train5_house_rotation_catalogue_keeps_crystal_noops() -> TestResult {
-    run_case(true, CHAIR)
+    run_case(Some(SOURCES[3]), CHAIR)
 }
 
 #[test]
 fn w18_house_static_drawer_rotates_to_wardrobe_and_replays() -> TestResult {
-    run_case(false, DRAWER)
+    run_case(None, DRAWER)
 }
 
-fn run_case(portable: bool, base_definition: &'static str) -> TestResult {
+#[test]
+fn w18_house_placed_drawer_rotation_keeps_children_and_eight_slots() -> TestResult {
+    run_case(Some(DRAWER), CHAIR)
+}
+
+fn run_case(placed_root: Option<&'static str>, base_definition: &'static str) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -53,14 +58,14 @@ fn run_case(portable: bool, base_definition: &'static str) -> TestResult {
         run(async |admin| {
             let h =
                 Harness::create_with_admission_seed(admin, "train5_rotation", true, false).await?;
-            let result = scenario(&h, portable, base_definition).await;
+            let result = scenario(&h, placed_root, base_definition).await;
             h.cleanup().await?;
             result
         })
     })
 }
 
-async fn scenario(h: &Harness, portable: bool, base_definition: &str) -> TestResult {
+async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str) -> TestResult {
     super::reset();
     let evidence = RecoverySource::start(h).await?;
     prepare_owned_session(h).await?;
@@ -166,8 +171,8 @@ async fn scenario(h: &Harness, portable: bool, base_definition: &str) -> TestRes
         .map_err(debug)?;
     owner.movement_cells = (&furniture_cells).into();
 
-    if portable {
-        seed_portable(h, [position.x, position.y, i32::from(position.floor)]).await?;
+    if let Some(root) = placed_root {
+        seed_portable(h, root, [position.x, position.y, i32::from(position.floor)]).await?;
         assert_eq!(
             owner
                 .move_loop_item(
@@ -206,7 +211,9 @@ async fn scenario(h: &Harness, portable: bool, base_definition: &str) -> TestRes
     };
     let bound = base_target(1)?;
     let eligible = base_target(2)?;
-    if portable {
+    if placed_root == Some(DRAWER) {
+        assert_placed_drawer_rotation(h, &owner, admitted, &catalogue).await?;
+    } else if placed_root.is_some() {
         assert_portable_rotation(h, &owner, admitted, &catalogue).await?;
     } else {
         assert!(
@@ -221,7 +228,11 @@ async fn scenario(h: &Harness, portable: bool, base_definition: &str) -> TestRes
         .into_iter()
         .filter_map(|entry| matches!(entry.target, Target::Base(_)).then_some(entry.target))
         .collect();
-    assert_eq!(installed, [eligible], "{base_definition} rotation catalogue");
+    assert_eq!(
+        installed,
+        [eligible],
+        "{base_definition} rotation catalogue"
+    );
     assert!(!catalogue.more);
     assert_eq!(
         execute(&owner, admitted, 7, Request::Rotate(bound)).await,
@@ -266,21 +277,27 @@ async fn assert_static_drawer_rotation(
     .await?;
     let request = Request::Rotate(target.clone());
     let committed = Some(Reply::Applied(UseDisposition::Committed));
-    assert_eq!(execute(owner, admitted, 8, request.clone()).await, committed);
-    assert_eq!(execute(owner, admitted, 8, request.clone()).await, committed);
+    assert_eq!(
+        execute(owner, admitted, 8, request.clone()).await,
+        committed
+    );
+    assert_eq!(
+        execute(owner, admitted, 8, request.clone()).await,
+        committed
+    );
     assert_eq!(
         execute(owner, admitted, 9, request).await,
         Some(Reply::Applied(UseDisposition::StaleState)),
     );
-    let after: Vec<(String, String)> = sqlx::query_as(
-        "SELECT definition_key, revision::text FROM game_house_base_decorations",
-    )
-    .fetch_all(&h.pool)
-    .await?;
+    let after: Vec<(String, String)> =
+        sqlx::query_as("SELECT definition_key, revision::text FROM game_house_base_decorations")
+            .fetch_all(&h.pool)
+            .await?;
     assert_eq!(after, [(WARDROBE.into(), "1".into())]);
-    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_base_decoration_receipts")
-        .fetch_one(&h.pool)
-        .await?;
+    let receipts: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_house_base_decoration_receipts")
+            .fetch_one(&h.pool)
+            .await?;
     assert_eq!(receipts, 1);
     eprintln!("POSTGRES_CASE_COMPLETED static drawer rotation");
     Ok(())
@@ -322,8 +339,84 @@ async fn assert_portable_rotation(
     Ok(())
 }
 
-async fn seed_portable(h: &Harness, position: [i32; 3]) -> TestResult {
+async fn assert_placed_drawer_rotation(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    catalogue: &wire::Catalogue,
+) -> TestResult {
+    use crate::gameplay_transport::container_view::ContainerObservation;
+    let contents = nested_contents(h).await?;
+    assert_eq!(contents.len(), 1);
+    let target = Target::Item {
+        item: id(74),
+        expected_revision: 1,
+    };
+    assert!(
+        catalogue.entries.iter().any(|entry| entry.target == target),
+        "placed drawer must be offered for rotation"
+    );
+    let committed = Some(Reply::Applied(UseDisposition::Committed));
+    let request = Request::Rotate(target);
+    assert_eq!(
+        execute(owner, admitted, 3, request.clone()).await,
+        committed
+    );
+    assert_eq!(execute(owner, admitted, 3, request).await, committed);
+    assert_eq!(item_state(h, 74).await?, (WARDROBE.into(), 2));
+    assert_eq!(nested_contents(h).await?, contents);
+    let request = Request::Rotate(Target::Item {
+        item: id(74),
+        expected_revision: 2,
+    });
+    assert_eq!(execute(owner, admitted, 4, request).await, committed);
+    assert_eq!(
+        item_state(h, 74).await?,
+        ("oteryn:item.tibia.i17355".into(), 3)
+    );
+    assert_eq!(nested_contents(h).await?, contents);
+    let actor = admitted.runtime_actor.ok_or("House actor")?;
+    let parent = ItemKey::Instance(id(74));
+    assert!(matches!(
+        owner.observe_container(actor, admitted.item_fence, parent).await,
+        Some(ContainerObservation::Container { capacity: 8, entries, .. })
+            if entries.len() == 1 && entries[0].key == ItemKey::Instance(id(75))
+    ));
+    for (command_id, target) in [
+        (5, LoopTarget::MainBackpack),
+        (6, LoopTarget::Container(parent)),
+    ] {
+        assert_eq!(
+            owner
+                .move_loop_item(
+                    actor,
+                    UseCommand {
+                        game_session_id: admitted.game_session_id,
+                        command_id,
+                        item_fence: admitted.item_fence,
+                    },
+                    LoopMove {
+                        item: ItemKey::Instance(id(75)),
+                        count: None,
+                        target,
+                        slot: None,
+                    }
+                )
+                .await,
+            LoopMoveResult::Committed
+        );
+    }
+    let capacity: i16 = sqlx::query_scalar(
+        "SELECT capacity FROM game_house_container_roots WHERE item_instance_id=encode($1,'hex')::uuid",
+    ).bind(id(74).as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(capacity, 8);
+    eprintln!("POSTGRES_CASE_COMPLETED placed drawer retains eight slots");
+    Ok(())
+}
+
+async fn seed_portable(h: &Harness, root: &str, position: [i32; 3]) -> TestResult {
     let mut entries = SOURCES.map(|source| (source, 1)).to_vec();
+    entries[3].0 = root;
     entries.push((super::house_balloon_fixtures::INNER, 1));
     seed_main_backpack(h, &entries).await?;
     let mut tx = h.pool.begin().await?;

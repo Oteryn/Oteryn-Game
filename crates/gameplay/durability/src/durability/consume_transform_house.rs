@@ -14,6 +14,7 @@ mod decorations;
 mod timed_decorations;
 
 pub(in crate::durability) use decorations::native_rotation_key;
+pub use decorations::is_placed_house_rotatable;
 
 /// The actual House actor owner constructs this context. Neither wire positions nor
 /// a Channel equipment fence can stand in for the current named-House lease.

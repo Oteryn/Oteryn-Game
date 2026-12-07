@@ -203,10 +203,12 @@ pub(super) async fn prepare<C: ItemLoopContent>(
         if quantity != 1 {
             return refuse(LoopMoveRefusal::Stale);
         }
-        let capacity = content
+        let Some(capacity) = content
             .loop_facts(&definition)
-            .and_then(|facts| facts.container_capacity)
-            .ok_or(LoopError::Refused(LoopMoveRefusal::NotSupported))?;
+            .and_then(|facts| facts.container_capacity) else {
+            return refuse(LoopMoveRefusal::NotSupported);
+        };
+        let capacity = rotated_drawer_capacity(&mut **tx, root, &definition).await?.map_or(capacity, u32::from);
         if capacity > context.capacity_limit() {
             return refuse(LoopMoveRefusal::NotSupported);
         }
@@ -422,8 +424,9 @@ impl DurabilityRoot {
                     .bind(container.as_slice()).fetch_optional(&mut *tx).await?;
                 let entries = load_nested_entries_with_limit(&mut tx,container,capacity_limit).await?;
                 let fluids = super::super::item_transfer::load_fluids(&mut tx,&entries).await?;
+                let capacity_override = rotated_drawer_capacity(&mut tx,container,&definition).await?;
                 Ok(Some(LoopContainer { container: InventoryItem {item_instance_id:container,definition,quantity},
-                    parent: parent.as_deref().map(uuid_text).transpose()?,entries,fluids }))
+                    parent: parent.as_deref().map(uuid_text).transpose()?,entries,fluids,capacity_override }))
             }.await;
             let result = match read {
                 Ok(value) => value,

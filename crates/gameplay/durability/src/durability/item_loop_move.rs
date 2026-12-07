@@ -232,8 +232,25 @@ pub struct LoopContainer {
     pub container: InventoryItem,
     pub parent: Option<[u8; 16]>,
     pub entries: Vec<BackpackEntry>,
+    /// Capacity retained by a House drawer after its in-place native rotation.
+    pub capacity_override: Option<u16>,
     /// I10a: the fluid sub-type of each filled fluid container among the entries (0560).
     pub fluids: std::collections::BTreeMap<[u8; 16], u8>,
+}
+
+pub(super) async fn rotated_drawer_capacity(
+    connection: &mut sqlx::PgConnection,
+    item: [u8; 16],
+    definition: &TypedDefinitionRef,
+) -> Result<Option<u16>, DurabilityError> {
+    if !matches!(definition.production_key.as_str(), "oteryn:item.tibia.i17355" | "oteryn:item.tibia.i17356") {
+        return Ok(None);
+    }
+    let capacity: Option<i16> = sqlx::query_scalar("SELECT game_house_drawer_capacity(encode($1,'hex')::uuid)")
+        .bind(item.as_slice())
+        .fetch_one(connection)
+        .await?;
+    capacity.map(u16::try_from).transpose().map_err(|_| DurabilityError::InvalidStoredState)
 }
 
 /// One live loop drop or map-MINT Ground item with its persisted append ordinal, for the overlay.
@@ -1067,6 +1084,9 @@ async fn plan_loop_destination<C: ItemLoopContent>(
             } else {
                 None
             };
+            if house_limit.is_some() && let Some(retained) = rotated_drawer_capacity(&mut **tx, parent, &parent_definition).await? {
+                capacity = u32::from(retained);
+            }
             if house_limit.is_some_and(|limit| capacity > limit) {
                 return refuse(LoopMoveRefusal::NotSupported);
             }
@@ -2953,6 +2973,7 @@ impl DurabilityRoot {
                             },
                             entries,
                             fluids,
+                            capacity_override: None,
                         }))
                     }
                     .await;
@@ -3102,6 +3123,7 @@ impl DurabilityRoot {
                             parent: path.get(1).copied(),
                             entries,
                             fluids,
+                            capacity_override: None,
                         })
                     }
                 };

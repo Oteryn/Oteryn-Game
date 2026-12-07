@@ -31,7 +31,7 @@ pub use ground::{GroundActionContext, GroundActionSource};
 mod house;
 pub(super) use house::house_action_current_in_transaction;
 pub(super) use house::native_rotation_key;
-pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext};
+pub use house::{HouseActionContext, HouseDecorationBaseItem, HouseReceiptContext, is_placed_house_rotatable};
 
 pub const CRYSTAL_PACKAGE: &str = "oteryn:item.tibia.i15802";
 const UNPACK_CRYSTAL: &str = "oteryn:bigfoot.unpack-crystal";
