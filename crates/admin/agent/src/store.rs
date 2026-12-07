@@ -66,6 +66,14 @@ pub enum StoredEffect {
     Evidence(Box<EffectLedgerEvidence>),
 }
 
+pub enum DeliverySave {
+    /// The exact envelope owns the slot and this is its retained body.
+    Exact(serde_json::Value),
+    Absent,
+    /// The slot belongs to another envelope or owner epoch.
+    Occupied,
+}
+
 pub trait IdempotencyStore {
     fn reconcile_local_effect(
         &self,
@@ -120,7 +128,7 @@ pub trait IdempotencyStore {
         owner_epoch: u64,
         request: &Request,
         body: &serde_json::Value,
-    ) -> impl Future<Output = Result<serde_json::Value, E>> + Send;
+    ) -> impl Future<Output = Result<DeliverySave, E>> + Send;
     /// Close an acknowledged delivery or retire a definitively refused delivery.
     fn close_delivery(
         &mut self,
@@ -251,7 +259,7 @@ impl IdempotencyStore for PostgresStore {
         owner_epoch: u64,
         request: &Request,
         body: &serde_json::Value,
-    ) -> Result<serde_json::Value, E> {
+    ) -> Result<DeliverySave, E> {
         Self::save_delivery(self, agent, owner_epoch, request, body).await
     }
 

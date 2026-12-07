@@ -1,7 +1,10 @@
 use crate::{
     config::Config,
     policy::Policy,
-    store::{DATABASE_REPLY_BUDGET, FinishError, IdempotencyStore, NonceStore, StoredEffect},
+    store::{
+        DATABASE_REPLY_BUDGET, DeliverySave, FinishError, IdempotencyStore, NonceStore,
+        StoredEffect,
+    },
     verifier::{self, Evidence},
 };
 use ed25519_dalek::SigningKey;
@@ -715,8 +718,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         // An invalid delivery id cannot address a journal or an attempt.
         // Its signed refusal still belongs in the result stream.
         let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
-        let mut stored = if has_delivery_id {
-            let stored = tokio::time::timeout(
+        let (mut stored, journaled) = if has_delivery_id {
+            // Only a confirmed absence permits sending an unjournaled result.
+            match tokio::time::timeout(
                 DATABASE_REPLY_BUDGET,
                 self.store.save_delivery(
                     &self.config.agent_id,
@@ -725,13 +729,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     body,
                 ),
             )
-            .await;
-            stored
-                .ok()
-                .and_then(Result::ok)
-                .unwrap_or_else(|| body.clone())
+            .await
+            {
+                Ok(Ok(DeliverySave::Exact(stored))) => (stored, true),
+                Ok(Ok(DeliverySave::Absent)) => (body.clone(), false),
+                Ok(Ok(DeliverySave::Occupied) | Err(_)) | Err(_) => return Ok(()),
+            }
         } else {
-            body.clone()
+            (body.clone(), false)
         };
         if !self.result_can_be_published(request, &stored) {
             return Ok(());
@@ -770,7 +775,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             Err(E::AdmAgentSuperseded) => true,
             Err(_) => false,
         };
-        if has_delivery_id && close {
+        if journaled && close {
             let _ = tokio::time::timeout(
                 DATABASE_REPLY_BUDGET,
                 self.store
