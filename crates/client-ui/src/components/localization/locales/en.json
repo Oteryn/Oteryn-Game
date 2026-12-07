@@ -188,7 +188,7 @@
  "{} — {}%": "{} — {}%",
  "↑\n{}": "↑\n{}",
  "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting POIs preserves discovery credit.": "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting POIs preserves discovery credit.",
- "Current discovery speed bonus:": "Current discovery speed bonus:",
+ "Current discovery speed bonus:": "Current discovery speed bonus:", "Current discovery speed unavailable": "Current discovery speed unavailable",
  "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting a subarea removes its discovery credit.": "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting a subarea removes its discovery credit.",
  "Subarea discovered! All seven points of interest found.": "Subarea discovered! All seven points of interest found.",
  "Active client": "Active client",

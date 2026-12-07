@@ -379,8 +379,8 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
             total: 1,
             entries: vec![gallery::Entry {
                 kind: gallery::Kind::Mount,
-                key: "oteryn:mount/bear".into(),
-                look_type: 12,
+                key: "oteryn:content.mount.armoured_war_horse".into(),
+                look_type: 426,
             }],
         }
         .encode()
@@ -390,7 +390,7 @@ fn cyclopedia_renders_item_and_appearance_names_from_replies() -> TestResult {
     assert!(
         texts(&mut app)
             .iter()
-            .any(|row| row.contains("oteryn:mount/bear") && row.contains("Mount"))
+            .any(|row| row == "Mount: Armoured War Horse")
     );
     Ok(())
 }
@@ -578,11 +578,12 @@ fn cyclopedia_familiar_page_is_reachable_and_distinguishes_catalogue_from_unlock
     );
     app.update();
     let rows = texts(&mut app);
+    assert!(rows.iter().any(|row| row == "Familiar: Sorcerer"));
     assert!(
-        rows.iter()
-            .any(|row| row.contains("oteryn:familiar/sorcerer"))
+        !rows
+            .iter()
+            .any(|row| row == "Mount: Bear" || row.contains("oteryn:mount/bear"))
     );
-    assert!(!rows.iter().any(|row| row.contains("oteryn:mount/bear")));
     assert!(rows.iter().any(|row| row.contains("not account unlocks")));
     click(&mut app, Kind::Refresh)?;
     assert_eq!(

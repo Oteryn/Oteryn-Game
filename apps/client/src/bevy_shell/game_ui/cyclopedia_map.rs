@@ -439,7 +439,7 @@ fn project(
             )
         },
     );
-    if panel.selected && panel.map.is_some() && !panel.speed_pending {
+    if panel.selected && (panel.map.is_some() || panel.speed_unavailable) && !panel.speed_pending {
         label(&mut commands, &skins, root, discovery_speed_tooltip(&panel));
     }
     if let Some(message) = panel.raid_warnings.feedback {

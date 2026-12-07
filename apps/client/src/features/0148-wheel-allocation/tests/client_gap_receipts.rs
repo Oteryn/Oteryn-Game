@@ -65,11 +65,7 @@ pub(crate) async fn admit_peer(stream: &mut DuplexStream, caps: &[u32]) -> Resul
         .map_err(|error| format!("{error:?}"))?;
     let overlay = world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|error| format!("{error:?}"))?;
-    for frame in wire::encode_single_chunk_snapshot(
-        1,
-        1,
-        40,
-        &[
+    let mut domains = vec![
             DomainSnapshot {
                 domain_id: 1,
                 revision: 1,
@@ -94,8 +90,30 @@ pub(crate) async fn admit_peer(stream: &mut DuplexStream, caps: &[u32]) -> Resul
                 snapshot_type: 1,
                 payload: &container,
             },
-        ],
-    )? {
+    ];
+    let map;
+    if caps.contains(&wire::world_map::CAPABILITY_WORLD_MAP_VIEW_V1) {
+        use wire::world_map as world;
+        domains.retain(|domain| domain.domain_id != 2);
+        map = world::encode_world_map_snapshot(&world::WorldMapViewSnapshot {
+            header: world::MapViewHeader {
+                content_generation: [1; 32],
+                bundle_digest: [2; 32],
+                reset_epoch: 0,
+                origin: SPOT,
+                first_visible_floor: SPOT.floor,
+            },
+            tiles: Vec::new(),
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        domains.push(DomainSnapshot {
+            domain_id: world::STATE_DOMAIN_WORLD_MAP_VIEW,
+            revision: 1,
+            snapshot_type: world::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
+            payload: &map,
+        });
+    }
+    for frame in wire::encode_single_chunk_snapshot(1, 1, 40, &domains)? {
         oteryn_session::write_frame(stream, &frame).await?;
     }
     Ok(())

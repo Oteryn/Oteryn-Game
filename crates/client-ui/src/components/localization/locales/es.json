@@ -188,7 +188,7 @@
  "{} — {}%": "{} — {}%",
  "↑\n{}": "↑\n{}",
  "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting POIs preserves discovery credit.": "Bonificación de velocidad por descubrimiento: +100–195 en áreas completamente descubiertas, según su número total. Restablecer los puntos de interés conserva el progreso de descubrimiento.",
- "Current discovery speed bonus:": "Bonificación actual de velocidad por descubrimiento:",
+ "Current discovery speed bonus:": "Bonificación actual de velocidad por descubrimiento:", "Current discovery speed unavailable": "Velocidad actual de descubrimiento no disponible",
  "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting a subarea removes its discovery credit.": "Bonificación de velocidad por descubrimiento: +100–195 en áreas completamente descubiertas, según su número. Restablecer una subárea elimina su descubrimiento.",
  "Subarea discovered! All seven points of interest found.": "¡Subárea descubierta! Se han encontrado los siete puntos de interés.",
  "Active client": "Cliente activo",

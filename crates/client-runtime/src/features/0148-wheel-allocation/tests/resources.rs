@@ -203,8 +203,8 @@ async fn exchange(
         assert_eq!(response.payload, receipt);
         assert_eq!(response.wheel.as_deref(), Some(current_wheel.as_slice()));
         assert_eq!(
-            response.atelier.as_deref(),
-            Some(current_atelier.as_slice())
+            response.atelier.as_ref().map(|result| result.as_deref()),
+            Some(Ok(current_atelier.as_slice()))
         );
         if selected && !reject_resources && !interrupt_resources {
             let payload = response
@@ -446,7 +446,7 @@ fn reshape_6214_session_exchange_is_gated_on_483() -> Result<(), BoxError> {
                             assert_eq!(result.kind, 6214);
                             assert_eq!(result.payload, [0]);
                             assert_eq!(result.wheel, Some(vec![1]));
-                            assert_eq!(result.atelier, Some(vec![2]));
+                            assert_eq!(result.atelier, Some(Ok(vec![2])));
                         } else {
                             assert!(matches!(
                                 result,
