@@ -100,11 +100,25 @@ digest of the separate GPO-0 `oteryn.admin-effect-preview.v1` artifact. The
 artifact binds the operation, version, signed target, and canonical effect
 intent. The proposed `raid_trigger` and `raid_schedule` impact variants
 carry the raid key, bundle and raid state digests, and the ordered channel
-UUIDs and owner generations. Game recomputes the artifact from current facts
+UUIDs and owner generations. The schedule impact also includes
+`scheduled_at_ms` and `start_before_ms`. Game recomputes the artifact from current facts
 while holding the effect fence. Changed evidence makes the digest stale.
 The approver's authorization also binds the exact immutable plan, with a
 distinct operation ID for the execution command. A dry run admits no
 firing or reservation and changes no schedule.
+
+Hash the revision cuts with the ADM canonical JSON digest. The raid state
+object contains `raid_key`, `reset_epoch`, `schedule_revision`,
+`active_firing_id`, and `pending_reservations`. Encode both numeric
+revisions as decimal strings and use null for an absent running firing.
+An eligible admission has an empty reservation list. Hash the channel set as
+the sorted array of `{channel_id, owner_generation}` objects, with each
+generation encoded as a decimal string. For schedule, hash the immutable
+job exactly as pinned by the signed plan fixture, including the ordered
+resolved targets and `expected_revision_digest`. Compute that revision
+digest over a canonical two-element JSON array. Its first element is the
+string `oteryn.adm-raid-schedule-revisions.v1` and its second element is the
+object with `bundle_digest`, `raid_state_digest`, and `channel_set_digest`.
 
 ### Creature spawn
 
