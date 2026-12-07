@@ -4,6 +4,9 @@
 
 pub(super) mod appearance_change;
 mod authority;
+#[cfg(test)]
+pub(super) use authority::HOUSE_MOVE_PROBE_BUSY;
+
 pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
 mod gameplay_idle;
 pub(super) mod join_recovery;

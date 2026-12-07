@@ -485,8 +485,35 @@ mod refusal_tests {
     }
 
     #[test]
+    fn use_flow_rejects_house_move_detail() {
+        let command = Command {
+            target: Target::Item(ItemHandle::MIN),
+            action: Action::Use,
+            selection: None,
+        };
+        let result = GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Rejected,
+            server_sequence: 1,
+            payload: vec![8, 5, 120, 9],
+        };
+        for selected in [&[66][..], &[66, 740]] {
+            assert_eq!(
+                decode_response(&command, "Use", &result, selected),
+                Response::Feedback("Use refused".into())
+            );
+        }
+    }
+
+    #[test]
     fn use_flow_presents_every_negotiated_refusal_detail() {
-        for detail in oteryn_session::refusal_detail::RefusalDetail::ALL {
+        use oteryn_session::refusal_detail::RefusalDetail;
+        for detail in RefusalDetail::ALL {
+            let expected = if detail == RefusalDetail::HouseItemMoveDenied {
+                RefusalDetail::NotPossible
+            } else {
+                detail
+            };
             let mut payload = vec![8, 5];
             oteryn_session::refusal_detail::append_refusal_detail(
                 &mut payload,
@@ -495,7 +522,7 @@ mod refusal_tests {
             );
             assert_eq!(
                 refusal_message(&payload, true),
-                Some(detail.reference_message())
+                Some(expected.reference_message())
             );
             assert_eq!(refusal_message(&payload, false), None);
         }

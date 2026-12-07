@@ -87,8 +87,8 @@ pub fn authorize(
     };
     if !uuid7(&r.request_id)
         || !uuid7(&r.admin_operation_id)
-        || r.kind != Kind::Query
-        || r.admin_operation_id != r.request_id
+        || r.kind != op.kind()
+        || (r.kind == Kind::Query && r.admin_operation_id != r.request_id)
     {
         return Err(E::AdmInvalidParams);
     }
@@ -103,7 +103,10 @@ pub fn authorize(
     {
         return Err(E::AdmForbidden);
     }
-    let class = rule.min_risk_class.max(op.minimum());
+    let class = rule.min_risk_class.max(
+        op.minimum_for_params(&r.params)
+            .map_err(|_| E::AdmInvalidParams)?,
+    );
     if r.risk_class < class {
         return Err(E::AdmRiskClassMismatch);
     }

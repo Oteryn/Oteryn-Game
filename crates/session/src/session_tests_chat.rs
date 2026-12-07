@@ -177,6 +177,7 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             oteryn_protocol_oteryn::vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
             673, 675, 692, 693, 694, 722, 723, 724, 731, 732, 733, 734, 735,
             crate::premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
+            740,
             741,
             742,
         ]

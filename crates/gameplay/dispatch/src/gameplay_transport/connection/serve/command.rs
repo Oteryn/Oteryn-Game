@@ -358,7 +358,10 @@ where
     };
     let guard_deferred = early_bank.is_none()
         && input_permit.is_some()
-        && !guards(authority, &mut session.admitted, command).await?;
+        && !matches!(
+            guards(authority, &mut session.admitted, command).await?,
+            GuardOutcome::Ready
+        );
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -813,12 +816,18 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
     Ok(())
 }
 
+pub(super) enum GuardOutcome {
+    Ready,
+    HolderBusy,
+    Deadline,
+}
+
 /// Keep holder contention distinct from lost authority in both command loops.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<bool, ServeEnd> {
+) -> Result<GuardOutcome, ServeEnd> {
     use crate::gameplay_transport::charm_progression::observe_guard;
 
     let house_input = match admitted.continuity.house_input_pending {
@@ -848,18 +857,22 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         .map(|error| ("activity_transfer_input", error)),
     };
     let Some((guard, error)) = failure else {
-        return Ok(true);
+        return Ok(GuardOutcome::Ready);
     };
-    let kind = match error {
-        crate::durability::DurabilityError::RootUnavailable => "holder_busy",
-        crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
+    let (kind, outcome) = match error {
+        crate::durability::DurabilityError::RootUnavailable => {
+            ("holder_busy", GuardOutcome::HolderBusy)
+        }
+        crate::durability::DurabilityError::RootPassDeadlineExceeded => {
+            ("deadline", GuardOutcome::Deadline)
+        }
         crate::durability::DurabilityError::Unavailable
         | crate::durability::DurabilityError::Database(_)
         | crate::durability::DurabilityError::CommitRejected
         | crate::durability::DurabilityError::CommitTransactionTimeout
             if crate::gameplay_transport::item_forge::is_command(command.command_type) =>
         {
-            "unavailable"
+            ("unavailable", GuardOutcome::Deadline)
         }
         _ => {
             operator_event(&format!(
@@ -873,7 +886,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
-    Ok(false)
+    Ok(outcome)
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

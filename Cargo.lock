@@ -4845,7 +4845,10 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
+ "hmac",
  "oteryn-admin-contracts",
+ "oteryn-error-codes",
+ "oteryn-task-supervisor",
  "reqwest",
  "serde",
  "serde_json",
