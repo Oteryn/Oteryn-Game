@@ -25,6 +25,7 @@ const SCUM: &str = "oteryn:creature.spectral_scum";
 const RAT: &str = "oteryn:creature.ghost_rat";
 const CAPTURES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures";
 const VOYAGE: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage";
+const DECK_ADMITTED: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-admitted";
 const DECK_PIRATES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates";
 const RATS: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats";
 const BAG: u32 = 12237;
@@ -244,6 +245,7 @@ pub(super) async fn exercise(
     arrive(owner, admitted, tile(position(20748, 20741, -14))).await?;
     walk(owner, admitted, StepDirection::East).await?;
     assert_eq!(at(owner, admitted).await?, LOWER);
+    assert_eq!(stage(h, DECK_ADMITTED).await?, Some(1));
     arrive(owner, admitted, tile(position(20744, 20739, -15))).await?;
     assert_eq!(
         use_world(owner, admitted, DUSTER_CRATE, 1).await?,

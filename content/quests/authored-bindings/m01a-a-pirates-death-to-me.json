@@ -36,6 +36,12 @@
           "maximum": 3
         },
         {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-admitted",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
           "initial": 0,
           "minimum": 0,
@@ -928,6 +934,12 @@
                   "minimum": 4,
                   "maximum": 5,
                   "set": 5
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-admitted",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
                 }
               ],
               "offerings": [],
@@ -1270,8 +1282,8 @@
               "key": "oteryn:quest-transition/native-kills/authored-pirate-deck-scum",
               "creature": "oteryn:creature.spectral_scum",
               "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
-              "gate": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
-              "gate_value": 5,
+              "gate": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-admitted",
+              "gate_value": 1,
               "minimum": 0,
               "maximum": 3,
               "encounter_source": "oteryn:quest-callback/authored-pirate-voyage/lower-deck"
@@ -1320,20 +1332,6 @@
                   "minimum": 5,
                   "maximum": 6,
                   "set": 5,
-                  "read_only": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
-                  "minimum": 3,
-                  "maximum": 3,
-                  "set": 3,
-                  "read_only": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
-                  "minimum": 3,
-                  "maximum": 3,
-                  "set": 3,
                   "read_only": true
                 }
               ],
@@ -1389,22 +1387,8 @@
               "storage": [
                 {
                   "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
-                  "minimum": 5,
+                  "minimum": 3,
                   "maximum": 6,
-                  "set": 5,
-                  "read_only": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
-                  "minimum": 3,
-                  "maximum": 3,
-                  "set": 3,
-                  "read_only": true
-                },
-                {
-                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
-                  "minimum": 3,
-                  "maximum": 3,
                   "set": 3,
                   "read_only": true
                 }

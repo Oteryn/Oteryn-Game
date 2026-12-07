@@ -6,9 +6,9 @@ The 301 JSON documents under `content/quests` include 352
 indexed Quest definitions. The other documents include mission, reward,
 placement and callback inputs. Rows follow the canonical Quest keys.
 
-Server evidence covers 53 selected journeys, 36
+Server evidence covers 54 selected journeys, 36
 slices and 2 quests assigned to other lanes.
-The remaining 261 definitions have no mapped journey.
+The remaining 260 definitions have no mapped journey.
 A source hold describes definition data and may coexist with an admitted
 Oteryn route. Unmapped rows can have implementation or component tests.
 This census records test scope from source. PostgreSQL execution and
@@ -35,7 +35,7 @@ the indexed Quest definitions.
 | `oteryn:quest.ancient_aucar_outfits_quest` | Ancient Aucar Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.assassin_outfit` | Assassin Outfits Quest | Unmapped |  | Definition carries source data holds and has no catalogued journey case. |
 | `oteryn:quest.authored.20_years_a_cook_quest` | 20 Years a Cook Quest | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
-| `oteryn:quest.authored.a_pirate_s_death_to_me` | A Pirate's Death to Me | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |
+| `oteryn:quest.authored.a_pirate_s_death_to_me` | A Pirate's Death to Me | Journey | [`pirate_torch_journey::pirate_torch_voyage_gates_boarding_clears_the_deck_and_awards_one_crew_bag`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/pirate_torch_journey.rs) | Torch mark, Spectral Scum capture, boarding and lower-deck clearance, one crew reward and native journal. |
 | `oteryn:quest.authored.annual_autumn_vintage` | Annual Autumn Vintage | Journey | [`annual_vintage_journey::annual_vintage_uses_hunted_berries_and_gruffy_awards_one_daily_batch`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/annual_vintage_journey.rs) | Emilie’s assignment, hunted winterberries, cellar entry, mould and vat, Gruffy’s daily reward and native journal. |
 | `oteryn:quest.authored.asura_palace_quest` | Asura Palace Quest | Journey | [`engenc_asura_dispatch::asura_palace_runs_from_entry_to_treasure_and_presents_completion`](../../crates/gameplay/dispatch/src/gameplay_transport/postgres_tests/engenc_asura_dispatch.rs) | Native entry, three Hydra deaths, Flaming Orchid and the treasure claim with native journal completion. |
 | `oteryn:quest.authored.bank_robbery_mini_world_change` | Bank Robbery Mini World Change | Unmapped |  | Definition awaits native bindings and has no catalogued journey case. |

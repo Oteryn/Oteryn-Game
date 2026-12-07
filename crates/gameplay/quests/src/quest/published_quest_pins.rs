@@ -1476,10 +1476,11 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     ),
     (
         "oteryn:quest.authored.a_pirate_s_death_to_me",
-        hash(b"0e60513c7da6d4871fa3cb3776c8247680d105af5074201593c349e2dbacd15a"),
-        &[hash(
-            b"b6c4cb0d76991d6d3521a1327d32ae3390f7eeb028aeb6095857fdd9604a53f3",
-        )],
+        hash(b"0f91145ddd22c4f055fcfacd8f0ed0e95cf2a48001ed034cc120dcc32c960a02"),
+        &[
+            hash(b"0e60513c7da6d4871fa3cb3776c8247680d105af5074201593c349e2dbacd15a"),
+            hash(b"b6c4cb0d76991d6d3521a1327d32ae3390f7eeb028aeb6095857fdd9604a53f3"),
+        ],
     ),
     (
         "oteryn:quest.authored.annual_autumn_vintage",
