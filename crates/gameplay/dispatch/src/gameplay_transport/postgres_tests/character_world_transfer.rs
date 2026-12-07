@@ -13,7 +13,10 @@ use crate::foundation::{
         AdmissionAuthorityPublicationV1,
     },
 };
-use crate::native_admission_source::character_commands::{Decision, Input};
+use crate::native_admission_source::{
+    character_commands::{Decision, Input, Key},
+    transfer_placement::WorldTransferReceiptEvidence as Evidence,
+};
 use serde_json::{Value, json};
 
 const COMMAND: &str = "TransferCharacterWorld";
@@ -21,6 +24,11 @@ const COMMAND: &str = "TransferCharacterWorld";
 #[test]
 fn standard_world_transfer_commits_replays_and_fences_stale_source() -> TestResult {
     run("move", "CHAR_CMD_OK")
+}
+
+#[test]
+fn paid_world_transfer_receipt_reconciliation_fences_conflicts_expiry_and_restore() -> TestResult {
+    run("paid-receipt", "CHAR_CMD_OK")
 }
 
 #[test]
@@ -62,6 +70,7 @@ fn run(case: &'static str, expected: &'static str) -> TestResult {
 }
 
 async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
+    let needs_fresh_admission = matches!(case, "move" | "paid-receipt");
     let now: i64 = sqlx::query_scalar("SELECT game_character_service_now()")
         .fetch_one(&h.pool)
         .await?;
@@ -106,7 +115,7 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         .map_err(debug)?;
     if case == "ban" {
         deny_account(h, &account, now).await?;
-    } else if case == "move" {
+    } else if needs_fresh_admission {
         source
             .evidence
             .refresh_fresh_admission(&h.root, &h.node, &account, "house-fresh")
@@ -140,6 +149,27 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         account: &account,
         character: &character,
     };
+    if case == "paid-receipt" {
+        let binding = (from.as_str(), target.as_str(), revision.as_str());
+        let (commit, rejection) = check_paid_receipts(&decide, binding).await?;
+        let predecessor = seal.record().recovery_generation;
+        let issued_at = seal.record().issued_at.checked_add(1).ok_or("issued at")?;
+        drop(authority);
+        drop(seal);
+        let transition = h
+            .recovery
+            .begin_recovery(predecessor, id(181), issued_at)
+            .map_err(debug)?;
+        h.root.reconcile_character_recovery(&transition).await.map_err(debug)?;
+        drop(transition);
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let recovered = Transfer { h, authority: &authority, now, account: &account, character: &character };
+        assert_eq!(recovered.reconcile(5, &commit).await, Evidence::IssuedUnknown);
+        assert_eq!(recovered.reconcile(6, &rejection).await, Evidence::IssuedUnknown);
+        eprintln!("PG_EXECUTED paid_world_transfer_receipt_reconciliation_fences_conflicts_expiry_and_restore");
+        return Ok(());
+    }
     if expected != "CHAR_CMD_OK" {
         return decide
             .refused(1, (&from, &target, &revision), expected)
@@ -296,15 +326,47 @@ struct Transfer<'a, 'f, 's> {
     character: &'a str,
 }
 
+async fn check_paid_receipts(
+    transfer: &Transfer<'_, '_, '_>,
+    binding: (&str, &str, &str),
+) -> TestResult<(String, String)> {
+    let before = transfer.snapshot().await?;
+    let commit = transfer.intent(5, binding);
+    assert_eq!(transfer.reconcile(5, &commit).await, Evidence::IssuedUnknown);
+    assert_eq!(transfer.reconcile(5, "{}").await, Evidence::NotIssued);
+    assert_eq!(transfer.reconcile(6, &commit).await, Evidence::Conflict);
+    let expired = Transfer { now: transfer.now - 300, ..*transfer };
+    let rejection = expired.intent(6, binding);
+    let Decision::Publish { receipt, result_code } = expired.send(6, binding).await? else {
+        return Err("expected a durable expired rejection".into());
+    };
+    assert_eq!(result_code, "CHAR_CMD_INTENT_EXPIRED");
+    assert_eq!(
+        transfer.reconcile(6, &rejection).await,
+        Evidence::Rejected { receipt, result_code },
+    );
+    assert_eq!(transfer.snapshot().await?, before);
+
+    let Decision::Publish { receipt, result_code } = transfer.send(5, binding).await? else {
+        return Err("expected a durable committed move".into());
+    };
+    assert_eq!(result_code, "CHAR_CMD_OK");
+    let after = transfer.snapshot().await?;
+    assert_eq!(after["root"]["world_id"], binding.1);
+    for _ in 0..2 {
+        assert_eq!(transfer.reconcile(5, &commit).await, Evidence::Committed(receipt.clone()));
+    }
+    let conflict = transfer.intent(5, (binding.0, &operation(89), binding.2));
+    assert_eq!(transfer.reconcile(5, &conflict).await, Evidence::Conflict);
+    assert_eq!(transfer.snapshot().await?, after);
+    Ok((commit, rejection))
+}
+
 impl Transfer<'_, '_, '_> {
-    async fn send(
-        &self,
-        n: u8,
-        (from, target, revision): (&str, &str, &str),
-    ) -> TestResult<Decision> {
+    fn intent(&self, n: u8, (from, target, revision): (&str, &str, &str)) -> String {
         // Use the canonical envelope even when testing a deliberately invalid
         // same-World request. The real owner decides whether decoding succeeds.
-        let intent = format!(
+        format!(
             r#"{{"contract_version":2,"command":"{COMMAND}","variant":"PLATFORM_USER_WORLD_TRANSFER","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"{n}","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"{revision}","expected_from_world_id":"{from}","target_world_id":"{target}","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,
             operation(n + 100),
             operation(n),
@@ -312,7 +374,25 @@ impl Transfer<'_, '_, '_> {
             self.account,
             self.now,
             self.now + 300,
-        );
+        )
+    }
+
+    async fn reconcile(&self, n: u8, intent: &str) -> Evidence {
+        self.h.root.reconcile_paid_world_transfer_receipt(
+            self.authority,
+            &self.h.node,
+            "oteryn:character-authority:primary",
+            &Key { operation_id: operation(n), source_revision: u64::from(n) },
+            Input::Intent(intent.as_bytes()),
+        ).await
+    }
+
+    async fn send(
+        &self,
+        n: u8,
+        binding: (&str, &str, &str),
+    ) -> TestResult<Decision> {
+        let intent = self.intent(n, binding);
         Ok(self
             .h
             .root

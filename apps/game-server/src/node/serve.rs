@@ -479,6 +479,7 @@ type CommandTransportMaterial = (
     String,
     crate::durability::character_command::account_deletion::Config,
     bool,
+    bool,
     Option<ServiceProjectionMaterial>,
 );
 
@@ -942,6 +943,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 commands.source_authority.clone(),
                 commands.account_deletion.clone(),
                 platform.services_v2_enabled,
+                platform.world_transfer_receipts_enabled,
                 services,
             ))
         }
@@ -1640,6 +1642,9 @@ pub async fn decide_character_service_for_node(
     input: Input<'_>,
 ) -> Decision {
     let (command, operation_id) = entry;
+    if command == crate::native_admission_source::transfer_placement::WORLD_TRANSFER_COMMAND {
+        return Decision::Transient;
+    }
     let prior = match root
         .replay_character_service(authority, proof, command, operation_id, input)
         .await
@@ -1690,6 +1695,22 @@ pub async fn decide_character_service_for_node(
 }
 
 impl Decider for CommandDecider<'_, '_, '_> {
+    async fn reconcile_paid_world_transfer_receipt(
+        &mut self,
+        key: &crate::native_admission_source::character_commands::Key,
+        input: Input<'_>,
+    ) -> crate::native_admission_source::transfer_placement::WorldTransferReceiptEvidence {
+        self.root
+            .reconcile_paid_world_transfer_receipt(
+                self.authority,
+                self.proof,
+                &self.source_authority,
+                key,
+                input,
+            )
+            .await
+    }
+
     async fn sendable_create(
         &mut self,
         operation_id: &str,
@@ -1924,7 +1945,14 @@ async fn character_commands_loop(
     commands: Option<CommandTransportMaterial>,
     stop: &CancellationToken,
 ) {
-    let Some((descriptor, source_authority, deletion, services_enabled, services)) = commands
+    let Some((
+        descriptor,
+        source_authority,
+        deletion,
+        services_enabled,
+        world_transfer_receipts_enabled,
+        services,
+    )) = commands
     else {
         return;
     };
@@ -1967,7 +1995,8 @@ async fn character_commands_loop(
         source_authority.clone(),
         event,
     )
-    .with_services(services_enabled);
+    .with_services(services_enabled)
+    .with_world_transfer_receipts(world_transfer_receipts_enabled);
     let delivery = async {
         if let Some((descriptor, source, fence)) = services {
             crate::native_admission_source::character_services_projection::Publisher::new(

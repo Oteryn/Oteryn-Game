@@ -191,6 +191,57 @@ fn character_services_v2_consumer_off_keeps_v1_requests_unchanged()
 }
 
 #[test]
+fn world_transfer_receipt_publication_is_off_by_default() -> Result<(), Box<dyn std::error::Error>>
+{
+    struct Peer;
+    impl CommandSource for Peer {
+        async fn exchange(&mut self, _: Operation, _: &str) -> Result<Vec<u8>, Failure> {
+            Err(Failure::RateLimited)
+        }
+    }
+
+    let mut consumer = Consumer::new(
+        Clock::default(),
+        Peer,
+        FixedDecider,
+        "oteryn:character-authority:primary".into(),
+        |_| {},
+    )
+    .with_services(true);
+    consumer.services_wire = true;
+    let key = PendingEntry {
+        command: "TransferCharacterWorld".into(),
+        key: Key {
+            operation_id: "0192a000-0000-7000-8000-000000000005".into(),
+            source_revision: 21,
+        },
+    };
+    run_world_transfer_case(async move {
+        assert!(matches!(
+            consumer.process(&key).await,
+            Step::Settled(Settle::Done)
+        ));
+    })
+}
+
+fn run_world_transfer_case(
+    case: impl Future<Output = ()> + Send + 'static,
+) -> Result<(), Box<dyn std::error::Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(case);
+            Ok::<(), std::io::Error>(())
+        })?
+        .join()
+        .map_err(|_| "transfer receipt assertion failed")??;
+    Ok(())
+}
+
+#[test]
 fn character_services_v2_backoff_never_delays_v1_and_grows_independently()
 -> Result<(), Box<dyn std::error::Error>> {
     struct ThrottledPeer {
@@ -263,4 +314,175 @@ fn character_services_v2_backoff_never_delays_v1_and_grows_independently()
             assert!(v2[2] - v2[1] >= Duration::from_secs(4));
             Ok::<(), Box<dyn std::error::Error>>(())
         })
+}
+
+mod paid_world_receipts {
+    use super::*;
+    use crate::character_services_v2::PublishCharacterCommandReceiptV2;
+    use crate::transfer_placement::{
+        WORLD_TRANSFER_COMMAND, WorldTransferReceiptEvidence as Evidence,
+    };
+
+    const INTENT: &[u8] = include_bytes!(
+        "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-receipt-lookup.json"
+    );
+    const READ: &[u8] = include_bytes!(
+        "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-receipt-read-request.json"
+    );
+    const COMMITTED: &[u8] = include_bytes!(
+        "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-committed.json"
+    );
+    macro_rules! refused {
+        ($name:literal) => {
+            include_bytes!(concat!(
+                "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-rejected-",
+                $name,
+                ".json"
+            ))
+            .as_slice()
+        };
+    }
+
+    #[derive(Default)]
+    struct Peer {
+        publications: Vec<Vec<u8>>,
+    }
+
+    impl CommandSource for Peer {
+        async fn exchange(&mut self, operation: Operation, body: &str) -> Result<Vec<u8>, Failure> {
+            match operation {
+                Operation::ReadCharacterCommandIntentV2 => {
+                    assert_eq!(body.as_bytes(), READ);
+                    Ok(INTENT.to_vec())
+                }
+                Operation::PublishCharacterCommandReceiptV2 => {
+                    self.publications.push(body.as_bytes().to_vec());
+                    Ok(br#"{"contract_version":2,"result":"accepted"}"#.to_vec())
+                }
+                _ => Err(Failure::InvalidResponse),
+            }
+        }
+    }
+
+    struct Reconciler(Option<Evidence>);
+
+    impl Decider for Reconciler {
+        async fn decide(&mut self, _: &str, _: &str, _: Input<'_>) -> Decision {
+            unreachable!("World receipt reconciliation must not call the legacy mutation path")
+        }
+
+        async fn decide_services(&mut self, _: &str, _: &str, _: Input<'_>) -> Decision {
+            unreachable!("World receipt reconciliation must not execute a move")
+        }
+
+        async fn reconcile_paid_world_transfer_receipt(
+            &mut self,
+            key: &Key,
+            input: Input<'_>,
+        ) -> Evidence {
+            assert_eq!(key, &entry().key);
+            assert_eq!(input, Input::Intent(INTENT));
+            self.0.take().unwrap_or(Evidence::ReadFailed)
+        }
+    }
+
+    fn entry() -> PendingEntry {
+        PendingEntry {
+            command: WORLD_TRANSFER_COMMAND.into(),
+            key: Key {
+                operation_id: "0192a000-0000-7000-8000-000000000005".into(),
+                source_revision: 21,
+            },
+        }
+    }
+
+    async fn process(evidence: Evidence, expected: Option<&[u8]>, settle: Settle) {
+        let mut consumer = Consumer::new(
+            Clock::default(),
+            Peer::default(),
+            Reconciler(Some(evidence)),
+            "oteryn:character-authority:primary".into(),
+            |_| {},
+        )
+        .with_services(true)
+        .with_world_transfer_receipts(true);
+        assert!(
+            matches!(consumer.process(&entry()).await, Step::Settled(result) if result == settle)
+        );
+        assert!(consumer.decider.0.is_none());
+        assert_eq!(
+            consumer.source.publications,
+            expected.into_iter().map(<[u8]>::to_vec).collect::<Vec<_>>(),
+        );
+    }
+
+    #[test]
+    fn world_transfer_receipt_reconciliation_publishes_only_original_terminal_bytes()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let committed = PublishCharacterCommandReceiptV2::decode(COMMITTED)?;
+        assert_eq!(
+            committed.field("outcome"),
+            Some(&serde_json::json!("COMMITTED"))
+        );
+        let rejected = [
+            refused!("account-not-eligible"),
+            refused!("character-in-session"),
+            refused!("character-not-found"),
+            refused!("character-not-transferable"),
+            refused!("housing-not-prepared"),
+            refused!("intent-expired"),
+            refused!("lifecycle-conflict"),
+            refused!("owner-mismatch"),
+            refused!("stale-precondition"),
+            refused!("world-not-accepted"),
+        ]
+        .into_iter()
+        .map(|raw| {
+            let receipt = PublishCharacterCommandReceiptV2::decode(raw)?;
+            assert_eq!(
+                receipt.field("outcome"),
+                Some(&serde_json::json!("REJECTED"))
+            );
+            let code = receipt
+                .field("result_code")
+                .and_then(serde_json::Value::as_str)
+                .ok_or(SourceError::InvalidInput)?;
+            Ok::<_, SourceError>((raw, code.to_owned()))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+        run_world_transfer_case(async move {
+            process(
+                Evidence::Committed(COMMITTED.to_vec()),
+                Some(COMMITTED),
+                Settle::Done,
+            )
+            .await;
+            for (receipt, result_code) in rejected {
+                process(
+                    Evidence::Rejected {
+                        receipt: receipt.to_vec(),
+                        result_code,
+                    },
+                    Some(receipt),
+                    Settle::Done,
+                )
+                .await;
+            }
+        })
+    }
+
+    #[test]
+    fn world_transfer_receipt_reconciliation_keeps_uncertain_reservations_held()
+    -> Result<(), Box<dyn std::error::Error>> {
+        run_world_transfer_case(async {
+            for evidence in [
+                Evidence::NotIssued,
+                Evidence::ReadFailed,
+                Evidence::IssuedUnknown,
+            ] {
+                process(evidence, None, Settle::Retry).await;
+            }
+            process(Evidence::Conflict, None, Settle::Done).await;
+        })
+    }
 }

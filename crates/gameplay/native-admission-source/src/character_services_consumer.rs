@@ -10,6 +10,11 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
         self.services_wire = enabled;
         self
     }
+    /// Enable publication of verified historical World transfer receipts.
+    pub fn with_world_transfer_receipts(mut self, enabled: bool) -> Self {
+        self.world_transfer_receipts_enabled = enabled;
+        self
+    }
     pub(super) fn next_wire(&mut self) {
         if self.services_enabled {
             self.services_wire = !self.services_wire;
