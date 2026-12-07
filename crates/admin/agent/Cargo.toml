@@ -31,6 +31,7 @@ uuid = { version = "=1.29.3", features = ["v7"] }
 
 [dev-dependencies]
 httparse = "=1.10.1"
+tempfile = "=3.27.0"
 
 [lints]
 workspace = true

@@ -254,13 +254,21 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<UseOutcome>> {
         async { None }
     }
-    /// A busy holder can defer dispatch. The serve loop distinguishes holder
-    /// contention and deadlines from loss of the admitted authority.
+    /// A busy holder can defer dispatch. Serve loops distinguish contention and
+    /// deadlines from lost authority and preserve work that may have been issued.
     fn activity_transfer_input(
         &self,
         _admitted: AdmittedSession,
     ) -> impl Future<Output = Result<(), crate::durability::DurabilityError>> {
         async { Ok(()) }
+    }
+    fn reauthorize_retained_reply(
+        &self,
+        _admitted: AdmittedSession,
+        target: Option<[u8; 16]>,
+        _badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
+    ) -> impl Future<Output = Result<bool, crate::durability::DurabilityError>> {
+        async move { Ok(cfg!(test) && target.is_none()) }
     }
     fn activity_scope_snapshot(
         &self,

@@ -1953,7 +1953,7 @@ fn assert_move_replay(
         .ok_or("recover command result")?;
     let mut commands = SessionCommandStream::open(Some(&authority.commands), &resumed)
         .ok_or("reopen command stream")?;
-    let CommandAction::Replay(reply) = commands
+    let CommandAction::Replay(reply, _) = commands
         .begin(
             1,
             resumed.continuity.connection_generation,
@@ -2255,7 +2255,7 @@ fn packed_npc_guard_failure(
                 assert_eq!(lost.continuity.server_sequence, before + 1);
                 let mut replacement = crate::gameplay_transport::session_ingress::SessionCommandStream::open(Some(ledger), &lost)
                     .ok_or("replacement stream")?;
-                let Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) =
+                let Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame, _)) =
                     replacement.begin(1, 2, lost.continuity.server_sequence, false)
                 else {
                     return Err("replacement must replay the receipt-backed result".into());

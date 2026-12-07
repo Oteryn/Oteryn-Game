@@ -197,7 +197,7 @@ async fn instance_receipts(
             owner,
             admitted,
             reference.command_id().get(),
-            request,
+            request.clone(),
         ),
     )
     .await;
@@ -209,6 +209,11 @@ async fn instance_receipts(
         rotation::Reply::decode(&payload),
         Some(rotation::Reply::Applied(UseDisposition::Committed))
     );
+
+    let (admitted, reply, status) =
+        exchange_with_holder(owner, admitted, reference.command_id().get(), request, true).await?;
+    assert_eq!(status, CommandStatus::DuplicateReplay);
+    assert_eq!(reply, rotation::Reply::Applied(UseDisposition::Committed));
 
     let wire = item_rotate::encode(&world_object::UseTarget::Item(std::num::NonZeroU64::MIN))
         .map_err(debug)?;
@@ -239,6 +244,16 @@ async fn exchange(
     id: u64,
     request: rotation::Request,
 ) -> TestResult<(AdmittedSession, rotation::Reply, CommandStatus)> {
+    exchange_with_holder(owner, admitted, id, request, false).await
+}
+
+async fn exchange_with_holder(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    id: u64,
+    request: rotation::Request,
+    hold_holder: bool,
+) -> TestResult<(AdmittedSession, rotation::Reply, CommandStatus)> {
     let payload = request.encode().ok_or("request encode")?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let generation = admitted.continuity.connection_generation;
@@ -250,6 +265,11 @@ async fn exchange(
                 break;
             }
         }
+        let _holder = if hold_holder {
+            Some(owner.root.issue_ready_semantic_pass().await.map_err(debug)?)
+        } else {
+            None
+        };
         let bytes = encode_client_command(
             generation,
             &ClientCommandValue {

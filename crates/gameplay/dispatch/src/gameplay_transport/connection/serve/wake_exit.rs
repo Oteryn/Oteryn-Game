@@ -151,6 +151,12 @@ fn unissued_refusal(
                 oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
             )
         }
+        oteryn_protocol_oteryn::appearance::COMMAND_TYPE_APPEARANCE_CHANGE
+        | oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT => {
+            let payload = super::result::unavailable_payload(command_type, selected)
+                .map_err(|_| "command_refusal_encoding")?;
+            ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
+        }
         _ => ParkedCommandExit::Unregistered,
     })
 }
