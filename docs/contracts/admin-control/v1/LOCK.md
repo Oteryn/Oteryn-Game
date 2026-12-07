@@ -6,7 +6,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 
 | Path | SHA-256 |
 |---|---|
-| `README.md` | `eb6d64eaab6906d9047d83fce00db0119ba2cb600c5193b009461a1e572059d4` |
+| `README.md` | `b795b75a42d127344019bee4ff53d63315135a4a4f10a188747b94003e30c824` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -36,6 +36,9 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
+| `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
+| `node-admin.reply.schema.json` | `5995b18c2e464d064230d61d2be0c6c8e3d91605ba5522f5c589c819ba78c2ed` |
+| `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
 | `node.drain.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `node.drain.result.schema.json` | `444dae05a11d19e8f1aaeeb12dcfbbd4c0be7e96049ece1d52d5fb6acb5270b9` |
 | `node.get.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
@@ -56,8 +59,10 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.character.get.result.schema.json` | `dc799b739a15614c902531c241c8edab301c7a5332a3105a5a6307092e55ed57` |
 | `player.inventory.get.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `player.inventory.get.result.schema.json` | `ea84aa0607c516dbf3dc70c9c732f0909f3b4db9884a10a3eadd029b686148e4` |
-| `player.kick.params.schema.json` | `e319161ab8a25955f69c85b1e52e5db35e5e96fcda0aaa03cbdb8cce86d99833` |
+| `player.kick.params.schema.json` | `184b1eec49853df62db18c92e5eea11020d04db672542f15cc3e97c94ded359d` |
 | `player.kick.result.schema.json` | `1129acfd1e26ff64f7d52e9743be5536346b0abbb59c3f4b6e380474ed274770` |
+| `player.kick.v2.params.schema.json` | `f39be7cac592cb0133a3fc7ff96ea5412464fb904f0179b1c93e23907487164c` |
+| `player.kick.v2.result.schema.json` | `1129acfd1e26ff64f7d52e9743be5536346b0abbb59c3f4b6e380474ed274770` |
 | `player.message.params.schema.json` | `39f67b92c6dd4819cadc12179bfccb27d7687bda8c53ac43e9085517f921a1f7` |
 | `player.message.result.schema.json` | `56679440f9e3932d0a99cd3e8f7152c6ef9857bcc789a0fd2123a7fe3036da44` |
 | `player.search.params.schema.json` | `dafd3a58c6fb530c06b72e7eb96d05f2622a5c6cfb0e2f710607633f5b9b7f74` |
@@ -177,6 +182,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `vectors/phase-2/world.state.set-invalid.json` | `291e844ffbd70bf3fc8b2d255bc8b00c7b6be00a1763c56e3d1cbbb05ac77e80` |
 | `vectors/phase-2/world.state.set-valid.json` | `337a84927ab72270b29033f0b3241bf124aa2a7e3915f51c0d8b481583eb3492` |
 | `vectors/phase-2/world.state.set.result.json` | `16271d8a74ece9592da93f6391499f47ee05c56c132f989b89e446ee6e5571d3` |
+| `vectors/player.kick-v2.json` | `01df605301ad03414a8929ef78cc759f36c1dd0f2fd651da7a70e1235f596479` |
 | `vectors/precondition.json` | `a85579a0d79f22cfc2c90eec32901dee05fe899c86ac6a5766c253fcc73321b9` |
 | `vectors/preview-mismatch.json` | `a04b3645b7c6bb375f31751a00177d1c4074241fde07c3e03e5484434ffac571` |
 | `vectors/replay.json` | `9f17d9db0e2f2ac554a92bba9e35f0d356c6ffa5cefd53cc527e415cf56e3719` |

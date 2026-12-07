@@ -212,7 +212,7 @@ jobs:
           packages = set(json.loads(os.environ['LIB_PACKAGES']))
           dispatch = 'oteryn-gameplay-dispatch'
           server = 'oteryn-game-server'
-          if packages - {dispatch, server, 'oteryn-gameplay-durability'}:
+          if packages - {dispatch, server, 'oteryn-admin-agent', 'oteryn-gameplay-durability'}:
               raise SystemExit('unexpected PostgreSQL package scope')
           archives = []
           if server in packages:

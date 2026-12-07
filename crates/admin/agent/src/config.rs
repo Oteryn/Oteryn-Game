@@ -1,3 +1,4 @@
+pub use crate::node_admin::NodeAdminConfig;
 use oteryn_admin_contracts::WireError;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ pub struct Config {
     pub worlds: Vec<String>,
     pub nodes: Vec<String>,
     pub build_revision: String,
+    pub node_admin: Option<NodeAdminConfig>,
     #[serde(default)]
     pub analytics_worlds: BTreeMap<String, AnalyticsContext>,
     #[serde(default)]
@@ -41,6 +43,17 @@ impl Config {
             || config.owner_epoch > 9_007_199_254_740_991
         {
             return Err("invalid agent configuration".into());
+        }
+        if let Some(node) = &config.node_admin
+            && (!node.socket_path.is_absolute()
+                || node.node_uid == 0
+                || !config.worlds.contains(&node.world_id)
+                || !config.nodes.contains(&node.node_id)
+                || [&node.world_id, &node.node_id]
+                    .into_iter()
+                    .any(|id| uuid::Uuid::parse_str(id).is_err()))
+        {
+            return Err("invalid node_admin route".into());
         }
         config.diagnostics.validate()?;
         if config.analytics_worlds.len() > 64 {
