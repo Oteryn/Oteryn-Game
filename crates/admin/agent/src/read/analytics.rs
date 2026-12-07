@@ -7,7 +7,7 @@ use sqlx::{PgConnection, Row};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 pub(crate) const WEALTH_METRIC_REVISION: &str =
-    "adm-c1-current-equipment-backpack-depot-inbox-trees-bank-min-character-hmac-day-v2";
+    "adm-c1-current-equipment-backpack-depot-inbox-trees-bank-min-character-hmac-day-keyed-ties-v3";
 const WEALTH_EPOCH_SECONDS: i64 = 86_400;
 
 pub(crate) struct Query {
