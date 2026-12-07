@@ -8,7 +8,8 @@ pub struct BossRewardsPanel {
     pub after_ordinal: u16,
     pub selected_ordinal: u16,
     pub browse: Option<boss_rewards::BrowseReply>,
-    pub partial_collection: Option<boss_rewards::CollectReply>,
+    pub item_names: std::collections::BTreeMap<u32, String>,
+    pub collection_receipt: Option<boss_rewards::CollectReply>,
     pub pending: bool,
     pub feedback: Option<&'static str>,
 }

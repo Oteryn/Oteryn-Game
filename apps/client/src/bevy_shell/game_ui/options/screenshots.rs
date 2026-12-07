@@ -491,6 +491,7 @@ mod reward_tests {
             owner.settings.cancel_screenshot();
             for status in [CommandStatus::DuplicateReplay, CommandStatus::Accepted] {
                 outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+                    item_names: Default::default(),
                     status,
                     reply: Some(BossRewardsReply::Collect(boss_rewards::CollectReply {
                         status: boss_rewards::BossRewardStatus::Ok,

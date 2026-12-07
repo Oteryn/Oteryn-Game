@@ -78,6 +78,7 @@ impl Stepper for Peer {
             .unwrap_or_else(PoisonError::into_inner)
             .push((kind, bytes));
         Ok(BossRewardsResponse {
+            item_names: Default::default(),
             status: CommandStatus::Accepted,
             reply: Some(reply),
         })
@@ -251,6 +252,43 @@ fn reward_items_next_page_uses_after_ordinal() -> Result<(), Error> {
     )
 }
 
+#[test]
+fn reward_browse_resolves_item_name_through_the_admitted_catalogue() -> Result<(), Error> {
+    use oteryn_session::inspection;
+
+    reward_session(
+        vec![
+            browse_exchange(0, &[(4, 700), (7, 700)], false)?,
+            Exchange {
+                kind: inspection::COMMAND_TYPE_INSPECTION,
+                request: inspection::encode_request(inspection::Request::Catalogue(700))
+                    .map_err(|error| format!("{error:?}"))?,
+                reply: inspection::encode_reply(&inspection::Reply {
+                    status: 1,
+                    requests: vec![],
+                    catalogue: None,
+                    items: vec![inspection::InspectedItem {
+                        slot: 0,
+                        definition_ref: 700,
+                        count: 1,
+                        tier: 0,
+                        name: "Silver sword".into(),
+                        attributes: vec![],
+                    }],
+                })
+                .map_err(|error| format!("{error:?}"))?,
+            },
+        ],
+        async |link, form| {
+            submit(link, form, "Browse").await?;
+            let shown = link.feature_form_view(form).text;
+            assert!(shown.contains("#4: Silver sword x1"), "{shown}");
+            assert!(shown.contains("#7: Silver sword x1"), "{shown}");
+            Ok(())
+        },
+    )
+}
+
 struct Exchange {
     kind: u32,
     request: Vec<u8>,
@@ -306,7 +344,13 @@ fn reward_session(
                 const ID: [u8; 16] = [
                     1, 147, 79, 16, 124, 0, 112, 1, 128, 91, 59, 17, 34, 51, 68, 1,
                 ];
-                const CAPABILITIES: &[u32] = &[4, 6, 117, boss_rewards::CAPABILITY_BOSS_REWARDS_V1];
+                let capabilities = if exchanges.iter().any(|exchange| {
+                    exchange.kind == wire::inspection::COMMAND_TYPE_INSPECTION
+                }) {
+                    &[4, 6, 117, 132, boss_rewards::CAPABILITY_BOSS_REWARDS_V1][..]
+                } else {
+                    &[4, 6, 117, boss_rewards::CAPABILITY_BOSS_REWARDS_V1][..]
+                };
                 let (client, mut server) = tokio::io::duplex(4096);
                 let peer = tokio::spawn(async move {
                     read_frame(&mut server).await?;
@@ -320,7 +364,7 @@ fn reward_session(
                             current_server_sequence: 0,
                             next_command_id: 1,
                             schema_revision: 1,
-                            selected_capabilities: CAPABILITIES,
+                            selected_capabilities: capabilities,
                         })?,
                     )
                     .await?;
@@ -356,7 +400,7 @@ fn reward_session(
                         character_id: CharacterId::decode(&ID)?,
                         admission_material: b"boss-rewards",
                         client_build_id: "boss-rewards-play-test",
-                        supported_capabilities: CAPABILITIES,
+                        supported_capabilities: capabilities,
                         deadline: Duration::from_secs(3),
                     },
                 )
@@ -445,6 +489,7 @@ fn partial_collection_page_records_analyser_history() {
     let (_, _, outbox) = play_channel();
     outbox.analyser_initialize(true);
     outbox.boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::CollectWithPage {
             collection: boss_rewards::CollectReply {
