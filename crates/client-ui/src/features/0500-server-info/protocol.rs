@@ -22,22 +22,52 @@ pub fn apply_result(
 ) -> Option<Reply> {
     let index = panel.pending.iter().position(|q| q == query)?;
     panel.pending.remove(index);
-    if !panel.selected
-        || !matches!(
-            result.status,
-            CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        )
-    {
+    if !panel.selected {
         return None;
     }
-    let reply = Reply::decode(&result.payload)?;
-    if !reply.matches(query) {
-        return None;
+    let reply = match result.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            Reply::decode(&result.payload).filter(|reply| reply.matches(query))
+        }
+        CommandStatus::Rejected | CommandStatus::DuplicateOutcomeExpired => None,
+    };
+    match query {
+        Query::Quests => {
+            panel.quest_feedback = if reply.is_some() {
+                panel.quest_title_refresh = QuestTitleRefresh::Complete;
+                None
+            } else {
+                Some(crate::localization::tr(match result.status {
+                    CommandStatus::Rejected => "The server refused the quest title request.",
+                    CommandStatus::DuplicateOutcomeExpired => "The quest title reply has expired.",
+                    CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                        "The server sent an invalid quest title reply."
+                    }
+                }))
+            };
+        }
+        Query::Spells(ids) => {
+            if reply.is_some() {
+                for id in ids {
+                    panel.spell_feedback.remove(id);
+                }
+            } else {
+                let feedback = crate::localization::tr(match result.status {
+                    CommandStatus::Rejected => "The server refused the spell information request.",
+                    CommandStatus::DuplicateOutcomeExpired => {
+                        "The spell information reply has expired."
+                    }
+                    CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                        "The server sent an invalid spell information reply."
+                    }
+                });
+                panel
+                    .spell_feedback
+                    .extend(ids.iter().map(|&id| (id, feedback)));
+            }
+        }
     }
-    if matches!(reply, Reply::Quests(_)) {
-        panel.quest_title_refresh = QuestTitleRefresh::Complete;
-    }
-    Some(reply)
+    reply
 }
 
 pub fn observe(
