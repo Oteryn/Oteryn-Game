@@ -1,0 +1,105 @@
+{
+  "request": {
+    "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+    "channel_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+    "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+    "registration_revision": "1",
+    "scope_ownership_generation": "1"
+  },
+  "snapshot": {
+    "outcome": "snapshot",
+    "scope": {
+      "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+      "channel_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+      "node_id": "01020304-0506-7008-800a-0b0c0d0e0f01",
+      "registration_revision": "1",
+      "scope_ownership_generation": "1"
+    },
+    "game_admission": {
+      "state": "open",
+      "revision": null
+    },
+    "runtime": {
+      "ready": true,
+      "publication_revision": "1"
+    },
+    "resident_sessions": {
+      "active": 0,
+      "reconnecting": 1
+    }
+  },
+  "refusals": [
+    {
+      "field": "world_id",
+      "value": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+      "result": {
+        "outcome": "not_issued",
+        "code": "ADM_TARGET_UNAVAILABLE"
+      }
+    },
+    {
+      "field": "channel_id",
+      "value": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+      "result": {
+        "outcome": "not_issued",
+        "code": "ADM_TARGET_UNAVAILABLE"
+      }
+    },
+    {
+      "field": "node_id",
+      "value": "02020304-0506-7008-800a-0b0c0d0e0f02",
+      "result": {
+        "outcome": "not_issued",
+        "code": "ADM_TARGET_UNAVAILABLE"
+      }
+    },
+    {
+      "field": "registration_revision",
+      "value": "2",
+      "result": {
+        "outcome": "not_issued",
+        "code": "ADM_TARGET_UNAVAILABLE"
+      }
+    },
+    {
+      "field": "scope_ownership_generation",
+      "value": "2",
+      "result": {
+        "outcome": "not_issued",
+        "code": "ADM_TARGET_UNAVAILABLE"
+      }
+    },
+    {
+      "field": "scope_ownership_generation",
+      "value": "0",
+      "result": {
+        "outcome": "not_issued",
+        "code": "ADM_INVALID_PARAMS"
+      }
+    },
+    {
+      "field": "registration_revision",
+      "value": "1.5",
+      "result": {
+        "outcome": "not_issued",
+        "code": "ADM_INVALID_PARAMS"
+      }
+    },
+    {
+      "field": "node_id",
+      "value": null,
+      "result": {
+        "outcome": "not_issued",
+        "code": "ADM_INVALID_PARAMS"
+      }
+    }
+  ],
+  "limit_exceeded": {
+    "outcome": "not_issued",
+    "code": "ADM_LIMIT_EXCEEDED"
+  },
+  "owner_unavailable": {
+    "outcome": "not_issued",
+    "code": "ADM_TARGET_UNAVAILABLE"
+  }
+}
