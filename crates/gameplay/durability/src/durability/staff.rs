@@ -1,6 +1,7 @@
 //! GM-1 executor. Authentication precedes typed decoding; the current session,
 //! trusted time, chain successor, effect and audit share the semantic transaction.
 pub use oteryn_gameplay_social_rules::staff as rules;
+mod character_ban;
 mod executor;
 mod extended;
 mod tools;

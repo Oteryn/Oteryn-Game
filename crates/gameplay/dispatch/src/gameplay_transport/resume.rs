@@ -363,17 +363,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let account =
             crate::domain::AccountId::from_bytes(controller.account_id).map_err(|_| Rejected)?;
-        if retry
-            .retry_unavailable(async || {
-                self.root
-                    .staff_account_banned(self.character, account)
-                    .await
-                    .map_err(resume_read_refusal)
-            })
-            .await?
-        {
-            return Err(Rejected);
-        }
         let store = FreshAdmissionStore::from_root(self.root.clone())
             .with_house_lifecycle_owner(self.holder);
         let session_id = lost.game_session_id;
@@ -385,6 +374,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(resume_read_refusal)
             })
             .await?;
+        let character_id =
+            crate::domain::CharacterId::from_bytes(*session.commit().character_id().as_bytes())
+                .map_err(|_| Rejected)?;
+        if retry
+            .retry_unavailable(async || {
+                self.root
+                    .staff_admission_banned(self.character, account, character_id)
+                    .await
+                    .map_err(resume_read_refusal)
+            })
+            .await?
+        {
+            return Err(Rejected);
+        }
         if fast_proof.is_some() {
             check_fast_session(
                 session.session_state(),

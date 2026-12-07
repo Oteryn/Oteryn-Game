@@ -415,7 +415,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Staff rejection is a terminal owner, not reconnect grace. The caller must
-    /// independently prove the captured kick or active account ban immediately
+    /// independently prove the captured kick or active enforcement restriction immediately
     /// before invoking this method; the release re-proves the exact controller.
     pub(in crate::gameplay_transport) async fn release_staff_session(
         &self,

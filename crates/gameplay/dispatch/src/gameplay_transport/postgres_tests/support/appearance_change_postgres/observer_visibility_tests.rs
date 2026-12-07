@@ -20,6 +20,26 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn admit_peer
     transport: u8,
     nonce: Option<[u8; 32]>,
 ) -> TestResult {
+    let request = prepare_peer_admission(harness, character, session, transport, nonce).await?;
+    let store =
+        crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone());
+    let outcome = store.commit(&request).await.map_err(debug)?;
+    assert!(
+        matches!(outcome,
+        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
+    ),
+        "observer admission: {outcome:?}"
+    );
+    Ok(())
+}
+
+pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn prepare_peer_admission(
+    harness: &Harness,
+    character: u8,
+    session: u8,
+    transport: u8,
+    nonce: Option<[u8; 32]>,
+) -> TestResult<crate::foundation::fresh_admission_durability::FreshAdmissionCommitRequestV1> {
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&harness.pool)
@@ -98,23 +118,13 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn admit_peer
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&harness.pool)
             .await?;
-    let request = source.request_with_nonce(
+    source.request_with_nonce(
         GameSessionId::decode(&id(session)).map_err(debug)?,
         crate::foundation::AuthenticatedTransportRefV1::decode(&[transport; 16]).map_err(debug)?,
         Some((&source.current.account_id, &character_text)),
         issued_at,
         nonce,
-    )?;
-    let store =
-        crate::durability::fresh_admission::FreshAdmissionStore::from_root(harness.root.clone());
-    let outcome = store.commit(&request).await.map_err(debug)?;
-    assert!(
-        matches!(outcome,
-        crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::Committed(_)
-    ),
-        "observer admission: {outcome:?}"
-    );
-    Ok(())
+    ).map_err(Into::into)
 }
 
 pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn initialize(

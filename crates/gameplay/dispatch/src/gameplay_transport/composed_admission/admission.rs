@@ -62,7 +62,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .retry_unavailable(async || {
                 self.root.await_ready().await.map_err(|_| Unavailable)?;
                 self.root
-                    .staff_account_banned(self.character, record.account_id)
+                    .staff_admission_banned(self.character, record.account_id, character_id)
                     .await
                     .map_err(|_| Unavailable)
             })

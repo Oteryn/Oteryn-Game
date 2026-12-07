@@ -1,0 +1,234 @@
+-- Native staff decisions keep their signed audit evidence and share the admission store.
+CREATE FUNCTION game_staff_ban_enforcement_id(p_environment text, p_sanction uuid)
+RETURNS uuid LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog AS $$
+    SELECT overlay(overlay(substr(encode(sha256(convert_to(
+        'native-staff-ban/v1/' || p_environment || '/' || p_sanction::text, 'UTF8'
+    )), 'hex'), 1, 32) placing '7' from 13) placing '8' from 17)::uuid
+$$;
+
+REVOKE ALL ON FUNCTION game_staff_ban_enforcement_id(text, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_staff_ban_enforcement_id(text, uuid)
+    TO oteryn_game_runtime, oteryn_game_admin_read;
+
+INSERT INTO game_platform_enforcement_streams (
+    sanction_stream_id, decision_revision, profile, account_id, character_id, state,
+    effective_at_ms, expires_at_ms, admin_origin
+)
+SELECT game_staff_ban_enforcement_id(environment, sanction_id),
+       CASE WHEN lifted_at_ms IS NULL THEN 1 ELSE 2 END, 'BAN_CHARACTER',
+       account_id, character_id, CASE WHEN lifted_at_ms IS NULL THEN 'ACTIVE' ELSE 'REVOKED' END,
+       starts_at_ms, ends_at_ms, true
+FROM game_staff_bans;
+
+CREATE FUNCTION game_staff_ban_write_enforcement() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_stream uuid := public.game_staff_ban_enforcement_id(NEW.environment, NEW.sanction_id);
+BEGIN
+    -- The existing BEFORE trigger verifies the signed operation, window and audit binding.
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO public.game_platform_enforcement_streams (
+            sanction_stream_id, decision_revision, profile, account_id, character_id, state,
+            effective_at_ms, expires_at_ms, admin_origin
+        ) VALUES (v_stream, 1, 'BAN_CHARACTER', NEW.account_id, NEW.character_id, 'ACTIVE',
+                  NEW.starts_at_ms, NEW.ends_at_ms, true);
+    ELSE
+        IF NOT EXISTS (
+            SELECT FROM public.game_staff_operations o
+            WHERE o.environment = NEW.environment AND o.operation_id = NEW.lift_operation_id
+              AND o.target_character_id = NEW.character_id
+        ) THEN
+            RAISE EXCEPTION 'staff lift belongs to another Character' USING ERRCODE = '23514';
+        END IF;
+        UPDATE public.game_platform_enforcement_streams e
+        SET state = 'REVOKED', decision_revision = e.decision_revision + 1
+        WHERE e.sanction_stream_id = v_stream AND e.profile = 'BAN_CHARACTER'
+          AND e.account_id = NEW.account_id AND e.character_id = NEW.character_id
+          AND e.state IN ('PENDING', 'ACTIVE');
+        IF NOT FOUND THEN
+            RAISE EXCEPTION 'staff lift has no active enforcement stream' USING ERRCODE = '23514';
+        END IF;
+    END IF;
+    RETURN NULL;
+END
+$$;
+
+REVOKE ALL ON FUNCTION game_staff_ban_write_enforcement() FROM PUBLIC;
+CREATE TRIGGER game_staff_ban_write_enforcement
+    AFTER INSERT OR UPDATE ON game_staff_bans
+    FOR EACH ROW EXECUTE FUNCTION game_staff_ban_write_enforcement();
+
+CREATE OR REPLACE FUNCTION game_staff_disconnect_bound() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    o public.game_staff_operations;
+BEGIN
+    SELECT * INTO STRICT o FROM public.game_staff_operations
+    WHERE environment = NEW.environment AND operation_id = NEW.operation_id;
+    IF o.created_xact_id <> pg_current_xact_id() OR o.result <> 1
+        OR o.kind NOT IN ('KICK', 'BAN') OR NOT EXISTS (
+            SELECT FROM public.game_durability_reconnect_sessions s
+            WHERE s.game_session_id = NEW.game_session_id AND s.session_state IN (1, 2)
+              AND s.character_id = o.target_character_id
+        ) THEN
+        RAISE EXCEPTION 'disconnect lacks atomic captured target session' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+
+-- Terminal activity returns consume captured sessions after a ban is lifted as well.
+CREATE OR REPLACE FUNCTION game_activity_runtime_return_proven() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$ BEGIN
+PERFORM 1 FROM game_activity_handoff_participants p
+JOIN game_activity_handoff_groups g ON g.handoff_id = p.handoff_id
+JOIN game_activity_runtime_placements q ON (q.handoff_id,q.character_id)=(p.handoff_id,p.character_id)
+JOIN game_durability_reconnect_sessions s ON s.game_session_id = NEW.source_game_session_id
+JOIN game_durability_reconnect_sessions d ON d.game_session_id = NEW.destination_game_session_id
+WHERE p.handoff_id = NEW.handoff_id AND p.character_id = NEW.character_id AND g.state = 2
+AND s.game_session_id = p.destination_game_session_id
+AND s.character_id = p.character_id AND s.account_id = p.account_id
+AND s.runtime_scope_kind = 2 AND s.runtime_scope_instance_id = g.instance_id
+AND s.world_id = g.world_id AND s.runtime_scope_world_id = g.world_id
+AND s.scope_ownership_generation = g.ownership_generation
+AND s.current_generation = NEW.source_connection_generation
+AND s.character_lease_generation = NEW.source_lease_generation
+AND s.session_state = 3 AND s.current_transport_ref IS NULL AND s.prepared_attempt_ref IS NULL
+AND d.character_id = p.character_id AND d.account_id = p.account_id
+AND d.world_id = p.world_id AND d.runtime_scope_world_id = p.world_id
+AND d.runtime_scope_kind = 1 AND d.runtime_scope_channel_id = p.origin_channel_id
+AND d.runtime_scope_instance_id IS NULL AND d.runtime_scope_house_key IS NULL AND d.origin_channel_id IS NULL
+AND d.scope_ownership_generation = NEW.destination_ownership_generation
+AND d.character_lease_generation = NEW.source_lease_generation + 1 AND d.current_generation = 1
+AND (NEW.return_coordinate_frame_digest,NEW.return_map_revision_digest,NEW.return_server_artifact_digest)
+=(q.exit_coordinate_frame_digest,q.exit_map_revision_digest,q.exit_server_artifact_digest)
+AND (NEW.reason=5 OR (NEW.return_x,NEW.return_y,NEW.return_floor)=(q.exit_x,q.exit_y,q.exit_floor))
+FOR SHARE OF p, g, q, s, d;
+IF NOT FOUND THEN
+RAISE EXCEPTION 'activity return requires its terminal source and fresh origin destination' USING ERRCODE = '23514';
+END IF;
+IF NEW.reason=7 THEN
+PERFORM 1 FROM game_durability_reconnect_sessions d
+WHERE d.game_session_id=NEW.destination_game_session_id AND d.session_state=2
+AND d.current_transport_ref=NEW.destination_transport_ref
+AND d.control_loss_epoch IS NULL AND d.original_grace_deadline IS NULL
+FOR SHARE OF d;
+IF NOT FOUND THEN
+RAISE EXCEPTION 'idle activity logout requires its active fresh destination' USING ERRCODE='23514';
+END IF;
+END IF;
+IF NEW.reason IN (8,10) THEN
+PERFORM 1 FROM game_durability_transport_ref_reservations t
+JOIN game_durability_reconnect_sessions d ON d.game_session_id=NEW.destination_game_session_id
+WHERE t.transport_ref=NEW.release_transport_ref AND t.game_session_id=NEW.source_game_session_id
+AND d.session_state=2 AND d.current_transport_ref=NEW.destination_transport_ref
+AND d.control_loss_epoch IS NULL AND d.original_grace_deadline IS NULL
+FOR SHARE OF t,d;
+IF NOT FOUND THEN
+RAISE EXCEPTION 'abandoned activity return requires its exact issued transport and active fresh destination' USING ERRCODE='23514';
+END IF;
+END IF;
+IF NEW.reason=10 THEN
+PERFORM 1 FROM game_durability_reconnect_sessions s
+WHERE s.game_session_id=NEW.source_game_session_id AND (
+EXISTS (SELECT 1 FROM game_staff_disconnects k WHERE k.game_session_id=s.game_session_id)
+OR game_security_session_revoked(s.game_session_id))
+FOR SHARE OF s;
+IF NOT FOUND THEN
+RAISE EXCEPTION 'staff activity return requires its independent signed decision' USING ERRCODE='23514';
+END IF;
+END IF;
+IF NEW.reason=9 THEN
+PERFORM 1 FROM game_durability_reconnect_sessions s
+JOIN game_durability_reconnect_sessions d ON d.game_session_id=NEW.destination_game_session_id
+JOIN game_durability_admission_lifecycle_receipts l
+ON l.operation_key=convert_to('owning-loss-v1','UTF8')||uuid_send(s.game_session_id)
+||decode(lpad(to_hex(trunc(NEW.release_loss_epoch/4294967296)::bigint),8,'0')
+||lpad(to_hex(mod(NEW.release_loss_epoch,4294967296)::bigint),8,'0'),'hex')
+WHERE s.game_session_id=NEW.source_game_session_id AND s.control_loss_epoch=NEW.release_loss_epoch
+AND s.original_grace_deadline>NEW.returned_at/1000
+AND d.session_state=1 AND d.current_transport_ref IS NULL
+AND d.original_grace_deadline=s.original_grace_deadline AND d.control_loss_epoch=1
+FOR SHARE OF s,d,l;
+IF NOT FOUND THEN
+RAISE EXCEPTION 'activity capability mismatch requires its recorded epoch and inherited grace' USING ERRCODE='23514';
+END IF;
+END IF;
+IF NEW.reason=11 THEN
+PERFORM 1 FROM game_durability_reconnect_sessions s
+JOIN game_durability_reconnect_sessions d ON d.game_session_id=NEW.destination_game_session_id
+JOIN game_durability_admission_lifecycle_receipts l
+ON l.operation_key=convert_to('owning-loss-v1','UTF8')||uuid_send(s.game_session_id)
+||decode(lpad(to_hex(trunc(NEW.release_loss_epoch/4294967296)::bigint),8,'0')
+||lpad(to_hex(mod(NEW.release_loss_epoch,4294967296)::bigint),8,'0'),'hex')
+WHERE s.game_session_id=NEW.source_game_session_id AND s.control_loss_epoch=NEW.release_loss_epoch
+AND d.session_state=1 AND d.current_transport_ref IS NULL
+AND d.original_grace_deadline=s.original_grace_deadline AND d.control_loss_epoch=1
+AND (EXISTS(SELECT 1 FROM game_staff_disconnects k WHERE k.game_session_id=s.game_session_id)
+OR game_security_session_revoked(s.game_session_id))
+FOR SHARE OF s,d,l;
+IF NOT FOUND THEN
+RAISE EXCEPTION 'staff activity loss return requires its signed disconnect, recorded epoch and inherited grace' USING ERRCODE='23514';
+END IF;
+END IF;
+IF NEW.reason=6 AND NEW.command_id IS NULL THEN
+PERFORM 1 FROM game_durability_reconnect_sessions s
+JOIN game_durability_reconnect_sessions d ON d.game_session_id=NEW.destination_game_session_id
+WHERE s.game_session_id=NEW.source_game_session_id AND s.control_loss_epoch IS NOT NULL
+AND s.original_grace_deadline IS NOT NULL AND s.original_grace_deadline<=NEW.returned_at/1000
+AND NEW.destination_transport_ref IS NULL AND d.current_transport_ref IS NULL
+AND d.control_loss_epoch IS NOT NULL AND d.original_grace_deadline=s.original_grace_deadline
+FOR SHARE OF s,d;
+IF NOT FOUND THEN
+RAISE EXCEPTION 'autonomous activity logout requires its recorded expired loss' USING ERRCODE='23514';
+END IF;
+END IF;
+IF NEW.reason=5 THEN
+PERFORM 1 FROM game_character_pending_respawns p
+JOIN game_character_death_receipts d ON (d.death_occurrence_id,d.character_id,d.respawn_position)
+=(p.death_occurrence_id,p.character_id,p.respawn_position)
+JOIN game_activity_handoff_groups g ON g.handoff_id=NEW.handoff_id
+WHERE p.character_id=NEW.character_id AND p.death_occurrence_id=NEW.death_occurrence_id
+AND d.death_scope_kind=2 AND d.death_world_id=g.world_id AND d.death_instance_id=g.instance_id
+AND d.death_scope_generation=g.ownership_generation
+AND p.respawn_position=int4send(NEW.return_x)||int4send(NEW.return_y)||int2send(NEW.return_floor)
+AND game_player_death_items_complete(p.death_occurrence_id)
+FOR SHARE OF p,d,g;
+IF NOT FOUND THEN
+RAISE EXCEPTION 'activity death return requires its complete retained death and pending temple' USING ERRCODE='23514';
+END IF;
+END IF;
+RETURN NULL;
+END; $$;
+
+-- Show the current restriction once it has an enforcement stream.
+CREATE OR REPLACE VIEW admin_read.sanctions AS
+SELECT 'platform/' || p.sanction_stream_id AS key, p.sanction_stream_id AS id,
+       p.character_id, p.account_id, r.world_id,
+       (ARRAY['mute','jail','character_ban','account_ban','namelock','notation'])[p.kind] AS kind,
+       p.starts_at_ms, p.ends_at_ms, p.revoked AS lifted
+FROM public.game_account_sanction_projections p
+LEFT JOIN admin_read.character_roots r ON r.character_id = p.character_id AND r.account_id = p.account_id
+WHERE p.character_id IS NULL OR r.character_id IS NOT NULL
+UNION ALL
+SELECT 'staff/' || s.sanction_id || '/' || s.environment, s.sanction_id,
+       s.character_id, r.account_id, r.world_id, 'mute',
+       s.starts_at_ms, s.ends_at_ms, s.lifted_at_ms IS NOT NULL
+FROM public.game_character_sanctions s JOIN admin_read.character_roots r USING (character_id)
+UNION ALL
+SELECT 'staff-ban/' || b.sanction_id || '/' || b.environment, b.sanction_id,
+       NULL::uuid, b.account_id, NULL::uuid, 'account_ban',
+       b.starts_at_ms, b.ends_at_ms, b.lifted_at_ms IS NOT NULL
+FROM public.game_staff_bans b
+WHERE NOT EXISTS (
+    SELECT FROM public.game_platform_enforcement_streams e
+    WHERE e.sanction_stream_id = public.game_staff_ban_enforcement_id(b.environment, b.sanction_id)
+)
+UNION ALL
+SELECT 'enforcement/' || e.sanction_stream_id, e.sanction_stream_id, e.character_id, e.account_id, r.world_id,
+       CASE e.profile WHEN 'BAN_CHARACTER' THEN 'character_ban' WHEN 'BAN_ACCOUNT' THEN 'account_ban'
+           ELSE lower(e.profile) END,
+       e.effective_at_ms, e.expires_at_ms, e.state IN ('REVOKED', 'EXPIRED')
+FROM public.game_platform_enforcement_streams e
+LEFT JOIN admin_read.character_roots r ON r.character_id = e.character_id AND r.account_id = e.account_id
+WHERE e.admin_origin AND (e.character_id IS NULL OR r.character_id IS NOT NULL);
