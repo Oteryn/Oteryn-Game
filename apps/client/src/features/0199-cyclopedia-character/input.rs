@@ -3,7 +3,14 @@ use crate::play::{
     PlayLink,
     mailbox::{Mailbox, lock},
 };
-use oteryn_client_runtime::cyclopedia_character::{CharacterTab, items::Location};
+use oteryn_client_runtime::cyclopedia_character::{
+    CharacterTab,
+    achievements::{
+        CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1 as ACHIEVEMENT_FILTER_CAPABILITY,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER as ACHIEVEMENT_FILTER_COMMAND,
+    },
+    items::Location,
+};
 #[cfg(bevy_shell)]
 use oteryn_client_ui::cyclopedia_character::{BadgeFilter, FeedbackTab};
 use oteryn_client_ui::cyclopedia_character::{CyclopediaCharacterPanel, Intent, PreparedRequest};
@@ -15,6 +22,7 @@ use tokio::sync::mpsc::UnboundedSender;
 enum Kind {
     Vocation,
     HoldingsFilter,
+    FilteredAchievements,
     StoreInbox(Discriminant<Intent>),
     Blessings,
     HistoryPage { tab: CharacterTab, forward: bool },
@@ -161,7 +169,7 @@ pub(in crate::play) fn is_cyclopedia_command(
         COMMAND_TYPE_DEATH_OCCURRENCE, COMMAND_TYPE_DEATH_REPORT_QUERY,
     };
     match command.capability {
-        199 => true,
+        199 | ACHIEVEMENT_FILTER_CAPABILITY => true,
         584 => command.kind != COMMAND_TYPE_DEATH_REPORT_QUERY,
         595 => command.kind != COMMAND_TYPE_DEATH_OCCURRENCE,
         _ => false,
@@ -231,10 +239,16 @@ pub(in crate::play) fn resolve_reply(
             let Some(active) = mailbox.cyclopedia_active.take() else {
                 return;
             };
-            if active
-                .entry
-                .opening
-                .is_none_or(|opening| opening.is_current(mailbox))
+            let superseded_achievement = active.entry.kind == Kind::FilteredAchievements
+                && mailbox
+                    .cyclopedia_requests
+                    .iter()
+                    .any(|queued| queued.supersedes(&active.entry));
+            if !superseded_achievement
+                && active
+                    .entry
+                    .opening
+                    .is_none_or(|opening| opening.is_current(mailbox))
             {
                 active.entry.prepared.apply_reply(
                     &mut mailbox.cyclopedia_character,
@@ -357,11 +371,14 @@ fn submit_from(
 fn submit_request(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
-    kind: Kind,
+    mut kind: Kind,
     opening: Option<Opening>,
     prepared: PreparedRequest,
 ) -> bool {
     let panel = &mailbox.cyclopedia_character;
+    if prepared.command().kind == ACHIEVEMENT_FILTER_COMMAND {
+        kind = Kind::FilteredAchievements;
+    }
     let entry = PendingRequest {
         kind,
         target: panel.target,
@@ -503,7 +520,8 @@ fn reply_follow_up(mailbox: &Mailbox) -> Option<Intent> {
     match tab {
         CharacterTab::Misc if panel.misc_resources_due => Some(Intent::MiscResources),
         CharacterTab::Achievements
-            if panel.achievements.catalog.collecting
+            if panel.achievement_completion.is_none()
+                && panel.achievements.catalog.collecting
                 && panel.achievements.has_next()
                 && panel.achievements.error.is_none() =>
         {

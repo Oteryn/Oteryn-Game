@@ -203,6 +203,11 @@ pub(super) fn initialize<T: Stepper>(
         session.feature_selected(199),
         session.feature_selected(oteryn_session::cyclopedia_character::gallery::owned::CAPABILITY),
     );
+    outbox.cyclopedia_achievement_filter_initialize(
+        session.feature_selected(
+            oteryn_session::cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
+        ),
+    );
     outbox.blessings_details_initialize(session.feature_selected(503));
     outbox.blessing_holdings_initialize(
         session

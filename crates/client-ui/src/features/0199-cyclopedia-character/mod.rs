@@ -1,5 +1,7 @@
 //! Native cyclopedia character panel and admitted command mapping.
 pub use crate::cyclopedia_character_vocation::vocation_title;
+#[path = "../0738-cyclopedia-character-achievement-filter/protocol.rs"]
+mod achievement_filter;
 #[path = "protocol/achievements.rs"]
 mod achievements;
 #[path = "state/gallery.rs"]

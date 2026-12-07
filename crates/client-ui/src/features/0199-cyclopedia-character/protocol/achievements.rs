@@ -1,7 +1,10 @@
-use super::CyclopediaCharacterPanel;
+use super::{CyclopediaCharacterPanel, achievement_filter};
 use crate::account_achievements::{self as browser, Intent};
 use oteryn_client_runtime::{
-    cyclopedia_character::achievements::{AchievementPage, AchievementRequest},
+    cyclopedia_character::achievements::{
+        AchievementPage, AchievementRequest,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER as FILTER_COMMAND,
+    },
     raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult},
 };
 fn command(p: &mut CyclopediaCharacterPanel, page: u32) -> Option<FeatureCommand> {
@@ -29,6 +32,15 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
     if !p.selected || p.request_pending() {
         return None;
     }
+    if let Some(completion) = p.achievement_completion {
+        let page = match intent {
+            Intent::Refresh => 0,
+            Intent::Previous => p.achievements.page.as_ref()?.page.checked_sub(1)?,
+            Intent::Next if p.achievements.has_next() => p.achievements.page.as_ref()?.page + 1,
+            Intent::Next | Intent::Completion(_) => return None,
+        };
+        return achievement_filter::request(p, completion, u8::try_from(page).ok()?);
+    }
     p.achievements.selected = p.selected;
     p.achievements.catalog.enabled = true;
     let page = browser::request(&mut p.achievements, intent)?;
@@ -41,6 +53,9 @@ pub fn next_request(p: &mut CyclopediaCharacterPanel) -> Option<FeatureCommand> 
     if !p.selected || p.request_pending() {
         return None;
     }
+    if p.achievement_completion.is_some() {
+        return request(p, Intent::Next);
+    }
     let page = browser::catalog_next_request(&mut p.achievements)?;
     command(p, page)
 }
@@ -51,6 +66,17 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
     let Some(wanted) = p.achievements.pending else {
         return false;
     };
+    if p.command_kind == FILTER_COMMAND {
+        return p.achievement_completion.is_some_and(|completion| {
+            achievement_filter::apply_reply(
+                p,
+                completion,
+                wanted,
+                p.target.or(p.achievement_character),
+                r,
+            )
+        });
+    }
     apply_reply(p, wanted, p.target, r)
 }
 

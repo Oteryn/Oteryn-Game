@@ -267,6 +267,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1,
     actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1,
     oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
+    cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -429,6 +430,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     property_services::loop_training::CAPABILITY_OFFLINE_TRAINING_CHOICE_V1,
     oteryn_protocol_oteryn::cyclopedia::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
     oteryn_protocol_oteryn::container_tree::CAPABILITY_INBOX_CONTAINER_V1,
+    cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
 ];
 
 pub(super) fn gated_routes() -> impl Iterator<Item = (u32, &'static [u32], &'static [u32])> {

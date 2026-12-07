@@ -37,6 +37,18 @@ impl Outbox {
         panel.gallery = Default::default();
         panel.gallery.owned_selected = owned_selected;
     }
+    pub(in crate::play) fn cyclopedia_achievement_filter_initialize(&self, selected: bool) {
+        use oteryn_client_runtime::cyclopedia_character::achievements::Completion;
+        let mut mailbox = lock(&self.0);
+        // The admitted Character UUID is captured by PlayLink::world_channels before the task starts.
+        let own_character = oteryn_platform_client::native_login::parse_uuid_v7(
+            &mailbox.connection.channel_character,
+        );
+        let panel = &mut mailbox.cyclopedia_character;
+        panel.achievement_character = own_character;
+        panel.achievement_completion =
+            selected.then_some(panel.achievement_completion.unwrap_or(Completion::Completed));
+    }
     /// Capabilities 487 and 488 append fields to the tab replies of a session that selected them.
     pub(in crate::play) fn cyclopedia_character_extensions(&self, vocation: bool, deaths: bool) {
         lock(&self.0).cyclopedia_character.extensions =

@@ -6,6 +6,7 @@ use oteryn_client_runtime::{
     character_info::PageRequest,
     cyclopedia_character::{
         CharacterTab,
+        achievements::Completion,
         gallery::{self, owned::Query as GalleryQuery},
         items::{self as item_wire, Location},
     },
@@ -57,6 +58,12 @@ enum CharacterReply {
     Achievements {
         page: u32,
         refresh: bool,
+    },
+    FilteredAchievements {
+        completion: Completion,
+        page: u32,
+        character: [u8; 16],
+        generation: u64,
     },
     KillCredits(PageRequest),
     Augments(oteryn_client_runtime::cyclopedia_character::offence::Query),
@@ -123,6 +130,14 @@ impl PreparedRequest {
             },
             Intent::KillCredits(_) => CharacterReply::KillCredits(staged.kill_credits.pending?),
             Intent::SpellAugments(_) => CharacterReply::Augments(staged.augments.requested?),
+            _ if staged.achievement_pending && staged.achievement_completion.is_some() => {
+                CharacterReply::FilteredAchievements {
+                    completion: staged.achievement_completion?,
+                    page: staged.achievements.pending?,
+                    character: staged.target.or(staged.achievement_character)?,
+                    generation: staged.profile_generation,
+                }
+            }
             _ if staged.achievement_pending => CharacterReply::Achievements {
                 page: staged.achievements.pending?,
                 refresh: !next_achievement,
@@ -325,6 +340,15 @@ impl PreparedRequest {
                     owned.is_some() == panel.gallery.owned_selected
                 }
                 Reply::Character(CharacterReply::KillCredits(_)) => panel.kill_credits.selected,
+                Reply::Character(CharacterReply::FilteredAchievements {
+                    character,
+                    generation,
+                    ..
+                }) => {
+                    panel.achievement_completion.is_some()
+                        && Some(*character) == panel.target.or(panel.achievement_character)
+                        && *generation == panel.profile_generation
+                }
                 Reply::Character(_) => true,
             }
     }
@@ -360,7 +384,9 @@ impl PreparedRequest {
             Reply::Character(CharacterReply::Profile { .. }) => p.profile_pending = false,
             Reply::Character(CharacterReply::Protection) => p.protection.awaiting = false,
             Reply::Character(CharacterReply::Gallery { .. }) => p.gallery.cancel_request(),
-            Reply::Character(CharacterReply::Achievements { .. }) => {
+            Reply::Character(
+                CharacterReply::Achievements { .. } | CharacterReply::FilteredAchievements { .. },
+            ) => {
                 p.achievement_pending = false;
                 p.achievements.pending = None;
             }
@@ -448,6 +474,24 @@ impl PreparedRequest {
                 }
                 CharacterReply::Achievements { page, .. } => {
                     super::achievements::apply_reply(p, page, self.target, result);
+                }
+                CharacterReply::FilteredAchievements {
+                    completion,
+                    page,
+                    character,
+                    generation,
+                } => {
+                    if generation == p.profile_generation {
+                        super::achievement_filter::apply_reply(
+                            p,
+                            completion,
+                            page,
+                            Some(character),
+                            result,
+                        );
+                    } else {
+                        p.pending = false;
+                    }
                 }
                 CharacterReply::KillCredits(page) => {
                     p.pending = false;
@@ -558,6 +602,11 @@ impl CharacterReply {
                     p.achievements.catalog.enabled = true;
                     p.achievements.catalog.begin();
                 }
+            }
+            Self::FilteredAchievements {
+                completion, page, ..
+            } => {
+                super::achievement_filter::mark_pending(p, completion, page);
             }
             Self::KillCredits(page) => p.kill_credits.pending = Some(page),
             Self::Augments(query) => {

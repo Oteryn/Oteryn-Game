@@ -44,16 +44,29 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             let Some(page) = &panel.achievements.page else {
                 return Vec::new();
             };
-            let mut rows = vec![format!(
+            let mut rows = Vec::new();
+            if panel.achievement_completion.is_some()
+                && let Some((_, name)) = &panel.achievement_profile
+            {
+                rows.push(name.clone());
+            }
+            rows.push(format!(
                 "{} points | {} earned",
                 page.total_points, page.fact_count
-            )];
-            let confirmed = if panel.achievements.catalog.ready {
-                &panel.achievements.catalog.rows
-            } else {
-                &page.rows
-            };
+            ));
+            let confirmed =
+                if panel.achievement_completion.is_none() && panel.achievements.catalog.ready {
+                    &panel.achievements.catalog.rows
+                } else {
+                    &page.rows
+                };
             rows.extend(confirmed.iter().map(|r| {
+                if panel.achievement_completion.is_some() && r.earned_at == 0 {
+                    return format!(
+                        "{} | Grade {} | {} points | Not completed\n{}",
+                        r.name, r.grade, r.points, r.description
+                    );
+                }
                 format!(
                     "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}",
                     r.name, r.grade, r.points, r.earned_at, r.description
