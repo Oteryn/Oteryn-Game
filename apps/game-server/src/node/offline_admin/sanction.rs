@@ -19,6 +19,8 @@ pub struct SanctionRequest {
     pub account: Option<String>,
     pub character: Option<String>,
     pub stream: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub additional_worlds: Vec<String>,
     pub revision: i64,
     pub prior: Option<i64>,
     pub start: Option<i64>,
@@ -28,10 +30,20 @@ pub struct SanctionRequest {
 }
 
 impl SanctionRequest {
-    pub fn is_valid(&self) -> bool {
+    pub fn is_valid(&self, primary_world: &str) -> bool {
         let account = self.account.as_deref();
         let character = self.character.as_deref();
         if v7(&self.stream).is_none()
+            || self.additional_worlds.len() > 32
+            || self
+                .additional_worlds
+                .iter()
+                .any(|id| id == primary_world || v7(id).is_none())
+            || !self
+                .additional_worlds
+                .windows(2)
+                .all(|pair| pair[0] < pair[1])
+            || (self.profile != SanctionProfile::BanAccount && !self.additional_worlds.is_empty())
             || self.revision <= 0
             || account.is_some_and(|id| v7(id).is_none())
             || character.is_some_and(|id| v7(id).is_none())
@@ -52,11 +64,8 @@ impl SanctionRequest {
                     account.is_some()
                         && character.is_some()
                         && self.mute_policy.is_some_and(|policy| policy > 0)
-                        && if self.prior.is_some() {
-                            self.mute_reason_code.is_none()
-                        } else {
-                            self.end.is_some() && self.mute_reason_code.is_some_and(|code| code > 0)
-                        }
+                        && self.mute_reason_code.is_some_and(|code| code > 0)
+                        && (self.prior.is_some() || self.end.is_some())
                 }
                 SanctionProfile::BanAccount => {
                     account.is_some()
@@ -89,30 +98,84 @@ pub(super) async fn decide(
     sanction: &SanctionRequest,
     binding: &str,
 ) -> Result<EnforcementResult, Failure> {
+    let worlds: Vec<String> = std::iter::once(request.world_id.clone())
+        .chain(sanction.additional_worlds.iter().cloned())
+        .collect();
+    for id in &sanction.additional_worlds {
+        let world = v7(id)
+            .and_then(|id| WorldId::decode(&id).ok())
+            .ok_or(Failure::NotIssued(Refusal::InvalidRequest))?;
+        lock_offline_world(tx, world)
+            .await
+            .map_err(character::owner_failed)?;
+    }
     // The world lock covers the selected World. Also refuse open custody
     // elsewhere on the account before entering the shared sanction owner.
-    let foreign_session: bool = sqlx::query_scalar(
+    let held_session: bool = sqlx::query_scalar(
         "SELECT EXISTS (
              SELECT FROM game_durability_reconnect_sessions s
               WHERE ($1::text IS NULL OR s.character_id = $1::text::uuid)
                 AND ($2::text IS NULL OR s.account_id = $2::text::uuid)
-                AND s.session_state IN (1, 2) AND s.world_id <> $3::text::uuid
+                AND s.session_state IN (1, 2) AND ($4 OR NOT (s.world_id = ANY($3::text[]::uuid[])))
          )",
     )
     .bind(&sanction.character)
     .bind(&sanction.account)
-    .bind(&request.world_id)
+    .bind(&worlds)
+    .bind(sanction.profile == SanctionProfile::Mute)
     .fetch_one(&mut **tx)
     .await
     .map_err(read_failed)?;
-    require(!foreign_session, Refusal::HeldWorld)?;
+    require(!held_session, Refusal::HeldWorld)?;
 
     let profile = match sanction.profile {
         SanctionProfile::BanAccount => AdminProfile::BanAccount,
         SanctionProfile::BanCharacter => AdminProfile::BanCharacter,
         SanctionProfile::Mute => AdminProfile::Mute,
     };
-    let mute = if let (Some(policy_revision), Some(account), Some(character)) =
+    let mute = mute_command(request, sanction)?;
+    let (result, fenced) = decide_admin_enforcement(
+        tx,
+        &AdminDecision {
+            operation: &request.operation_id,
+            stream: &sanction.stream,
+            revision: sanction.revision,
+            prior: sanction.prior,
+            profile,
+            account: sanction.account.as_deref(),
+            character: sanction.character.as_deref(),
+            worlds: &worlds,
+            start: sanction.start,
+            end: sanction.end,
+            mute: mute.as_ref(),
+            binding_digest: binding,
+        },
+    )
+    .await
+    .map_err(|error| match error {
+        AdminDecisionError::Busy => Failure::NotIssued(Refusal::Busy),
+        AdminDecisionError::Invalid => Failure::NotIssued(Refusal::InvalidRequest),
+        AdminDecisionError::Database(_) => Failure::NotIssued(Refusal::WriteFailed),
+    })?;
+    // The shared ban owner can fence stale sessions belonging to the stopped
+    // World. The exact generation and terminal release remain with admission.
+    require(
+        result.operation_id == request.operation_id
+            && result.sanction_stream_id == sanction.stream
+            && result.result_code != Code::OperationConflict,
+        Refusal::OperationConflict,
+    )?;
+    if !fenced.is_empty() && result.result_code != Code::Ok {
+        return Err(Failure::ReadFailed);
+    }
+    Ok(result)
+}
+
+fn mute_command(
+    request: &WorldRequest,
+    sanction: &SanctionRequest,
+) -> Result<Option<Command>, Failure> {
+    let command = if let (Some(policy_revision), Some(account), Some(character)) =
         (sanction.mute_policy, &sanction.account, &sanction.character)
     {
         // UUIDv7 encodes the locally retained decision instant. Replays of a
@@ -144,37 +207,8 @@ pub(super) async fn decide(
     } else {
         None
     };
-    let (result, fenced) = decide_admin_enforcement(
-        tx,
-        &AdminDecision {
-            operation: &request.operation_id,
-            stream: &sanction.stream,
-            revision: sanction.revision,
-            prior: sanction.prior,
-            profile,
-            account: sanction.account.as_deref(),
-            character: sanction.character.as_deref(),
-            worlds: std::slice::from_ref(&request.world_id),
-            start: sanction.start,
-            end: sanction.end,
-            mute: mute.as_ref(),
-            binding_digest: binding,
-        },
-    )
-    .await
-    .map_err(|error| match error {
-        AdminDecisionError::Busy => Failure::NotIssued(Refusal::Busy),
-        AdminDecisionError::Invalid => Failure::NotIssued(Refusal::InvalidRequest),
-        AdminDecisionError::Database(_) => Failure::NotIssued(Refusal::WriteFailed),
-    })?;
-    // The shared ban owner can fence stale sessions belonging to the stopped
-    // World. The exact generation and terminal release remain with admission.
-    require(
-        result.operation_id == request.operation_id,
-        Refusal::OperationConflict,
-    )?;
-    if !fenced.is_empty() && result.result_code != Code::Ok {
-        return Err(Failure::ReadFailed);
-    }
-    Ok(result)
+    Ok(command)
 }
+
+#[cfg(test)]
+mod tests;

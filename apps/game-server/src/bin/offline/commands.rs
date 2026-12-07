@@ -48,6 +48,7 @@ pub(super) fn parse(arguments: &mut Arguments) -> Result<WorldAction, Failure> {
                     )?,
                     node_config: arguments.take("node-config")?,
                     bundle_digest: arguments.take("bundle-digest")?,
+                    recovery_event: arguments.take("recovery-event")?,
                 },
             })
         }
@@ -83,7 +84,7 @@ pub(super) fn parse(arguments: &mut Arguments) -> Result<WorldAction, Failure> {
             } else {
                 None
             };
-            let mute_reason_code = if profile == SanctionProfile::Mute && !revoke {
+            let mute_reason_code = if profile == SanctionProfile::Mute {
                 Some(
                     arguments
                         .take("reason-code")?
@@ -93,12 +94,19 @@ pub(super) fn parse(arguments: &mut Arguments) -> Result<WorldAction, Failure> {
             } else {
                 None
             };
+            let mut additional_worlds: Vec<String> = arguments
+                .take_optional("also-worlds")
+                .map_or_else(Vec::new, |list| {
+                    list.split(',').map(str::to_owned).collect()
+                });
+            additional_worlds.sort_unstable();
             Ok(WorldAction::Sanction {
                 decision: SanctionRequest {
                     profile,
                     account: arguments.take_optional("account"),
                     character: arguments.take_optional("character"),
                     stream: arguments.take("stream")?,
+                    additional_worlds,
                     revision: number(&arguments.take("revision")?)?,
                     prior,
                     start,
@@ -125,7 +133,13 @@ pub(super) async fn submit(
     config: &OpsConfig,
     request: &WorldRequest,
 ) -> Result<Committed, Failure> {
-    let result = if let WorldAction::Relocate { request: relocate } = &request.action {
+    let first = offline_admin::submit(root, request, None).await;
+    // A recorded result can be reconciled without reopening the old bundle.
+    let result = if let (
+        WorldAction::Relocate { request: relocate },
+        Err(offline_admin::Failure::NotIssued(offline_admin::Refusal::MissingTemple)),
+    ) = (&request.action, &first)
+    {
         let map = temple_map(config, request, relocate)?;
         let fence = &config.character;
         let store = CharacterRecoveryStore::open_owned_by(
@@ -150,7 +164,7 @@ pub(super) async fn submit(
         )
         .await
     } else {
-        offline_admin::submit(root, request, None).await
+        first
     };
     result.map_err(|failure| match failure {
         offline_admin::Failure::NotIssued(reason) => {

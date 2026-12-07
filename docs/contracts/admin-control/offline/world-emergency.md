@@ -26,15 +26,18 @@ The same `offline` command accepts these actions. Each invocation also takes
   a stranded session without a prior kick. Both write the ordinary admission
   lifecycle receipt and an ADM audit row in the deciding transaction.
 - `character relocate-temple --character <id> --channel <id> --character-revision <n>
-  --lease-generation <n> --write-sequence <n> --node-config <path> --bundle-digest <hex>`
+  --lease-generation <n> --write-sequence <n> --node-config <path> --bundle-digest <hex>
+  --recovery-event <hex>`
   resolves the home or default temple from the pinned World bundle. It updates
   the saved position while preserving vitals and rest. The Character must have
   a matching saved position and be clear of active sessions and pending placement.
+  Use the current Character recovery event from the retained recovery request.
 - `sanction apply --profile ban-character --character <id> --stream <id>
   --revision <n> --effective-ms <unix-ms>` commits through Game Enforcement.
-  `ban-account` takes `--account <id>` and scopes the account portfolio to the
-  specified World. `mute` takes both selectors and requires `--expires-ms`,
+  `ban-account` takes `--account <id>` and accepts comma-separated
+  `--also-worlds <ids>` for an account spanning multiple Worlds. All affected
+  Worlds must pass the offline custody check. `mute` takes both selectors and requires `--expires-ms`,
   `--policy-revision`, and `--reason-code`. `sanction revoke` takes the same
   profile and target selectors and uses `--prior <revision>` in place of the
-  effective and expiry times. A mute revoke retains the policy revision. The
+  effective and expiry times. A mute revoke requires the policy revision and reason code. The
   returned Enforcement receipt reports the decision, including a durable rejection.

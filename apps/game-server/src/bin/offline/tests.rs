@@ -275,6 +275,7 @@ async fn offline_cli_retains_character_and_sanction_selectors_before_issuing()
     let target = uuid_text(&uuid_v7().map_err(|_| "randomness")?);
     let session = uuid_text(&uuid_v7().map_err(|_| "randomness")?);
     let digest = "ab".repeat(32);
+    let recovery_event = "cd".repeat(16);
     let cases = [
         (
             "kick",
@@ -321,6 +322,8 @@ async fn offline_cli_retains_character_and_sanction_selectors_before_issuing()
                 "/etc/game-node.toml",
                 "--bundle-digest",
                 &digest,
+                "--recovery-event",
+                &recovery_event,
             ],
         ),
         (
@@ -391,6 +394,7 @@ async fn offline_cli_retains_character_and_sanction_selectors_before_issuing()
                         assert_eq!(request.character_revision, 7);
                         assert_eq!(request.lease_generation, 2);
                         assert_eq!(request.write_sequence, 3);
+                        assert_eq!(request.recovery_event, recovery_event);
                     }
                     WorldAction::Sanction { decision } => {
                         assert_eq!(decision.stream, session);

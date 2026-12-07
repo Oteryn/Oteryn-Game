@@ -137,6 +137,7 @@ async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
         account: None,
         character: Some(character.clone()),
         stream: uuid_text(&id(90)),
+        additional_worlds: Vec::new(),
         revision: 1,
         prior: None,
         start: Some(now.checked_mul(1000).ok_or("time")?),
@@ -222,7 +223,42 @@ async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
                 Committed::Sanction(receipt) if receipt.stream_state == StreamState::Revoked && receipt.result_code == Code::Ok)
             );
         }
-        assert_eq!(h.count("game_platform_enforcement_receipts").await?, 2);
+        sqlx::query("UPDATE game_platform_enforcement_configuration SET supported_policy_revision=1 WHERE singleton")
+            .execute(&h.pool).await?;
+        let now: i64 = sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()")
+            .fetch_one(&h.pool)
+            .await?;
+        let mute = SanctionRequest {
+            profile: SanctionProfile::Mute,
+            account: Some(uuid_text(&id(40))),
+            character: Some(character),
+            stream: uuid_text(&id(91)),
+            additional_worlds: Vec::new(),
+            revision: 1,
+            prior: None,
+            start: Some(now),
+            end: now.checked_add(60_000),
+            mute_policy: Some(1),
+            mute_reason_code: Some(1),
+        };
+        let unmute = SanctionRequest {
+            revision: 2,
+            prior: Some(1),
+            start: None,
+            end: None,
+            ..mute.clone()
+        };
+        for (seed, decision, expected) in [
+            (85, mute, StreamState::Active),
+            (86, unmute, StreamState::Revoked),
+        ] {
+            let request = make(seed, WorldAction::Sanction { decision });
+            assert!(
+                matches!(submit_on(&mut connection, &request).await.map_err(debug)?,
+                Committed::Sanction(receipt) if receipt.stream_state == expected && receipt.result_code == Code::Ok)
+            );
+        }
+        assert_eq!(h.count("game_platform_enforcement_receipts").await?, 4);
     }
     let reason: String = sqlx::query_scalar(
         "SELECT convert_from(canonical_request,'UTF8')::jsonb->>'reason'
@@ -288,9 +324,18 @@ async fn relocate(
                 write_sequence: 1,
                 bundle_digest: digest,
                 node_config: "/etc/game-node.toml".into(),
+                recovery_event: crate::node::operator_files::hex(&seal.record().recovery_event_id),
             },
         },
     );
+    let mut stale = reset.clone();
+    if let WorldAction::Relocate { request } = &mut stale.action {
+        request.recovery_event = crate::node::operator_files::hex(&id(92));
+    }
+    assert!(matches!(
+        submit_with_context(connection, &stale, Some(&h.root), Some(&context)).await,
+        Err(Failure::NotIssued(Refusal::StaleTarget))
+    ));
     for _ in 0..2 {
         assert!(
             matches!(submit_with_context(connection, &reset, Some(&h.root), Some(&context)).await.map_err(debug)?,

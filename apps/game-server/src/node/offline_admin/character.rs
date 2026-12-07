@@ -36,6 +36,7 @@ pub struct RelocateRequest {
     pub write_sequence: u64,
     pub bundle_digest: String,
     pub node_config: String,
+    pub recovery_event: String,
 }
 
 impl RelocateRequest {
@@ -47,6 +48,7 @@ impl RelocateRequest {
             && self.lease_generation > 0
             && self.write_sequence > 0
             && crate::node::operator_files::hex_bytes::<32>(&self.bundle_digest).is_ok()
+            && crate::node::operator_files::hex_bytes::<16>(&self.recovery_event).is_ok()
             && !self.node_config.is_empty()
             && self.node_config.len() <= 4096
     }
@@ -83,7 +85,7 @@ impl TempleMap {
                     .filter(|id| map.subareas.town(*id) == Some(area))?;
                 let temple = area.temple?;
                 let tile = map.tile(temple.x, temple.y, temple.floor)?;
-                if !tile.protection_zone() || tile.ground().is_none() {
+                if !tile.protection_zone() || !tile.walkable() {
                     return None;
                 }
                 Some((
@@ -143,6 +145,11 @@ pub(super) async fn relocate(
     request: &RelocateRequest,
 ) -> Result<CharacterEffect, Failure> {
     require(map.digest == request.bundle_digest, Refusal::MissingTemple)?;
+    require(
+        crate::node::operator_files::hex(&seal.record().recovery_event_id)
+            == request.recovery_event,
+        Refusal::StaleTarget,
+    )?;
     let character = CharacterId::from_bytes(checked_id(&request.character)?)
         .map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
     let channel = ChannelId::decode(&checked_id(&request.channel)?)
@@ -178,7 +185,7 @@ fn checked_id(value: &str) -> Result<[u8; 16], Failure> {
     v7(value).ok_or(Failure::NotIssued(Refusal::InvalidRequest))
 }
 
-fn owner_failed(error: OfflineCharacterError) -> Failure {
+pub(super) fn owner_failed(error: OfflineCharacterError) -> Failure {
     match error {
         OfflineCharacterError::Read(DurabilityError::Database(
             SqlxFailureClass::RetryableStatement,

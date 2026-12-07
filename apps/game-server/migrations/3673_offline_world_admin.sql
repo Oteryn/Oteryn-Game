@@ -73,7 +73,8 @@ BEGIN
             ('game_admin_enforcement_target(uuid,uuid,uuid[],boolean)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_enqueue_party_membership_notice(uuid,uuid,smallint)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_party_remove_with_succession(uuid,uuid)', NULL, 'FUNCTION', 'EXECUTE'),
-            ('game_platform_enforcement_now_ms()', NULL, 'FUNCTION', 'EXECUTE')
+            ('game_platform_enforcement_now_ms()', NULL, 'FUNCTION', 'EXECUTE'),
+            ('game_security_session_revoked(uuid)', NULL, 'FUNCTION', 'EXECUTE')
         ) AS grants(object_name, attribute_name, object_kind, privileges)
         LEFT JOIN pg_attribute ON attrelid=to_regclass(CASE WHEN object_kind <> 'FUNCTION' THEN object_name END)
                               AND attname=attribute_name AND NOT attisdropped;

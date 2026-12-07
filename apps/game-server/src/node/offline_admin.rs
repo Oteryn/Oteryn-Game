@@ -9,7 +9,7 @@ pub use sanction::{SanctionProfile, SanctionRequest};
 use super::{uuid_bytes, uuid_text};
 use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::durability::platform_streams::enforcement_wire::{Code, EnforcementResult};
-use crate::durability::{CheckoutOutcome, DurabilityRoot};
+use crate::durability::{CheckoutOutcome, DurabilityRoot, offline_character::lock_offline_world};
 use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     NodeReceipt, NodeResult, Operation, WorldState, WorldStateResult, canonical, digest,
@@ -72,7 +72,7 @@ impl WorldRequest {
                 WorldAction::Status => true,
                 WorldAction::Logout { request } => request.is_valid(),
                 WorldAction::Relocate { request } => request.is_valid(&self.world_id),
-                WorldAction::Sanction { decision } => decision.is_valid(),
+                WorldAction::Sanction { decision } => decision.is_valid(&self.world_id),
                 WorldAction::Maintenance {
                     expected_revision, ..
                 } => expected_revision == "0" || v7(expected_revision).is_some(),
@@ -280,7 +280,9 @@ async fn prepare<'a>(
             )
         }
         WorldAction::Sanction { decision } => {
-            lock_world(&mut tx, &world_id).await?;
+            lock_offline_world(&mut tx, world)
+                .await
+                .map_err(character::owner_failed)?;
             let receipt = sanction::decide(&mut tx, request, decision, &binding).await?;
             let op = decision.operation();
             let risk = if decision.profile == SanctionProfile::Mute {
@@ -302,7 +304,9 @@ async fn prepare<'a>(
             )
         }
         action @ (WorldAction::Status | WorldAction::Maintenance { .. }) => {
-            lock_world(&mut tx, &world_id).await?;
+            lock_offline_world(&mut tx, world)
+                .await
+                .map_err(character::owner_failed)?;
             let (op, risk, effects, receipt) =
                 world_effect(&mut tx, request, &world_id, action).await?;
             (op, risk, "succeeded", effects, receipt)
@@ -363,52 +367,6 @@ async fn prepare<'a>(
         .map_err(write_failed)?;
     }
     Ok(Prepared::Commit(tx, receipt))
-}
-
-async fn lock_world(tx: &mut PgTransaction<'_>, world_id: &str) -> Result<(), Failure> {
-    // Both scope assignment and admission take these relations in lexical order.
-    // The runtime guard lock also excludes assignments for a previously unseen
-    // Channel or Instance until this transaction ends.
-    sqlx::query(
-        "LOCK TABLE game_durability_admission_account_guards,
-                    game_durability_admission_character_guards,
-                    game_durability_admission_runtime_guards,
-                    game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT",
-    )
-    .execute(&mut **tx)
-    .await
-    .map_err(read_failed)?;
-    sqlx::query("LOCK TABLE game_runtime_scope_assignments IN SHARE MODE NOWAIT")
-        .execute(&mut **tx)
-        .await
-        .map_err(read_failed)?;
-    let (known, held, history_valid): (bool, bool, bool) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM game_runtime_scope_assignments WHERE world_id = $1::text::uuid),
-                EXISTS (
-                    SELECT 1 FROM game_runtime_scope_assignments a
-                    WHERE a.world_id = $1::text::uuid AND a.state = 1
-                      AND NOT EXISTS (
-                          SELECT 1 FROM game_node_registrations n
-                          JOIN game_node_registration_endings e USING (node_id)
-                          WHERE n.node_id = a.holder_node_id
-                            AND n.registration_revision = a.holder_registration_revision
-                            AND n.state = e.state AND n.ended_at = e.ended_at
-                            AND n.superseded_by IS NOT DISTINCT FROM e.superseded_by
-                            AND e.ending_revision > n.registration_revision
-                      )
-                ), game_node_registration_history_valid()",
-    )
-    .bind(world_id)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(read_failed)?;
-    if !history_valid {
-        return Err(Failure::ReadFailed);
-    }
-    require(known, Refusal::UnknownWorld)?;
-    require(!held, Refusal::HeldWorld)?;
-
-    Ok(())
 }
 
 async fn world_effect(
@@ -535,10 +493,12 @@ async fn retained(
                 }
                 Committed::Character(receipt)
             }
-            WorldAction::Sanction { .. } => {
+            WorldAction::Sanction { decision } => {
                 let receipt: EnforcementResult =
                     serde_json::from_value(effects[0].clone()).map_err(|_| Failure::ReadFailed)?;
-                if receipt.operation_id != request.operation_id {
+                if receipt.operation_id != request.operation_id
+                    || receipt.sanction_stream_id != decision.stream
+                {
                     return Err(Failure::ReadFailed);
                 }
                 Committed::Sanction(receipt)
