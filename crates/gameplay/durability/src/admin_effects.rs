@@ -159,3 +159,35 @@ pub async fn store_effect_preview(
         Err(AuthorityError::Forbidden)
     }
 }
+
+/// The authenticated control caller supplies the expected command, original
+/// delivery and current route owner. Missing evidence remains unresolved.
+pub struct EffectLedgerRead<'a> {
+    pub issuer: &'a str,
+    pub operation_id: &'a str,
+    pub intent_digest: &'a str,
+    pub previous_request_id: &'a str,
+    pub agent_id: &'a str,
+    pub owner_epoch: i64,
+}
+
+/// Obtain an authoritative cut. A closure reason can seal a pending attempt;
+/// an effect committed before the cut is returned unchanged.
+pub async fn read_effect_ledger(
+    tx: &mut PgConnection,
+    read: &EffectLedgerRead<'_>,
+    close_reason: Option<&str>,
+) -> Result<Option<Value>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT game_admin_reconcile_effect_ledger($1,$2::uuid,$3,$4::uuid,$5,$6,$7)",
+    )
+    .bind(read.issuer)
+    .bind(read.operation_id)
+    .bind(read.intent_digest)
+    .bind(read.previous_request_id)
+    .bind(read.agent_id)
+    .bind(read.owner_epoch)
+    .bind(close_reason)
+    .fetch_one(tx)
+    .await
+}

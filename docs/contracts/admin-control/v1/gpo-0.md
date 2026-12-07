@@ -95,3 +95,28 @@ returns `ADM_FORBIDDEN` at the effect boundary. The closed ADM v1 approval
 object keeps its existing fields.
 
 ready: EffectApprovalEvidence at crates/admin/contracts/src/effect.rs:157 and game_admin_record_effect_approval at apps/game-server/migrations/3636_admin_effect_foundation.sql:369
+
+## Authenticated effect ledger and no-effect proof
+
+The Game control reader names issuer, immutable command ID and digest, original
+request ID, and the authenticated current owner and epoch. Game takes a cut
+under the route and attempt locks. A committed attempt returns its original
+receipt and original epoch. A missing or conflicting binding yields no
+evidence. A pending attempt reports `issued_unknown` until the owner either
+commits or durably closes it. An authenticated close seals the exact attempt
+before returning `no_effect`. A replacement owner can close a superseded
+attempt while preserving its original request and epoch.
+
+The agent recovers lost replies and seals authoritative pre-effect refusals
+through the same ledger. It publishes a refusal only after the no-effect
+receipt has committed and carries that receipt's ID in the existing
+`game_ledger_id`. A new delivery requires the previous attempt's durable
+no-effect state and the same immutable command. The original receipt can
+never be published as the current epoch's delivery.
+
+The Game control API signs `oteryn.admin-effect-ledger.v1` evidence after
+committing the cut. The verifier checks the signature against the trusted
+current Game result key and uses the original receipt unchanged. This
+evidence is a separate schema from the closed v1 result envelope.
+
+ready: read_effect_ledger at crates/gameplay/durability/src/admin_effects.rs:176 and signed_effect_ledger at crates/admin/agent/src/store.rs:686

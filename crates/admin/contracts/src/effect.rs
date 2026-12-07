@@ -166,3 +166,96 @@ pub struct EffectApprovalEvidence {
     pub approval_revision: i64,
     pub preview_digest: String,
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EffectLedgerStatus {
+    IssuedUnknown,
+    NoEffect,
+    Committed,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NoEffectReceipt {
+    pub ledger_id: String,
+    pub reason: crate::ErrorCode,
+    pub closed_at: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum EffectLedgerReceipt {
+    Agent(Box<crate::Response>),
+    Node(Box<crate::NodeReceipt>),
+    NoEffect(NoEffectReceipt),
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectLedgerEvidence {
+    pub contract: String,
+    pub issuer: String,
+    pub admin_operation_id: String,
+    pub intent_digest: String,
+    pub request_id: String,
+    pub original_agent_id: String,
+    pub original_owner_epoch: u64,
+    pub current_agent_id: String,
+    pub current_owner_epoch: u64,
+    pub status: EffectLedgerStatus,
+    pub receipt: Option<EffectLedgerReceipt>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedEffectLedger {
+    pub evidence: EffectLedgerEvidence,
+    pub signature: String,
+}
+
+impl SignedEffectLedger {
+    pub fn issue(
+        evidence: EffectLedgerEvidence,
+        key: &ed25519_dalek::SigningKey,
+    ) -> Result<Self, WireError> {
+        let mut proof = Self {
+            evidence,
+            signature: String::new(),
+        };
+        proof.validate()?;
+        proof.signature = crate::sign(&proof, key)?;
+        Ok(proof)
+    }
+
+    pub fn verify(&self, key: &ed25519_dalek::VerifyingKey) -> Result<(), WireError> {
+        self.validate()?;
+        crate::verify_signature(self, &self.signature, key)
+    }
+
+    fn validate(&self) -> Result<(), WireError> {
+        use EffectLedgerReceipt as R;
+        use EffectLedgerStatus as S;
+        let e = &self.evidence;
+        let shape = match (e.status, &e.receipt) {
+            (S::IssuedUnknown, None) | (S::NoEffect, Some(R::NoEffect(_))) => true,
+            (S::Committed, Some(R::Agent(r))) => {
+                r.request_id == e.request_id
+                    && r.admin_operation_id == e.admin_operation_id
+                    && r.agent_id == e.original_agent_id
+            }
+            (S::Committed, Some(R::Node(r))) => {
+                r.request_id == e.request_id && r.operation_id == e.admin_operation_id
+            }
+            _ => false,
+        };
+        if e.contract != "oteryn.admin-effect-ledger.v1"
+            || e.original_owner_epoch == 0
+            || e.original_owner_epoch > e.current_owner_epoch
+            || !shape
+        {
+            return Err("invalid ADM reconciliation proof".into());
+        }
+        Ok(())
+    }
+}
