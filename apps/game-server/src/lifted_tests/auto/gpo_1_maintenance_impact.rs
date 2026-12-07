@@ -12,3 +12,22 @@ fn gpo_1_impact_is_installed_by_the_production_migrator() {
         "the Game migrator must install the versioned maintenance impact owner"
     );
 }
+
+#[test]
+fn gpo_1_maintenance_windows_are_installed_by_the_production_migrator() -> Result<(), &'static str>
+{
+    let migration = oteryn_gameplay_durability::GAME_MIGRATOR
+        .iter()
+        .find(|migration| migration.version == 3637)
+        .ok_or("the Game migrator must embed migration 3637")?;
+    for entry_point in [
+        "game_register_maintenance_window_v1",
+        "game_cancel_maintenance_window_v1",
+        "game_read_maintenance_window_v1",
+        "game_lock_maintenance_window_v1",
+    ] {
+        let function = format!("CREATE FUNCTION public.{entry_point}(");
+        assert!(migration.sql.as_str().contains(&function), "{entry_point}");
+    }
+    Ok(())
+}

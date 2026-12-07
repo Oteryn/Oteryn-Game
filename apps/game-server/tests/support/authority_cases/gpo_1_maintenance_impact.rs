@@ -189,6 +189,236 @@ async fn enable(h: &Harness) -> TestResult {
     Ok(())
 }
 
+const WINDOW: &str = "0d000000-0000-7000-8000-000000000001";
+const WORLD: &str = "0d000000-0000-7000-8000-000000000002";
+const OTHER_WORLD: &str = "0d000000-0000-7000-8000-000000000003";
+
+#[test]
+fn gpo_1_window_owner_requires_opt_in_and_preserves_the_original_scope_and_bounds() -> TestResult {
+    run_case("gpo_1_window_owner", |h| {
+        Box::pin(async move {
+            for (role, function) in [
+                (
+                    "oteryn_game_control",
+                    "game_register_maintenance_window_v1(uuid,uuid,timestamptz,timestamptz)",
+                ),
+                (
+                    "oteryn_game_control",
+                    "game_cancel_maintenance_window_v1(uuid,uuid)",
+                ),
+                (
+                    "oteryn_game_runtime",
+                    "game_read_maintenance_window_v1(uuid,uuid)",
+                ),
+                (
+                    "oteryn_game_runtime",
+                    "game_lock_maintenance_window_v1(uuid,uuid)",
+                ),
+            ] {
+                let allowed: bool =
+                    sqlx::query_scalar("SELECT has_function_privilege($1,$2,'EXECUTE')")
+                        .bind(role)
+                        .bind(function)
+                        .fetch_one(&h.pool)
+                        .await?;
+                assert!(!allowed, "{role} {function}");
+            }
+            enable_windows(h).await?;
+
+            let mut control = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_control")
+                .execute(&mut *control)
+                .await?;
+            for (world, end, expected) in [
+                (WORLD, "2099-01-02T00:00:00Z", "created"),
+                (WORLD, "2099-01-02T00:00:00Z", "retained"),
+                (OTHER_WORLD, "2099-01-02T00:00:00Z", "conflict"),
+                (WORLD, "2099-01-03T00:00:00Z", "conflict"),
+                (WORLD, "2099-01-01T00:00:00Z", "invalid"),
+                (WORLD, "infinity", "invalid"),
+            ] {
+                let status: String = sqlx::query_scalar(
+                    "SELECT public.game_register_maintenance_window_v1(
+                         $1::text::uuid,$2::text::uuid,'2099-01-01T00:00:00Z',$3::text::timestamptz)",
+                ).bind(WINDOW).bind(world).bind(end).fetch_one(&mut *control).await?;
+                assert_eq!(status, expected);
+            }
+            control.commit().await?;
+
+            let mut control = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_control")
+                .execute(&mut *control)
+                .await?;
+            let cancel = "SELECT public.game_cancel_maintenance_window_v1($1::text::uuid,$2::text::uuid)::text";
+            let wrong: Option<String> = sqlx::query_scalar(cancel)
+                .bind(WINDOW)
+                .bind(OTHER_WORLD)
+                .fetch_one(&mut *control)
+                .await?;
+            assert_eq!(wrong, None);
+            let cancelled: String = sqlx::query_scalar(cancel)
+                .bind(WINDOW)
+                .bind(WORLD)
+                .fetch_one(&mut *control)
+                .await?;
+            let replay: String = sqlx::query_scalar(cancel)
+                .bind(WINDOW)
+                .bind(WORLD)
+                .fetch_one(&mut *control)
+                .await?;
+            assert_eq!(replay, cancelled);
+            let registered: String = sqlx::query_scalar(
+                "SELECT public.game_register_maintenance_window_v1(
+                    $1::text::uuid,$2::text::uuid,'2099-01-01T00:00:00Z','2099-01-02T00:00:00Z')",
+            )
+            .bind(WINDOW)
+            .bind(WORLD)
+            .fetch_one(&mut *control)
+            .await?;
+            assert_eq!(registered, "retained");
+            control.commit().await?;
+
+            let mut runtime = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+                .execute(&mut *runtime)
+                .await?;
+            let visible: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM public.game_read_maintenance_window_v1($1::text::uuid,$2::text::uuid))",
+            ).bind(WINDOW).bind(WORLD).fetch_one(&mut *runtime).await?;
+            assert!(
+                !visible,
+                "exact registration replay must leave the cancellation in effect"
+            );
+            runtime.rollback().await?;
+            Ok(())
+        })
+    })
+}
+
+#[test]
+fn gpo_1_window_lock_requires_current_time_and_serializes_cancellation() -> TestResult {
+    run_case("gpo_1_window_lock", |h| {
+        Box::pin(async move {
+            enable_windows(h).await?;
+            let mut control = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_control")
+                .execute(&mut *control)
+                .await?;
+            let windows = sqlx::query_scalar::<_, String>(
+                "SELECT public.game_register_maintenance_window_v1(id,$1::text::uuid,
+                            statement_timestamp() + starts, statement_timestamp() + ends)
+                 FROM (VALUES
+                     (uuidv7(),'-2 hours'::interval,'-1 hour'::interval),
+                     ($2::text::uuid,'-1 hour'::interval,'1 hour'::interval),
+                     (uuidv7(),'1 hour'::interval,'2 hours'::interval)
+                 ) schedule(id,starts,ends)",
+            )
+            .bind(WORLD)
+            .bind(WINDOW)
+            .fetch_all(&mut *control)
+            .await?;
+            assert_eq!(windows, ["created"; 3]);
+            control.commit().await?;
+
+            let mut runtime = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+                .execute(&mut *runtime)
+                .await?;
+            // Discover just the test windows as fixture setup. Runtime cannot see the table.
+            let ids: Vec<String> = sqlx::query_scalar(
+                "SELECT window_id::text FROM public.admin_maintenance_windows
+                 WHERE world_id=$1::text::uuid ORDER BY starts_at",
+            )
+            .bind(WORLD)
+            .fetch_all(&h.pool)
+            .await?;
+            let read = "SELECT EXISTS (SELECT FROM public.game_read_maintenance_window_v1($1::text::uuid,$2::text::uuid))";
+            let lock = "SELECT EXISTS (SELECT FROM public.game_lock_maintenance_window_v1($1::text::uuid,$2::text::uuid))";
+            assert_eq!(ids.len(), 3);
+            for (id, expected_read, expected_lock) in [
+                (&ids[0], false, false),
+                (&ids[1], true, true),
+                (&ids[2], true, false),
+            ] {
+                let visible: bool = sqlx::query_scalar(read)
+                    .bind(id)
+                    .bind(WORLD)
+                    .fetch_one(&mut *runtime)
+                    .await?;
+                let locked: bool = sqlx::query_scalar(lock)
+                    .bind(id)
+                    .bind(WORLD)
+                    .fetch_one(&mut *runtime)
+                    .await?;
+                assert_eq!(visible, expected_read);
+                assert_eq!(locked, expected_lock);
+            }
+
+            let mut cancellation = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_control")
+                .execute(&mut *cancellation)
+                .await?;
+            sqlx::query("SET LOCAL lock_timeout = '100ms'")
+                .execute(&mut *cancellation)
+                .await?;
+            let cancel = "SELECT public.game_cancel_maintenance_window_v1($1::text::uuid,$2::text::uuid) IS NOT NULL";
+            let result = sqlx::query_scalar::<_, bool>(cancel)
+                .bind(WINDOW)
+                .bind(WORLD)
+                .fetch_one(&mut *cancellation)
+                .await;
+            assert!(
+                matches!(&result, Err(error) if error.as_database_error().and_then(|db| db.code()).as_deref() == Some("55P03")),
+                "{result:?}"
+            );
+            cancellation.rollback().await?;
+            runtime.commit().await?;
+
+            let mut control = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_control")
+                .execute(&mut *control)
+                .await?;
+            let cancelled: bool = sqlx::query_scalar(cancel)
+                .bind(WINDOW)
+                .bind(WORLD)
+                .fetch_one(&mut *control)
+                .await?;
+            assert!(cancelled);
+            control.commit().await?;
+            let mut runtime = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+                .execute(&mut *runtime)
+                .await?;
+            let locked: bool = sqlx::query_scalar(lock)
+                .bind(WINDOW)
+                .bind(WORLD)
+                .fetch_one(&mut *runtime)
+                .await?;
+            assert!(!locked);
+            runtime.rollback().await?;
+            Ok(())
+        })
+    })
+}
+
+async fn enable_windows(h: &Harness) -> TestResult {
+    sqlx::query(
+        "GRANT EXECUTE ON FUNCTION
+        public.game_register_maintenance_window_v1(uuid,uuid,timestamptz,timestamptz),
+        public.game_cancel_maintenance_window_v1(uuid,uuid) TO oteryn_game_control",
+    )
+    .execute(&h.pool)
+    .await?;
+    sqlx::query(
+        "GRANT EXECUTE ON FUNCTION
+        public.game_read_maintenance_window_v1(uuid,uuid),
+        public.game_lock_maintenance_window_v1(uuid,uuid) TO oteryn_game_runtime",
+    )
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
 fn run_case(
     tag: &'static str,
     case: impl for<'a> FnOnce(&'a Harness) -> std::pin::Pin<Box<dyn Future<Output = TestResult> + 'a>>

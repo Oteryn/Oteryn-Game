@@ -93,3 +93,106 @@ $$;
 -- The ADM agent and Platform have no execution grant.
 REVOKE ALL ON FUNCTION public.game_maintenance_channel_impact_v1(uuid, uuid, uuid, numeric, numeric)
     FROM PUBLIC;
+
+-- Game control provisions World-scoped windows independently of a staff
+-- request. An ID keeps its original scope and bounds even after cancellation.
+CREATE TABLE public.admin_maintenance_windows (
+    window_id uuid PRIMARY KEY CHECK (public.game_node_is_uuid_v7(window_id)),
+    world_id uuid NOT NULL CHECK (public.game_node_is_uuid_v7(world_id)),
+    starts_at timestamptz NOT NULL CHECK (isfinite(starts_at)),
+    ends_at timestamptz NOT NULL CHECK (isfinite(ends_at) AND ends_at > starts_at),
+    cancelled_at timestamptz
+);
+REVOKE ALL ON public.admin_maintenance_windows FROM PUBLIC;
+
+CREATE FUNCTION public.game_register_maintenance_window_v1(
+    p_window_id uuid, p_world_id uuid, p_starts_at timestamptz, p_ends_at timestamptz
+) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF NOT public.game_node_is_uuid_v7(p_window_id)
+        OR NOT public.game_node_is_uuid_v7(p_world_id)
+        OR NOT coalesce(isfinite(p_starts_at) AND isfinite(p_ends_at)
+                        AND p_starts_at < p_ends_at, false)
+    THEN
+        RETURN 'invalid';
+    END IF;
+
+    INSERT INTO public.admin_maintenance_windows (window_id, world_id, starts_at, ends_at)
+    VALUES (p_window_id, p_world_id, p_starts_at, p_ends_at)
+    ON CONFLICT (window_id) DO NOTHING;
+    IF FOUND THEN
+        RETURN 'created';
+    END IF;
+
+    IF EXISTS (
+        SELECT 1 FROM public.admin_maintenance_windows w
+        WHERE w.window_id = p_window_id AND w.world_id = p_world_id
+          AND w.starts_at = p_starts_at AND w.ends_at = p_ends_at
+    ) THEN
+        RETURN 'retained';
+    END IF;
+    RETURN 'conflict';
+END;
+$$;
+
+CREATE FUNCTION public.game_cancel_maintenance_window_v1(p_window_id uuid, p_world_id uuid)
+RETURNS timestamptz
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    v_cancelled_at timestamptz;
+BEGIN
+    UPDATE public.admin_maintenance_windows w SET cancelled_at = clock_timestamp()
+    WHERE w.window_id = p_window_id AND w.world_id = p_world_id AND w.cancelled_at IS NULL
+    RETURNING w.cancelled_at INTO v_cancelled_at;
+    IF NOT FOUND THEN
+        SELECT w.cancelled_at INTO v_cancelled_at
+        FROM public.admin_maintenance_windows w
+        WHERE w.window_id = p_window_id AND w.world_id = p_world_id;
+    END IF;
+    RETURN v_cancelled_at;
+END;
+$$;
+
+-- A preview can plan inside a future window. It observes the window in its
+-- own snapshot and takes no locks that can delay cancellation.
+CREATE FUNCTION public.game_read_maintenance_window_v1(p_window_id uuid, p_world_id uuid)
+RETURNS TABLE (starts_at timestamptz, ends_at timestamptz)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT w.starts_at, w.ends_at FROM public.admin_maintenance_windows w
+    WHERE w.window_id = p_window_id AND w.world_id = p_world_id
+      AND w.cancelled_at IS NULL AND statement_timestamp() < w.ends_at
+$$;
+
+-- Admission takes this lock in the effect transaction and keeps it through
+-- commit. Return the deadline for the caller's commit-time expiry check.
+CREATE FUNCTION public.game_lock_maintenance_window_v1(p_window_id uuid, p_world_id uuid)
+RETURNS TABLE (starts_at timestamptz, ends_at timestamptz)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    v_window record;
+    v_now timestamptz;
+BEGIN
+    v_now := clock_timestamp();
+    SELECT w.starts_at, w.ends_at INTO v_window
+    FROM public.admin_maintenance_windows w
+    WHERE w.window_id = p_window_id AND w.world_id = p_world_id AND w.cancelled_at IS NULL
+      AND w.starts_at <= v_now AND v_now < w.ends_at
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RETURN;
+    END IF;
+
+    v_now := clock_timestamp();
+    IF v_window.starts_at <= v_now AND v_now < v_window.ends_at THEN
+        RETURN QUERY SELECT v_window.starts_at, v_window.ends_at;
+    END IF;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION
+    public.game_register_maintenance_window_v1(uuid, uuid, timestamptz, timestamptz),
+    public.game_cancel_maintenance_window_v1(uuid, uuid),
+    public.game_read_maintenance_window_v1(uuid, uuid),
+    public.game_lock_maintenance_window_v1(uuid, uuid)
+    FROM PUBLIC;
