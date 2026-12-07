@@ -108,6 +108,13 @@
       "identity_source": "data/XML/mounts.xml:261"
     },
     {
+      "key": "oteryn:item-grant.mount.238",
+      "kind": "mount",
+      "mount_id": 238,
+      "look_type": 1826,
+      "donor": "https://www.tibiawiki.com.br/?oldid=424599"
+    },
+    {
       "key": "oteryn:item-grant.mount.239",
       "kind": "mount",
       "mount_id": 239,
@@ -121,6 +128,13 @@
       "look_type": 427,
       "donor": "data-crystal/scripts/special/mount_random.lua:4",
       "identity_source": "data/XML/mounts.xml:53"
+    },
+    {
+      "key": "oteryn:item-grant.mount.251",
+      "kind": "mount",
+      "mount_id": 251,
+      "look_type": 1975,
+      "donor": "https://www.tibiawiki.com.br/?oldid=441507"
     },
     {
       "key": "oteryn:item-grant.mount.29",
@@ -5408,6 +5422,26 @@
       ]
     },
     {
+      "item_id": 50062,
+      "donor": "https://www.tibiawiki.com.br/?oldid=424599",
+      "mode": "direct",
+      "premium": false,
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.mount.238"
+          ],
+          "owned": "oteryn:item-grant.mount.238",
+          "required": [],
+          "cues": [],
+          "achievements": [
+            "oteryn:achievement/hell_rider",
+            "oteryn:achievement/natural_born_cowboy"
+          ]
+        }
+      ]
+    },
+    {
       "item_id": 50063,
       "donor": "https://tibia.fandom.com/wiki/Demon_in_a_Golden_Box",
       "mode": "direct",
@@ -5524,6 +5558,26 @@
             "oteryn:item-grant.outfit.1860-1861.addon2"
           ],
           "feedback": "Your illuminator robes look more impressive now."
+        }
+      ]
+    },
+    {
+      "item_id": 54651,
+      "donor": "https://www.tibiawiki.com.br/?oldid=441507",
+      "mode": "direct",
+      "premium": false,
+      "choices": [
+        {
+          "grants": [
+            "oteryn:item-grant.mount.251"
+          ],
+          "owned": "oteryn:item-grant.mount.251",
+          "required": [],
+          "cues": [],
+          "achievements": [
+            "oteryn:achievement/radiant_nimbus",
+            "oteryn:achievement/natural_born_cowboy"
+          ]
         }
       ]
     }

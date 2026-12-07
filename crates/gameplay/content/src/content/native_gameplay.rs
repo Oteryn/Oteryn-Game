@@ -1492,22 +1492,30 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         {
             return Err(invalid("ITEMHOLD-Q Wiki identity collision"));
         }
-        // S06's Global identity is qualified by the Golden Box proof, independently
-        // of the older Crystal and candidate binding inventories.
-        let golden_box_proof: serde_json::Value = serde_json::from_slice(include_bytes!(
-            "../../../../../tools/content-schema/native-gameplay/s06-golden-box-profile.json"
-        ))
-        .map_err(|_| invalid("S06 Golden Box proof"))?;
-        let golden_box_binding: super::project::ProjectV2SourceIdentityBinding =
-            serde_json::from_value(golden_box_proof["records"][0]["production_binding"].clone())
-                .map_err(|_| invalid("S06 Golden Box binding"))?;
-        if golden_box_binding.external_id != "50063"
-            || golden_box_binding.target.key != "oteryn:item.tibia.i50063"
-            || admitted
-                .insert(golden_box_binding.external_id.clone(), golden_box_binding)
-                .is_some()
-        {
-            return Err(invalid("S06 Golden Box exact identity"));
+        // Each Global Demonosaur Box has a separate Wiki and client appearance proof.
+        for (id, key, proof) in [
+            (
+                "50062",
+                "oteryn:item.tibia.i50062",
+                include_bytes!("../../../../../tools/content-schema/native-gameplay/s06-red-box-profile.json").as_slice(),
+            ),
+            (
+                "50063",
+                "oteryn:item.tibia.i50063",
+                include_bytes!("../../../../../tools/content-schema/native-gameplay/s06-golden-box-profile.json").as_slice(),
+            ),
+        ] {
+            let proof: serde_json::Value = serde_json::from_slice(proof)
+                .map_err(|_| invalid("S06 Demonosaur Box proof"))?;
+            let binding: super::project::ProjectV2SourceIdentityBinding =
+                serde_json::from_value(proof["records"][0]["production_binding"].clone())
+                    .map_err(|_| invalid("S06 Demonosaur Box binding"))?;
+            if binding.external_id != id
+                || binding.target.key != key
+                || admitted.insert(binding.external_id.clone(), binding).is_some()
+            {
+                return Err(invalid("S06 Demonosaur Box exact identity"));
+            }
         }
         let loot_bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
             serde_json::from_slice(include_bytes!(
