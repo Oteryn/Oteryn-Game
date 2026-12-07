@@ -23,6 +23,9 @@ use crate::gameplay_transport::connection::{
     FreshAdmissionAuthority, IDLE_LIVENESS, ResumeAttempt, admit_frame, serve_admitted,
 };
 use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use oteryn_protocol_oteryn::weapon_proficiency_receipt::{
+    COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT, Request, Submission,
+};
 use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, StepDirection,
     encode_step_intent,
@@ -48,6 +51,7 @@ enum Case {
     MissingCapability,
     Walk,
     WalkReadFailed,
+    WalkUnselected,
     CancelWalk,
     Malformed,
     Unavailable,
@@ -122,6 +126,11 @@ fn house_podium_dispatch_manual_move_cancels_pending_query() -> TestResult {
     };
     drop(admin);
     postgres_case("house_podium_cancel_walk", Case::CancelWalk)
+}
+
+#[test]
+fn house_podium_walk_finishes_before_unselected_successor_and_allows_resume() -> TestResult {
+    postgres_case("house_podium_walk_unselected", Case::WalkUnselected)
 }
 
 #[test]
@@ -222,7 +231,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     // editor can reserve it. Its normal QUERY walk exercises that handoff.
     let walks = matches!(
         case,
-        Case::Walk | Case::WalkReadFailed | Case::CancelWalk | Case::GuardBusyResume | Case::FullRenown
+        Case::Walk
+            | Case::WalkReadFailed
+            | Case::WalkUnselected
+            | Case::CancelWalk
+            | Case::GuardBusyResume
+            | Case::FullRenown
     );
     let reconnects_after_set = matches!(case, Case::SetAckLost);
     let world = if walks || reconnects_after_set {
@@ -516,7 +530,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         &item[..]
     };
-    if matches!(case, Case::Walk | Case::WalkReadFailed) {
+    if matches!(case, Case::Walk | Case::WalkReadFailed | Case::WalkUnselected) {
         let approach = super::house_transfer_fixtures::with_contended_house_collision(
             h, &owner, HOUSE, owner.plan_house_podium_approach(admitted, id(71)),
         ).await?;
@@ -525,6 +539,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let command = admitted.continuity.next_command_id;
     let finish = match case {
         Case::CancelWalk => FinishConversation::ManualStep,
+        Case::WalkUnselected => FinishConversation::UnselectedDuringWalk,
         Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed =>
             FinishConversation::Successor,
         _ => FinishConversation::Result,
@@ -555,7 +570,18 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             assert!(result.replies.is_empty());
             return Ok(());
         }
-        Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed => {
+        Case::Unavailable
+        | Case::GuardBusy(_)
+        | Case::GuardBusyResume
+        | Case::WalkReadFailed
+        | Case::WalkUnselected => {
+            if matches!(case, Case::WalkUnselected)
+                && let ConnectionEnd::AdmittedThenClosed(_, error) = &result.end
+            {
+                return Err(
+                    format!("House closed after {} walk steps: {error:?}", result.steps).into(),
+                );
+            }
             assert!(matches!(
                 result.end,
                 ConnectionEnd::AdmittedThenDisconnected(_)
@@ -579,11 +605,24 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 )
                 .execute(&h.pool)
                 .await?;
+            } else if matches!(case, Case::WalkUnselected) {
+                let projection = wire::Projection::encode(None).ok_or("empty podium projection")?;
+                assert_eq!(
+                    result.replies,
+                    [
+                        (command, CommandStatus::Accepted, projection),
+                        (command + 1, CommandStatus::Rejected, Vec::new()),
+                    ],
+                );
+                assert_eq!(result.steps, 2);
             } else {
                 assert!(result.replies.is_empty());
                 assert_eq!(result.steps, 0);
             }
-            if matches!(case, Case::GuardBusyResume | Case::WalkReadFailed) {
+            if matches!(
+                case,
+                Case::GuardBusyResume | Case::WalkReadFailed | Case::WalkUnselected
+            ) {
                 let session = admitted.game_session_id;
                 let generation = admitted.continuity.connection_generation;
                 assert_eq!(
@@ -610,7 +649,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     })?;
                 assert_eq!(resumed.game_session_id, session);
                 assert_eq!(resumed.continuity.connection_generation, generation + 1);
-                if matches!(case, Case::WalkReadFailed) {
+                if matches!(case, Case::WalkReadFailed | Case::WalkUnselected) {
                 assert_eq!(resumed.continuity.next_command_id, command + 2);
                 } else {
                 assert_eq!(resumed.continuity.next_command_id, command + 1);
@@ -1175,6 +1214,7 @@ enum FinishConversation {
     Result,
     ManualStep,
     Successor,
+    UnselectedDuringWalk,
 }
 
 async fn conversation(
@@ -1187,6 +1227,7 @@ async fn conversation(
     guard_fixture: Option<&Harness>,
 ) -> TestResult<Conversation> {
     let generation = admitted.continuity.connection_generation;
+    let session = admitted.game_session_id;
     let frame = encode_client_command(
         generation,
         &ClientCommandValue {
@@ -1261,6 +1302,25 @@ async fn conversation(
                             .map_err(debug)?;
                             write_frame(&mut client, &manual).await?;
                         }
+                        if finish == FinishConversation::UnselectedDuringWalk && steps == 1 {
+                            let payload = Request {
+                                actor_placement: id(1),
+                                original_session: session,
+                                original_command_id: std::num::NonZeroU64::MIN,
+                                submission: Submission::Select,
+                            }
+                            .encode();
+                            let successor = encode_client_command(
+                                generation,
+                                &ClientCommandValue {
+                                    command_id: command_id + 1,
+                                    command_type: COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+                                    payload: &payload,
+                                },
+                            )
+                            .map_err(debug)?;
+                            write_frame(&mut client, &successor).await?;
+                        }
                     }
                 }
                 MessageType::ProtocolError => protocol_error = true,
@@ -1290,6 +1350,8 @@ async fn conversation(
                                 manual_finished = true;
                             }
                         }
+                        FinishConversation::UnselectedDuringWalk
+                            if result.command_id == command_id => {}
                         _ => client.shutdown().await?,
                     }
                 }

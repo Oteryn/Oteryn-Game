@@ -206,6 +206,7 @@ pub(in crate::gameplay_transport::connection::serve) struct Queue {
     frames: FrameReader,
     buffered: Option<BufferedStep>,
     podium: Option<PodiumDue>,
+    holding_for_podium: bool,
     held: std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
 }
 
@@ -232,6 +233,9 @@ impl Queue {
         due: Option<tokio::time::Instant>,
     ) {
         self.podium = due.map(PodiumDue::Paced);
+        if due.is_none() {
+            self.holding_for_podium = false;
+        }
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn set_podium_park(
@@ -267,7 +271,7 @@ impl Queue {
         stream: &mut (impl AsyncRead + Unpin),
         generation: u64,
     ) -> Option<inbound::Input> {
-        if self.buffered.is_some() {
+        if self.buffered.is_some() || self.holding_for_podium {
             return None;
         }
         let (frame, arrived_while_buffered, received_at) =
@@ -301,6 +305,17 @@ impl Queue {
     ) {
         self.held
             .push_front((input.frame, input.arrived_while_buffered, input.received_at));
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) fn hold_for_podium(
+        &mut self,
+        frame: Vec<u8>,
+        arrived_while_buffered: bool,
+        received_at: tokio::time::Instant,
+    ) {
+        self.held
+            .push_front((frame, arrived_while_buffered, received_at));
+        self.holding_for_podium = true;
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn park(&mut self, step: BufferedStep) {
@@ -365,7 +380,8 @@ impl Queue {
                     }
                 })
             });
-            let held_ready = self.buffered.is_none() && !self.held.is_empty();
+            let holding = self.buffered.is_some() || self.holding_for_podium;
+            let held_ready = !holding && !self.held.is_empty();
             let reading = self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let ready = {
                 let mut read = std::pin::pin!(self.frames.next(stream));
@@ -451,13 +467,16 @@ impl Queue {
                 }
                 Ready::Frame(frame) => {
                     let frame = frame?;
-                    if let Some(buffered) = &self.buffered
+                    if holding
                         && !matches!(decode_wire_envelope(&frame),
                         Ok(envelope) if envelope.connection_generation() == generation
                             && envelope.message_type() == MessageType::LivenessAck)
                     {
-                        self.held
-                            .push_back((frame, buffered.paced, tokio::time::Instant::now()));
+                        self.held.push_back((
+                            frame,
+                            self.buffered.as_ref().is_some_and(|step| step.paced),
+                            tokio::time::Instant::now(),
+                        ));
                         continue;
                     }
                     let received_at = tokio::time::Instant::now();
