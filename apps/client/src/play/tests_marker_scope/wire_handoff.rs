@@ -159,6 +159,99 @@ fn scenario(
 }
 
 #[test]
+fn legacy_step_invalidates_cyclopedia_speed_bonus() -> Result<(), Error> {
+    step_invalidates_cyclopedia_speed_bonus(&[])
+}
+
+#[test]
+fn entity_step_invalidates_cyclopedia_speed_bonus() -> Result<(), Error> {
+    step_invalidates_cyclopedia_speed_bonus(&[
+        wire::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    ])
+}
+
+fn step_invalidates_cyclopedia_speed_bonus(caps: &'static [u32]) -> Result<(), Error> {
+    use wire::{world_spatial as spatial_wire, world_spatial_entities as entities};
+
+    scenario(async {
+        let (client, mut peer) = tokio::io::duplex(256 * 1024);
+        let (session, joined) = tokio::join!(admit(client, caps), join(&mut peer, caps));
+        joined?;
+        let mut session = session?;
+        let (link, _, outbox) = play_channel();
+        outbox.map_initialize(None, Some(session.world_spatial().actor_position));
+        lock(&link.mailbox).properties.cyclopedia_map.speed_bonus = Some(147);
+        let position = spatial_wire::ActorPosition {
+            x: 101,
+            y: 0,
+            floor: 0,
+        };
+        let (delta_type, payload) = if let Some(actors) = session.world_entities() {
+            let own = *actors.iter().next().ok_or("missing own actor")?;
+            let delta = entities::WorldSpatialEntitiesDelta {
+                content_generation: [17; 32],
+                actor_position: position,
+                enter: vec![],
+                update: vec![entities::WorldSpatialEntity { position, ..own }],
+                leave: vec![],
+            };
+            (
+                entities::DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                entities::encode_world_spatial_entities_delta(&delta)
+                    .map_err(|error| format!("{error:?}"))?,
+            )
+        } else {
+            (1, spatial(position.x))
+        };
+        let reply = async {
+            let frame = read_frame(&mut peer).await?;
+            let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(
+                command.command_type,
+                spatial_wire::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+            );
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    1,
+                    command.command_id,
+                    wire::CommandStatus::Accepted,
+                    &spatial_wire::encode_step_result(spatial_wire::StepDisposition::Moved),
+                )?,
+            )
+            .await?;
+            write_frame(
+                &mut peer,
+                &wire::encode_state_delta(
+                    1,
+                    2,
+                    spatial_wire::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                    1,
+                    2,
+                    delta_type,
+                    &payload,
+                )?,
+            )
+            .await?;
+            Ok::<(), Error>(())
+        };
+        let (outcome, replied) =
+            tokio::join!(session.step(spatial_wire::StepDirection::East), reply);
+        replied?;
+        let outcome = outcome?;
+        if caps.is_empty() {
+            outbox.stepped(outcome);
+        } else {
+            // Exercise the entity event on its own, as with a server-driven move.
+            outbox.push(session.take_events());
+        }
+        assert_eq!(link.cyclopedia_map_panel().speed_bonus, None);
+        Ok(())
+    })
+}
+
+#[test]
 fn house_transfer_discards_queued_source_step_and_cancels_probe() -> Result<(), Error> {
     use oteryn_session::property_services::house_transfer as house;
     scenario(async {

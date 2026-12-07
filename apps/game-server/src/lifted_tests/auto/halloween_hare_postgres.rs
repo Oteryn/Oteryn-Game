@@ -205,6 +205,10 @@ async fn bundle_gate_after_real_reset(h: &Harness) -> TestResult {
 
     let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
     let channel = ChannelId::decode(&id(CHANNEL)).map_err(debug)?;
+    let scope = RuntimeScopeRefV1::channel(world, channel);
+    // This fixture starts without a session or readiness. Seed the guard the replacement fences.
+    crate::bestiary_postgres_harness::publish_readiness_for_scope(&h.pool, &h.root, &h.node, 1, scope)
+        .await?;
     let (_, pin) = crate::content::native_gameplay::test_support::activated_with_loot_tables(
             world,
             Some(include_bytes!("../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json")),
@@ -224,13 +228,25 @@ async fn bundle_gate_after_real_reset(h: &Harness) -> TestResult {
         .bind(world.as_bytes().as_slice()).bind(server.as_slice()).bind(map).bind(client.as_slice()).bind(frame.as_slice()).fetch_one(&h.pool).await?);
     assert!(sqlx::query_scalar::<_, bool>("SELECT game_world_reset_publish(encode($1,'hex')::uuid,0,$2,$3,$2,$4,$5,'[]'::jsonb,1)")
         .bind(world.as_bytes().as_slice()).bind(server.as_slice()).bind(map).bind(client.as_slice()).bind(frame.as_slice()).fetch_one(&h.pool).await?);
-    let scope = RuntimeScopeRefV1::channel(world, channel);
     let predecessor = h.root.read_runtime_scope_predecessor(scope).await.map_err(debug)?.ok_or("reset predecessor")?;
-    assert!(matches!(h.writer.submit(&AssignmentRequest {
-        operation_key: OperationKey::from_bytes([9; 32]),
-        actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
-        command: AssignmentCommand::Replace { scope, predecessor, target: h.node.fact() },
-    }).await.map_err(debug)?, AssignmentOutcome::Committed(_)));
+    let AssignmentOutcome::Committed(receipt) = h
+        .writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([9; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Replace {
+                scope,
+                predecessor,
+                target: h.node.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?
+    else {
+        return Err("replacement assignment did not commit".into());
+    };
+    let assignment = receipt.assignment;
+    let holder = assignment.holder.ok_or("replacement assignment holder")?;
 
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
@@ -240,13 +256,23 @@ async fn bundle_gate_after_real_reset(h: &Harness) -> TestResult {
     assert_eq!(h.root.active_world_event_epoch(world).await?, Some(epoch));
     let now_ms: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp())*1000)::bigint")
         .fetch_one(&h.pool).await?;
-    let runtime = Mutex::new(ChannelRuntimeV1::from_committed_assignment(
-        world, channel, h.node.fact().node_id(), 2, 1, 1, "runtime-scope-assignment:2", 8,
-        ChannelContentPin::test(world),
-    ).map_err(debug)?);
+    let runtime = Mutex::new(
+        ChannelRuntimeV1::from_committed_scope_assignment(
+            assignment.scope,
+            holder.node_id(),
+            holder.registration_revision(),
+            assignment.ownership_generation,
+            assignment.source_revision,
+            &assignment.decision_identity,
+            8,
+            ChannelContentPin::test(world),
+        )
+        .map_err(debug)?,
+    );
     let scheduler = RaidScheduler {
         root: &h.root, character: &authority, node: &h.node, runtime: &runtime, map: None,
-        movement_cells: room.movement_cells(), world, channel, generation: 2, reset_epoch: epoch,
+        movement_cells: room.movement_cells(), world, channel,
+        generation: assignment.ownership_generation, reset_epoch: epoch,
         bundle_digest: Some(server), active_layers_epoch: None, active_layers: Vec::new(),
     };
     assert!(candidates(&hare_catalogue()?, &scheduler, now_ms, server).map_err(debug)?.is_empty(),

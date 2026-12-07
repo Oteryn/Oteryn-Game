@@ -99,14 +99,19 @@ impl QuestPanel {
     }
 }
 
-/// Requests tracker changes and refreshes the journal list while the server projects a line.
+/// Requests tracker changes and refreshes the journal list when the server isn't pushing it.
 pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQuery> {
     if !panel.state.selected {
         return None;
     }
-    // The server pushes the current view. ListOnly keeps the list beside a line current
-    // without replacing the open line or changing the tracked missions.
-    let refresh_journal = panel.open && matches!(panel.state.log.view, Some(QuestLogView::Line(_)));
+    // The server pushes its current view. The tracker opens the journal with ListOnly,
+    // which updates the list without establishing a view or replacing an open quest line.
+    let refresh_journal = panel.open
+        && match panel.state.log.view {
+            Some(QuestLogView::List(_)) => false,
+            Some(QuestLogView::Line(_)) => true,
+            None => panel.tracker_open || panel.tracker.observed_list(),
+        };
     if !panel.tracker_automation_available() {
         return panel.tracker.poll_list(refresh_journal, now);
     }

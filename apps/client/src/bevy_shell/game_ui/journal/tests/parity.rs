@@ -396,6 +396,66 @@ fn independent_tracker_opens_the_clicked_mission_and_adds_a_window() -> Result {
 }
 
 #[test]
+fn journal_opened_from_tracker_refreshes_list_only_view() -> Result {
+    use oteryn_client_runtime::quest_log::encode_quest_log;
+    use std::time::{Duration, Instant};
+
+    let (host, mut commands, outbox) = host()?;
+    let mut snapshot = quest_state();
+    snapshot.log.view = None;
+    let mut list = std::mem::take(&mut snapshot.list);
+    outbox.bevy_journal_quest_state(snapshot);
+    host.play.as_ref().ok_or("play")?.link.open_quest_tracker();
+    let mut next_query = || -> std::result::Result<QuestLogQuery, &str> {
+        let Ok(PlayCommand::QuestLog(payload)) = commands.try_recv() else {
+            return Err("missing quest command");
+        };
+        decode_quest_log_query(&payload).map_err(|_| "quest query")
+    };
+    let reply = |entries| {
+        encode_quest_log(&QuestLog {
+            view: Some(QuestLogView::List(entries)),
+            ..default()
+        })
+        .map(result)
+        .map_err(|_| "quest list reply")
+    };
+    assert_eq!(next_query()?, QuestLogQuery::ListOnly);
+    outbox.bevy_journal_quest_result(&reply(list.clone())?);
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(host)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    tracker::install(&mut app);
+    app.update();
+    let journal = app
+        .world_mut()
+        .query::<(Entity, &tracker::ButtonAction)>()
+        .iter(app.world())
+        .find(|(_, action)| action.kind == tracker::Control::Journal)
+        .ok_or("missing tracker journal button")?
+        .0;
+    app.world_mut().trigger(Activate { entity: journal });
+    assert_eq!(next_query()?, QuestLogQuery::ListOnly);
+    outbox.bevy_journal_quest_result(&reply(list.clone())?);
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert!(link.quest_panel().open);
+    assert!(link.quest_panel().state.log.view.is_none());
+    link.quest_tracker_tick(Instant::now() + Duration::from_secs(6));
+    assert_eq!(next_query(), Ok(QuestLogQuery::ListOnly));
+    list.push(QuestListEntry {
+        quest_index: 74,
+        completed: false,
+    });
+    outbox.bevy_journal_quest_result(&reply(list.clone())?);
+    assert_eq!(link.quest_panel().state.list, list);
+    Ok(())
+}
+
+#[test]
 fn journal_cleanup_preserves_active_tracked_quests() -> Result {
     let (mut host, mut commands, outbox) = host()?;
     let mut snapshot = quest_state();

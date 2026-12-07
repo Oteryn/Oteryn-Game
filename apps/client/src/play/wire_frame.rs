@@ -66,10 +66,11 @@ pub(super) struct WireTracker {
 }
 
 impl WireTracker {
-    /// Records the latest raw domain-1 actor position.
-    pub(super) fn observe_wire(&mut self, position: ActorPosition) {
-        self.wire = Some(position);
+    /// Records the latest raw domain-1 actor position and reports a change.
+    pub(super) fn observe_wire(&mut self, position: ActorPosition) -> bool {
+        let changed = self.wire.replace(position) != Some(position);
         self.refresh();
+        changed
     }
 
     /// Records the latest domain-17 map origin.
@@ -100,10 +101,18 @@ impl Mailbox {
         origin: Option<ActorPosition>,
     ) {
         if let Some(wire) = wire {
-            self.wire.observe_wire(wire);
+            self.observe_actor_position(wire);
         }
         if let Some(origin) = origin {
             self.wire.observe_origin(origin);
+        }
+    }
+
+    pub(super) fn observe_actor_position(&mut self, position: ActorPosition) {
+        if self.wire.observe_wire(position) {
+            let panel = &mut self.properties.cyclopedia_map;
+            panel.speed_bonus = None;
+            panel.speed_reply_stale = true;
         }
     }
 
@@ -150,10 +159,10 @@ impl Mailbox {
                 self.reset_wire_frame();
             }
             if let SessionEvent::WorldSpatial(delta) = event {
-                self.wire.observe_wire(delta.value.actor_position);
+                self.observe_actor_position(delta.value.actor_position);
             }
             if let SessionEvent::WorldSpatialEntities(delta) = event {
-                self.wire.observe_wire(delta.value.actor_position);
+                self.observe_actor_position(delta.value.actor_position);
             }
             if let SessionEvent::WorldMap(delta) = event {
                 self.wire.observe_origin(delta.value.header.origin);
