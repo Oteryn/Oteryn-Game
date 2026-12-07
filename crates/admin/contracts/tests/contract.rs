@@ -76,7 +76,10 @@ fn schemas_golden_check() -> Result<(), WireError> {
 fn phase_two_signed_vectors_cover_every_schema_pair() -> Result<(), WireError> {
     let root = contract_dir().join("vectors/phase-2");
     let mut expected_files = BTreeSet::new();
-    for op in Operation::ALL.into_iter().filter(|op| op.phase() == 2) {
+    for op in Operation::ALL
+        .into_iter()
+        .filter(|op| op.phase() == 2 && !op.is_staff_write())
+    {
         if op == Operation::AnalyticsQuery {
             for query in ECONOMY_QUERY_IDS {
                 check_vector_pair(&root, op, Some(query), &mut expected_files)?;

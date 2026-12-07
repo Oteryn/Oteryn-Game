@@ -58,27 +58,60 @@ account or Character. A matching modal answer acknowledges the durable
 warning. A lost connection before acknowledgement leaves the warning available
 on the next admission. Private notations stay outside the player surface.
 
-## Remaining ADM and Platform integration
+## Negotiated Game result and account authority
 
-The 2026-12-07 owner decision sets R3 for warning, notation, namelock,
-temporary ban and unban, and R4 for permanent ban. These tiers apply to the
-future negotiated ADM profile. The pinned v1 profile remains the compatibility
-reference for existing members.
+The 2026-12-07 decision sets R3 for warning, notation, namelock, temporary
+ban and unban, and R4 for permanent ban. ADM hello advertises staff version 1
+only to a configured peer with an environment-pinned signer policy and
+result key. The peer selects result revision 2. Each request takes the
+existing attempt and commit-time authority fences. Permanent ban also
+reproduces the approved Game preview from the current locked impact.
+Dry runs persist preview evidence and return a null operation result.
 
-GPO-0 owns effect authorization, approval, preview and ledger APIs. GPO-0b
-owns the negotiated closed result-schema revision and operation-version API. The Platform consumer must support the matched revision
-and the account ban snapshot/replay frames before advertising staff commands.
-Game must journal an account request as pending and defer its enforcement to
-Platform. Platform's existing account access gate refuses new grants during a
-ban. Its security-revocation stream captures live sessions and fences stale
-grants. A Platform lift permits new grants. The MUTE/JAIL command wire has no
-account ban or lift frame, and security revocation carries a generation floor
-and a session-ending cause. The negotiated ADM snapshot and replay framing
-still needs to account for that split. Legacy ADM account writes and retained
-enforcement rows require a coordinated cutover.
-Platform never resends an operation ID. The Game result journal must replay the
-retained signed result under its original delivery binding. Dry runs keep a
-null result.
+Revision 2 publishes typed warning, notation, namelock, temporary ban,
+permanent ban and unban results. A warning receipt means the private modal
+was recorded. Its acknowledgement remains a separate gameplay event.
+Account ban and unban, including the ADM-01 aliases, record a handoff in
+the same Enforcement relation and return a signed in-progress receipt.
+`progress` carries `step=1`, `of=2` and the closed
+`Platform account enforcement applies` code. `result`, `error`,
+`dry_run_preview` and `completed_at` are null. Platform owns the terminal
+account decision and issues the security-revocation event on ban. New
+writes through the ADM-01 aliases require this negotiated response.
+Migration 3671 removes old Game-owned account bans from admission and
+retains their historical rows and original ADM receipts.
+
+## Snapshot and replay framing
+
+The negotiated ADM hello selects the version and the result journal retains
+the original signed frame under its request ID and owner epoch. Game
+retries that frame byte for byte until Platform returns
+`{"status":"recorded"}`. Platform dispatches each operation ID once and
+reconciles lost replies from the authenticated Game effect ledger. The
+authority snapshot is the closed, monotonic GPO-0 grant replacement.
+A conflicting reuse is a durable no-effect receipt. A failed ledger read
+leaves the attempt unresolved.
+
+The account security cut is Platform's existing, ordered mTLS revocation
+journal. Game resumes `oteryn.security_revocation_stream_page.v1` from the
+durable `v1:<position>` cursor. The cursor is independent of the signed
+staff sanction revision and of the native security generation. Receipt,
+generation floor and cursor advance in one transaction. After losing a
+cursor, Game can replay the retained journal from the null origin. Event
+identity and the committed payload make replay safe. A missing authoritative
+read makes new admission and resume unavailable under the existing 30-second
+freshness gate. Platform's access check refuses new grants during the ban
+and permits fresh grants after the lift. Existing session fences remain
+terminal. The Game MUTE/JAIL command stream retains its own unchanged
+cursor, receipts and wire profile.
+
+An expired or truncated Platform security journal requires a consistent
+Platform snapshot and a resume cursor before restoring new admission.
+The current Platform reader offers the retained journal and has no
+expired-cursor snapshot frame. The Game implementation adds no endpoint or
+local account-ban authority for that case. Deployment of the negotiated
+results depends on the Platform consumer accepting revision 2 and the
+pending code.
 
 The current Game deciding owner refuses JAIL with `UNSUPPORTED`. The fresh
 stream regression checks that refusal, immutable replay, and the absence of a

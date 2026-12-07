@@ -63,7 +63,8 @@ pub async fn decide_admin_enforcement(
     tx: &mut Tx<'_>,
     input: &AdminDecision<'_>,
 ) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
-    if !uuid7(input.operation)
+    if input.profile == AdminProfile::BanAccount
+        || !uuid7(input.operation)
         || !uuid7(input.stream)
         || input.revision <= 0
         || input

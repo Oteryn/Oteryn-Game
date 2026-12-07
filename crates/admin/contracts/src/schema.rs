@@ -34,6 +34,28 @@ pub fn schemas() -> Result<BTreeMap<String, String>, WireError> {
 /// The revision 2 envelope is outside the v1 catalog and its digest.
 pub fn result_schema_v2() -> Result<String, WireError> {
     let mut schema = serde_json::to_value(schema_for!(Response))?;
+    let mut staff = serde_json::to_value(schema_for!(crate::StaffResult))?;
+    let staff_definitions = staff
+        .as_object_mut()
+        .ok_or("invalid staff schema")?
+        .remove("$defs")
+        .and_then(|definitions| definitions.as_object().cloned())
+        .ok_or("missing staff definitions")?;
+    let definitions = schema["$defs"]
+        .as_object_mut()
+        .ok_or("missing result definitions")?;
+    definitions.extend(staff_definitions);
+    staff
+        .as_object_mut()
+        .ok_or("invalid staff schema")?
+        .remove("$schema");
+    definitions.insert("StaffResult".into(), staff);
+    definitions
+        .get_mut("OperationResult")
+        .ok_or("missing result union")?["anyOf"]
+        .as_array_mut()
+        .ok_or("invalid result union")?
+        .push(json!({"$ref":"#/$defs/StaffResult"}));
     let revision = ResultSchemaRevision::V2.number();
     schema["properties"][ResultSchemaRevision::FIELD] = json!({"type":"integer","const":revision});
     schema["required"]

@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, future::Future, time::Duration};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+mod staff;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 pub trait Transport {
     fn post(&self, endpoint: &str, body: Value) -> impl Future<Output = Result<Value, E>> + Send;
@@ -193,6 +195,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        operations.retain(|name| {
+            !staff::needs_revision_two(name)
+                || (self.config.negotiate_wire_versions
+                    && self.config.environment_trust.is_some()
+                    && self.policy.operations.contains_key(name))
+        });
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
@@ -216,6 +224,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let legacy = WireVersions {
             operations: operations
                 .iter()
+                .filter(|operation| !staff::needs_revision_two(operation))
                 .map(|operation| OperationVersion {
                     operation: operation.clone(),
                     version: executor_versions(operation)[0],
@@ -449,6 +458,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if !retain {
             return Ok(response);
         }
+        if is_legacy_account_enforcement(r)
+            && (self.result_schema_revision()? != ResultSchemaRevision::V2
+                || self.config.environment_trust.is_none())
+        {
+            return Err(E::AdmPreconditionFailed.into());
+        }
         if r.kind == Kind::Query {
             self.journal(r, &replay_digest, deadline).await?;
         }
@@ -628,6 +643,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
+        if op.is_staff_write() && self.result_schema_revision()? != ResultSchemaRevision::V2 {
+            return Err(E::AdmUnknownOperation);
+        }
         match &self.negotiated {
             Some(versions) if versions.allows_operation(op.name(), version) => Ok(op),
             None if Some(&version) == executor_versions(op.name()).first() => Ok(op),
@@ -736,10 +754,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             && body["agent_id"] == self.config.agent_id
             && body["request_id"] == request.request_id
             && body["admin_operation_id"] == request.admin_operation_id
-            && body["completed_at"]
-                .as_str()
-                .and_then(crate::policy::timestamp)
-                .is_some_and(|completed| trust.contains(completed))
+            && staff::receipt_time(request, revision, body).is_some_and(|time| trust.contains(time))
             && body["signature"]
                 .as_str()
                 .is_some_and(|sig| verify_signature(body, sig, &trust.public_key).is_ok())

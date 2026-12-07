@@ -230,7 +230,7 @@ ALTER TABLE game_platform_enforcement_streams
               AND octet_length(staff_warning_text) BETWEEN 1 AND 255
               AND staff_warning_text !~ '[[:cntrl:]]'
           WHEN profile = 'ACCOUNT_BAN_REQUEST' THEN
-            admin_staff_action IS NOT NULL AND admin_staff_action IN ('ban', 'unban')
+            admin_staff_action IS NOT NULL AND admin_staff_action IN ('ban', 'unban', 'legacy_ban', 'legacy_unban')
               AND staff_warning_text IS NULL
           WHEN profile = 'NAMELOCK' THEN
             admin_staff_action IS NOT NULL AND admin_staff_action IN ('namelock', 'unban')
@@ -248,7 +248,7 @@ ALTER TABLE game_platform_enforcement_streams
 
 CREATE UNIQUE INDEX game_enforcement_staff_account_revision
     ON game_platform_enforcement_streams(account_id, decision_revision)
-    WHERE admin_staff_action IS NOT NULL;
+    WHERE admin_staff_action IN ('warning','notation','namelock','ban','unban');
 CREATE INDEX game_enforcement_namelock ON game_platform_enforcement_streams(character_id, account_id)
     WHERE profile = 'NAMELOCK' AND state IN ('PENDING', 'ACTIVE');
 CREATE INDEX game_enforcement_pending_staff_warning
@@ -307,8 +307,8 @@ CREATE OR REPLACE FUNCTION game_admin_enforcement_banned(p_account uuid, p_chara
 RETURNS boolean LANGUAGE sql VOLATILE SET search_path = pg_catalog, public AS $$
     SELECT EXISTS (
         SELECT FROM public.game_platform_enforcement_streams s
-        WHERE s.account_id = p_account AND (s.profile = 'BAN_ACCOUNT'
-            OR (s.profile IN ('BAN_CHARACTER', 'NAMELOCK') AND s.character_id = p_character))
+        WHERE s.account_id = p_account AND s.character_id = p_character
+          AND s.profile IN ('BAN_CHARACTER', 'NAMELOCK')
           AND s.state IN ('PENDING', 'ACTIVE')
           AND s.effective_at_ms <= game_platform_enforcement_now_ms()
           AND (s.expires_at_ms IS NULL OR s.expires_at_ms > game_platform_enforcement_now_ms())
@@ -328,13 +328,29 @@ RETURNS text[] LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, publi
               AND e.admin_origin AND e.state = 'ACTIVE'
               AND e.effective_at_ms <= game_platform_enforcement_now_ms()
               AND (e.expires_at_ms IS NULL OR e.expires_at_ms > game_platform_enforcement_now_ms())
-              AND ((e.profile IN ('BAN_CHARACTER', 'NAMELOCK') AND p_character IS NOT NULL)
-                   OR (e.profile = 'BAN_ACCOUNT' AND p_character IS NULL))
+              AND e.profile IN ('BAN_CHARACTER', 'NAMELOCK') AND p_character IS NOT NULL
         )
         RETURNING s.game_session_id
     )
     SELECT COALESCE(array_agg(game_session_id::text ORDER BY game_session_id), '{}') FROM changed
 $$;
+
+-- An account with an existing portfolio must pass the ordinary scope check.
+-- Serialize requests for an unseen account with each other and with admission.
+CREATE FUNCTION game_admin_staff_unseen_account(p_account uuid)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    LOCK TABLE public.game_durability_reconnect_sessions IN EXCLUSIVE MODE NOWAIT;
+    PERFORM 1 FROM public.game_character_account_guards WHERE account_id = p_account FOR UPDATE NOWAIT;
+    RETURN NOT EXISTS (
+        SELECT FROM public.game_character_roots WHERE account_id = p_account AND lifecycle = 1
+    ) AND NOT EXISTS (
+        SELECT FROM public.game_durability_reconnect_sessions WHERE account_id = p_account AND session_state IN (1, 2)
+    );
+END
+$$;
+REVOKE ALL ON FUNCTION game_admin_staff_unseen_account(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_staff_unseen_account(uuid) TO oteryn_game_admin_agent;
 
 -- The deciding owner has already locked the target and admission relations.
 -- Return only the identities and current generations required for effect previews.
@@ -384,5 +400,5 @@ SELECT 'enforcement/' || e.sanction_stream_id, e.sanction_stream_id, e.character
        e.effective_at_ms, e.expires_at_ms, e.state IN ('REVOKED', 'EXPIRED')
 FROM public.game_platform_enforcement_streams e
 LEFT JOIN admin_read.character_roots r ON r.character_id = e.character_id AND r.account_id = e.account_id
-WHERE e.admin_origin AND e.profile <> 'ACCOUNT_BAN_REQUEST'
+WHERE e.admin_origin AND e.profile NOT IN ('ACCOUNT_BAN_REQUEST', 'BAN_ACCOUNT')
   AND e.profile <> 'STAFF_WARNING' AND (e.character_id IS NULL OR r.character_id IS NOT NULL);

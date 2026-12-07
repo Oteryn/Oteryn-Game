@@ -10,7 +10,10 @@ fn root() -> std::path::PathBuf {
 #[test]
 fn phase_two_result_samples_match_vectors_and_schemas() -> Result<(), WireError> {
     let root = root();
-    for op in Operation::ALL.into_iter().filter(|op| op.phase() == 2) {
+    for op in Operation::ALL
+        .into_iter()
+        .filter(|op| op.phase() == 2 && !op.is_staff_write())
+    {
         let queries: Vec<_> = if op == Operation::AnalyticsQuery {
             ECONOMY_QUERY_IDS.iter().copied().map(Some).collect()
         } else {

@@ -103,6 +103,7 @@ impl ResultSchemaRevision {
         if Self::from_envelope(&body)? != Self::V1 {
             return Err("expected a v1 receipt".into());
         }
+        self.validate_payload(&body)?;
         if self == Self::V2 {
             let signature = body["signature"]
                 .as_str()
@@ -123,10 +124,38 @@ impl ResultSchemaRevision {
             .as_str()
             .ok_or("missing result signature")?;
         verify_signature(&body, signature, key)?;
+        self.validate_payload(&body)?;
         body.as_object_mut()
             .ok_or("result must be an object")?
             .remove(Self::FIELD);
         Ok(serde_json::from_value(body)?)
+    }
+
+    fn validate_payload(self, body: &Value) -> Result<(), WireError> {
+        let staff = body["result"].get("staff_result").is_some();
+        let account_pending = is_platform_account_pending(body);
+        if self == Self::V1 && (staff || account_pending) {
+            return Err("staff results require ADM result revision 2".into());
+        }
+        if account_pending
+            && (body["status"] != "in_progress"
+                || !body["result"].is_null()
+                || !body["error"].is_null()
+                || !body["dry_run_preview"].is_null()
+                || !body["completed_at"].is_null()
+                || !body["game_ledger_id"].is_string())
+        {
+            return Err("invalid pending Platform account receipt".into());
+        }
+        if staff
+            && (body["status"] != "succeeded"
+                || !body["error"].is_null()
+                || !body["dry_run_preview"].is_null()
+                || !body["completed_at"].is_string())
+        {
+            return Err("invalid completed staff receipt".into());
+        }
+        Ok(())
     }
 }
 
@@ -134,6 +163,7 @@ impl ResultSchemaRevision {
 pub enum PendingAccountResult {
     Accepted,
     InProgress(Progress),
+    PlatformAccountEnforcement,
 }
 
 impl PendingAccountResult {
@@ -156,6 +186,23 @@ impl PendingAccountResult {
             return Err("expected an account command".into());
         }
         let (status, progress) = match self {
+            Self::PlatformAccountEnforcement
+                if request.target.character_id.is_none()
+                    && is_platform_account_operation(request)
+                    && game_ledger_id.is_some() =>
+            {
+                (
+                    Status::InProgress,
+                    Some(Progress {
+                        step: 1,
+                        of: 2,
+                        text: PLATFORM_ACCOUNT_ENFORCEMENT.into(),
+                    }),
+                )
+            }
+            Self::PlatformAccountEnforcement => {
+                return Err("expected a recorded account enforcement request".into());
+            }
             Self::Accepted => (Status::Accepted, None),
             Self::InProgress(progress) if progress.of > 0 && progress.step <= progress.of => {
                 (Status::InProgress, Some(progress))
@@ -181,4 +228,27 @@ impl PendingAccountResult {
         response.signature = sign(&response, key)?;
         Ok(response)
     }
+}
+
+/// The closed v2 pending code carried in the existing progress fields.
+pub const PLATFORM_ACCOUNT_ENFORCEMENT: &str = "Platform account enforcement applies";
+
+pub fn is_platform_account_pending(body: &Value) -> bool {
+    body["progress"]["text"] == PLATFORM_ACCOUNT_ENFORCEMENT
+        && body["progress"]["step"] == 1
+        && body["progress"]["of"] == 2
+}
+
+/// The ADM-01 aliases that used to own account restrictions in Game.
+pub fn is_legacy_account_enforcement(request: &Request) -> bool {
+    match request.operation.as_str() {
+        "sanction.ban.account" => true,
+        "sanction.revoke" => request.params["profile"] == "ban_account",
+        _ => false,
+    }
+}
+
+pub fn is_platform_account_operation(request: &Request) -> bool {
+    matches!(request.operation.as_str(), "staff.ban" | "staff.unban")
+        || is_legacy_account_enforcement(request)
 }

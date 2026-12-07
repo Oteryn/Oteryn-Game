@@ -12,6 +12,7 @@ use tokio::time::Instant;
 
 mod reconcile;
 mod sanctions;
+mod staff;
 pub use reconcile::PendingResult;
 
 pub(crate) const DATABASE_REPLY_BUDGET: Duration = Duration::from_secs(5);
@@ -210,6 +211,12 @@ impl IdempotencyStore for PostgresStore {
         &mut self,
         commit: CommandCommit<'_>,
     ) -> Result<Response, FinishError> {
+        if oteryn_admin_contracts::Operation::parse(&commit.request.operation)
+            .is_some_and(oteryn_admin_contracts::Operation::is_staff_write)
+            || oteryn_admin_contracts::is_legacy_account_enforcement(commit.request)
+        {
+            return finish_prepared(commit.deadline, self.prepare_staff(&commit)).await;
+        }
         finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
     }
 
@@ -618,6 +625,9 @@ enum LedgerEffect<'a> {
     },
     SanctionDecision {
         result: &'a oteryn_admin_contracts::OperationResult,
+    },
+    StaffDecision {
+        effect: &'a oteryn_gameplay_durability::durability::platform_streams::enforcement::staff::StaffEffect,
     },
 }
 

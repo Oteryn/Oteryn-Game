@@ -53,6 +53,17 @@ pub struct StaffEffect {
     pub sessions: Vec<StaffSession>,
 }
 
+impl StaffEffect {
+    pub fn platform_account_pending(&self) -> bool {
+        matches!(
+            self.kind,
+            StaffEffectKind::PlatformTemporaryBanPending
+                | StaffEffectKind::PlatformPermanentBanPending
+                | StaffEffectKind::PlatformUnbanPending
+        )
+    }
+}
+
 #[derive(Debug)]
 pub enum StaffDecisionError {
     Invalid,
@@ -100,10 +111,15 @@ impl Decision<'_> {
     }
 }
 
-fn stream_identity(account: &str, sanction: &str) -> String {
+fn stream_identity(account: &str, sanction: &str, legacy_account: bool) -> String {
     // Account is a canonical fixed-width UUID. The sanction reference is
     // opaque and can use any nonempty wire string.
-    let hash = digest(format!("adm-staff/v1/{account}/{sanction}").as_bytes());
+    let namespace = if legacy_account {
+        "adm-sanction-account"
+    } else {
+        "adm-staff"
+    };
+    let hash = digest(format!("{namespace}/v1/{account}/{sanction}").as_bytes());
     format!(
         "{}-{}-7{}-8{}-{}",
         &hash[..8],
@@ -199,6 +215,30 @@ pub async fn decide(
     input: &StaffDecision<'_>,
     dry_run: bool,
 ) -> Result<StaffEffect, StaffDecisionError> {
+    decide_inner(tx, input, false, dry_run).await
+}
+
+/// Legacy ADM account decisions use per-stream revisions. Platform receives
+/// the handoff and remains responsible for matching its current ban decision.
+pub async fn decide_legacy_account(
+    tx: &mut Tx<'_>,
+    input: &StaffDecision<'_>,
+    dry_run: bool,
+) -> Result<StaffEffect, StaffDecisionError> {
+    if input.character.is_some()
+        || !matches!(input.action, StaffAction::Ban { .. } | StaffAction::Unban)
+    {
+        return Err(StaffDecisionError::Invalid);
+    }
+    decide_inner(tx, input, true, dry_run).await
+}
+
+async fn decide_inner(
+    tx: &mut Tx<'_>,
+    input: &StaffDecision<'_>,
+    legacy_account: bool,
+    dry_run: bool,
+) -> Result<StaffEffect, StaffDecisionError> {
     if !uuid7(input.operation_id)
         || !uuid7(input.account)
         || input.character.is_some_and(|id| !uuid7(id))
@@ -209,7 +249,7 @@ pub async fn decide(
     }
     let id = CommandIdentity {
         operation_id: input.operation_id.into(),
-        sanction_stream_id: stream_identity(input.account, input.sanction_id),
+        sanction_stream_id: stream_identity(input.account, input.sanction_id, legacy_account),
     };
     if !lock_decision(tx, &id, true).await? {
         return Err(StaffDecisionError::Busy);
@@ -229,25 +269,44 @@ pub async fn decide(
     .fetch_optional(&mut **tx)
     .await?;
     if account.as_deref() != Some(input.account) {
-        return Err(StaffDecisionError::Target);
+        let account_handoff = input.character.is_none()
+            && matches!(input.action, StaffAction::Ban { .. } | StaffAction::Unban)
+            && !input.worlds.is_empty();
+        if !account_handoff
+            || !sqlx::query_scalar::<_, bool>("SELECT game_admin_staff_unseen_account($1::uuid)")
+                .bind(input.account)
+                .fetch_one(&mut **tx)
+                .await?
+        {
+            return Err(StaffDecisionError::Target);
+        }
     }
-    let latest: Option<i64> = sqlx::query_scalar(
-        "SELECT decision_revision FROM game_platform_enforcement_streams
-         WHERE account_id=$1::uuid AND admin_staff_action IS NOT NULL
-         ORDER BY decision_revision DESC LIMIT 1",
-    )
-    .bind(input.account)
-    .fetch_optional(&mut **tx)
-    .await?;
-    if latest.is_some_and(|revision| revision >= input.sanction_revision) {
-        return Err(StaffDecisionError::Stale);
+    if !legacy_account {
+        let latest: Option<i64> = sqlx::query_scalar(
+            "SELECT decision_revision FROM game_platform_enforcement_streams
+             WHERE account_id=$1::uuid AND admin_staff_action IN ('warning','notation','namelock','ban','unban')
+             ORDER BY decision_revision DESC LIMIT 1",
+        )
+        .bind(input.account)
+        .fetch_optional(&mut **tx)
+        .await?;
+        if latest.is_some_and(|revision| revision >= input.sanction_revision) {
+            return Err(StaffDecisionError::Stale);
+        }
     }
     let current = stream(tx, &id.sanction_stream_id).await?;
-    let pending = intended(
+    let mut pending = intended(
         input.action,
         input.character.is_some(),
         current.as_ref().map(|prior| prior.profile.as_str()),
     )?;
+    if legacy_account {
+        pending.action = if matches!(input.action, StaffAction::Unban) {
+            "legacy_unban"
+        } else {
+            "legacy_ban"
+        };
+    }
     let previous_revision = current.as_ref().map(|prior| prior.revision);
     if let Some(prior) = &current {
         if prior.account != input.account

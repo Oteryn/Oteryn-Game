@@ -8,6 +8,16 @@
 Zaakceptowane: 10 akcji/minutę/aktor, 100/minutę/środowisko oraz 30 sekund
 dopuszczalnej nieaktualności danych przy niedostępności Platform.
 
+## Game activation on 2026-12-07
+
+The owner decision fixes R3 for warning, notation, namelock, temporary ban
+and unban, and R4 for permanent ban. Platform owns account ban decisions.
+Game owns character ban, namelock, mute and jail enforcement. The Game
+contract for this request profile is [Game enforcement and replay](GAME_ENFORCEMENT_PATHS.md)
+and [ADM result schema revision 2](../../admin-control/v1/revisions/2/result.schema.json).
+The historical profile and pinned Platform fixtures below record the earlier
+proposal.
+
 ## Authority and binding
 Joint design pending Game and Platform acceptance. Normative base:
 [ADR-0023](../../../architecture/ADR-0023-admin-control-plane-and-analytics-console.md),

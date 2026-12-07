@@ -1814,6 +1814,9 @@
         },
         {
           "$ref": "#/$defs/WorldStateResult"
+        },
+        {
+          "$ref": "#/$defs/StaffResult"
         }
       ]
     },
@@ -2380,6 +2383,60 @@
         "progress"
       ],
       "type": "object"
+    },
+    "StaffEnforcement": {
+      "enum": [
+        "applied"
+      ],
+      "type": "string"
+    },
+    "StaffResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enforcement": {
+          "$ref": "#/$defs/StaffEnforcement"
+        },
+        "evidence_refs": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array"
+        },
+        "sanction_id": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "sanction_revision": {
+          "format": "int64",
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "staff_result": {
+          "$ref": "#/$defs/StaffResultKind"
+        }
+      },
+      "required": [
+        "staff_result",
+        "enforcement",
+        "sanction_id",
+        "sanction_revision",
+        "evidence_refs"
+      ],
+      "title": "StaffResult",
+      "type": "object"
+    },
+    "StaffResultKind": {
+      "enum": [
+        "warning_recorded",
+        "notation_recorded",
+        "namelocked",
+        "temporary_ban",
+        "permanent_ban",
+        "unbanned"
+      ],
+      "type": "string"
     },
     "StashBalance": {
       "additionalProperties": false,
