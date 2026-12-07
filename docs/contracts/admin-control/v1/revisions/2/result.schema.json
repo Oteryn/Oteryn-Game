@@ -255,6 +255,24 @@
       "maxItems": 10000,
       "type": "array"
     },
+    "ApplyMigrationsResult": {
+      "additionalProperties": false,
+      "properties": {
+        "applied_count": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "migration_plan_digest": {
+          "$ref": "#/$defs/HostHash"
+        }
+      },
+      "required": [
+        "migration_plan_digest",
+        "applied_count"
+      ],
+      "type": "object"
+    },
     "BanAccountProfile": {
       "enum": [
         "ban_account"
@@ -367,6 +385,157 @@
       ],
       "type": "object"
     },
+    "CharacterRestoreResult": {
+      "additionalProperties": false,
+      "properties": {
+        "character_revision": {
+          "$ref": "#/$defs/RestoreNumber"
+        },
+        "provenance_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "reminted_items": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "character_revision",
+        "reminted_items",
+        "provenance_digest"
+      ],
+      "type": "object"
+    },
+    "CompensationCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "definition_revision": {
+          "type": "string"
+        },
+        "expected_inventory_revision": {
+          "type": "string"
+        },
+        "expected_loss_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "loss_id": {
+          "type": "string"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "remaining_quantity": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "loss_id",
+        "item_definition_key",
+        "definition_revision",
+        "remaining_quantity",
+        "provenance_ref",
+        "expected_inventory_revision",
+        "expected_loss_revision"
+      ],
+      "type": "object"
+    },
+    "CompensationEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "custody_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "loss_revision": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "remaining_quantity": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_instance_id",
+        "quantity",
+        "inventory_revision",
+        "custody_revision",
+        "loss_revision",
+        "remaining_quantity"
+      ],
+      "type": "object"
+    },
+    "CompensationPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "definition_key": {
+          "type": "string"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "loss_id": {
+          "type": "string"
+        },
+        "loss_revision": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "remaining_quantity": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "loss_id",
+        "provenance_ref",
+        "definition_key",
+        "definition_revision",
+        "quantity",
+        "remaining_quantity",
+        "inventory_revision",
+        "loss_revision",
+        "preview"
+      ],
+      "type": "object"
+    },
+    "CompensationResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CompensationEffect"
+        },
+        {
+          "$ref": "#/$defs/CompensationPreview"
+        }
+      ]
+    },
     "Completeness": {
       "enum": [
         "PROVEN_COMPLETE_FOR_DECLARED_DURABLE_SCOPE",
@@ -375,6 +544,164 @@
         "UNKNOWN"
       ],
       "type": "string"
+    },
+    "ConfiscationCandidate": {
+      "additionalProperties": false,
+      "properties": {
+        "custody_location": {
+          "$ref": "#/$defs/ConfiscationSource"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "expected_custody_revision": {
+          "type": "string"
+        },
+        "expected_inventory_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_instance_id",
+        "custody_location",
+        "item_definition_key",
+        "definition_revision",
+        "quantity",
+        "provenance_ref",
+        "expected_inventory_revision",
+        "expected_custody_revision"
+      ],
+      "type": "object"
+    },
+    "ConfiscationEffect": {
+      "additionalProperties": false,
+      "properties": {
+        "custody_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_instance_id",
+        "quantity",
+        "inventory_revision",
+        "custody_revision"
+      ],
+      "type": "object"
+    },
+    "ConfiscationPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "custody_location": {
+          "$ref": "#/$defs/ConfiscationSource"
+        },
+        "custody_revision": {
+          "type": "string"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "line_id": {
+          "type": "string"
+        },
+        "parent_item_instance_id": {
+          "type": "string"
+        },
+        "placement_ordinal": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "item_instance_id",
+        "item_definition_key",
+        "definition_revision",
+        "quantity",
+        "provenance_ref",
+        "line_id",
+        "custody_location",
+        "parent_item_instance_id",
+        "placement_ordinal",
+        "inventory_revision",
+        "custody_revision",
+        "preview"
+      ],
+      "type": "object"
+    },
+    "ConfiscationResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConfiscationEffect"
+        },
+        {
+          "$ref": "#/$defs/ConfiscationPreview"
+        }
+      ]
+    },
+    "ConfiscationSource": {
+      "enum": [
+        "character_backpack"
+      ],
+      "type": "string"
+    },
+    "DatabaseRestoreResult": {
+      "additionalProperties": false,
+      "properties": {
+        "new_recovery_generation": {
+          "$ref": "#/$defs/RestoreNumber"
+        },
+        "restore_event_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "restore_event_id",
+        "new_recovery_generation"
+      ],
+      "type": "object"
     },
     "DatabaseStatus": {
       "additionalProperties": false,
@@ -632,7 +959,15 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "CORRECTION_ALREADY_APPLIED",
+        "INVALID_ITEM_DEFINITION",
+        "INVENTORY_CAPACITY",
+        "ITEM_CUSTODY_MISMATCH",
+        "ITEM_HELD_IN_ESCROW",
+        "LOSS_ALLOWANCE_EXCEEDED",
+        "PROVENANCE_UNVERIFIED",
+        "QUANTITY_LIMIT"
       ],
       "type": "string"
     },
@@ -653,6 +988,33 @@
         "code",
         "message",
         "retryable"
+      ],
+      "type": "object"
+    },
+    "GmGrantResult": {
+      "additionalProperties": false,
+      "properties": {
+        "activation": {
+          "$ref": "#/$defs/GrantActivation"
+        },
+        "grant_expires_at": {
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "principal": {
+          "pattern": "^[A-Za-z0-9_.@-]{1,64}$",
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/GrantedRole"
+        }
+      },
+      "required": [
+        "principal",
+        "role",
+        "grant_expires_at",
+        "activation"
       ],
       "type": "object"
     },
@@ -860,6 +1222,24 @@
       ],
       "type": "string"
     },
+    "GrantActivation": {
+      "enum": [
+        "pending_roster_reload"
+      ],
+      "type": "string"
+    },
+    "GrantedRole": {
+      "enum": [
+        "GM"
+      ],
+      "type": "string"
+    },
+    "HostHash": {
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
+      "type": "string"
+    },
     "Inventory": {
       "additionalProperties": false,
       "properties": {
@@ -919,6 +1299,44 @@
         "location"
       ],
       "type": "object"
+    },
+    "ItemCorrectionCandidate": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/CompensationCandidate"
+            },
+            "kind": {
+              "const": "compensation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "candidate"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/ConfiscationCandidate"
+            },
+            "kind": {
+              "const": "confiscation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "candidate"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "ItemSupplyByTypeFilters": {
       "additionalProperties": false,
@@ -1711,37 +2129,7 @@
     "OperationResult": {
       "anyOf": [
         {
-          "$ref": "#/$defs/Overview"
-        },
-        {
-          "$ref": "#/$defs/WorldPage"
-        },
-        {
-          "$ref": "#/$defs/World"
-        },
-        {
-          "$ref": "#/$defs/NodePage"
-        },
-        {
-          "$ref": "#/$defs/Node"
-        },
-        {
-          "$ref": "#/$defs/DatabaseStatus"
-        },
-        {
-          "$ref": "#/$defs/MigrationPage"
-        },
-        {
-          "$ref": "#/$defs/PlayerPage"
-        },
-        {
-          "$ref": "#/$defs/Character"
-        },
-        {
-          "$ref": "#/$defs/Inventory"
-        },
-        {
-          "$ref": "#/$defs/SanctionPage"
+          "$ref": "#/$defs/AgentPage"
         },
         {
           "$ref": "#/$defs/LedgerPage"
@@ -1750,16 +2138,40 @@
           "$ref": "#/$defs/PolicyView"
         },
         {
-          "$ref": "#/$defs/AgentPage"
-        },
-        {
           "$ref": "#/$defs/AnalyticsCatalog"
         },
         {
           "$ref": "#/$defs/AnalyticsQueryResult"
         },
         {
+          "$ref": "#/$defs/CompensationResult"
+        },
+        {
+          "$ref": "#/$defs/ConfiscationResult"
+        },
+        {
+          "$ref": "#/$defs/PlacementResult"
+        },
+        {
+          "$ref": "#/$defs/ApplyMigrationsResult"
+        },
+        {
+          "$ref": "#/$defs/MigrationPage"
+        },
+        {
+          "$ref": "#/$defs/DatabaseRestoreResult"
+        },
+        {
+          "$ref": "#/$defs/DatabaseStatus"
+        },
+        {
           "$ref": "#/$defs/DrainResult"
+        },
+        {
+          "$ref": "#/$defs/Node"
+        },
+        {
+          "$ref": "#/$defs/NodePage"
         },
         {
           "$ref": "#/$defs/AlertAckResult"
@@ -1774,10 +2186,31 @@
           "$ref": "#/$defs/MetricsResult"
         },
         {
+          "$ref": "#/$defs/Overview"
+        },
+        {
+          "$ref": "#/$defs/Character"
+        },
+        {
+          "$ref": "#/$defs/CharacterRestoreResult"
+        },
+        {
+          "$ref": "#/$defs/GmGrantResult"
+        },
+        {
+          "$ref": "#/$defs/Inventory"
+        },
+        {
           "$ref": "#/$defs/KickResult"
         },
         {
           "$ref": "#/$defs/MessageResult"
+        },
+        {
+          "$ref": "#/$defs/PlayerPage"
+        },
+        {
+          "$ref": "#/$defs/StatsSetResult"
         },
         {
           "$ref": "#/$defs/TeleportResult"
@@ -1787,6 +2220,9 @@
         },
         {
           "$ref": "#/$defs/SanctionDecisionResult2"
+        },
+        {
+          "$ref": "#/$defs/SanctionPage"
         },
         {
           "$ref": "#/$defs/SanctionDecisionResult3"
@@ -1804,6 +2240,12 @@
           "$ref": "#/$defs/BroadcastResult"
         },
         {
+          "$ref": "#/$defs/World"
+        },
+        {
+          "$ref": "#/$defs/WorldPage"
+        },
+        {
           "$ref": "#/$defs/MotdResult"
         },
         {
@@ -1814,6 +2256,9 @@
         },
         {
           "$ref": "#/$defs/WorldStateResult"
+        },
+        {
+          "$ref": "#/$defs/ItemCorrectionCandidate"
         }
       ]
     },
@@ -1883,6 +2328,92 @@
       },
       "maxItems": 100,
       "type": "array"
+    },
+    "PlacementOutcome": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "channel_id": {
+              "type": "string"
+            },
+            "command": {
+              "const": "TransferCharacterChannel",
+              "type": "string"
+            },
+            "from_channel_id": {
+              "type": "string"
+            },
+            "world_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command",
+            "world_id",
+            "from_channel_id",
+            "channel_id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "const": "TransferCharacterWorld",
+              "type": "string"
+            },
+            "from_world_id": {
+              "type": "string"
+            },
+            "world_id": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "command",
+            "from_world_id",
+            "world_id"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PlacementResult": {
+      "additionalProperties": false,
+      "properties": {
+        "account_id": {
+          "type": "string"
+        },
+        "character_id": {
+          "type": "string"
+        },
+        "character_revision": {
+          "type": "string"
+        },
+        "placement": {
+          "$ref": "#/$defs/PlacementOutcome"
+        },
+        "projection_epoch": {
+          "type": "string"
+        },
+        "projection_revision": {
+          "type": "string"
+        },
+        "recovery_generation": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "character_id",
+        "character_revision",
+        "projection_epoch",
+        "projection_revision",
+        "recovery_generation",
+        "placement"
+      ],
+      "type": "object"
     },
     "PlayerPage": {
       "additionalProperties": false,
@@ -2068,6 +2599,13 @@
         "state"
       ],
       "type": "object"
+    },
+    "RestoreNumber": {
+      "description": "A positive u64 represented exactly on the JSON wire.",
+      "maxLength": 20,
+      "minLength": 1,
+      "pattern": "^(?:[1-9][0-9]{0,18}|18446744073709551615|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0-0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0-0][0-9]{1}|1844674407370955161[0-4][0-9]{0})(?![\\s\\S])",
+      "type": "string"
     },
     "RestrictionEffect": {
       "enum": [
@@ -2396,6 +2934,154 @@
       "required": [
         "type_id",
         "count"
+      ],
+      "type": "object"
+    },
+    "StatChanges": {
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "blessings": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 32,
+          "type": "array",
+          "uniqueItems": true
+        },
+        "capacity_centi_ounces": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "health": {
+          "format": "int32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "magic": {
+          "$ref": "#/$defs/StatMagic"
+        },
+        "mana": {
+          "format": "int32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "progression": {
+          "$ref": "#/$defs/StatProgression"
+        },
+        "skills": {
+          "$ref": "#/$defs/StatSkills"
+        },
+        "stamina_minutes": {
+          "format": "uint16",
+          "maximum": 2520,
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "StatMagic": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mana_spent": {
+          "pattern": "^(0|[1-9][0-9]{0,18})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "mana_spent"
+      ],
+      "type": "object"
+    },
+    "StatProgression": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "format": "uint32",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "total_experience": {
+          "pattern": "^(0|[1-9][0-9]{0,18})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "total_experience"
+      ],
+      "type": "object"
+    },
+    "StatSkill": {
+      "additionalProperties": false,
+      "properties": {
+        "level": {
+          "format": "uint16",
+          "maximum": 1000,
+          "minimum": 10,
+          "type": "integer"
+        },
+        "tries": {
+          "pattern": "^(0|[1-9][0-9]{0,18})$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "level",
+        "tries"
+      ],
+      "type": "object"
+    },
+    "StatSkills": {
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "axe": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "club": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "distance": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "fishing": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "fist": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "shielding": {
+          "$ref": "#/$defs/StatSkill"
+        },
+        "sword": {
+          "$ref": "#/$defs/StatSkill"
+        }
+      },
+      "type": "object"
+    },
+    "StatsSetResult": {
+      "additionalProperties": false,
+      "properties": {
+        "after": {
+          "$ref": "#/$defs/StatChanges"
+        },
+        "before": {
+          "$ref": "#/$defs/StatChanges"
+        }
+      },
+      "required": [
+        "before",
+        "after"
       ],
       "type": "object"
     },

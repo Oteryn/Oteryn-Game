@@ -674,6 +674,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
         match &self.negotiated {
             Some(versions) if versions.allows_operation(op.name(), version) => Ok(op),
+            None if op == Operation::PlayerInventoryGet && op.supports_version(version) => Ok(op),
             None if self.executor_versions(op.name()).contains(&version) => Ok(op),
             None if op == Operation::PlayerKick => Err(E::AdmPreconditionFailed),
             _ => Err(E::AdmUnknownOperation),
