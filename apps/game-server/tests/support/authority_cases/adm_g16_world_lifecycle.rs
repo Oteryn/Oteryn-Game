@@ -433,7 +433,7 @@ async fn approved_execution(
     }
     fresh_ids_and_time(pool, &mut request).await?;
     let key = SigningKey::from_bytes(&[7; 32]);
-    request.signature = sign(&request, &key)?;
+    request.signature = sign(&request, &key).map_err(fixture::debug)?;
 
     let targets = [serde_json::to_value(&request.target)?];
     let mut tx = pool.begin().await?;
@@ -449,13 +449,13 @@ async fn approved_execution(
         "contract": "oteryn.admin-effect-preview.v1",
         "operation": request.operation,
         "operation_version": request.operation_version,
-        "intent_digest": effect_intent_digest(&request)?,
+        "intent_digest": effect_intent_digest(&request).map_err(fixture::debug)?,
         "target": request.target,
         "impact": { "world_id": WORLD, "channel_ids": CHANNELS },
     });
-    let preview_digest = digest(&preview)?;
+    let preview_digest = digest(&preview).map_err(fixture::debug)?;
     preview_receipt["dry_run_preview"]["digest"] = json!(preview_digest);
-    preview_receipt["signature"] = json!(sign(&preview_receipt, &key)?);
+    preview_receipt["signature"] = json!(sign(&preview_receipt, &key).map_err(fixture::debug)?);
     let request_json = serde_json::to_value(&request)?;
     authorize_effect(&mut tx, &request_json, &targets)
         .await
@@ -494,7 +494,7 @@ async fn approved_execution(
         .fetch_one(pool)
         .await?;
     assert!(recorded);
-    request.signature = sign(&request, &key)?;
+    request.signature = sign(&request, &key).map_err(fixture::debug)?;
     let mut tx = pool.begin().await?;
     register(&mut tx, &request, authority_revision).await?;
     tx.commit().await?;
@@ -510,7 +510,7 @@ async fn register(
         register_effect_attempt(
             tx,
             &serde_json::to_value(request)?,
-            &effect_command_digest(request)?,
+            &effect_command_digest(request).map_err(fixture::debug)?,
             AGENT,
             owner_epoch,
         )
@@ -562,7 +562,8 @@ async fn finish_effect(
         "agent_build": env!("CARGO_PKG_VERSION"),
         "signature": "",
     });
-    receipt["signature"] = json!(sign(&receipt, &SigningKey::from_bytes(&[7; 32]))?);
+    receipt["signature"] =
+        json!(sign(&receipt, &SigningKey::from_bytes(&[7; 32])).map_err(fixture::debug)?);
     record_effect_attempt(tx, &request_json, AGENT, &receipt)
         .await
         .map_err(fixture::debug)?;
@@ -575,7 +576,7 @@ async fn effect_receipt(
     owner_epoch: i64,
 ) -> fixture::TestResult<Value> {
     let mut tx = pool.begin().await?;
-    let command_digest = effect_command_digest(request)?;
+    let command_digest = effect_command_digest(request).map_err(fixture::debug)?;
     let read = EffectLedgerRead {
         issuer: "platform/test",
         operation_id: &request.admin_operation_id,
