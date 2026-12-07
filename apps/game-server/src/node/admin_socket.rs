@@ -14,7 +14,8 @@ use oteryn_admin_contracts::{
 };
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_durability::admin_effects::{
-    AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
+    Attempt, AttemptError, AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
+    lock_effect_attempt, record_effect_attempt,
 };
 use serde_json::{Value, json};
 use sqlx::{Acquire, PgConnection, PgTransaction};
@@ -263,6 +264,10 @@ async fn prepare<'a>(
         .execute(&mut *tx)
         .await
         .map_err(read_error)?;
+    let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?;
+    let attempt = lock_effect_attempt(&mut tx, &request_json, &input.envelope.agent_id)
+        .await
+        .map_err(attempt_error)?;
     // Serialize both replay and conflicting world/character work. The
     // transaction-scoped lock is released on commit, refusal or cancellation.
     let locked: bool =
@@ -297,7 +302,7 @@ async fn prepare<'a>(
             Err(refused(E::AdmIdempotencyConflict))
         };
     }
-    if !retained.is_empty() {
+    if !retained.is_empty() || attempt == Attempt::Recorded {
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
@@ -330,17 +335,13 @@ async fn prepare<'a>(
         target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
         target["channel_id"] = json!(scope.channel);
     }
-    authorize_legacy_effect(
-        &mut tx,
-        &serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?,
-        &[target],
-    )
-    .await
-    .map_err(|error| match error {
-        AuthorityError::Forbidden => refused(E::AdmForbidden),
-        AuthorityError::Expired => refused(E::AdmExpired),
-        AuthorityError::Database(error) => read_error(error),
-    })?;
+    authorize_legacy_effect(&mut tx, &request_json, &[target])
+        .await
+        .map_err(|error| match error {
+            AuthorityError::Forbidden => refused(E::AdmForbidden),
+            AuthorityError::Expired => refused(E::AdmExpired),
+            AuthorityError::Database(error) => read_error(error),
+        })?;
     let (result, preview) = match input.command {
         NodeCommand::PlayerKick(params) => {
             let (session, result, preview) = resolve_kick(
@@ -392,6 +393,14 @@ async fn prepare<'a>(
     .execute(&mut *tx)
     .await
     .map_err(write_error)?;
+    record_effect_attempt(
+        &mut tx,
+        &request_json,
+        &input.envelope.agent_id,
+        &serde_json::to_value(&receipt).map_err(|_| refused(E::AdmInternal))?,
+    )
+    .await
+    .map_err(attempt_error)?;
     check_expiry(&mut tx, &request.expires_at).await?;
     Ok(Prepared::Commit(tx, Box::new(receipt)))
 }
@@ -707,6 +716,14 @@ fn read_error(error: sqlx::Error) -> Reply {
         refused(E::AdmBusy)
     } else {
         Reply::ReadFailed
+    }
+}
+
+fn attempt_error(error: AttemptError) -> Reply {
+    match error {
+        AttemptError::Conflict => refused(E::AdmIdempotencyConflict),
+        AttemptError::Superseded => refused(E::AdmAgentSuperseded),
+        AttemptError::Database(error) => read_error(error),
     }
 }
 

@@ -71,7 +71,13 @@ impl IdempotencyStore for MemoryStore {
         response
     }
 
-    async fn journal(&mut self, _: &str, request: &Request, binding: &str) -> Result<(), E> {
+    async fn journal(
+        &mut self,
+        _: &str,
+        _: u64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<(), E> {
         self.pending
             .entry(request.request_id.clone())
             .or_insert_with(|| PendingResult {

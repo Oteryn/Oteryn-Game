@@ -1,6 +1,7 @@
 use oteryn_admin_contracts::{ErrorCode as E, Request, Response, Target, digest, signed_bytes};
 use oteryn_gameplay_durability::admin_effects::{
-    AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
+    Attempt, AttemptError, AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
+    lock_effect_attempt, record_effect_attempt,
 };
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::{future::Future, time::Duration};
@@ -68,10 +69,20 @@ pub trait IdempotencyStore {
     fn journal(
         &mut self,
         agent: &str,
+        owner_epoch: u64,
         request: &Request,
         binding: &str,
     ) -> impl Future<Output = Result<(), E>> + Send;
     fn due(&mut self, agent: &str) -> impl Future<Output = Result<Vec<PendingResult>, E>> + Send;
+    fn can_publish_attempt(
+        &self,
+        _request: &Request,
+        _agent: &str,
+        _owner_epoch: u64,
+    ) -> impl Future<Output = Result<bool, E>> + Send {
+        std::future::ready(Ok(true))
+    }
+
     fn save_delivery(
         &mut self,
         agent: &str,
@@ -148,8 +159,29 @@ impl IdempotencyStore for PostgresStore {
         finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
     }
 
-    async fn journal(&mut self, agent: &str, request: &Request, binding: &str) -> Result<(), E> {
-        Self::journal(self, agent, request, binding).await
+    async fn journal(
+        &mut self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<(), E> {
+        Self::journal(self, agent, owner_epoch, request, binding).await
+    }
+
+    async fn can_publish_attempt(
+        &self,
+        request: &Request,
+        agent: &str,
+        owner_epoch: u64,
+    ) -> Result<bool, E> {
+        sqlx::query_scalar("SELECT game_admin_can_publish_attempt($1,$2,$3)")
+            .bind(sqlx::types::Json(request))
+            .bind(agent)
+            .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(ack_error)
     }
 
     async fn due(&mut self, agent: &str) -> Result<Vec<PendingResult>, E> {
@@ -353,6 +385,10 @@ impl PostgresStore {
         .execute(&mut *tx)
         .await
         .map_err(ack_error)?;
+        let request_json = serde_json::to_value(r).map_err(|_| E::AdmInternal)?;
+        let attempt = lock_effect_attempt(&mut tx, &request_json, &commit.response.agent_id)
+            .await
+            .map_err(attempt_error)?;
         // Serialize the operation before touching the alert. Identical retries can
         // replay even after scope data is retired; a changed binding never writes.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))")
@@ -373,6 +409,9 @@ impl PostgresStore {
             }
             let response = serde_json::from_value(value).map_err(|_| E::AdmInternal)?;
             return Ok((None, response));
+        }
+        if attempt == Attempt::Recorded {
+            return Err(E::AdmIdempotencyConflict);
         }
         if r.dry_run {
             return Err(E::AdmPreconditionFailed);
@@ -429,7 +468,7 @@ impl PostgresStore {
         };
         authorize_legacy_effect(
             &mut tx,
-            &serde_json::to_value(r).map_err(|_| E::AdmInternal)?,
+            &request_json,
             &[serde_json::to_value(&resolved_target).map_err(|_| E::AdmInternal)?],
         )
         .await
@@ -482,6 +521,14 @@ impl PostgresStore {
             effect.as_slice(),
         )
         .await?;
+        record_effect_attempt(
+            &mut tx,
+            &request_json,
+            &response.agent_id,
+            &serde_json::to_value(&response).map_err(|_| E::AdmInternal)?,
+        )
+        .await
+        .map_err(attempt_error)?;
         Ok((Some(tx), response))
     }
 }
@@ -551,5 +598,13 @@ fn authority_error(error: AuthorityError) -> E {
         AuthorityError::Forbidden => E::AdmForbidden,
         AuthorityError::Expired => E::AdmExpired,
         AuthorityError::Database(error) => ack_error(error),
+    }
+}
+
+fn attempt_error(error: AttemptError) -> E {
+    match error {
+        AttemptError::Conflict => E::AdmIdempotencyConflict,
+        AttemptError::Superseded => E::AdmAgentSuperseded,
+        AttemptError::Database(error) => ack_error(error),
     }
 }

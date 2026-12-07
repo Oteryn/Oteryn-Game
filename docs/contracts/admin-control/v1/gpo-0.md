@@ -32,3 +32,22 @@ resolved target. The R4 approval profile additionally binds the signed evidence
 to the execution intent and preview.
 
 ready: authorize_effect at crates/gameplay/durability/src/admin_effects.rs:15
+
+## Commands, attempts and owner epochs
+
+In the activated profile, the agent reserves a delivery in the same Game
+transaction that journals it. The command fixes the issuer, logical operation
+ID, canonical command digest and route. The attempt retains the exact signed
+envelope, request ID, claimant and epoch. An exact registration replay is
+idempotent. Reusing the command with different intent or reusing a request ID
+with different signed bytes returns `ADM_IDEMPOTENCY_CONFLICT`.
+
+Game control advances the owner using
+`game_admin_set_effect_owner(route, agent_id, epoch)`. The route is
+`world/<signed World UUID>` or `global` for commands without a signed World.
+The durable effect owner locks and checks the original delivery at execution
+and writes its receipt with the effect. A stale owner receives
+`ADM_AGENT_SUPERSEDED`. A recorded attempt is read-only. Platform still
+dispatches a command once.
+
+ready: register_effect_attempt, lock_effect_attempt, record_effect_attempt at crates/gameplay/durability/src/admin_effects.rs:77

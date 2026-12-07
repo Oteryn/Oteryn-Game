@@ -309,6 +309,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
 
         let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
+        if r.kind == Kind::Command {
+            self.journal(r, &replay_digest, deadline).await?;
+        }
         let retained = tokio::time::timeout_at(
             deadline,
             self.store
@@ -318,7 +321,6 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         .map_err(|_| E::AdmExpired)??;
         crate::read::check_deadline(deadline)?;
         if node_command {
-            self.journal(r, &replay_digest, deadline).await?;
             return self.process_node(op, r).await;
         }
         let response = tokio::time::timeout_at(deadline, async {
@@ -363,7 +365,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if !retain {
             return Ok(response);
         }
-        self.journal(r, &replay_digest, deadline).await?;
+        if r.kind == Kind::Query {
+            self.journal(r, &replay_digest, deadline).await?;
+        }
         let params_digest = replay_digest;
         let finished = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
@@ -411,7 +415,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<(), E> {
         tokio::time::timeout_at(
             deadline.min(tokio::time::Instant::now() + DATABASE_REPLY_BUDGET),
-            self.store.journal(&self.config.agent_id, request, binding),
+            self.store.journal(
+                &self.config.agent_id,
+                self.config.owner_epoch,
+                request,
+                binding,
+            ),
         )
         .await
         .map_err(|_| E::AdmTargetUnavailable)??;
@@ -497,6 +506,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             Err(
                 FinishError::CommitUnknown | FinishError::IssuedUnknown | FinishError::ReadFailed,
             ) => Err(E::AdmTargetUnavailable),
+            Err(FinishError::Rejected(E::AdmAgentSuperseded)) => Err(E::AdmAgentSuperseded),
             Err(FinishError::Rejected(error)) => {
                 let mut response = self.response(request, Err(error))?;
                 // A failure is audited without retaining an idempotent result.
@@ -596,6 +606,22 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         };
         // The journal may already hold a different envelope. Verify what we send.
         if !self.result_can_be_published(request, &stored) {
+            return Ok(());
+        }
+        if request.kind == Kind::Command
+            && !matches!(
+                tokio::time::timeout(
+                    DATABASE_REPLY_BUDGET,
+                    self.store.can_publish_attempt(
+                        request,
+                        &self.config.agent_id,
+                        self.config.owner_epoch
+                    ),
+                )
+                .await,
+                Ok(Ok(true))
+            )
+        {
             return Ok(());
         }
         match self.transport.post("results", stored).await {

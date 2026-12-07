@@ -57,3 +57,83 @@ pub fn authority_deadline_elapsed(error: &sqlx::Error) -> bool {
         .as_database_error()
         .is_some_and(|db| db.code().as_deref() == Some("AD001"))
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attempt {
+    Legacy,
+    Registered,
+    Recorded,
+}
+
+#[derive(Debug)]
+pub enum AttemptError {
+    Conflict,
+    Superseded,
+    Database(sqlx::Error),
+}
+
+/// Reserve the exact signed delivery under its immutable command and current
+/// route owner. Call in the same transaction as the durable delivery journal.
+pub async fn register_effect_attempt(
+    tx: &mut PgConnection,
+    request: &Value,
+    intent_digest: &str,
+    agent: &str,
+    owner_epoch: i64,
+) -> Result<Attempt, AttemptError> {
+    let status: String =
+        sqlx::query_scalar("SELECT game_admin_register_effect_attempt($1,$2,$3,$4)")
+            .bind(Json(request))
+            .bind(intent_digest)
+            .bind(agent)
+            .bind(owner_epoch)
+            .fetch_one(tx)
+            .await
+            .map_err(AttemptError::Database)?;
+    attempt_status(&status)
+}
+
+/// Fence the attempt at the durable owner. Recorded deliveries are read-only.
+pub async fn lock_effect_attempt(
+    tx: &mut PgConnection,
+    request: &Value,
+    agent: &str,
+) -> Result<Attempt, AttemptError> {
+    let status: String = sqlx::query_scalar("SELECT game_admin_lock_effect_attempt($1,$2)")
+        .bind(Json(request))
+        .bind(agent)
+        .fetch_one(tx)
+        .await
+        .map_err(AttemptError::Database)?;
+    attempt_status(&status)
+}
+
+/// Persist the original receipt in the same transaction as the effect.
+pub async fn record_effect_attempt(
+    tx: &mut PgConnection,
+    request: &Value,
+    agent: &str,
+    receipt: &Value,
+) -> Result<(), AttemptError> {
+    let status: String = sqlx::query_scalar("SELECT game_admin_record_effect_attempt($1,$2,$3)")
+        .bind(Json(request))
+        .bind(agent)
+        .bind(Json(receipt))
+        .fetch_one(tx)
+        .await
+        .map_err(AttemptError::Database)?;
+    match attempt_status(&status)? {
+        Attempt::Legacy | Attempt::Registered => Ok(()),
+        Attempt::Recorded => Err(AttemptError::Conflict),
+    }
+}
+
+fn attempt_status(status: &str) -> Result<Attempt, AttemptError> {
+    match status {
+        "disabled" => Ok(Attempt::Legacy),
+        "registered" => Ok(Attempt::Registered),
+        "recorded" => Ok(Attempt::Recorded),
+        "superseded" => Err(AttemptError::Superseded),
+        _ => Err(AttemptError::Conflict),
+    }
+}
