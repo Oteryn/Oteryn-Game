@@ -32,6 +32,8 @@ struct Position {
 struct Prop {
     key: String,
     item: String,
+    #[serde(default)]
+    replace_item: Option<String>,
     position: Position,
     role: String,
 }
@@ -44,6 +46,12 @@ struct Document {
     sources: Vec<String>,
     props: Vec<Prop>,
 }
+struct ResolvedProp {
+    prop: Prop,
+    palette: u32,
+    replacement: Option<u32>,
+}
+
 fn bad(message: &str) -> Error {
     Error::Format(format!("authored quest props: {message}"))
 }
@@ -175,7 +183,18 @@ pub(super) fn apply(
                 rows.iter()
                     .find(|r| r["definition"]["identity"]["key"] == doc.quest.key)
             })
-            .map(|r| &r["definition"]["oteryn_recipe"]["payload"]["recipe"])
+            .and_then(|r| {
+                let definition = &r["definition"];
+                let prior = &definition["oteryn_recipe"]["payload"]["recipe"];
+                if prior.is_object() {
+                    Some(prior)
+                } else {
+                    (definition["classification"] == "OTERYN_AUTHORED_APPROXIMATION"
+                        && definition["data_complete"] == true
+                        && definition["recipe"].is_object())
+                    .then_some(&definition["recipe"])
+                }
+            })
             .ok_or_else(|| bad("quest identity"))?;
         let roles: BTreeSet<&str> = recipe["stages"]
             .as_array()
@@ -192,7 +211,8 @@ pub(super) fn apply(
                     .key
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"-._:/".contains(&b))
-                || !prop.item.starts_with("oteryn:item.")
+                || !(prop.item.starts_with("oteryn:item.")
+                    || prop.item.starts_with("oteryn:world-object."))
                 || prop.item.len() > 180
                 || !(-15..=0).contains(&prop.position.floor)
                 || !roles.contains(prop.role.as_str())
@@ -211,7 +231,7 @@ pub(super) fn apply(
     let palette = index["palette"]
         .as_array_mut()
         .ok_or_else(|| bad("palette"))?;
-    let mut groups: BTreeMap<(u8, u16, u16), Vec<(Prop, u32)>> = BTreeMap::new();
+    let mut groups: BTreeMap<(u8, u16, u16), Vec<ResolvedProp>> = BTreeMap::new();
     for prop in props {
         let region = (
             prop.position.floor.unsigned_abs(),
@@ -228,10 +248,25 @@ pub(super) fn apply(
                 palette.len() - 1
             }
         };
-        groups
-            .entry(region)
-            .or_default()
-            .push((prop, u32::try_from(at).map_err(|_| bad("palette bound"))?));
+        let replacement = prop
+            .replace_item
+            .as_ref()
+            .map(|source| {
+                if source == &prop.item {
+                    return Err(bad("original and replacement are equal"));
+                }
+                let index = palette
+                    .iter()
+                    .position(|row| row["key"] == source.as_str() && row["provisional"] == false)
+                    .ok_or_else(|| bad("unknown original placement"))?;
+                u32::try_from(index).map_err(|_| bad("original palette bound"))
+            })
+            .transpose()?;
+        groups.entry(region).or_default().push(ResolvedProp {
+            prop,
+            palette: u32::try_from(at).map_err(|_| bad("palette bound"))?,
+            replacement,
+        });
     }
     for bytes in regions {
         if bytes.len() < 12 {
@@ -247,7 +282,12 @@ pub(super) fn apply(
         };
         let mut budget = bundle::BUNDLE_BUDGET;
         let mut region = b3::decode_region(bytes, bundle::TILE_LIMITS, &mut budget)?;
-        for (prop, palette) in props {
+        for ResolvedProp {
+            prop,
+            palette,
+            replacement,
+        } in props
+        {
             let tile = region
                 .sectors
                 .iter_mut()
@@ -256,19 +296,38 @@ pub(super) fn apply(
                 .ok_or_else(|| bad("missing source tile"))?;
             if tile.house != 0
                 || tile.items.is_empty()
-                || tile.items.len() >= bundle::TILE_LIMITS.max_entries
                 || tile
                     .items
                     .iter()
                     .any(|i| i.depth == 0 && i.palette == palette)
             {
-                return Err(bad("house, empty, full or duplicate source tile"));
+                return Err(bad("house, empty or duplicate source tile"));
             }
-            tile.items.push(sector::Item {
-                palette,
-                depth: 0,
-                attrs: sector::Attrs::default(),
-            });
+            if let Some(source) = replacement {
+                let (ground, rest) = tile
+                    .items
+                    .split_first_mut()
+                    .ok_or_else(|| bad("empty tile"))?;
+                if ground.palette != source
+                    || ground.depth != 0
+                    || ground.attrs != sector::Attrs::default()
+                    || rest
+                        .iter()
+                        .any(|entry| entry.depth == 0 && entry.palette == source)
+                {
+                    return Err(bad("original ground differs from its authored replacement"));
+                }
+                ground.palette = palette;
+            } else {
+                if tile.items.len() >= bundle::TILE_LIMITS.max_entries {
+                    return Err(bad("source tile is full"));
+                }
+                tile.items.push(sector::Item {
+                    palette,
+                    depth: 0,
+                    attrs: sector::Attrs::default(),
+                });
+            }
         }
         *bytes = encode(&region)?;
     }
@@ -371,6 +430,51 @@ mod tests {
         assert_eq!(f.index["palette"][1]["key"], "oteryn:item.tibia.i32173");
         Ok(())
     }
+    #[test]
+    fn authored_grate_replaces_only_its_exact_unbound_floor_entry()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut staged = fixture().map_err(std::io::Error::other)?;
+        let root = &staged.root.0;
+        let quest_file = root.join("content/quests/definitions/quest.json");
+        let quest = serde_json::to_vec(&serde_json::json!({
+            "records":[{"definition":{
+                "identity":{"key":"oteryn:quest.fixture"},
+                "classification":"OTERYN_AUTHORED_APPROXIMATION",
+                "data_complete":true,
+                "recipe":{"stages":[{"targets":["noisy grates"]}]}
+            }}]
+        }))?;
+        std::fs::write(&quest_file, &quest)?;
+        let props_file = root.join("content/world/placements/authored-fixture.json");
+        let mut props: Value = serde_json::from_slice(&std::fs::read(&props_file)?)?;
+        props["quest"]["sha256"] = hash(&quest).into();
+        props["props"][0]["role"] = "noisy grates".into();
+        props["props"][0]["item"] = "oteryn:item.tibia.i4971".into();
+        props["props"][0]["replace_item"] = "oteryn:item.tibia.i416".into();
+        let props = serde_json::to_vec(&props)?;
+        std::fs::write(&props_file, &props)?;
+        staged.index["authored_props"][0]["sha256"] = hash(&props).into();
+        staged.index["palette"] = serde_json::json!([
+            {"key":"oteryn:item.tibia.i416","provisional":false}
+        ]);
+
+        apply(root, &mut staged.index, &mut staged.regions, None)?;
+        let mut budget = bundle::BUNDLE_BUDGET;
+        let region = b3::decode_region(&staged.regions[0], bundle::TILE_LIMITS, &mut budget)?;
+        let cell = &region.sectors[0].2[0];
+        assert_eq!(
+            (cell.flags, cell.house, cell.zones.as_slice()),
+            (8, 0, [3].as_slice())
+        );
+        assert_eq!(cell.items.len(), 1);
+        assert_eq!(
+            staged.index["palette"][cell.items[0].palette as usize]["key"],
+            "oteryn:item.tibia.i4971"
+        );
+        assert!(apply(root, &mut staged.index, &mut staged.regions, None).is_err());
+        Ok(())
+    }
+
     #[test]
     fn partial_region_selection_does_not_inject_foreign_props() -> Result<(), String> {
         let mut f = fixture()?;
