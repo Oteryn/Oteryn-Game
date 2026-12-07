@@ -1710,17 +1710,27 @@ async fn bulk_exchange(
     }
     if matches!(delivery, Delivery::PackedReplay) {
         owner.states.npc_conversations.forget(admitted.game_session_id);
-        let outcome = crate::gameplay_transport::connection::route_npc_trade_fixture(
-            owner,
-            admitted,
-            oteryn_protocol_oteryn::ClientCommandView {
-                command_id: first + 2,
-                command_type: wire::COMMAND_TYPE_NPC_TRADE_INTENT,
-                payload: &payload,
-            },
-        )
-        .await;
-        assert_eq!(outcome, Some(NpcIntentDisposition::Ok));
+        // The live loop already terminalized this ordinal. Recheck it at the
+        // receipt owner so the replay proves that it works without an open shop.
+        let actor = admitted.runtime_actor.ok_or("packed replay needs the admitted actor")?;
+        let (intent, packed) = wire::decode_npc_trade_intent_for(&payload, true).map_err(debug)?;
+        assert!(packed);
+        let outcome = owner
+            .npc_trade_with_delivery(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: first + 2,
+                    item_fence: admitted.item_fence,
+                },
+                intent,
+                packed,
+            )
+            .await;
+        assert!(matches!(
+            outcome,
+            crate::gameplay_transport::npc_trade_command::NpcTradeStep::Traded
+        ));
     }
     Ok((window, inventory))
 }
