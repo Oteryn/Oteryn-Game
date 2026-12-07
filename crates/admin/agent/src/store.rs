@@ -522,6 +522,10 @@ impl PostgresStore {
         if attempt == Attempt::Recorded {
             return Err(E::AdmIdempotencyConflict);
         }
+        if attempt != Attempt::Legacy && r.risk_class == oteryn_admin_contracts::RiskClass::R4 {
+            // Alert acknowledgment has no operation-specific preview executor.
+            return Err(E::AdmControlMissing);
+        }
         if r.dry_run {
             return Err(E::AdmPreconditionFailed);
         }

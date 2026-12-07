@@ -4,8 +4,8 @@ mod credential;
 use super::*;
 pub use credential::MigrationRoute;
 use oteryn_admin_contracts::{
-    ApplyMigrationsResult, Effect, EffectPreview, HostHash, OperationResult, Preview,
-    PreviewImpact, sign,
+    ApplyMigrationsResult, Effect, EffectPreview, EffectPreviewImpact, HostHash, Operation,
+    OperationResult, Preview, sign,
 };
 use oteryn_gameplay_durability::{
     adm_g18_migrations::{MaintenanceWindow, MigrationBatch, MigrationBatchError, MigrationPlan},
@@ -183,26 +183,47 @@ async fn recorded_response(
     ))
 }
 
-fn impact(
-    commit: &CommandCommit<'_>,
-    database: &str,
-    window_id: &str,
+#[derive(serde::Serialize)]
+struct MigrationImpact<'a> {
+    kind: &'static str,
+    database_id: &'a str,
+    maintenance_window_id: &'a str,
+    opens_at: &'a str,
+    closes_at: &'a str,
+    world_revisions: &'a [(String, String)],
+    assignment_fence_digest: &'a str,
+    applied_head: Option<String>,
+    build_revision: &'a str,
+    migration_plan_digest: &'a str,
+}
+
+impl EffectPreviewImpact for MigrationImpact<'_> {
+    fn operation(&self) -> &str {
+        Operation::DbMigrationsApply.name()
+    }
+}
+
+fn impact<'a>(
+    commit: &'a CommandCommit<'_>,
+    database: &'a str,
+    window_id: &'a str,
     plan: &MigrationPlan,
-    plan_digest: &str,
-    window: &MaintenanceWindow,
-) -> Result<EffectPreview, E> {
+    plan_digest: &'a str,
+    window: &'a MaintenanceWindow,
+) -> Result<EffectPreview<MigrationImpact<'a>>, E> {
     EffectPreview::new(
         commit.request,
-        PreviewImpact::DbMigrationsApply {
-            database_id: database.to_owned(),
-            maintenance_window_id: window_id.to_owned(),
-            opens_at: window.opens_at().to_owned(),
-            closes_at: window.closes_at().to_owned(),
-            world_revisions: window.worlds().to_vec(),
-            assignment_fence_digest: window.assignment_fence_digest().to_owned(),
+        MigrationImpact {
+            kind: "db_migrations_apply",
+            database_id: database,
+            maintenance_window_id: window_id,
+            opens_at: window.opens_at(),
+            closes_at: window.closes_at(),
+            world_revisions: window.worlds(),
+            assignment_fence_digest: window.assignment_fence_digest(),
             applied_head: plan.applied_head().map(|version| version.to_string()),
-            build_revision: commit.response.agent_build.clone(),
-            migration_plan_digest: plan_digest.to_owned(),
+            build_revision: &commit.response.agent_build,
+            migration_plan_digest: plan_digest,
         },
     )
     .map_err(|_| E::AdmInternal)
