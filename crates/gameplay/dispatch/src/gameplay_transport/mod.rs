@@ -2027,8 +2027,8 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 
     /// House and activity input guards journal idempotent ingress markers.
-    /// A successful retry proves the guard; an exhausted retry must preserve
-    /// any earlier ambiguous COMMIT so serving can leave the ordinal pending.
+    /// An exhausted retry preserves any earlier ambiguous marker COMMIT.
+    /// The gameplay command's writer has yet to run.
     async fn retry_input_guard<T>(
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
