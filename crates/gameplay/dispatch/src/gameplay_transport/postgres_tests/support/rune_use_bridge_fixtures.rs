@@ -68,6 +68,7 @@ pub(super) enum Case {
     ClosedSuddenDeath,
     EngencTraining,
     IntenseHealingOwnSummon,
+    MagnoliaDeathHealing,
     ParalyzeMonster,
     ParalyzePlayer,
     OffensiveRune(u32, OffensiveTarget),
@@ -99,6 +100,10 @@ pub(super) enum OffensiveTarget {
 impl Case {
     fn player_target(self) -> bool {
         matches!(self, Self::ParalyzePlayer | Self::OffensiveRune(..))
+    }
+
+    fn uses_closed_sudden_death(self) -> bool {
+        matches!(self, Self::ClosedSuddenDeath | Self::MagnoliaDeathHealing)
     }
 }
 
@@ -299,7 +304,7 @@ async fn client_cast(
     let intent = match original {
         Some(original) => original,
         None => UseIntent {
-            target: if case == Case::ClosedSuddenDeath {
+            target: if case.uses_closed_sudden_death() {
                 let index = owner
                     .active_generation
                     .and_then(|g| g.native_gameplay())
@@ -368,7 +373,7 @@ async fn client_cast(
             )
             .await?;
         }
-        Case::EngencTraining | Case::ClosedSuddenDeath => {
+        Case::EngencTraining | Case::ClosedSuddenDeath | Case::MagnoliaDeathHealing => {
             send_use(
                 client,
                 first_id,
@@ -861,6 +866,7 @@ pub(super) async fn run_case_with_reward_holder(
             | Case::IntenseHealingOwnSummon
             | Case::OffensiveRune(..)
             | Case::ClosedSuddenDeath
+            | Case::MagnoliaDeathHealing
     );
     let harness =
         Harness::create_with_admission_seed(admin, "rune_bridge", !trained_caster, false).await?;
@@ -937,10 +943,10 @@ pub(super) async fn run_case_with_reward_holder(
         2 + usize::from(stack_at.is_some()),
     )?;
     let (actor, session) = (dependencies.actor, dependencies.admitted.game_session_id);
-    let target_key = if case == Case::EngencTraining {
-        "oteryn:creature.party_skeleton"
-    } else {
-        "oteryn:creature.rat"
+    let target_key = match case {
+        Case::EngencTraining => "oteryn:creature.party_skeleton",
+        Case::MagnoliaDeathHealing => "oteryn:creature.the_moonsnow_magnolia",
+        _ => "oteryn:creature.rat",
     };
     let mut victim = None;
     {
@@ -987,6 +993,15 @@ pub(super) async fn run_case_with_reward_holder(
                 )
                 .map_err(debug)?;
             let creature = runtime.visible_entities().creatures[0];
+            if case == Case::MagnoliaDeathHealing {
+                let maximum = runtime
+                    .companion_policy(target_key)
+                    .map_err(debug)?
+                    .maximum_health;
+                runtime
+                    .set_test_creature_health(creature.actor, maximum / 2)
+                    .map_err(debug)?;
+            }
             if case == Case::IntenseHealingOwnSummon {
                 runtime
                     .set_test_creature_health(creature.actor, 1)
@@ -1175,7 +1190,7 @@ pub(super) async fn run_case_with_reward_holder(
     } else {
         "oteryn:item.tibia.i3174"
     };
-    if case == Case::ClosedSuddenDeath {
+    if case.uses_closed_sudden_death() {
         seed_main_backpack(
             &harness,
             &[
@@ -1190,10 +1205,10 @@ pub(super) async fn run_case_with_reward_holder(
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
-    if case == Case::ClosedSuddenDeath {
+    if case.uses_closed_sudden_death() {
         super::qengine_rewards_fixtures::into_bag(&owner, &admitted, id(71), id(72), 8000).await?;
     }
-    if matches!(case, Case::Replay | Case::ClosedSuddenDeath) {
+    if case == Case::Replay || case.uses_closed_sudden_death() {
         // This direct fixture has no Channel maintenance loop. Finish the real
         // map owner setup before its vitals timer competes with rune commands.
         assert!(
@@ -1287,22 +1302,28 @@ pub(super) async fn run_case_with_reward_holder(
         serve_cast(&owner, &harness, admitted, victim, case, None),
     )
     .await??;
-    if case == Case::ClosedSuddenDeath {
+    if case.uses_closed_sudden_death() {
         let (remaining, receipts): (i64, i64) = sqlx::query_as(
             "SELECT i.quantity,(SELECT count(*) FROM game_spell_item_receipts WHERE game_session_id=encode($2,'hex')::uuid)
              FROM game_item_instances i JOIN game_item_nested_entries n USING(item_instance_id)
              WHERE i.item_instance_id=encode($1,'hex')::uuid AND n.parent_item_instance_id=encode($3,'hex')::uuid"
         ).bind(id(71).as_slice()).bind(session.as_bytes().as_slice()).bind(id(72).as_slice()).fetch_one(&harness.pool).await?;
         assert_eq!((remaining, receipts), (2, 1));
-        assert!(
-            owner
-                .runtime
-                .lock()
-                .await
-                .live_creature_health(victim_actor)
-                .unwrap_or(0)
-                < initial_health
-        );
+        let health = owner
+            .runtime
+            .lock()
+            .await
+            .live_creature_health(victim_actor)
+            .unwrap_or(0);
+        if case == Case::MagnoliaDeathHealing {
+            assert!(
+                health > initial_health,
+                "the Moonsnow Magnolia gains health from a committed Sudden Death rune"
+            );
+            eprintln!("POSTGRES_CASE_COMPLETED moonsnow_magnolia_sudden_death_healing");
+        } else {
+            assert!(health < initial_health);
+        }
         drop(owner);
         drop(authority);
         drop(seal);

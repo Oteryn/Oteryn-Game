@@ -89,6 +89,15 @@ fn moonsnow_magnolia_heals_from_incoming_death_weapon_damage_postgres() -> TestR
 }
 
 #[test]
+fn moonsnow_magnolia_heals_from_sudden_death_rune_through_use_dispatch_postgres() -> TestResult {
+    use super::rune_use_bridge_fixtures::{Case, run_case};
+
+    super::item_look_fixtures::large_stack(|| {
+        run(async |admin| run_case(admin, Case::MagnoliaDeathHealing).await)
+    })
+}
+
+#[test]
 fn crystal_equipment_wand_of_inferno_heals_lava_lurker_postgres() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::WandDamageHealing)))
 }
