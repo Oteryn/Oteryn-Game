@@ -1,4 +1,4 @@
-"""Verify the signed ADM disposition publication fixtures."""
+"""Verify the signed ADM disposition publication and control fixtures."""
 
 import hashlib
 import json
@@ -6,6 +6,8 @@ import unittest
 
 _WIRE = "fixtures/delivery-dispositions/wire.json"
 _CONTRACT = "delivery-dispositions.md"
+_CONTROL = "fixtures/delivery-dispositions/control.json"
+_RECOVERY = "fixtures/delivery-dispositions/recovery.json"
 
 # Public result keys from the contract's fixture keys (seeds 22 and 33).
 # The lookup takes the expected authenticated publisher/epoch from the caller.
@@ -13,6 +15,9 @@ FIXTURE_RESULT_KEYS = {
     ("agent-a", 10): "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
     ("agent-b", 11): "F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4",
 }
+
+# Public control-evidence key from the contract's fixture keys (seed 44).
+_FIXTURE_CONTROL_KEY = "11l5O7wTooGagnx2rbb7qKSa7gB_SfLQmS2ZuCWtLEg"
 
 # The 701/704 POST order and authenticated publisher/epoch come from the
 # contract's conformance vectors, independently of the proofs under test.
@@ -23,6 +28,16 @@ _POSTS = (
     ("704", "original", 0, "agent-a", 10),
     ("704", "successor", 1, "agent-b", 11),
 )
+
+_CONTROL_STATEMENTS = {
+    "701 recovery": (_CONTROL, ("recover_disposition",), "recovery"),
+    "704 ingress continuation": (_CONTROL, ("continue_ingress",), "ingress"),
+    "704 frame recovery": (
+        _RECOVERY, ("rollover_between_ingress_and_staging", "recover_disposition"), "recovery",
+    ),
+    "706 bare recovery": (_CONTROL, ("recover_bare_disposition",), "recovery"),
+    "install confirmation": (_CONTROL, ("confirm_install",), "install"),
+}
 
 # RFC 8032 Edwards25519 parameters. Affine arithmetic suffices for fixture tests.
 _FIELD = 2**255 - 19
@@ -126,6 +141,13 @@ def _lock_row(path, data):
     return f"| `{path}` | `{hashlib.sha256(data).hexdigest()}` |"
 
 
+def _control_exchange(documents, path, exchange_path):
+    exchange = json.loads(documents[path])
+    for field in exchange_path:
+        exchange = exchange[field]
+    return exchange
+
+
 class Gpo0PublicationSignatureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -133,6 +155,9 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
 
         cls.checks = checks
         cls.documents = {path: (checks.ROOT / path).read_bytes() for path in (_WIRE, _CONTRACT)}
+        cls.control_documents = {
+            path: (checks.ROOT / path).read_bytes() for path in (_CONTROL, _RECOVERY, _CONTRACT)
+        }
         cls.lock = (checks.ROOT / "LOCK.md").read_text(encoding="utf-8")
         cls.schema = checks._load(checks.FIXTURES / "contract.schema.json")["$defs"]
 
@@ -184,3 +209,67 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
 
                 with self.assertRaisesRegex(AssertionError, "invalid publication signature"):
                     self.check_publication(documents, lock, dispatch, index, agent_id, epoch)
+
+    def check_control_statement(self, documents, lock, name):
+        for path, data in documents.items():
+            self.assertIn(_lock_row(path, data), lock.splitlines())
+        path, exchange_path, member = _CONTROL_STATEMENTS[name]
+        exchange = _control_exchange(documents, path, exchange_path)
+        statement = exchange["request"][member]
+        if member == "recovery":
+            self.assertIn(statement["signature"].encode(), documents[_CONTRACT])
+        if name == "706 bare recovery":
+            self.assertEqual(exchange["handler_request"][member], statement)
+        self.assertEqual(statement["signer_key_id"], "fixture-control")
+        self.assertTrue(verify_signed_object(statement, _FIXTURE_CONTROL_KEY), "invalid control signature")
+        self.assertEqual(exchange["response"], {"status": "recorded"})
+
+    def test_control_statements_verify(self):
+        for name in _CONTROL_STATEMENTS:
+            with self.subTest(statement=name):
+                self.check_control_statement(self.control_documents, self.lock, name)
+
+    def control_signature_flip(self, name):
+        checks = self.checks
+        path, exchange_path, member = _CONTROL_STATEMENTS[name]
+        exchange = _control_exchange(self.control_documents, path, exchange_path)
+        original_signature = exchange["request"][member]["signature"]
+        signature = bytearray(checks._unb64(original_signature))
+        signature[32] ^= 1
+        changed_signature = checks._b64(signature)
+
+        # Replace every copy in the loaded bytes, including the 706 handler request.
+        documents = {
+            path: data.replace(original_signature.encode(), changed_signature.encode())
+            for path, data in self.control_documents.items()
+        }
+        if path == _RECOVERY:
+            old_digest = checks._digest(checks._jcs(json.loads(self.control_documents[_RECOVERY])))
+            new_digest = checks._digest(checks._jcs(json.loads(documents[_RECOVERY])))
+            self.assertIn(f"SHA-256 `{old_digest}`".encode(), documents[_CONTRACT])
+            documents[_CONTRACT] = documents[_CONTRACT].replace(old_digest.encode(), new_digest.encode())
+
+        lock = self.lock
+        for path, data in documents.items():
+            lock = lock.replace(_lock_row(path, self.control_documents[path]), _lock_row(path, data))
+        return documents, lock
+
+    def assert_control_signature_flip_rejected(self, name):
+        documents, lock = self.control_signature_flip(name)
+        with self.assertRaisesRegex(AssertionError, "invalid control signature"):
+            self.check_control_statement(documents, lock, name)
+
+    def test_701_recovery_rejects_signature_flip(self):
+        self.assert_control_signature_flip_rejected("701 recovery")
+
+    def test_704_ingress_continuation_rejects_signature_flip(self):
+        self.assert_control_signature_flip_rejected("704 ingress continuation")
+
+    def test_704_frame_recovery_rejects_signature_flip(self):
+        self.assert_control_signature_flip_rejected("704 frame recovery")
+
+    def test_706_bare_recovery_rejects_signature_flip(self):
+        self.assert_control_signature_flip_rejected("706 bare recovery")
+
+    def test_install_confirmation_rejects_signature_flip(self):
+        self.assert_control_signature_flip_rejected("install confirmation")

@@ -7,7 +7,7 @@ import re
 import subprocess
 import unittest
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
@@ -444,6 +444,23 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
             "publication authority: result IDs and claimant",
         )
+        # The pinned receiver qualifies the result before comparing the receipt.
+        completed_at = body.get("completed_at")
+        if completed_at is not None:
+            self.assertLessEqual(
+                datetime.fromisoformat(completed_at),
+                datetime.fromisoformat(vector["negotiated"]["db_now"]),
+                "result qualification: completion is after the fixture clock",
+            )
+        if body["status"] == "rejected":
+            self.assertIsNotNone(body.get("error"), "result qualification: rejection requires an error")
+        elif body["status"] == "succeeded":
+            result = body.get("result")
+            self.assertIsInstance(result, dict, "result qualification: world-state result required")
+            self.assertEqual(
+                result.get("state"), request["params"]["state"],
+                "result qualification: state must match the request",
+            )
         result_digest = _digest(_jcs(body["result"]))
         self.assertEqual(result_digest, case["result_sha256"])
         agreement = compare_receipt(body, result_digest)
@@ -556,6 +573,55 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                 with self.assertRaisesRegex(AssertionError, "typed result envelope"):
                     self.compare_prepared_post(
                         vector, case, frame, self.authority_records, compare_receipt,
+                    )
+                compare_receipt.assert_not_called()
+
+    def test_706_result_qualification_rejects_resigned_invalid_bodies(self):
+        vector = self.vector("prepared_bare_post_requires_attested_receipt")
+        frame = self.check_frame(vector["attested_history"])
+
+        wrong_state = deepcopy(vector["posts"]["wrong_result_digest"])
+        wrong_state["body"]["result"]["state"] = "closed"
+        wrong_state["result_sha256"] = _digest(_jcs(wrong_state["body"]["result"]))
+        missing_error = deepcopy(vector["posts"]["signed_rejection"])
+        del missing_error["body"]["error"]
+
+        for name, case, reason in (
+            ("wrong_result_digest", wrong_state, "state must match the request"),
+            ("signed_rejection", missing_error, "rejection requires an error"),
+        ):
+            with self.subTest(post=name):
+                _sign_with_original_fixture_key(case["body"])
+                _rebind_result_proof(case)
+
+                compare_receipt = Mock()
+                with self.assertRaisesRegex(
+                    AssertionError, f"result qualification: {reason}",
+                    msg="mutated POST reached receipt comparison",
+                ):
+                    self.compare_prepared_post(
+                        vector, case, frame, self.authority_records, compare_receipt,
+                    )
+                compare_receipt.assert_not_called()
+
+    def test_706_result_qualification_rejects_future_completion(self):
+        vector = deepcopy(self.vector("prepared_bare_post_requires_attested_receipt"))
+        frame = self.check_frame(vector["attested_history"])
+        first_completion = min(
+            datetime.fromisoformat(vector["posts"][name]["body"]["completed_at"])
+            for name in vector["post_order"]
+        )
+        vector["negotiated"]["db_now"] = (first_completion - timedelta(microseconds=1)).isoformat()
+
+        for name in vector["post_order"]:
+            with self.subTest(post=name):
+                compare_receipt = Mock()
+                with self.assertRaisesRegex(
+                    AssertionError, "result qualification: completion is after the fixture clock",
+                    msg="future completion reached receipt comparison",
+                ):
+                    self.compare_prepared_post(
+                        vector, vector["posts"][name], frame, self.authority_records, compare_receipt,
                     )
                 compare_receipt.assert_not_called()
 
