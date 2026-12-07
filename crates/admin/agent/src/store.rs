@@ -115,13 +115,14 @@ pub trait IdempotencyStore {
         std::future::ready(Ok(true))
     }
 
+    /// Returns the durable body when the exact delivery row was updated.
     fn save_delivery(
         &mut self,
         agent: &str,
         owner_epoch: u64,
         request: &Request,
         body: &serde_json::Value,
-    ) -> impl Future<Output = Result<serde_json::Value, E>> + Send;
+    ) -> impl Future<Output = Result<Option<serde_json::Value>, E>> + Send;
     /// Close an acknowledged delivery or retire a definitively refused delivery.
     fn close_delivery(
         &mut self,
@@ -252,7 +253,7 @@ impl IdempotencyStore for PostgresStore {
         owner_epoch: u64,
         request: &Request,
         body: &serde_json::Value,
-    ) -> Result<serde_json::Value, E> {
+    ) -> Result<Option<serde_json::Value>, E> {
         Self::save_delivery(self, agent, owner_epoch, request, body).await
     }
 

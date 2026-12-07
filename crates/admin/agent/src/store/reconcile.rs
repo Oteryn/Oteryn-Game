@@ -124,10 +124,10 @@ impl PostgresStore {
         owner_epoch: u64,
         request: &Request,
         body: &Value,
-    ) -> Result<Value, E> {
+    ) -> Result<Option<Value>, E> {
         // Never pin a response while the command is still pending. The
         // publication path separately rechecks the owner just before the POST.
-        let stored = sqlx::query_scalar(
+        sqlx::query_scalar(
             "UPDATE admin_result_delivery SET body=COALESCE(body,$3),
                  retry_at=GREATEST(retry_at,clock_timestamp()+interval '10 seconds')
              WHERE agent_id=$1 AND request_id=$2::uuid AND request=$4 AND owner_epoch=$5
@@ -141,8 +141,7 @@ impl PostgresStore {
         .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
         .fetch_optional(&self.pool)
         .await
-        .map_err(ack_error)?;
-        Ok(stored.unwrap_or_else(|| body.clone()))
+        .map_err(ack_error)
     }
 
     pub(super) async fn close_delivery(
