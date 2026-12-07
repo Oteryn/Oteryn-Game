@@ -24,7 +24,8 @@ async fn gm_grant_routes_previews_execution_refusals_and_recovery() -> Result<()
 }
 
 #[tokio::test]
-async fn stats_set_routes_previews_execution_refusals_and_recovery() -> Result<(), WireError> {
+async fn stats_set_registers_signed_deliveries_only_for_the_offline_owner() -> Result<(), WireError>
+{
     conformance(Operation::PlayerStatsSet, STATS).await
 }
 
@@ -69,6 +70,38 @@ async fn conformance(op: Operation, bytes: &[u8]) -> Result<(), WireError> {
             worlds: [world].into(),
         },
     );
+
+    a.config.negotiate_wire_versions = true;
+    a.transport.hello_reply = json!({
+        "operations": [{"operation": op.name(), "version": 1}],
+        "result_schema_revisions": [1],
+    });
+    a.hello().await.map_err(|code| format!("{code:?}"))?;
+
+    if op == Operation::PlayerStatsSet {
+        for label in ["preview", "success"] {
+            let request = read_request(&cases, label)?;
+            let response = a
+                .process(&request)
+                .await
+                .map_err(|code| format!("{code:?}"))?;
+            assert_eq!(
+                response.error.map(|error| error.code),
+                Some(E::AdmUnknownOperation)
+            );
+            let delivery = a
+                .register_offline_character(request.clone())
+                .await
+                .map_err(|code| format!("{code:?}"))?;
+            assert_eq!(delivery.request.signature, request.signature);
+            let journal = a.store.pending.lock().map_err(|_| "poisoned journal")?;
+            let retained = journal
+                .get(&request.request_id)
+                .ok_or("missing offline attempt")?;
+            assert_eq!(retained.row.binding, node_command_binding(&request)?);
+        }
+        return Ok(());
+    }
 
     for label in ["preview", "success", "forbidden", "stale_preview"] {
         let request = read_request(&cases, label)?;
