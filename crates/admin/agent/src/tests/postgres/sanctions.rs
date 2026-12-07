@@ -546,3 +546,109 @@ async fn timed_ban(pool: &sqlx::PgPool, clock: &mut crate::tests::channel::Fixed
     resign(&mut r)?;
     Ok(r)
 }
+
+#[test]
+fn postgres_worker_suppresses_occupied_delivery_results() -> Result<(), WireError> {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_on_thread(delivery_collisions)
+}
+
+async fn delivery_collisions(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    use crate::{config::EnvironmentTrust, policy::Environment};
+    use ed25519_dalek::SigningKey;
+    use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+
+    let mut agent = setup(pool).await?;
+    let ban = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+    let now = agent.clock.0;
+    let mut query = request()?;
+    query.issued_at.clone_from(&ban.issued_at);
+
+    agent.signing_key = SigningKey::from_bytes(&[8; 32]);
+    agent.policy.environment = Some(Environment::Staging);
+    agent.config.environment_trust = Some(EnvironmentTrust {
+        environment: Environment::Staging,
+        public_key: agent.signing_key.verifying_key(),
+        not_before: now - 60,
+        not_after: now + 60,
+    });
+
+    let mut competing_posts = Vec::new();
+    for mut original in [ban, query] {
+        refresh_delivery(&mut original);
+        original.admin_operation_id.clone_from(&original.request_id);
+        original.expires_at = OffsetDateTime::from_unix_timestamp(now + 59)?.format(&Rfc3339)?;
+        if original.kind == Kind::Command {
+            original.params["operation_id"] = json!(original.admin_operation_id);
+        }
+        resign(&mut original)?;
+        agent.transport.reject_first_result = true;
+        agent.deliver(json!([&original])).await.map_err(code)?;
+        let posts = agent.transport.take_results().map_err(code)?;
+        let [first] = posts.as_slice() else {
+            return Err("expected one original POST".into());
+        };
+        assert_eq!(first["status"], "succeeded", "{first}");
+        verify_signature(
+            first,
+            first["signature"].as_str().ok_or("missing signature")?,
+            &agent.signing_key.verifying_key(),
+        )?;
+        let journal = || async {
+            sqlx::query_scalar::<_, Value>(
+                "SELECT to_jsonb(d) FROM admin_result_delivery d WHERE request_id=$1::uuid",
+            )
+            .bind(&original.request_id)
+            .fetch_one(pool)
+            .await
+        };
+        let saved = journal().await?;
+        assert_eq!(saved["body"], *first);
+        let original_evidence = evidence(pool, &original).await?;
+        assert_eq!(original_evidence.2, 1);
+        assert_eq!(original_evidence.3, 1);
+
+        agent.transport.reject_first_result = false;
+        for incoming in [Kind::Command, Kind::Query] {
+            let mut changed = original.clone();
+            refresh_delivery(&mut changed);
+            changed.request_id.clone_from(&original.request_id);
+            changed.kind = incoming;
+            if original.kind == Kind::Query && incoming == Kind::Query {
+                changed.actor.permission = "game.ops.other".into();
+            }
+            resign(&mut changed)?;
+            agent.deliver(json!([&changed])).await.map_err(code)?;
+            for post in agent.transport.take_results().map_err(code)? {
+                competing_posts.push((original.kind, incoming, post["error"]["code"].clone()));
+            }
+            assert_eq!(journal().await?, saved);
+            assert_eq!(evidence(pool, &original).await?, original_evidence);
+        }
+
+        sqlx::query(
+            "UPDATE admin_result_delivery SET retry_at=clock_timestamp() WHERE request_id=$1::uuid",
+        )
+        .bind(&original.request_id)
+        .execute(pool)
+        .await?;
+        agent.reconcile().await.map_err(code)?;
+        assert_eq!(
+            agent.transport.take_results().map_err(code)?.as_slice(),
+            std::slice::from_ref(first)
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM admin_result_delivery")
+                .fetch_one(pool)
+                .await?,
+            0
+        );
+    }
+    if !competing_posts.is_empty() {
+        return Err(format!("competing POSTs: {competing_posts:?}").into());
+    }
+    eprintln!("ADMIN_PG_EXECUTED: all four occupied delivery kind pairs and exact retries");
+    Ok(())
+}
