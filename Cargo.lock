@@ -4875,6 +4875,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "oteryn-analytics-worker"
+version = "0.1.0"
+dependencies = [
+ "hmac",
+ "serde",
+ "serde_json",
+ "sha2 0.11.3",
+ "sqlx",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
 name = "oteryn-architecture-check"
 version = "0.1.0"
 dependencies = [
@@ -5038,6 +5051,7 @@ dependencies = [
  "console-subscriber",
  "ed25519-dalek",
  "oteryn-admin-contracts",
+ "oteryn-analytics-worker",
  "oteryn-dev-client",
  "oteryn-error-codes",
  "oteryn-foundation",
