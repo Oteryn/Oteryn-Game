@@ -17,6 +17,7 @@ pub(super) mod temple_scroll;
 
 use std::num::NonZeroU32;
 use std::sync::Arc;
+#[cfg(test)]
 use std::time::Duration;
 
 use oteryn_gameplay_items::hotkey_search::HotkeyRefusal;
@@ -226,6 +227,12 @@ pub(super) enum CooldownClass {
     Other,
 }
 impl ItemUseGates {
+    pub(super) fn essence_pending(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.0
+            .iter()
+            .any(|(a, s, gate)| *a == actor && *s == session && gate.essence_pending.is_some())
+    }
+
     pub(super) fn reserved_sources(
         &self,
         actor: ExactActorRef,
@@ -410,7 +417,8 @@ pub(super) fn hireling_refusal(
 }
 
 /// What a known commit applies.
-enum Effect {
+#[derive(Clone)]
+pub(super) enum Effect {
     Food(u16),
     Potion(Vec<ReferencePotionRestore>),
 }
@@ -436,6 +444,14 @@ pub(super) enum ConsumableReceipt {
     Fluid(ItemFluidRequest, Option<DrinkEffect>),
     WealthDuplex(ItemUseRequest),
     KooldownAid,
+    ItemUse(ItemUseRequest, Option<Effect>),
+    ConditionPotion,
+    RottenEssence(
+        crate::durability::character_progression::CurrentCharacterGameplayFence,
+        crate::durability::quest_state::rotten_essence::RottenEssenceUse,
+    ),
+    Imbuement([u8; 32]),
+    Transform(crate::durability::consume_transform::ConsumeTransformRequest),
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -461,7 +477,7 @@ enum UseSource {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    fn retain_consumable(
+    pub(super) fn retain_consumable(
         &self,
         command: UseCommand,
         fence: CurrentCharacterItemFence,
@@ -496,7 +512,77 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
         );
+        let _condition_permit = if matches!(
+            receipt,
+            ConsumableReceipt::ConditionPotion | ConsumableReceipt::ItemUse(_, Some(_))
+        ) {
+            Some(self.optional_spell_lane_permit().await?)
+        } else {
+            None
+        };
         let committed = match receipt {
+            ConsumableReceipt::RottenEssence(original, input) => {
+                self.root
+                    .reconcile_rotten_essence_use(self.character, *original, input)
+                    .await
+                    .ok()?
+                    .is_some()
+                    || input.already_held()
+            }
+            ConsumableReceipt::ItemUse(request, _) => self
+                .root
+                .read_item_use_receipt(self.character, fence, request.clone())
+                .await
+                .ok()?,
+            ConsumableReceipt::ConditionPotion => self
+                .root
+                .replay_or_fence(
+                    crate::durability::command_replay::ReceiptKey {
+                        command: reference,
+                        command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                        payload: wire,
+                    },
+                    fence,
+                )
+                .await
+                .ok()?
+                .is_some_and(|receipt| {
+                    !matches!(
+                        receipt,
+                        crate::durability::command_replay::CommandReceipt::Stale
+                    )
+                }),
+            ConsumableReceipt::Imbuement(binding) => self
+                .root
+                .read_imbuement_item_command(
+                    self.character,
+                    command.game_session_id,
+                    command.command_id,
+                    *binding,
+                )
+                .await
+                .ok()?
+                .is_some_and(|result| {
+                    result == oteryn_protocol_oteryn::imbuement::ImbuementResult::Ok
+                }),
+            ConsumableReceipt::Transform(request) => {
+                let permit = self.optional_spell_lane_permit().await?;
+                let native = self.active_generation?.native_gameplay()?;
+                self.root
+                    .consume_transform(
+                        &permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        native,
+                        &super::item_ref_admission::NativeItemWeights(native).for_admission(self),
+                        true,
+                    )
+                    .await
+                    .ok()?
+                    .is_some_and(|result| result == UseDisposition::Committed)
+            }
             ConsumableReceipt::WealthDuplex(request) => self
                 .root
                 .read_wealth_duplex_receipt(self.character, fence, request.clone(), wire.to_vec())
@@ -524,12 +610,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
+        if let (Some(actor), ConsumableReceipt::ItemUse(_, Some(effect))) = (actor, receipt)
+            && committed
+        {
+            apply_effect(
+                &runtime,
+                &mut states,
+                actor,
+                command.game_session_id,
+                command.command_id,
+                effect,
+                self.owner_ms(),
+            );
+        }
+        if let (Some(actor), ConsumableReceipt::RottenEssence(_, input)) = (actor, receipt) {
+            let gate = rotten_essence::gate(&mut states, &runtime, actor, command.game_session_id);
+            gate.essence_pending = None;
+            gate.settle_consumable(
+                command.command_id,
+                disposition,
+                &[input.item.source_item_instance_id],
+            );
+        }
         if let Some(actor) = actor
             && let Some(gate) = states
                 .item_uses
                 .gate(&runtime, actor, command.game_session_id)
         {
             match receipt {
+                ConsumableReceipt::ItemUse(request, _) => {
+                    gate.settle_consumable(
+                        command.command_id,
+                        disposition,
+                        &[request.source_item_instance_id],
+                    );
+                }
+                ConsumableReceipt::RottenEssence(..) => {}
+                ConsumableReceipt::ConditionPotion
+                | ConsumableReceipt::Imbuement(_)
+                | ConsumableReceipt::Transform(_) => {}
                 ConsumableReceipt::KooldownAid if committed => {
                     gate.recover_kooldown_aid(command.command_id, wire);
                 }
@@ -899,7 +1018,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| UseDisposition::Rejected)?;
+            .map_err(|_| {
+                super::command_write::record_read_failed();
+                UseDisposition::Rejected
+            })?;
         let source = match source {
             UseSource::Handle(ItemKey::Instance(id)) => id,
             UseSource::Handle(_) => return Err(UseDisposition::NothingToUse),
@@ -1147,6 +1269,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             Vec::new()
         };
+        if !wealth && !scroll {
+            self.retain_consumable(
+                command,
+                fence,
+                ConsumableReceipt::ItemUse(request.clone(), effect.clone()),
+            );
+        }
         let reconcile_wire = wire.clone();
         let wealth_request = wealth.then(|| request.clone());
         if scroll {
@@ -1208,20 +1337,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             commit.await
         };
-        let written = if wealth {
-            // Let the durability pass finish or classify COMMIT before probing its receipt.
-            Ok(commit.await)
-        } else {
-            tokio::time::timeout(Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS), commit).await
-        };
+        #[cfg(test)]
+        let commit = super::command_write::test_use_writer(commit);
+        // Let the writer classify COMMIT before consulting its receipt.
+        let written = commit.await;
         let (disposition, known_commit, ambiguous) = match written {
-            Ok(Ok((disposition, written))) => (disposition, written, false),
-            Ok(Err(ItemUseError::StaleState)) => (UseDisposition::StaleState, false, false),
-            Ok(Err(ItemUseError::Cooldown)) => (UseDisposition::Exhausted, false, false),
-            Ok(Err(ref error)) if wealth && !drome_cube::item_use_commit_unknown(error) => {
+            Ok((disposition, written)) => (disposition, written, false),
+            Err(ItemUseError::StaleState) => (UseDisposition::StaleState, false, false),
+            Err(ItemUseError::Cooldown) => (UseDisposition::Exhausted, false, false),
+            Err(ref error) if !drome_cube::item_use_commit_unknown(error) => {
+                if let ItemUseError::Unavailable(error) = error {
+                    super::command_write::record_use_error(error);
+                }
                 (UseDisposition::Rejected, false, false)
             }
-            Ok(Err(ItemUseError::Unavailable(_))) | Err(_) => {
+            Err(ItemUseError::Unavailable(_)) => {
                 if let Some(request) = wealth_request {
                     // An uncertain COMMIT can retire the holder. Its replacement
                     // must be awaited outside the spell lane.
@@ -1247,6 +1377,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         ConsumableSettlement::IssuedUnknown => {
                             // The serve loop closes with the retained USE still pending.
+                            super::command_write::record_unresolved();
                             return Err(UseDisposition::Rejected);
                         }
                     }
@@ -1254,9 +1385,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     (UseDisposition::Rejected, false, true)
                 }
             }
-            Ok(Err(_)) => (UseDisposition::Rejected, false, false),
+            Err(_) => (UseDisposition::Rejected, false, false),
         };
-        if scroll && ambiguous {
+        if ambiguous {
+            super::command_write::record_unresolved();
+        }
+        if ambiguous {
             // The live routes leave this command outstanding. Resume probes the
             // original transaction, even after the source handle has retired.
             return Err(UseDisposition::Rejected);
@@ -1300,7 +1434,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             gate.last_utterance = *utterance;
         }
-        if wealth {
+        if !scroll {
             self.complete_consumable(command, disposition);
         }
         if scroll {
@@ -1712,6 +1846,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if effect.is_some() {
                             permit = self.optional_spell_lane_permit().await;
                             if permit.is_none() {
+                                super::command_write::record_unresolved();
                                 return Err(UseDisposition::Rejected);
                             }
                         }
@@ -1719,11 +1854,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     ConsumableSettlement::NotCommitted => (UseDisposition::Rejected, false),
                     ConsumableSettlement::IssuedUnknown => {
+                        super::command_write::record_unresolved();
                         return Err(UseDisposition::Rejected);
                     }
                 }
             }
-            Err(_) => (UseDisposition::Rejected, false),
+            Err(error) => {
+                if let ItemUseError::Unavailable(error) = error {
+                    super::command_write::record_use_error(&error);
+                }
+                (UseDisposition::Rejected, false)
+            }
         };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
@@ -1732,6 +1873,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .player_control_facts(actor, session)
                 .is_ok_and(|facts| facts.control_loss.is_none())
             {
+                super::command_write::record_unresolved();
                 return Err(UseDisposition::Rejected);
             }
             self.apply_drink_effect(

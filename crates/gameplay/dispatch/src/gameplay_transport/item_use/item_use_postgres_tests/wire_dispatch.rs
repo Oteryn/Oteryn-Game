@@ -22,7 +22,7 @@ pub(super) async fn exchange_commands<'a>(
         .map(|(_, output)| output)
 }
 
-pub(super) async fn exchange_retained<'a>(
+pub(in crate::gameplay_transport) async fn exchange_retained<'a>(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     commands: impl IntoIterator<Item = (u64, &'a Vec<u8>)>,

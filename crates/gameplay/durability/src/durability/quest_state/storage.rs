@@ -218,6 +218,19 @@ impl DurabilityRoot {
             .await
     }
 
+    /// Receipt-only reconciliation of the exact retained essence source binding.
+    pub async fn reconcile_rotten_essence_use(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterGameplayFence,
+        input: &super::rotten_essence::RottenEssenceUse,
+    ) -> Result<Option<CommittedQuestTransition>> {
+        let request = input.request(&fence)?;
+        let binding = input.binding(fence.character_id, &request);
+        self.reconcile_quest_binding(authority, fence.character_id, request, binding)
+            .await
+    }
+
     async fn reconcile_quest_binding(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,

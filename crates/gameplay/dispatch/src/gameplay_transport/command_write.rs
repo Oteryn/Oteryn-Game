@@ -127,6 +127,24 @@ pub(crate) async fn with_command_write<F: Future>(
         .await
 }
 
+pub(crate) fn record_use_error(error: &crate::durability::DurabilityError) {
+    use crate::durability::DurabilityError as E;
+    match error {
+        E::CommitOutcomeUnknown
+        | E::RootPassDeadlineExceeded
+        | E::RootTaskFailed
+        | E::InvalidStoredState => record_unresolved(),
+        E::Unavailable | E::RootNotReady | E::HolderBusy(_) => record_read_failed(),
+        _ => {}
+    }
+}
+
+pub(crate) fn record_read_failed() {
+    advance_write(WriteState::ReceiptReadFailed(
+        ReceiptReadFailure::Unavailable,
+    ));
+}
+
 pub(crate) fn record_committed() {
     advance_write(WriteState::Committed(()));
 }
@@ -168,5 +186,27 @@ pub(crate) async fn with_wire_identity<F: Future>(
     match PendingCommand::from_wire(session, command) {
         Some(identity) => with_command_identity(identity, future).await,
         None => future.await,
+    }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    static LOSE_USE_ACK: Cell<bool>;
+}
+
+#[cfg(test)]
+pub(crate) async fn with_lost_use_ack<F: Future>(action: F) -> F::Output {
+    LOSE_USE_ACK.scope(Cell::new(true), action).await
+}
+
+/// Scope the existing transport fault to the writer, after all route reads.
+#[cfg(test)]
+pub(crate) async fn test_use_writer<F: Future>(writer: F) -> F::Output {
+    if LOSE_USE_ACK.try_with(|armed| armed.replace(false)) == Ok(true) {
+        crate::durability::with_stalled_commit_response(writer)
+            .await
+            .0
+    } else {
+        writer.await
     }
 }

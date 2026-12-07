@@ -49,7 +49,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             Ok(Some(result)) => return Some(outcome(result)),
             Ok(None) => {}
-            Err(_) => return None,
+            Err(_) => {
+                super::command_write::record_read_failed();
+                return Some(outcome(UseDisposition::Rejected));
+            }
         }
         // A receipt outlives both input instances and their session view handles.
         let (ItemKey::Instance(source_id), ItemKey::Instance(target_id)) = (source?, target?)
@@ -59,8 +62,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+            .await;
+        let inventory = match inventory {
+            Ok(value) => value,
+            Err(_) => {
+                super::command_write::record_read_failed();
+                return Some(outcome(UseDisposition::Rejected));
+            }
+        };
         let backpack = inventory.backpack.as_ref()?;
         let direct = backpack
             .entries
@@ -103,20 +112,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(outcome(UseDisposition::Rejected));
         }
-        let result = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request,
-                native,
-                &content,
-                false,
-            )
-            .await
-            .ok()??;
+        self.retain_consumable(
+            command,
+            fence,
+            super::item_use::ConsumableReceipt::Transform(request.clone()),
+        );
+        let result = self.root.consume_transform_detailed(
+            &permit,
+            self.character,
+            self.holder,
+            fence,
+            request,
+            native,
+            &content,
+            false,
+        );
+        #[cfg(test)]
+        let result = super::command_write::test_use_writer(result);
+        let result = result.await;
+        let result = match result {
+            Ok(Some(result)) => result,
+            Ok(None) => return Some(outcome(UseDisposition::Rejected)),
+            Err(error) => {
+                super::command_write::record_use_error(&error);
+                return Some(outcome(UseDisposition::Rejected));
+            }
+        };
         if result.fresh
             && result.disposition == UseDisposition::Committed
             && let Some(feedback) = result

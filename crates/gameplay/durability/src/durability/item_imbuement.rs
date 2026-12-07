@@ -731,6 +731,11 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
+                    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1,'hex')||$2,229))")
+                        .bind(session.as_bytes().as_slice())
+                        .bind(command_id.to_string())
+                        .execute(&mut **tx)
+                        .await?;
                     match imbuement_item_replay(&mut tx, session, command_id, binding).await {
                         Ok(value) => {
                             tx.commit(deadline).await?;

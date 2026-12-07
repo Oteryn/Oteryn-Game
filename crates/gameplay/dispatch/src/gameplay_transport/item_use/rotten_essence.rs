@@ -10,6 +10,7 @@ pub(super) struct PendingEssenceUse {
     native: [u8; 32],
     wire: [u8; 32],
     input: RottenEssenceUse,
+    issued: std::sync::Arc<std::sync::OnceLock<()>>,
 }
 
 fn binding(source: &UseSource) -> Option<[u8; 32]> {
@@ -80,6 +81,22 @@ pub(super) fn gate<'a>(
 
 /// Resolve retained PREPARE before selecting another stack. A cancellation or
 /// unknown COMMIT retains its exact IDs and keeps that unit unspendable.
+async fn settle_prepared(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    pending: &PendingEssenceUse,
+) -> Result<UseDisposition, UseDisposition> {
+    let result = Box::pin(settle(owner, pending)).await;
+    if result.is_err() && pending.issued.get().is_none() {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let gate = gate(&mut states, &runtime, pending.actor, pending.session);
+        gate.essence_pending = None;
+        gate.unspendable
+            .retain(|item| *item != pending.input.item.source_item_instance_id);
+    }
+    result
+}
+
 async fn settle(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     pending: &PendingEssenceUse,
@@ -111,25 +128,34 @@ async fn settle(
     let Some(fence) = owner
         .current_quest_fence(pending.session)
         .await
-        .ok()
-        .flatten()
+        .map_err(|_| {
+            crate::gameplay_transport::command_write::record_read_failed();
+            UseDisposition::Rejected
+        })?
     else {
         return Err(UseDisposition::Rejected);
     };
     if fence.item_fence() != pending.fence {
         return Err(UseDisposition::Rejected);
     }
+    owner.retain_consumable(
+        command,
+        pending.fence,
+        ConsumableReceipt::RottenEssence(fence, pending.input.clone()),
+    );
     let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
-    let outcome = slot
-        .commit_rotten_blood_essence_use(
-            owner.root,
-            owner.character,
-            owner.holder,
-            fence,
-            pending.input.clone(),
-            std::sync::Arc::clone(catalogue),
-        )
-        .await;
+    let _ = pending.issued.set(());
+    let outcome = slot.commit_rotten_blood_essence_use(
+        owner.root,
+        owner.character,
+        owner.holder,
+        fence,
+        pending.input.clone(),
+        std::sync::Arc::clone(catalogue),
+    );
+    #[cfg(test)]
+    let outcome = crate::gameplay_transport::command_write::test_use_writer(outcome);
+    let outcome = outcome.await;
     drop(slot);
     let disposition = match outcome {
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
@@ -148,8 +174,14 @@ async fn settle(
             UseDisposition::NotPossible
         }
         Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
-            _,
-        )) => return Err(UseDisposition::Rejected),
+            error,
+        )) => {
+            crate::gameplay_transport::command_write::record_use_error(&error);
+            if drome_cube::item_use_commit_unknown(&ItemUseError::Unavailable(error)) {
+                return Err(UseDisposition::Rejected);
+            }
+            UseDisposition::Rejected
+        }
         Err(_) => UseDisposition::Rejected,
     };
     {
@@ -269,7 +301,7 @@ pub(super) async fn use_essence(
     }
 
     if let Some(pending) = pending {
-        match Box::pin(settle(owner, &pending)).await {
+        match Box::pin(settle_prepared(owner, &pending)).await {
             Ok(result) if pending.input.item.command_id == command.command_id => {
                 return Some(if binding(source) == Some(pending.wire) {
                     Ok(result)
@@ -307,14 +339,21 @@ pub(super) async fn use_essence(
                 *owner.channel_id.as_bytes(),
             )
             .await
-            .ok()
+            .map_err(|_| ())
     } else {
         owner
             .root
             .read_item_use_inventory(owner.character, owner.holder, fence)
             .await
-            .ok()
-    }?;
+            .map_err(|_| ())
+    };
+    let inventory = match inventory {
+        Ok(value) => value,
+        Err(_) => {
+            crate::gameplay_transport::command_write::record_read_failed();
+            return Some(Err(UseDisposition::Rejected));
+        }
+    };
     let source_id = match source {
         UseSource::Handle(ItemKey::Instance(id)) => *id,
         UseSource::Definition(definition) => {
@@ -367,6 +406,7 @@ pub(super) async fn use_essence(
         return Some(Err(UseDisposition::Rejected));
     };
     let pending = PendingEssenceUse {
+        issued: std::sync::Arc::new(std::sync::OnceLock::new()),
         actor,
         session: command.game_session_id,
         fence,
@@ -410,5 +450,5 @@ pub(super) async fn use_essence(
         gate.unspendable.push(source_id);
         gate.essence_pending = Some(Box::new(pending.clone()));
     }
-    Some(Box::pin(settle(owner, &pending)).await)
+    Some(Box::pin(settle_prepared(owner, &pending)).await)
 }

@@ -1788,14 +1788,20 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return true;
         }
-        if self.states.command_ingress.crystal_use_pending(session) {
+        if self
+            .states
+            .command_ingress
+            .condition_potion_use_pending(session)
+            || self.states.command_ingress.crystal_use_pending(session)
+        {
             return true;
         }
         let states = self.states.spell_states.lock().await;
-        states
-            .pending_gourmet
-            .iter()
-            .any(|pending| pending.actor == actor && pending.session == session)
+        states.item_uses.essence_pending(actor, session)
+            || states
+                .pending_gourmet
+                .iter()
+                .any(|pending| pending.actor == actor && pending.session == session)
             || states
                 .pending_hireling_lamps
                 .iter()

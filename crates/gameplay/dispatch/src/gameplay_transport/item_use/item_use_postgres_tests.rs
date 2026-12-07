@@ -9,14 +9,19 @@ use postgres_fixture::{Harness, TestResult, configured_admin, debug, id, item_fe
 use tokio::sync::Mutex;
 
 mod item_use_view_refresh_tests;
-mod wire_dispatch;
+pub(in crate::gameplay_transport) mod wire_dispatch;
 
 // The transport fixture already has an independently fenced active session; it has no
 // fresh-admission claim receipt. Supply its snapshot directly from the real item reader,
 // and forward both USE forms and container observations to the production owner.
-struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
+pub(in crate::gameplay_transport) struct WireOwner<'a, 'b, 'f, 's>(
+    pub(in crate::gameplay_transport) &'a ComposedFreshAdmission<'b, 'f, 's>,
+);
 
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
+    fn item_move_holder_root(&self) -> Option<&crate::durability::DurabilityRoot> {
+        Some(self.0.root)
+    }
     fn session_commands(
         &self,
     ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
@@ -71,6 +76,21 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         target: ItemKey,
     ) -> Option<super::super::container_view::ContainerObservation> {
         self.0.observe_container(actor, fence, target).await
+    }
+    async fn use_consume_transform(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Option<UseOutcome> {
+        self.0
+            .use_consume_transform(actor, command, intent, source, target)
+            .await
+    }
+    async fn item_use_pending(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.0.item_use_pending(actor, session).await
     }
     async fn use_item(
         &self,

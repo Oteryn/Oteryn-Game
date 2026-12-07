@@ -89,6 +89,7 @@ const OTHER_HOUSE: &str = "oteryn:content.house.admiral_s_avenue_2";
 pub(super) enum Case {
     EssenceUse,
     EssenceCue,
+    EssenceReceipt,
     Lifecycle,
     InboxFull,
     LegacyConversion,
@@ -170,7 +171,7 @@ pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
 
 async fn scenario(h: &Harness, case: Case) -> TestResult {
     super::reset();
-    if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt) {
         super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i43501", 2)]).await?;
     }
     let previous_generation = if matches!(case, Case::StoreClaimAfterRecovery) {
@@ -264,7 +265,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     // The Essence native-presentation cases use the exact booted Bundle frame,
     // retaining the same map cells and compiled body. This is an ordinary World
     // view, not a private Source activity role or a synthetic content pin.
-    let room = if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    let room = if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt) {
         room.bundle_view(
             cells.clone(),
             world.frame_binding_digest(base.admitted.world_id),
@@ -337,7 +338,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let mut owner = deps.owner(h, &authority);
     owner.premium_coordinator = bed_premium.as_ref();
     owner.movement_cells = (&cells).into();
-    if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt) {
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&deps.room));
         assert!(
             crate::gameplay_transport::native_cue_offer::source_available(
@@ -437,7 +438,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         &[]
     };
-    let boot_offers = if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    let boot_offers = if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt) {
         let runtime = owner.runtime.lock().await;
         crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
             boot_offers,
@@ -584,7 +585,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         supported.extend([11, 18, 92, 450]);
     }
     admitted.continuity.selected_capabilities =
-        if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+        if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt) {
             let selected = crate::gameplay_transport::connection::fresh_capability_selection(
                 &owner,
                 &[3, 4, 6, 15, 21, 23, 37, 49, 51, 62, 86, 154, 165, 207, 250],
@@ -620,7 +621,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             "the bed modal remains playable without Hireling capabilities"
         );
     }
-    if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt) {
         assert_eq!(
             owner
                 .required_capabilities
@@ -911,10 +912,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::Trader) {
         return trader::scenario(h, &owner, admitted, deps.actor, hireling).await;
     }
-    if matches!(case, Case::EssenceUse | Case::EssenceCue) {
+    if matches!(case, Case::EssenceUse | Case::EssenceCue | Case::EssenceReceipt) {
         let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+        if matches!(case, Case::EssenceReceipt) {
+            return super::receipt_all_use_fixtures::house_receipt(h, &owner, admitted).await;
+        }
         if matches!(case, Case::EssenceCue) {
             return super::srx3_rotten_essence_fixtures::assert_native_house_use(
                 h, &owner, admitted, deps.actor,

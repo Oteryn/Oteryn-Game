@@ -83,6 +83,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // An unreadable fence or PvP row proves no fight deadline (LOGOUT_INTENT's own rule).
         if !self.refresh_pvp_locks(actor, session).await {
+            crate::gameplay_transport::command_write::record_read_failed();
             return Err(UseDisposition::Rejected);
         }
         let Some(zones) = self.logout_zones(actor).await else {
@@ -180,6 +181,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             closed,
             now: self.owner_now(),
         };
+        self.retain_consumable(
+            command,
+            fence,
+            ConsumableReceipt::ItemUse(request.clone(), None),
+        );
         let commit = self.root.commit_temple_scroll_use(
             self.character,
             self.holder,
@@ -187,20 +193,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request,
             &landing,
         );
-        let bound = Duration::from_millis(ITEMUSE0_RL_04_AMBIGUOUS_MS);
-        let (disposition, ambiguous) = match tokio::time::timeout(bound, commit).await {
+        let (disposition, ambiguous) = match commit.await {
             // Every landing was taken at commit, or the scroll's deadline passed before the
             // Item deadline owner removed it: the burn rolled back and nothing was written.
-            Ok(Ok(TempleScrollOutcome::NoLanding | TempleScrollOutcome::Expired)) => {
+            Ok(TempleScrollOutcome::NoLanding | TempleScrollOutcome::Expired) => {
                 (UseDisposition::NotPossible, false)
             }
-            Ok(Ok(TempleScrollOutcome::Used | TempleScrollOutcome::AlreadyCommitted)) => {
+            Ok(TempleScrollOutcome::Used | TempleScrollOutcome::AlreadyCommitted) => {
                 (UseDisposition::Committed, false)
             }
-            Ok(Err(ItemUseError::StaleState)) => (UseDisposition::StaleState, false),
-            Ok(Err(ItemUseError::Unavailable(_))) | Err(_) => (UseDisposition::Rejected, true),
-            Ok(Err(_)) => (UseDisposition::Rejected, false),
+            Err(ItemUseError::StaleState) => (UseDisposition::StaleState, false),
+            Err(ref error) if drome_cube::item_use_commit_unknown(error) => {
+                (UseDisposition::Rejected, true)
+            }
+            Err(error) => {
+                if let ItemUseError::Unavailable(error) = error {
+                    crate::gameplay_transport::command_write::record_use_error(&error);
+                }
+                (UseDisposition::Rejected, false)
+            }
         };
+        if ambiguous {
+            crate::gameplay_transport::command_write::record_unresolved();
+        }
         // A use moved the actor before its COMMIT; a replay applied its effect then.
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;

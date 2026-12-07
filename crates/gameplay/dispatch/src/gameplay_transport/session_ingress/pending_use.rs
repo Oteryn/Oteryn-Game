@@ -100,6 +100,23 @@ pub(in crate::gameplay_transport) struct TerrainQuestController {
 }
 
 impl SessionCommands {
+    pub(in crate::gameplay_transport) fn condition_potion_use_pending(
+        &self,
+        session: GameSessionId,
+    ) -> bool {
+        self.0.lock().is_ok_and(|commands| {
+            commands.get(&session).is_some_and(|entry| {
+                entry.lock().is_ok_and(|state| {
+                    state.pending_delivery.is_some_and(|pending| pending.proven_native.is_none())
+                        && state.pending_use.as_ref().is_some_and(|pending| {
+                        matches!(&pending.receipt, Some(UseReceipt::Consumable(retained))
+                            if matches!(retained.receipt, super::super::item_use::ConsumableReceipt::ConditionPotion))
+                    })
+                })
+            })
+        })
+    }
+
     pub(in crate::gameplay_transport) fn promotion_scroll_use_pending(
         &self,
         session: GameSessionId,
