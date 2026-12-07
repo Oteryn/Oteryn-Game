@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NodeIdentityParams",
+  "type": "object",
+  "properties": {
+    "expected_inventory_revision": {
+      "$ref": "#/$defs/HostHash"
+    },
+    "preview_digest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/NodeIdentityPreviewDigest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "expected_inventory_revision"
+  ],
+  "$defs": {
+    "HostHash": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+    },
+    "NodeIdentityPreviewDigest": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\\s\\S])"
+    }
+  }
+}

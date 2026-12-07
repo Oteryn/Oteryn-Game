@@ -7,6 +7,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | Path | SHA-256 |
 |---|---|
 | `README.md` | `b795b75a42d127344019bee4ff53d63315135a4a4f10a188747b94003e30c824` |
+| `adm-g17.md` | `4e8d7652720882c92a497726104274584b9c5c1424c2487fd02a1fa8962b0903` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -36,15 +37,21 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
+| `fixtures/adm-g17/node.enroll.json` | `d5a262fae170cf63b53a81ba19b5399224026804ac17e71dc8c2a34573a901c5` |
+| `fixtures/adm-g17/node.remove.json` | `912e1ba41920a2ccba862af58e456ed3bf2dd80aeda2e1df8cb4ada720db0aab` |
 | `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
 | `node-admin.reply.schema.json` | `5995b18c2e464d064230d61d2be0c6c8e3d91605ba5522f5c589c819ba78c2ed` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
 | `node.drain.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `node.drain.result.schema.json` | `444dae05a11d19e8f1aaeeb12dcfbbd4c0be7e96049ece1d52d5fb6acb5270b9` |
+| `node.enroll.params.schema.json` | `f9e54ac355e1b2fe35ca17453a9513c8814422403b02e4ab7f27e7894e769e35` |
+| `node.enroll.result.schema.json` | `a1c2f720fedfea6c4040062979ad44f821d7eda688795b0d77ff6565decfd037` |
 | `node.get.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `node.get.result.schema.json` | `47550106a3c0638a683f954e3644114074aa4bb2415dcc89131d303db9127c2c` |
 | `node.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `node.list.result.schema.json` | `f0ec2d09f18f5752fc4d67d094bae80d6a8179e8f292e78497bbb98c425d1117` |
+| `node.remove.params.schema.json` | `f9e54ac355e1b2fe35ca17453a9513c8814422403b02e4ab7f27e7894e769e35` |
+| `node.remove.result.schema.json` | `23e642769ca8c1e6533464be2daab7abf440068104329908b094923d2eb4230f` |
 | `ops.alerts.ack.params.schema.json` | `074da637cd8de50bc384bcb183dbcaa73e2ba38840a08fc719b5279712fc1c37` |
 | `ops.alerts.ack.result.schema.json` | `e9947699ea35a2fd8b9f0db91eddfffa427025628475e4ae0d55b63345c70802` |
 | `ops.alerts.list.params.schema.json` | `b5142b748f0ad26812da9604b0dc3f91c8fce04c6c7db50c1508b76d2f917508` |
@@ -71,7 +78,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.teleport.result.schema.json` | `253fa30f73c8664b4c6af6ce26c1811885b5ab9fb36bba8061ae14c654925dc3` |
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
-| `result.schema.json` | `e5d18caabc84ec01836ce2fee706999658a248e3ac4eb03106e9965500d6832d` |
+| `result.schema.json` | `91309805485ff082702fc53ea93a8be20b85308c8f52b92a267f7fb4c9cab05e` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
