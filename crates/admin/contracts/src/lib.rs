@@ -4,6 +4,8 @@ mod envelope;
 mod host_lifecycle;
 mod json;
 mod node_admin;
+#[cfg(test)]
+mod restore_lifecycle_tests;
 mod schema;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 pub use catalog::*;

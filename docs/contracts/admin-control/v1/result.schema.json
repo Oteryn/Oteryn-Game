@@ -352,6 +352,24 @@
       },
       "maxItems": 10000
     },
+    "ApplyMigrationsResult": {
+      "type": "object",
+      "properties": {
+        "applied_count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "migration_plan_digest": {
+          "$ref": "#/$defs/HostHash"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "migration_plan_digest",
+        "applied_count"
+      ]
+    },
     "BanAccountProfile": {
       "type": "string",
       "enum": [
@@ -464,6 +482,28 @@
         "last_logins"
       ]
     },
+    "CharacterRestoreResult": {
+      "type": "object",
+      "properties": {
+        "character_revision": {
+          "$ref": "#/$defs/RestoreNumber"
+        },
+        "provenance_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "reminted_items": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "character_revision",
+        "reminted_items",
+        "provenance_digest"
+      ]
+    },
     "Completeness": {
       "type": "string",
       "enum": [
@@ -471,6 +511,22 @@
         "NO_KNOWN_GAP_BEST_EFFORT",
         "PARTIAL",
         "UNKNOWN"
+      ]
+    },
+    "DatabaseRestoreResult": {
+      "type": "object",
+      "properties": {
+        "new_recovery_generation": {
+          "$ref": "#/$defs/RestoreNumber"
+        },
+        "restore_event_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "restore_event_id",
+        "new_recovery_generation"
       ]
     },
     "DatabaseStatus": {
@@ -956,6 +1012,12 @@
         "hour",
         "day"
       ]
+    },
+    "HostHash": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
     },
     "Inventory": {
       "type": "object",
@@ -1856,6 +1918,12 @@
           "$ref": "#/$defs/AnalyticsQueryResult"
         },
         {
+          "$ref": "#/$defs/ApplyMigrationsResult"
+        },
+        {
+          "$ref": "#/$defs/DatabaseRestoreResult"
+        },
+        {
           "$ref": "#/$defs/DrainResult"
         },
         {
@@ -1869,6 +1937,9 @@
         },
         {
           "$ref": "#/$defs/MetricsResult"
+        },
+        {
+          "$ref": "#/$defs/CharacterRestoreResult"
         },
         {
           "$ref": "#/$defs/KickResult"
@@ -2165,6 +2236,13 @@
         "save_receipt",
         "state"
       ]
+    },
+    "RestoreNumber": {
+      "description": "A positive u64 represented exactly on the JSON wire.",
+      "type": "string",
+      "maxLength": 20,
+      "minLength": 1,
+      "pattern": "^(?:[1-9][0-9]{0,18}|18446744073709551615|1[0-7][0-9]{18}|18[0-3][0-9]{17}|184[0-3][0-9]{16}|1844[0-5][0-9]{15}|18446[0-6][0-9]{14}|184467[0-3][0-9]{13}|1844674[0-3][0-9]{12}|184467440[0-6][0-9]{10}|1844674407[0-2][0-9]{9}|18446744073[0-6][0-9]{8}|1844674407370[0-8][0-9]{6}|18446744073709[0-4][0-9]{5}|184467440737095[0-4][0-9]{4}|1844674407370955[0-0][0-9]{3}|18446744073709551[0-5][0-9]{2}|184467440737095516[0-0][0-9]{1}|1844674407370955161[0-4][0-9]{0})(?![\\s\\S])"
     },
     "RestrictionEffect": {
       "type": "string",
