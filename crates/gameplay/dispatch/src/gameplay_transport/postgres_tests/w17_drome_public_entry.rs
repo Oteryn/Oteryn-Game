@@ -5,7 +5,7 @@ use super::{
 };
 
 #[test]
-fn w17_drome_postgres_public_entry_starts_a_native_wave() -> TestResult {
+fn w17_drome_postgres_public_wave_presents_native_opponents() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -18,6 +18,6 @@ fn w17_drome_postgres_public_entry_starts_a_native_wave() -> TestResult {
         })?
         .join()
         .map_err(|_| "Public Drome entry scenario panicked")??;
-    eprintln!("W17_DROME_PUBLIC_ENTRY_POSTGRES_CASE_COMPLETED");
+    eprintln!("W17_DROME_NATIVE_OPPONENTS_POSTGRES_CASE_COMPLETED");
     Ok(())
 }

@@ -46,3 +46,34 @@ pub(super) fn assert_wave(
     }
     Ok(())
 }
+
+pub(super) fn assert_outfits(
+    runtime: &ChannelRuntimeV1,
+    targets: &[ExactActorRef],
+) -> TestResult {
+    const SOURCE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../tools/content-schema/native-gameplay/tibiadrome-source-profile.json"
+    ));
+    let source: serde_json::Value = serde_json::from_str(SOURCE)?;
+    let pool = source["pool"].as_array().ok_or("Drome source pool")?;
+    assert_eq!(pool.len(), EXPECTED.len());
+    let mut outfits = std::collections::BTreeMap::new();
+    for row in pool {
+        let name = row["name"].as_str().ok_or("Drome name")?;
+        let key = format!("oteryn:creature.{}", name.to_ascii_lowercase());
+        let look = row["look_type"].as_u64().ok_or("Drome look type")?;
+        let policy = runtime.companion_policy(&key).map_err(debug)?;
+        assert_eq!(policy.outfit_appearance().map(u64::from), Some(look), "{key}");
+        assert!(outfits.insert(key, look).is_none());
+    }
+    for &target in targets {
+        let actor = runtime.companion_snapshot(target).map_err(debug)?;
+        assert_eq!(
+            Some(&u64::from(actor.state.outfit_look_type)),
+            outfits.get(&actor.state.policy.definition_key),
+            "the spawned opponent must carry its native outfit"
+        );
+    }
+    Ok(())
+}

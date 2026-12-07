@@ -1378,6 +1378,7 @@ async fn assert_public_native_wave(
             .collect();
         assert_eq!(Some(targets.len()), monster_count(1));
         native_wave::assert_wave(&runtime, &targets, entered.wave)?;
+        native_wave::assert_outfits(&runtime, &targets)?;
         targets
     };
     let left = drome_exchange(owner, admitted, wire::DromeAction::Leave).await?;
