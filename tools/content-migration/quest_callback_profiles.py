@@ -509,6 +509,18 @@ def _requested_inputs(root, extra_keys=()):
             items.discard("oteryn:item.tibia.i637")
             authored_keys.update(items)
             keys.update(items)
+    # The four carried Fairy Treasure exchanges use the same Item custody owner.
+    journey = root / "content/quests/authored-bindings/threatened_dreams_journey.json"
+    if journey.is_file():
+        for quest in json.loads(journey.read_bytes())["quests"]:
+            for stage in quest["stages"]:
+                trigger = stage["trigger"]
+                if trigger["kind"] == "carried_use":
+                    callback = trigger["callback"]
+                    authored_callbacks.append(callback)
+                    items = set(callback_items(callback))
+                    authored_keys.update(items)
+                    keys.update(items)
     classic_pickups = root / "content/quests/world-callbacks/cursed-crystal.json"
     if classic_pickups.is_file():
         keys.update(

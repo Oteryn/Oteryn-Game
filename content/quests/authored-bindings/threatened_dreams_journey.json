@@ -58,6 +58,12 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 5
         }
       ],
       "stages": [
@@ -1096,11 +1102,241 @@
               }
             }
           }
+        },
+        {
+          "key": "assemble-map-24943",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/assemble-map-24943",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.grumpy_stone",
+              "carried_item": "oteryn:item.tibia.i24943",
+              "carried_exchange": true,
+              "keywords": [],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i24943",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24944",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24945",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24946",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i24947",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The assembled map points to a sun mosaic south of Thais."
+              ],
+              "sources": [
+                "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Last_Part"
+              ]
+            }
+          }
+        },
+        {
+          "key": "assemble-map-24944",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/assemble-map-24944",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.grumpy_stone",
+              "carried_item": "oteryn:item.tibia.i24944",
+              "carried_exchange": true,
+              "keywords": [],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i24943",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24944",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24945",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24946",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i24947",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The assembled map points to a sun mosaic south of Thais."
+              ],
+              "sources": [
+                "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Last_Part"
+              ]
+            }
+          }
+        },
+        {
+          "key": "assemble-map-24945",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/assemble-map-24945",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.grumpy_stone",
+              "carried_item": "oteryn:item.tibia.i24945",
+              "carried_exchange": true,
+              "keywords": [],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i24943",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24944",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24945",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24946",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i24947",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The assembled map points to a sun mosaic south of Thais."
+              ],
+              "sources": [
+                "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Last_Part"
+              ]
+            }
+          }
+        },
+        {
+          "key": "assemble-map-24946",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/assemble-map-24946",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.grumpy_stone",
+              "carried_item": "oteryn:item.tibia.i24946",
+              "carried_exchange": true,
+              "keywords": [],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 0,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i24943",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24944",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24945",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i24946",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i24947",
+                "count": 1,
+                "contents": []
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "The assembled map points to a sun mosaic south of Thais."
+              ],
+              "sources": [
+                "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Last_Part"
+              ]
+            }
+          }
         }
       ],
       "sources": [
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ahmet.lua:129-176",
-        "https://tibia.fandom.com/index.php?curid=81363&oldid=1202454"
+        "https://tibia.fandom.com/index.php?curid=81363&oldid=1202454",
+        "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
+        "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Last_Part"
       ]
     }
   ]

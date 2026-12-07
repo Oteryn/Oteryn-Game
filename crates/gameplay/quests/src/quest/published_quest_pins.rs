@@ -1493,6 +1493,14 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
         ],
     ),
+    // Threatened Dreams before the carried map exchange on staging 5fd6fcc11.
+    (
+        "oteryn:quest.threatened_dreams_quest",
+        hash(b"32d7ffe9008340c7fe3638089a1f0186da829aa9aff67084e7b15840b4fb6752"),
+        &[hash(
+            b"270725e5daef3e43c211fc7f6061db2d4af2ccc1ed924bc942bf76240497e96a",
+        )],
+    ),
 ];
 
 pub(super) fn published_hash(quest: &str, current: DefinitionHash) -> DefinitionHash {

@@ -1,13 +1,18 @@
 //! Global dialogue and Fairy Treasure through the fenced NPC and world-object routes.
 use super::classic_quests_fixtures::{install, progress, talk};
 use super::fixture::{Harness, debug, id, run};
+use super::quest_world_callbacks_fixtures::input_item;
+use super::rust_lottery_fixtures::exchange;
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
-use crate::gameplay_transport::connection::{FirstEntryOutcome, UseCommand};
-use oteryn_gameplay_quests::quest::{threatened_dreams as quest, world_callbacks::Position};
-use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
+use oteryn_gameplay_quests::quest::{threatened_dreams as quest, world_callbacks::{Offering, Position}};
+use oteryn_protocol_oteryn::world_object::{
+    CAPABILITY_ITEM_USE_V1, UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
+    encode_item_use_intent,
+};
 
 const MOSAIC: Position = Position {
     x: 32363,
@@ -16,8 +21,19 @@ const MOSAIC: Position = Position {
 };
 const STONE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone";
 
+// Active Threatened Dreams definition measured on the staging base.
+const BEFORE_MAP_ASSEMBLY: &str = "270725e5daef3e43c211fc7f6061db2d4af2ccc1ed924bc942bf76240497e96a";
+const QUEST: &str = "oteryn:quest.threatened_dreams_quest";
+const MAP_PARTS: [&str; 4] = [
+    "oteryn:item.tibia.i24943",
+    "oteryn:item.tibia.i24944",
+    "oteryn:item.tibia.i24945",
+    "oteryn:item.tibia.i24946",
+];
+const COMPLETE_MAP: &str = "oteryn:item.tibia.i24947";
+
 #[test]
-fn global_dialogue_and_fairy_treasure() -> TestResult {
+fn threatened_dreams_assembles_four_map_parts_and_claims_fairy_treasure_once() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -48,6 +64,7 @@ fn scenario() -> TestResult {
         let h = Harness::create_with_admission_seed(admin, "quest_world_callbacks", false, false)
             .await?;
         prepare_current_session(&h).await?;
+        eprintln!("threatened_dreams fairy treasure: PostgreSQL ready");
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -126,6 +143,18 @@ fn scenario() -> TestResult {
         ));
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                owner.offered_capabilities(),
+                &[
+                    oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+                    oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                    oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+                    CAPABILITY_ITEM_USE_V1,
+                    oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+                ],
+            )
+            .ok_or("fairy treasure item-use capabilities")?;
         let fence = owner
             .current_quest_fence(admitted.game_session_id)
             .await
@@ -215,12 +244,11 @@ fn scenario() -> TestResult {
                 "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
                 2,
             ),
-            (STONE, 4),
         ] {
             sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,committed_character_revision=EXCLUDED.committed_character_revision")
                 .bind(id(41).as_slice())
                 .bind(track)
-                .bind("oteryn:quest.threatened_dreams_quest")
+                .bind(QUEST)
                 .bind(value)
                 .execute(&mut *tx).await?;
         }
@@ -237,6 +265,73 @@ fn scenario() -> TestResult {
         let map = talk(&mut owner, &admitted, tree, 2211, "map").await?;
         talk(&mut owner, &admitted, tree, 2212, "yes").await?;
         let tree_stage = progress(&owner, &admitted, &authority, tree_track).await?;
+
+        assert_ne!(use_mosaic(&mut owner, &admitted, 2213).await?, UseDisposition::Committed);
+        // Resume the last chapter from a save made before map assembly shipped.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        let saved = sqlx::query(
+            "UPDATE game_character_quest_states SET definition_hash=decode($3,'hex')
+             WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+        )
+        .bind(id(41).as_slice())
+        .bind(QUEST)
+        .bind(BEFORE_MAP_ASSEMBLY)
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(saved.rows_affected(), 1);
+        tx.commit().await?;
+        owner.refresh_quest_session(admitted.game_session_id, false).await;
+
+        let part_definition = native
+            .item_index()
+            .and_then(|index| index.definition_ref("Item", MAP_PARTS[0], "definition-r1"))
+            .ok_or("map part definition")?;
+        let assemble = encode_item_use_intent(&UseIntent {
+            target: UseTarget::Item(std::num::NonZeroU64::MIN),
+            use_with: None,
+            use_with_map_item: None,
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        let part_position = Position { x: MOSAIC.x - 1, ..MOSAIC };
+        for (index, item) in MAP_PARTS.into_iter().enumerate() {
+            input_item(
+                &owner,
+                fence.item_fence(),
+                &Offering { position: part_position, item: item.into(), count: 1 },
+                u64::try_from(index)? + 1,
+                true,
+            )
+            .await?;
+            if index == 2 {
+                let command = admitted.continuity.next_command_id;
+                let (session, refused, _) =
+                    exchange(&owner, admitted, command, &assemble, Some(part_definition), None).await?;
+                admitted = session;
+                assert_ne!(refused, UseDisposition::Committed);
+                for part in &MAP_PARTS[..3] {
+                    assert_eq!(quantity(&h, part).await?, 1);
+                }
+                assert_eq!(quantity(&h, COMPLETE_MAP).await?, 0);
+                assert_eq!(progress(&owner, &admitted, &authority, STONE).await?, 0);
+            }
+        }
+        let command = admitted.continuity.next_command_id;
+        let (session, assembled, exact_use) =
+            exchange(&owner, admitted, command, &assemble, Some(part_definition), None).await?;
+        admitted = session;
+        assert_eq!(assembled, UseDisposition::Committed, "ordinary carried USE assembles the Fairy Treasure map");
+        let (session, replay, _) = exchange(&owner, admitted, command, &exact_use, None, None).await?;
+        admitted = session;
+        assert_eq!(replay, UseDisposition::Committed);
+        for part in MAP_PARTS {
+            assert_eq!(quantity(&h, part).await?, 0);
+        }
+        assert_eq!(quantity(&h, COMPLETE_MAP).await?, 1);
+        assert_eq!(progress(&owner, &admitted, &authority, STONE).await?, 4);
 
         let claimed = use_mosaic(&mut owner, &admitted, 2214).await?;
         let repeated = use_mosaic(&mut owner, &admitted, 2215).await?;
@@ -287,6 +382,15 @@ fn scenario() -> TestResult {
         );
         Ok(())
     })
+}
+
+async fn quantity(h: &Harness, item: &str) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT COALESCE(sum(quantity), 0)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1",
+    )
+    .bind(item)
+    .fetch_one(&h.pool)
+    .await?)
 }
 
 async fn use_mosaic(
