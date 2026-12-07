@@ -447,7 +447,7 @@ impl BundleFacts {
         // 25783: Raven Herb Bush, created at night and removed on sunrise.
         // 25797: the free fairy appears until the source's thirty-second reset.
         let mut movement_solidities = BTreeMap::new();
-        let movement_definitions: BTreeMap<_, _> = [
+        let mut movement_definitions: BTreeMap<_, _> = [
             167, 188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473,
             6474, 7175, 7177, 7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937,
             9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020,
@@ -475,6 +475,29 @@ impl BundleFacts {
             ))
         })
         .collect();
+        // Ratha's dust appears only during capture. Resolve the unplaced state
+        // through the same qualified WorldObject registry as the bundle palette.
+        let dust_key = "oteryn:world-object.tibia.i44598";
+        let dust = crate::content::qualified_static_surface(dust_key)
+            .ok_or(FactsRefusal::ItemReference)?;
+        let dust_id = crate::content::static_surface_definition_id(dust_key)
+            .ok_or(FactsRefusal::ItemReference)?;
+        let dust = palette_facts(
+            &PaletteEntry {
+                key: dust_key.into(),
+                id: dust_id,
+                family: Family::Terrain,
+                terrain: Some(oteryn_world_bundle::bundle::Terrain {
+                    kind: TerrainKind::Common,
+                    walkable: None,
+                    ground_speed: None,
+                    blocks_projectile: Some(dust.blocks_projectile),
+                }),
+            },
+            &item,
+        )?;
+        movement_definitions.insert(dust.facts.appearance_id, dust.facts);
+        movement_solidities.insert(dust.facts.appearance_id, dust.solid);
         let movement_blocks = movement_definitions
             .keys()
             .filter_map(|id| Some((*id, item(&format!("oteryn:item.tibia.i{id}"))?.solid?)))
