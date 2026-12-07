@@ -150,6 +150,79 @@ impl PlacementAuthorization {
     }
 }
 
+/// Current-generation evidence for the original paid placement delivery.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PlacementSettlementEvidence {
+    pub contract: String,
+    pub issuer: String,
+    pub admin_operation_id: String,
+    pub request_id: String,
+    pub intent_digest: String,
+    pub current_agent_id: String,
+    pub current_owner_epoch: u64,
+    pub recovery_generation: SessionGeneration,
+    pub recovery_event_id: EnforcementId,
+    pub outcome: PlacementSettlementOutcome,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(
+    tag = "status",
+    content = "receipt",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum PlacementSettlementOutcome {
+    Committed(Box<crate::NodeReceipt>),
+    NoEffect(crate::NoEffectReceipt),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SignedPlacementSettlement {
+    pub evidence: PlacementSettlementEvidence,
+    pub signature: String,
+}
+
+impl SignedPlacementSettlement {
+    pub fn issue(
+        evidence: PlacementSettlementEvidence,
+        key: &ed25519_dalek::SigningKey,
+    ) -> Result<Self, crate::WireError> {
+        let mut signed = Self {
+            evidence,
+            signature: String::new(),
+        };
+        signed.validate()?;
+        signed.signature = crate::sign(&signed, key)?;
+        Ok(signed)
+    }
+
+    pub fn verify(&self, key: &ed25519_dalek::VerifyingKey) -> Result<(), crate::WireError> {
+        self.validate()?;
+        crate::verify_signature(self, &self.signature, key)
+    }
+
+    fn validate(&self) -> Result<(), crate::WireError> {
+        let evidence = &self.evidence;
+        if evidence.contract != "oteryn.character-placement-settlement.v1"
+            || evidence.current_owner_epoch == 0
+        {
+            return Err("invalid placement settlement identity".into());
+        }
+        if let PlacementSettlementOutcome::Committed(receipt) = &evidence.outcome
+            && (receipt.request_id != evidence.request_id
+                || receipt.operation_id != evidence.admin_operation_id
+                || receipt.preview.is_some()
+                || receipt.result.operation() != crate::Operation::CharacterTransferPlacement)
+        {
+            return Err("settlement receipt does not match its placement".into());
+        }
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -179,6 +252,17 @@ mod tests {
         Ok(VerifyingKey::from_bytes(
             &bytes.try_into().map_err(|_| "invalid key size")?,
         )?)
+    }
+
+    #[test]
+    fn placement_v1_is_decoded_by_the_production_node_owner() -> Result<(), WireError> {
+        let request: Request = serde_json::from_value(fixture("placement-channel-owner-request")?)?;
+        assert!(
+            NodeCommand::decode(&request).is_ok(),
+            "{:?}",
+            NodeCommand::decode(&request)
+        );
+        Ok(())
     }
 
     #[test]
@@ -257,6 +341,26 @@ mod tests {
         for state in ["committed", "no-effect", "issued-unknown"] {
             let _: EffectLedgerEvidence =
                 serde_json::from_value(fixture(&format!("placement-ledger-{state}"))?)?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn placement_settlement_is_signed_and_preserves_the_original_receipt() -> Result<(), WireError>
+    {
+        let result_key = key("result_public_key")?;
+        for stem in ["committed", "no-effect"] {
+            let proof: SignedPlacementSettlement =
+                serde_json::from_value(fixture(&format!("placement-settlement-{stem}"))?)?;
+            proof.verify(&result_key)?;
+            let outcome = serde_json::to_value(&proof.evidence.outcome)?;
+            let original = fixture(&format!("placement-ledger-{stem}"))?;
+            assert_eq!(outcome["receipt"], original["receipt"]);
+            assert_eq!(proof.evidence.recovery_generation.as_str(), "8");
+            assert_eq!(
+                proof.evidence.admin_operation_id,
+                original["admin_operation_id"]
+            );
         }
         Ok(())
     }

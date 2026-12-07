@@ -10,6 +10,10 @@ mod runtime_status;
 mod scheduler_diagnostics;
 pub mod serve;
 
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub use admin_socket::placement::socket_test_execute as placement_socket_test_execute;
+
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};
 
 use crate::durability::{DurabilityError, DurabilityRoot, DurabilityRootConfig};

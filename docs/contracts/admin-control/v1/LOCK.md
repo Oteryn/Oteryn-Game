@@ -65,6 +65,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-14-b/placement-refusal-target-not-found.json` | `149a8008683d4e353753f7685d16681575abf226c254c339278e02a368970d21` |
 | `fixtures/gpo-14-b/placement-refusal-target-unavailable.json` | `5010f38bb54affc06d65a67e6ec0ac44db4eeacbdf1ca4992626dc4fa2d323b2` |
 | `fixtures/gpo-14-b/placement-refusal-unknown-operation.json` | `b1e829213602a98a517ad3d851886a7cfb3a049dfd87123e38973b2acfd8930d` |
+| `fixtures/gpo-14-b/placement-settlement-committed.json` | `7c89bf78c87a8e72e0ea67881d78d3aaf2aac63b304dd5edadb1cf04b3dae1fb` |
+| `fixtures/gpo-14-b/placement-settlement-no-effect.json` | `feb0ba00620a42b946e7672c0fe9e2998616b8f4e4ae387d1264b76bb312f6fa` |
 | `fixtures/gpo-14-b/placement-world-staff-committed.json` | `017a18dd987b417decb7faec4ee353fb9731c03b69ca428ebb83ceb82649740f` |
 | `fixtures/gpo-14-b/placement-world-staff-preview-artifact.json` | `49a49679f813e7cce8eb268de3fe4b8164693d0462e0f8821d2ee648d264e029` |
 | `fixtures/gpo-14-b/placement-world-staff-preview-request.json` | `b4cdeebcf9ef974a35db11d04a5bdb809ec8b76520fb43bb44161fbd441179cc` |
@@ -89,7 +91,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-14-b/world-rejected-stale-precondition.json` | `89ea564164df35eeb094fd435fbb60d721a2564be6d3b056d10cfd4024de4e63` |
 | `fixtures/gpo-14-b/world-rejected-world-not-accepted.json` | `904741090272c837f9d75d58d2f63d1382e8cb5cfba262eef7c2d65a87e9f81d` |
 | `gpo-0.md` | `d8e19d5af3c20f5462dd728c17957974d1217bcab204b0a51d0a3707abb32efa` |
-| `gpo-14-b.md` | `0a2da6b82bb112c7ccd72f28c237e7dc13b3d9afe85e8eda066c88392c0638ae` |
+| `gpo-14-b.md` | `7243c31143d4851665457fb4437932e937a2b963bb6c436665793cd84864d5ae` |
 | `node-admin.command.schema.json` | `018d7e143bd388605d01ac27c468888d01d8da5155031ac4e769acb3e791fbc7` |
 | `node-admin.reply.schema.json` | `9f86eeaccf468b2fff5078820b21903bfc44cf448605163e4d7b012191feafd9` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |

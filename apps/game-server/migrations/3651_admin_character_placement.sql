@@ -71,6 +71,38 @@ GRANT SELECT ON game_character_placement_commits TO oteryn_game_control;
 GRANT SELECT, INSERT(operation_id,reservation_ref,old_revision,new_revision)
     ON game_character_placement_commits TO oteryn_game_runtime;
 
+
+-- A restore may remove every row for an already published ADM command. The
+-- current Game control owner may seal an expired, authenticated original
+-- delivery only after the recovered cut and the Game clock both pass expiry.
+CREATE TABLE game_character_placement_recovery_stops (
+    operation_id uuid PRIMARY KEY,
+    request_id uuid UNIQUE NOT NULL,
+    issuer text NOT NULL,
+    intent_digest text NOT NULL,
+    closed_at timestamptz NOT NULL,
+    ledger_id uuid UNIQUE NOT NULL,
+    recovery_generation numeric(20,0) NOT NULL REFERENCES game_character_recovery_admissions
+);
+REVOKE ALL ON game_character_placement_recovery_stops FROM PUBLIC;
+GRANT SELECT ON game_character_placement_recovery_stops TO oteryn_game_control;
+
+
+-- A published placement has one executable delivery. A durable no-effect
+-- receipt seals its logical intent as well as its original route attempt.
+CREATE FUNCTION game_character_placement_has_closed_attempt(p_operation uuid,p_digest text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+    SELECT EXISTS (
+        SELECT FROM public.admin_effect_attempts a
+        JOIN public.admin_effect_commands c USING(operation_id)
+        WHERE a.operation_id=p_operation AND c.intent_digest=p_digest AND a.state='no_effect'
+          AND a.envelope->>'operation'='character.transfer.placement'
+          AND a.envelope->>'dry_run'='false'
+    ) OR EXISTS (SELECT FROM public.game_character_placement_recovery_stops s WHERE s.operation_id=p_operation)
+$$;
+REVOKE ALL ON FUNCTION game_character_placement_has_closed_attempt(uuid,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_character_placement_has_closed_attempt(uuid,text) TO oteryn_game_runtime;
+
 -- World placement uses the same transition, cooldown, Store rekey and
 -- admission rebind machinery as the Character Service. Each writer keeps
 -- its own closed receipt and a deferred FK to that exact operation.
@@ -106,6 +138,10 @@ GRANT SELECT ON game_character_channel_transfers TO oteryn_game_control;
 GRANT SELECT, INSERT ON game_character_channel_transfers TO oteryn_game_runtime;
 CREATE TRIGGER game_character_channel_transfer_capture BEFORE INSERT ON game_character_channel_transfers
     FOR EACH ROW EXECUTE FUNCTION game_character_service_transition_capture();
+CREATE TRIGGER game_character_channel_transfer_immutable BEFORE UPDATE OR DELETE ON game_character_channel_transfers
+    FOR EACH ROW EXECUTE FUNCTION game_character_immutable();
+CREATE TRIGGER game_character_channel_transfer_no_truncate BEFORE TRUNCATE ON game_character_channel_transfers
+    EXECUTE FUNCTION game_character_reject_truncate();
 CREATE TRIGGER game_character_channel_transfer_progression AFTER INSERT ON game_character_channel_transfers
     FOR EACH ROW EXECUTE FUNCTION game_character_service_transition_progression();
 
@@ -206,25 +242,53 @@ CREATE OR REPLACE VIEW game_character_service_revision_chain WITH(security_invok
            declaration_revision,policy_revision,reward_revision
     FROM game_character_channel_transfers;
 
+-- A transition cannot graft a new revision onto an old placement receipt.
+CREATE FUNCTION game_character_placement_transition_proven() RETURNS trigger
+LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+    IF TG_TABLE_NAME='game_character_world_transfers' THEN
+        IF NOT NEW.admin_placement THEN RETURN NULL; END IF;
+    END IF;
+    IF NOT EXISTS (
+        SELECT FROM public.game_character_placement_commits c
+        WHERE c.operation_id=NEW.operation_id AND c.created_xact_id=NEW.created_xact_id
+    ) THEN
+        RAISE EXCEPTION 'Placement transition requires a receipt from this transaction';
+    END IF;
+    RETURN NULL;
+END $$;
+REVOKE ALL ON FUNCTION game_character_placement_transition_proven() FROM PUBLIC;
+CREATE CONSTRAINT TRIGGER game_character_placement_world_proven AFTER INSERT ON game_character_world_transfers
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_character_placement_transition_proven();
+CREATE CONSTRAINT TRIGGER game_character_placement_channel_proven AFTER INSERT ON game_character_channel_transfers
+    DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_character_placement_transition_proven();
+
 CREATE FUNCTION game_character_placement_commit_proven() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE
     permit public.game_character_placement_reservations;
     result jsonb;
+    envelope jsonb;
 BEGIN
     SELECT * INTO STRICT permit FROM public.game_character_placement_reservations
     WHERE reservation_ref=NEW.reservation_ref;
     IF clock_timestamp()>=permit.expires_at THEN
         RAISE EXCEPTION 'Placement permit expired' USING ERRCODE='AD001';
     END IF;
-    SELECT n.receipt #> '{result,result}' INTO result
+    SELECT n.receipt #> '{result,result}',t.envelope INTO result,envelope
     FROM public.admin_node_receipts n
     JOIN public.admin_effect_authorization_audit a USING(request_id,operation_id)
     JOIN public.admin_effect_commands c ON c.operation_id=n.operation_id
+    JOIN public.admin_effect_attempts t ON t.request_id=n.request_id AND t.state='committed'
     WHERE n.operation_id=NEW.operation_id AND n.xmin=pg_current_xact_id()::xid
       AND a.approver IS NOT NULL AND c.intent_digest=permit.intent_digest
       AND n.receipt->'preview'='null'::jsonb
       AND n.receipt #>> '{result,operation}'='character.transfer.placement';
+    IF clock_timestamp() >= (envelope #>> '{actor,step_up_at}')::timestamptz + interval '5 minutes'
+        OR clock_timestamp() >= (envelope #>> '{approvals,0,approved_at}')::timestamptz + interval '30 minutes'
+    THEN
+        RAISE EXCEPTION 'Placement staff authority expired' USING ERRCODE='AD001';
+    END IF;
     IF permit.operation_id<>NEW.operation_id OR result IS NULL OR NOT result @> jsonb_build_object(
         'character_id',permit.character_id, 'account_id',permit.account_id,
         'character_revision',NEW.new_revision::text, 'recovery_generation',permit.recovery_generation::text
@@ -262,3 +326,105 @@ END $$;
 REVOKE ALL ON FUNCTION game_character_placement_commit_proven() FROM PUBLIC;
 CREATE CONSTRAINT TRIGGER game_character_placement_commit_proven AFTER INSERT ON game_character_placement_commits
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_character_placement_commit_proven();
+
+CREATE FUNCTION game_character_placement_settlement(
+    p_request jsonb,p_issuer text,p_intent text,p_agent text,p_epoch bigint,p_generation numeric
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE
+    operation uuid := (p_request->>'admin_operation_id')::uuid;
+    delivery uuid := (p_request->>'request_id')::uuid;
+    route_key text := 'world/' || (p_request #>> '{target,world_id}');
+    expires timestamptz := (p_request->>'expires_at')::timestamptz;
+    restored public.game_character_recovery_admissions;
+    original public.admin_effect_commands;
+    attempt public.admin_effect_attempts;
+    stop public.game_character_placement_recovery_stops;
+    ledger jsonb;
+    retained jsonb;
+    state text;
+BEGIN
+    IF p_request->>'operation' IS DISTINCT FROM 'character.transfer.placement'
+        OR p_request->'operation_version' IS DISTINCT FROM '1'::jsonb
+        OR p_request->'dry_run' IS DISTINCT FROM 'false'::jsonb
+        OR p_request #>> '{params,transfer_operation_id}' IS DISTINCT FROM operation::text
+        OR p_intent IS NULL OR p_intent !~ '^[a-zA-Z0-9_-]{43}$' OR expires IS NULL
+        OR NOT EXISTS (SELECT FROM public.admin_effect_authority a
+                       WHERE a.singleton AND 'platform/' || a.environment=p_issuer FOR SHARE)
+        OR NOT EXISTS (SELECT FROM public.admin_effect_owners o
+                       WHERE o.route=route_key AND o.agent_id=p_agent AND o.owner_epoch=p_epoch FOR SHARE)
+    THEN RETURN NULL; END IF;
+
+    SELECT * INTO original FROM public.admin_effect_commands c WHERE c.operation_id=operation FOR UPDATE;
+    IF FOUND AND (original.issuer,original.route,original.intent_digest) IS DISTINCT FROM (p_issuer,route_key,p_intent)
+    THEN RETURN NULL; END IF;
+    SELECT * INTO attempt FROM public.admin_effect_attempts a WHERE a.request_id=delivery FOR UPDATE;
+    IF FOUND AND (attempt.operation_id IS DISTINCT FROM operation OR attempt.envelope IS DISTINCT FROM p_request)
+    THEN RETURN NULL; END IF;
+
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('oteryn:character-recovery-admission',0));
+    SELECT * INTO restored FROM public.game_character_recovery_admissions
+    ORDER BY recovery_generation DESC LIMIT 1 FOR SHARE;
+    IF NOT FOUND OR restored.recovery_generation IS DISTINCT FROM p_generation THEN RETURN NULL; END IF;
+    PERFORM pg_advisory_xact_lock(hashtextextended('oteryn:character-operation:'||replace(operation::text,'-',''),0));
+
+    IF attempt.request_id IS NOT NULL THEN
+        ledger := public.game_admin_reconcile_effect_ledger(p_issuer,operation,p_intent,delivery,p_agent,p_epoch,NULL);
+        state := ledger->>'status';
+        retained := ledger->'receipt';
+    END IF;
+
+    IF state='committed' THEN
+        IF NOT EXISTS (
+            SELECT FROM public.game_character_placement_commits c
+            JOIN public.game_character_placement_reservations r USING(reservation_ref)
+            JOIN public.admin_node_receipts n ON n.operation_id=c.operation_id AND n.request_id=delivery
+            WHERE c.operation_id=operation AND r.operation_id=operation AND r.intent_digest=p_intent
+              AND n.receipt=retained AND n.receipt->'preview'='null'::jsonb
+              AND n.receipt #>> '{result,operation}'='character.transfer.placement'
+              AND (n.receipt #>> '{result,result,recovery_generation}')::numeric=r.recovery_generation
+              AND r.recovery_generation<=p_generation
+              AND (EXISTS (SELECT FROM public.game_character_world_transfers w
+                           WHERE w.operation_id=operation AND w.admin_placement AND w.new_revision=c.new_revision)
+                   OR EXISTS (SELECT FROM public.game_character_channel_transfers t
+                              WHERE t.operation_id=operation AND t.new_revision=c.new_revision))
+        ) THEN RETURN NULL; END IF;
+    ELSE
+        -- A contradictory receipt or transition is never absence evidence.
+        IF EXISTS (SELECT FROM public.admin_node_receipts n WHERE n.operation_id=operation OR n.request_id=delivery)
+            OR EXISTS (SELECT FROM public.game_character_service_receipts d WHERE d.operation_id=operation)
+            OR EXISTS (SELECT FROM public.game_character_placement_commits c WHERE c.operation_id=operation)
+            OR EXISTS (SELECT FROM public.game_character_world_transfers w WHERE w.operation_id=operation)
+            OR EXISTS (SELECT FROM public.game_character_channel_transfers t WHERE t.operation_id=operation)
+            OR EXISTS (SELECT FROM public.admin_effect_attempts a WHERE a.operation_id=operation
+                       AND a.request_id<>delivery AND a.state IN ('pending','committed'))
+        THEN RETURN NULL; END IF;
+        IF state='issued_unknown' AND clock_timestamp()>=expires THEN
+            ledger := public.game_admin_reconcile_effect_ledger(
+                p_issuer,operation,p_intent,delivery,p_agent,p_epoch,'ADM_EXPIRED');
+            state := ledger->>'status';
+            retained := ledger->'receipt';
+        END IF;
+        IF state IS DISTINCT FROM 'no_effect' THEN
+            IF restored.recovery_generation<=1 OR extract(epoch FROM expires)>restored.issued_at
+                OR clock_timestamp()<expires OR attempt.request_id IS NOT NULL
+            THEN RETURN NULL; END IF;
+            INSERT INTO public.game_character_placement_recovery_stops
+                (operation_id,request_id,issuer,intent_digest,closed_at,ledger_id,recovery_generation)
+            VALUES(operation,delivery,p_issuer,p_intent,clock_timestamp(),gen_random_uuid(),p_generation)
+            ON CONFLICT DO NOTHING;
+            SELECT * INTO stop FROM public.game_character_placement_recovery_stops s
+            WHERE s.operation_id=operation AND s.request_id=delivery AND s.issuer=p_issuer AND s.intent_digest=p_intent;
+            IF NOT FOUND THEN RETURN NULL; END IF;
+            state := 'no_effect';
+            retained := jsonb_build_object('ledger_id',stop.ledger_id,'closed_at',stop.closed_at,'reason','ADM_EXPIRED');
+        END IF;
+    END IF;
+    RETURN jsonb_build_object(
+        'contract','oteryn.character-placement-settlement.v1', 'issuer',p_issuer,
+        'admin_operation_id',operation, 'request_id',delivery, 'intent_digest',p_intent,
+        'current_agent_id',p_agent, 'current_owner_epoch',p_epoch,
+        'recovery_generation',restored.recovery_generation::text,'recovery_event_id',restored.recovery_event_id,
+        'outcome',jsonb_build_object('status',state,'receipt',retained));
+END $$;
+REVOKE ALL ON FUNCTION game_character_placement_settlement(jsonb,text,text,text,bigint,numeric) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_character_placement_settlement(jsonb,text,text,text,bigint,numeric) TO oteryn_game_control;

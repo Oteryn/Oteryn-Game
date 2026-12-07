@@ -78,6 +78,16 @@ impl DurabilityRoot {
         if native_id_in_use || super::operation_decided_by_another_profile(tx, params.transfer_operation_id.as_str()).await? {
             return Ok(Err(E::AdmIdempotencyConflict));
         }
+        let closed_attempt: bool = sqlx::query_scalar(
+            "SELECT game_character_placement_has_closed_attempt($1::uuid,$2)",
+        )
+        .bind(params.transfer_operation_id.as_str())
+        .bind(&binding)
+        .fetch_one(&mut **tx)
+        .await?;
+        if closed_attempt {
+            return Ok(Err(E::AdmIdempotencyConflict));
+        }
         let reserved: bool = sqlx::query_scalar(
             "SELECT EXISTS (
                 SELECT FROM game_character_placement_reservations r

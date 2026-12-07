@@ -33,7 +33,7 @@ use tokio::{
 };
 
 #[path = "admin_placement.rs"]
-mod placement;
+pub(super) mod placement;
 
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
@@ -210,7 +210,7 @@ impl Validated {
             return Err(E::AdmPreconditionFailed);
         }
         if let NodeCommand::CharacterTransferPlacement(params) = &command {
-            placement::validate(scope, request, params)?;
+            placement::validate(request, params)?;
         } else if request.target.account_ref.is_some()
             || (op != Operation::PlayerKick && request.target.character_id.is_some())
         {

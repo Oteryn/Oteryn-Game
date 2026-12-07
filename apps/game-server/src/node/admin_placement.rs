@@ -14,21 +14,9 @@ use sqlx::PgTransaction;
 const AUTHENTICATION_FRESH_MS: u64 = 5 * 60 * 1000;
 const CONSENT_WINDOW_MS: u64 = 30 * 60 * 1000;
 
-pub(super) fn validate(
-    scope: &Scope,
-    request: &Request,
-    params: &PlacementParams,
-) -> Result<(), E> {
+pub(super) fn validate(request: &Request, params: &PlacementParams) -> Result<(), E> {
     if !params.matches_request(request) {
         return Err(E::AdmInvalidParams);
-    }
-    if params
-        .placement
-        .source()
-        .1
-        .is_some_and(|channel| channel != scope.channel)
-    {
-        return Err(E::AdmTargetNotFound);
     }
     if request.risk_class != RiskClass::R4 {
         return Err(E::AdmRiskClassMismatch);
@@ -77,6 +65,7 @@ pub(super) async fn execute(
         })?;
     check_custody(tx, scope).await?;
     check_expiry(tx, &request.expires_at).await?;
+    check_staff_step_up(tx, request).await?;
     check_owner_consent(tx, request, &params).await?;
 
     let targets =
@@ -171,4 +160,42 @@ async fn check_owner_consent(
         return Err(refused(E::AdmExpired));
     }
     Ok(())
+}
+
+async fn check_staff_step_up(tx: &mut PgTransaction<'_>, request: &Request) -> Result<(), Reply> {
+    if request.approvals.len() != usize::from(!request.dry_run) {
+        return Err(refused(E::AdmControlMissing));
+    }
+    let valid: bool = sqlx::query_scalar(
+        "SELECT coalesce($1::text::timestamptz <= $2::text::timestamptz
+                 AND clock_timestamp() < $1::text::timestamptz + interval '5 minutes',false)",
+    )
+    .bind(request.actor.step_up_at.as_deref())
+    .bind(&request.issued_at)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(read_error)?;
+    if !valid {
+        return Err(refused(E::AdmControlMissing));
+    }
+    Ok(())
+}
+
+/// Use the same validated socket executor from the mounted authority tests.
+#[cfg(feature = "test-support")]
+#[doc(hidden)]
+pub async fn socket_test_execute(
+    root: &DurabilityRoot,
+    route: (String, String),
+    registration: oteryn_gameplay_durability::durability::runtime_scope_assignment::NodeRegistrationFact,
+    generation: u64,
+    envelope: oteryn_admin_contracts::NodeAdminRequest,
+) -> Reply {
+    let scope = Scope {
+        world: route.0,
+        channel: route.1,
+        registration,
+        generation,
+    };
+    super::execute(root, &scope, envelope).await
 }

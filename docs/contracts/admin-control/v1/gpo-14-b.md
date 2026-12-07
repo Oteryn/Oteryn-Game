@@ -182,8 +182,8 @@ UUIDv7 `expected_from_world_id` and `target_world_id`, or
 `TransferCharacterChannel` with one canonical UUIDv7 `world_id` and
 distinct canonical UUIDv7 `expected_from_channel_id` and
 `target_channel_id`. Channel IDs are restricted to authorized staff
-with both placement scopes. The Channel operation executes on the source
-Channel's current GameNode.
+with both placement scopes. The operation routes to the source World's current ADM GameNode. The
+Character Authority validates the exact remembered source Channel.
 
 The requester takes a Game dry run with fresh step-up. The reviewing
 admin steps up within five minutes before approval. The GPO-0 approval
@@ -263,12 +263,41 @@ recovery generation must match Game's current recovery generation. Match
 issuer, original operation, intent digest, projection and placement to
 the held reservation. A dry-run receipt never settles a reservation.
 Release only after Game's authoritative closed no-effect attempt fences
-that exact publication from executing. Treat a refusal returned without
+that exact publication and logical placement from executing. Treat a refusal returned without
 that evidence, read failure, uncertain delivery, superseded and
 unreconciled restore as pending. Platform retries by reading the original
 operation and never resubmits the move. Game records no private Wallet
 charge, entitlement ID or amount. Use the reservation and recovery rules in
 [Panel proposed Game operations §1](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#1-character-world-or-channel-transfer).
+
+### Placement settlement after restore
+
+The Game control entry point `reconcile_placement_settlement` takes the
+exact original signed execution envelope, the trusted original signer,
+the original issuer and the current route owner, epoch and admitted
+recovery generation. Game control resolves the keys from environment
+trust. The return is signed separately as
+`oteryn.character-placement-settlement.v1`. The evidence contains
+`contract`, `issuer`, `admin_operation_id`, `request_id`, `intent_digest`,
+`current_agent_id`, `current_owner_epoch`, `recovery_generation`
+(decimal string), `recovery_event_id` and a closed `outcome`. The outcome
+contains `status` (`committed` or `no_effect`) and its corresponding
+original node receipt or no-effect receipt. Platform verifies the
+current result signer, route epoch and recovery event against Game trust.
+
+Game verifies the retained placement transition and its exact receipt
+before reattesting a surviving effect. The node receipt retains its
+original generation and bytes. Game can reattest a closed attempt when
+there is no contradictory receipt or transition. When the original
+attempt and effect are missing after restore, Game only seals the
+original intent after both the admitted recovery cut and the Game
+clock pass the execution deadline. That cut persists a stop under the
+same operation lock as the placement writer. Missing or contradictory
+evidence and live windows keep reconciliation pending. Subsequent
+generations can reattest the same stop. Platform retains the original
+settlement and makes any remedy choice once under the original
+reservation lock. The recovery fixtures carry the unchanged original
+receipts alongside the successor proof.
 
 ### Enablement and fixtures
 

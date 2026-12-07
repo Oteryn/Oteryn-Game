@@ -2,6 +2,7 @@
 pub mod channel;
 pub mod config;
 mod node_admin;
+pub mod placement_settlement;
 pub mod policy;
 mod read;
 pub mod store;

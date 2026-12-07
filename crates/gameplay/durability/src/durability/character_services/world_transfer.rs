@@ -56,6 +56,10 @@ pub(super) async fn refusal(
                    AND r.entitlement_key='charm-expansion'
              )
          )
+         OR EXISTS (
+             SELECT 1 FROM game_bazaar_escrows WHERE seller_character_id=$1::uuid
+               AND world_id=$2::uuid AND state IN ('ESCROWED','INVALID')
+         )
          OR EXISTS (SELECT 1 FROM game_character_pending_channel_placements WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_arrivals WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_respawns WHERE character_id=$1::uuid)
