@@ -133,7 +133,7 @@ pub(super) async fn assert_combat(
                 .map_err(debug)?;
             assert!(
                 runtime
-                    .begin_drome_native_wave(opponent, now)
+                    .begin_drome_native_wave(opponent, now, at)
                     .map_err(debug)?
             );
             let mut states = owner.states.spell_states.lock().await;
@@ -233,19 +233,33 @@ pub(super) async fn assert_combat(
                         "the wave-24 death missile must exceed the unscaled 250 damage cap"
                     );
                 }
+                if role == DromeCreatureRole::Scissorion {
+                    assert_eq!(
+                        cast.source_critical.map(|event| event.bonus_basis_points),
+                        Some(2500),
+                        "Scissorion's poison hit must carry its native critical policy"
+                    );
+                }
             }
         }
         if role == DromeCreatureRole::Domestikion {
             assert!(mana_drain, "Domestikion drained no mana");
-            let removed: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM game_spell_item_receipts
-                 WHERE spell_production_key = 'oteryn:ability.creature.domestikion.clear-fields'
-                 AND operation_count = 1)",
+            let state: (i16, i64, i64, bool, i64) = sqlx::query_as(
+                "SELECT i.lifecycle,i.quantity,i.state_revision::bigint,
+                    EXISTS (SELECT 1 FROM game_item_ground_locations g
+                        WHERE g.item_instance_id=i.item_instance_id),
+                    (SELECT count(*) FROM game_spell_item_receipts r
+                     JOIN game_spell_item_lines l USING(transaction_id)
+                     WHERE r.spell_production_key='oteryn:ability.creature.domestikion.clear-fields'
+                       AND l.operation_kind=2 AND l.item_instance_id=i.item_instance_id)
+                 FROM game_item_instances i WHERE i.item_instance_id=$1::text::uuid",
             )
+            .bind(WALL)
             .fetch_one(&harness.pool)
             .await?;
-            assert!(
-                removed,
+            assert_eq!(
+                state,
+                (2, 0, 2, false, 1),
                 "the native field-clearing cast did not retire its wall"
             );
         }
@@ -271,12 +285,22 @@ pub(super) async fn assert_combat(
     Ok(())
 }
 
+const WALL: &str = "00000000-0000-7000-8000-00000000d20e";
+
 async fn seed_magic_wall(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     harness: &super::Harness,
     at: crate::foundation::MovementLocalPosition,
 ) -> TestResult {
-    let (ground, generation) = {
+    let policy = owner
+        .active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.item_policy_for_source_id(2128))
+        .ok_or("native Magic Wall policy")?;
+    let (blocks_movement, blocks_projectile) =
+        oteryn_gameplay_items::native_world_items::source_barrier_collision(policy)
+            .ok_or("native Magic Wall collision")?;
+    let (ground, generation, content_digest) = {
         let runtime = owner.runtime.lock().await;
         let room = owner.rooms().gate_monster_ai().ok_or("Drome combat room")?;
         (
@@ -284,6 +308,7 @@ async fn seed_magic_wall(
                 room, &runtime, at,
             )?,
             runtime.binding().scope_generation().get().to_string(),
+            runtime.content_pin().server_artifact_digest(),
         )
     };
     let mut tx = harness.pool.begin().await?;
@@ -294,8 +319,8 @@ async fn seed_magic_wall(
         "WITH seeded AS (
              INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,
                 definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
-             VALUES('00000000-0000-7000-8000-00000000d20e',encode($1,'hex')::uuid,
-                'Item','oteryn:item.tibia.i2128','definition-r1',1,1,'00000000-0000-7000-8000-00000000d20e')
+             VALUES($8::text::uuid,encode($1,'hex')::uuid,
+                'Item','oteryn:item.tibia.i2128','definition-r1',1,1,$8::text::uuid)
              RETURNING item_instance_id
          )
          INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,
@@ -312,6 +337,27 @@ async fn seed_magic_wall(
     .bind(ground.map_revision)
     .bind(ground.content_revision)
     .bind(ground.placement_context)
+    .bind(WALL)
+    .execute(&mut *tx).await?;
+    // Seed the wall's original placement line, which the native tile reader
+    // uses to qualify movement and projectile flags for live Ground Items.
+    sqlx::query(
+        "INSERT INTO game_spell_item_lines(transaction_id,ordinal,operation_kind,item_instance_id,
+            definition_family,definition_production_key,definition_revision,quantity_before,
+            quantity_after,state_revision_before,world_id,channel_id,spatial_position,
+            map_revision,content_revision,placement_context,content_generation_digest,
+            blocks_movement,blocks_projectile,immovable_block_solid)
+         SELECT i.minted_transaction_id,1,1,i.item_instance_id,i.definition_family,
+            i.definition_production_key,i.definition_revision_ref,0,1,0,g.world_id,g.channel_id,
+            g.spatial_position,g.map_revision,g.content_revision,g.native_room_placement_context,
+            $2,$3,$4,false
+         FROM game_item_instances i JOIN game_item_ground_locations g USING(item_instance_id)
+         WHERE i.item_instance_id=$1::text::uuid",
+    )
+    .bind(WALL)
+    .bind(content_digest.as_slice())
+    .bind(blocks_movement)
+    .bind(blocks_projectile)
     .execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())

@@ -2773,11 +2773,9 @@ impl DamageSpellOwner {
             })
             .transpose()?;
         let scale = |amount: u32| {
-            let bonus = spell_critical
-                .filter(|event| event.critical)
-                .map_or(0, |event| event.bonus_basis_points);
             // Resolve source critical damage before the encounter and wave multipliers.
-            let amount = (u64::from(amount) * u64::from(10_000 + bonus) + 5_000) / 10_000;
+            let amount =
+                spell_critical.map_or(u64::from(amount), |event| event.apply_damage(amount));
             runtime
                 .encounter_source_damage(proposal.issuer, amount, critical_roll)
                 .map_err(|_| AttackError::NumericOverflow)

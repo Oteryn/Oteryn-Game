@@ -77,24 +77,6 @@ impl ChannelRuntimeV1 {
             || self.same_tibiadrome_run(source, target)
     }
 
-    pub fn tibiadrome_field_tile(
-        &self,
-        source: ExactActorRef,
-        target: ExactActorRef,
-        at: MovementLocalPosition,
-    ) -> bool {
-        self.same_tibiadrome_run(source, target)
-            && self
-                .carrier
-                .validate_ref(&self.continuity, target.0)
-                .is_ok_and(|index| {
-                    matches!(&self.carrier.slots[index], Slot::Occupied { spell_combat, .. }
-                        if spell_combat.tibiadrome_origin.is_some_and(|origin|
-                            at.floor == origin.floor
-                                && at.x.abs_diff(origin.x) <= 6
-                                && at.y.abs_diff(origin.y) <= 6))
-                })
-    }
     pub fn tibiadrome_incoming_damage(
         &self,
         target: ExactActorRef,

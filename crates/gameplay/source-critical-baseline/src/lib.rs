@@ -20,6 +20,15 @@ pub struct SourceCriticalEvent {
     pub bonus_basis_points: u32,
     pub qualification: &'static str,
 }
+impl SourceCriticalEvent {
+    pub fn apply_damage(self, amount: u32) -> u64 {
+        let amount = u64::from(amount);
+        if !self.critical {
+            return amount;
+        }
+        amount + (amount * u64::from(self.bonus_basis_points) + 5_000) / 10_000
+    }
+}
 impl SourceCriticalBaseline {
     /// Native source profiles must originate from the current owning artifact loader. Closed
     /// keys/chances qualify source overrides; a zero source chance gets the Global 1%
@@ -152,5 +161,23 @@ mod tests {
             hits += usize::from(event.critical);
         }
         assert!((50..150).contains(&hits));
+    }
+
+    #[test]
+    fn scissorion_poison_critical_reaches_the_wave_zero_cap() {
+        let policy = SourceCriticalBaseline::qualify("oteryn:creature.scissorion", 100_000, false)
+            .expect("qualified fixture")
+            .expect("poison critical policy");
+        let root = GameplayDecisionRoot::from_bytes([1; 32]);
+        let mut damage = std::collections::BTreeSet::new();
+        for sequence in 1u64..=100 {
+            let mut bytes = [0; 16];
+            bytes[..8].copy_from_slice(&sequence.to_be_bytes());
+            let event = policy
+                .draw(&root, DecisionOccurrenceId::from_bytes(bytes), 0)
+                .expect("poison critical decision");
+            damage.insert(event.apply_damage(176));
+        }
+        assert_eq!(damage, [176, 220].into());
     }
 }
