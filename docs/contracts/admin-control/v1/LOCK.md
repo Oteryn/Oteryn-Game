@@ -39,6 +39,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
 | `fixtures/adm-g12/market.offer.cancel.request.json` | `f03f63c89f091302cde547f0bb987df3f5b6269983a84e9982f48e345d9750d7` |
 | `fixtures/adm-g12/market.offer.cancel.results.json` | `8943564706e22f826d630820694c5b3156220b742974f4333d439b3c6eed6f70` |
+| `gpo-0.md` | `d8e19d5af3c20f5462dd728c17957974d1217bcab204b0a51d0a3707abb32efa` |
 | `market.offer.cancel.params.schema.json` | `5c7b709d55e5164115c15dbe3bbe08740b96a57ec710fae3ad19426069c64f61` |
 | `market.offer.cancel.result.schema.json` | `186e9f3fb8ef13bd47aac74d24f5fdbedf0b10a5719e66578eb9617809f5396a` |
 | `node-admin.command.schema.json` | `753001acc313272cf157fb2e80194e0913c8f552aace01a6ea3599316bfde8fc` |
