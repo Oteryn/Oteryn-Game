@@ -378,7 +378,7 @@ def xml_variant(
 
 
 def raid_kind(record: dict) -> str:
-    if record["schedule"]["kind"] == "calendar":
+    if record["schedule"]["kind"] in {"calendar", "post_save"}:
         return "calendar"
     if len(record["variants"]) > 1 or record.get("variant_group"):
         return "multi_variant"
@@ -642,15 +642,22 @@ def halloween_variant(record: dict, facts: dict) -> None:
     schedule = calendar_schedule(observation)
     if not schedule["window"] or (schedule["interval_ms"] or interval) != interval:
         raise ValueError("HALLOWEEN_ARCHIVE_SCHEDULE")
-    anchor = (
-        "immediate_post_save" if record["key"].endswith(".the_halloween_hare") else "server_open"
-    )
-    # Preserve the observed dates and waves for an owner that can prove the anchor.
-    schedule.update(interval_ms=None, repeat=False)
+    if record["key"].endswith(".the_halloween_hare"):
+        (wave_observation,) = facts["wave_count_observations"]["value"]
+        if "right after the server save on October 31 in a single wave" not in wave_observation:
+            raise ValueError("HALLOWEEN_HARE_ARCHIVE_ANCHOR")
+        # Wiki 20165:1135570 describes the observed raid. Crystal's 16:00
+        # scheduler request has no corresponding executable raid.
+        schedule["kind"] = "post_save"
+        del schedule["interval_ms"]
+        reasons = []
+    else:
+        schedule.update(interval_ms=None, repeat=False)
+        reasons = ["calendar_firing_anchor_unbound:server_open"]
     record.update(
         schedule=schedule,
         end={"kind": "until_reset", "despawn_after_ms": None},
-        inactive_reasons=[f"calendar_firing_anchor_unbound:{anchor}"],
+        inactive_reasons=reasons,
         variants=[],
     )
     message_source = {
