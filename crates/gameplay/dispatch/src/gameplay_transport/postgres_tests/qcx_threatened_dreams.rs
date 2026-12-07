@@ -143,6 +143,7 @@ enum Journey {
     Kroazur,
     CapturedFairies,
     Barrier,
+    GhostlyWolf,
 }
 
 fn scenario(journey: Journey) -> TestResult {
@@ -200,10 +201,10 @@ fn scenario(journey: Journey) -> TestResult {
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let (world, start) = if journey == Journey::Barrier {
-            (native_barrier_world(generation)?, BARRIER_CAMP)
-        } else {
-            (world, west(trigger))
+        let (world, start) = match journey {
+            Journey::Barrier => (native_barrier_world(generation)?, BARRIER_CAMP),
+            Journey::GhostlyWolf => (native_ghostly_wolf_world(generation)?, BARRIER_CAMP),
+            _ => (world, west(trigger)),
         };
         let cells = world
             .movement_cells(activated.qualified_room().movement_cells())
@@ -270,7 +271,7 @@ fn scenario(journey: Journey) -> TestResult {
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
         let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
-        if matches!(journey, Journey::CapturedFairies | Journey::Barrier) {
+        if matches!(journey, Journey::CapturedFairies | Journey::Barrier | Journey::GhostlyWolf) {
             let log = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&quests)?;
             owner.quest_log_content = Some(
                 crate::gameplay_transport::quest_log::QuestLogLines::new(log.content)
@@ -287,7 +288,7 @@ fn scenario(journey: Journey) -> TestResult {
             CAPABILITY_ITEM_USE_V1,
             oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
         ];
-        if matches!(journey, Journey::CapturedFairies | Journey::Barrier) {
+        if matches!(journey, Journey::CapturedFairies | Journey::Barrier | Journey::GhostlyWolf) {
             capabilities.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
         }
         admitted.continuity.selected_capabilities =
@@ -352,6 +353,10 @@ fn scenario(journey: Journey) -> TestResult {
             talk(&mut owner, &admitted, alkestios, 2201, "mission").await?;
             talk(&mut owner, &admitted, alkestios, 2202, "yes").await?;
             return restore_feyrist_barrier(&mut owner, &mut admitted, &h, &authority, maelyrra).await;
+        }
+
+        if journey == Journey::GhostlyWolf {
+            return report_to_the_published_ghostly_wolf(&mut owner, &admitted, &h, &authority).await;
         }
 
         let fairy_key = "oteryn:npc.dancing_fairy";
@@ -948,7 +953,7 @@ async fn release_the_captured_fairies(
     assert_eq!(progress(owner, admitted, authority, PHASE).await?, 4);
     talk(owner, admitted, maelyrra, 2669, "yes").await?;
     assert_eq!(progress(owner, admitted, authority, PHASE).await?, 5);
-    let description = native_nightmare_journal(owner, *admitted, false).await?;
+    let description = native_threatened_dreams_journal(owner, *admitted, "Nightmare Intruders", false).await?;
     let description = description.to_ascii_lowercase();
     assert!(description.contains("starlight vial"), "{description}");
     assert!(description.contains("sun catcher"), "{description}");
@@ -1045,9 +1050,11 @@ fn maelyrra_repairs_all_fifteen_sources_and_awards_permanent_light_once() -> Tes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("feyrist-barrier", || {
-        scenario(Journey::Barrier)
-    })
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "feyrist-barrier",
+        256 << 20,
+        || scenario(Journey::Barrier),
+    )
 }
 
 fn native_barrier_world(
@@ -1351,7 +1358,7 @@ async fn restore_feyrist_barrier(
     );
     assert_eq!(quantity(h, BLOSSOM_BAG).await?, 1);
     talk(owner, admitted, maelyrra, 2723, "mission").await?;
-    talk(owner, admitted, maelyrra, 2724, "yes").await?;
+    talk_expecting(owner, admitted, maelyrra, 2724, "yes", NpcIntentDisposition::Rejected).await?;
     assert_eq!(quantity(h, BLOSSOM_BAG).await?, 1);
     for (index, route) in LIGHT_SITES.iter().enumerate() {
         let LightVesselRoute {
@@ -1381,7 +1388,7 @@ async fn restore_feyrist_barrier(
         )
         .await?;
     }
-    let description = native_nightmare_journal(owner, *admitted, true).await?;
+    let description = native_threatened_dreams_journal(owner, *admitted, "Nightmare Intruders", true).await?;
     assert!(description.contains("is safe again"), "{description}");
     Ok(())
 }
@@ -1456,9 +1463,10 @@ async fn equip_permanent_light(
     Ok(())
 }
 
-async fn native_nightmare_journal(
+async fn native_threatened_dreams_journal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
+    mission_name: &str,
     completed: bool,
 ) -> TestResult<String> {
     use crate::gameplay_transport::quest_log::QuestLogObservation;
@@ -1543,16 +1551,16 @@ async fn native_nightmare_journal(
         let mission = panel
             .journal_line()
             .filter(|line| line.quest_index == quest_index)
-            .and_then(|line| line.missions.iter().find(|mission| mission.name == "Nightmare Intruders"))
-            .ok_or("Nightmare Intruders native mission")?;
+            .and_then(|line| line.missions.iter().find(|mission| mission.name == mission_name))
+            .ok_or_else(|| format!("{mission_name} native mission"))?;
         assert_eq!(mission.done, completed);
         let description = mission.text.clone();
         assert!(!description.is_empty());
         panel.mission = Some(mission.mission_index);
         let text = panel_text(&panel);
-        assert!(text.contains("Threatened Dreams Quest") && text.contains("Nightmare Intruders"));
+        assert!(text.contains("Threatened Dreams Quest") && text.contains(mission_name));
         assert!(text.contains(&description));
-        assert_eq!(text.contains("Nightmare Intruders (completed)"), completed);
+        assert_eq!(text.contains(&format!("{mission_name} (completed)")), completed);
         Ok(description)
     };
     let (_, result) = tokio::join!(
@@ -1560,6 +1568,67 @@ async fn native_nightmare_journal(
         tokio::time::timeout(std::time::Duration::from_secs(30), play)
     );
     result?
+}
+
+const GHOSTLY_WOLF_APPROACH: Position = ground(33334, 32053);
+
+#[test]
+fn ghostly_wolf_accepts_the_whelp_report_at_his_published_placement() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("feyrist-ghostly-wolf", || {
+        scenario(Journey::GhostlyWolf)
+    })
+}
+
+async fn report_to_the_published_ghostly_wolf(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+) -> TestResult {
+    const JOURNAL: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission01_1";
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let table = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [wolf] = super::classic_quests_fixtures::install_published(
+        owner, admitted, ["oteryn:npc.ghostly_wolf"], &table,
+    ).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(quest::QUESTLINE.into(), 1), (quest::ANIMALS.into(), 9), (JOURNAL.into(), 9)],
+        0xb6,
+    ).await?;
+    let session = admitted.game_session_id;
+    owner.refresh_quest_session(session, false).await;
+    relocate(
+        owner, admitted.runtime_actor.ok_or("actor")?, session, GHOSTLY_WOLF_APPROACH,
+    ).await?;
+    talk(owner, admitted, wolf, 2870, "hi").await?;
+    let reply = talk(owner, admitted, wolf, 2871, "whelp").await?;
+    assert!(!reply.is_empty());
+    assert_eq!(progress(owner, admitted, authority, quest::ANIMALS).await?, 10);
+    assert_eq!(progress(owner, admitted, authority, JOURNAL).await?, 10);
+    native_threatened_dreams_journal(owner, *admitted, "Troubled Animals", false).await?;
+    Ok(())
+}
+
+fn native_ghostly_wolf_world(
+    generation: &crate::content::ActiveGeneration,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    let native = generation.native_gameplay().ok_or("wolf native generation")?;
+    super::questpc8_native_slice::world(
+        native,
+        &[(32362, 32413, 32370, 32418, -7), (33333, 32051, 33337, 32054, -7)],
+        &[],
+        crate::map::overlay::TilePos {
+            x: BARRIER_CAMP.x,
+            y: BARRIER_CAMP.y,
+            floor: BARRIER_CAMP.floor,
+        },
+    )
 }
 
 async fn report_the_nightmare_hunt(
