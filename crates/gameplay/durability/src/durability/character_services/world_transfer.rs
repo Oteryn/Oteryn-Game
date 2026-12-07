@@ -56,6 +56,7 @@ pub(super) async fn refusal(
                    AND r.entitlement_key='charm-expansion'
              )
          )
+         OR EXISTS (SELECT 1 FROM game_character_pending_channel_placements WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_arrivals WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_respawns WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_mail_operations m JOIN game_mail_outbox o USING(mail_id)
@@ -117,12 +118,13 @@ pub(super) async fn commit(
     tx: &mut Tx<'_>,
     change: &Change<'_>,
     (from, target): (&str, &str),
+    admin_placement: bool,
 ) -> Result<(), DurabilityError> {
     sqlx::query(
         "INSERT INTO game_character_world_transfers
          (character_id,operation_id,old_revision,new_revision,from_world_id,to_world_id,occurred_at,
-          purpose,old_name,new_name,old_lifecycle,new_lifecycle)
-         VALUES($1::uuid,$2::uuid,$3::numeric,$3::numeric+1,$4::uuid,$5::uuid,$6,'WORLD_TRANSFER',$7,$7,1,1)",
+          purpose,old_name,new_name,old_lifecycle,new_lifecycle,admin_placement)
+         VALUES($1::uuid,$2::uuid,$3::numeric,$3::numeric+1,$4::uuid,$5::uuid,$6,'WORLD_TRANSFER',$7,$7,1,1,$8)",
     )
     .bind(change.character)
     .bind(change.operation)
@@ -131,6 +133,7 @@ pub(super) async fn commit(
     .bind(target)
     .bind(change.now)
     .bind(change.old_name)
+    .bind(admin_placement)
     .execute(&mut **tx)
     .await?;
     let updated = sqlx::query(

@@ -72,6 +72,7 @@ macro_rules! commands {
 }
 
 commands! {
+    CharacterTransferPlacement("character.transfer.placement"): Box<PlacementParams> => PlacementResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerKick("player.kick"): KickParams => KickResult,
     PlayerMessage("player.message"): MessageParams => MessageResult,
@@ -112,4 +113,8 @@ pub enum NodeAdminReply {
 }
 
 /// Operations with a runtime owner wired on this build.
-pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[Operation::PlayerKick, Operation::WorldStateSet];
+pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::CharacterTransferPlacement,
+    Operation::PlayerKick,
+    Operation::WorldStateSet,
+];

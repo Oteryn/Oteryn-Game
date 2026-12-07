@@ -1,4 +1,4 @@
-use crate::{RiskClass, WireError};
+use crate::{PlacementParams, PlacementResult, RiskClass, WireError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -161,6 +161,7 @@ operations! {
     AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
+    CharacterTransferPlacement => ("character.transfer.placement", 2, Command, R4, "game.player.transfer.placement", PlacementParams, PlacementResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
     OpsAlertsAck => ("ops.alerts.ack", 2, Command, R2, "game.ops.write", AlertAckParams, AlertAckResult),
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
@@ -228,6 +229,11 @@ impl Operation {
             | Self::WorldRestart
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
+            Self::CharacterTransferPlacement => {
+                present(&target.world_id)
+                    && present(&target.character_id)
+                    && present(&target.account_ref)
+            }
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::PlayerCharacterGet
             | Self::PlayerInventoryGet

@@ -44,6 +44,12 @@ pub struct PreviewSession {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PreviewImpact {
+    CharacterTransferPlacement {
+        result: crate::PlacementResult,
+        source_ownership_generation: String,
+        destination_fence: String,
+        character_lease_generation: Option<String>,
+    },
     PlayerKick {
         node_id: String,
         channel_id: String,
@@ -74,6 +80,9 @@ pub struct EffectPreview {
 impl EffectPreview {
     pub fn new(request: &Request, impact: PreviewImpact) -> Result<Self, WireError> {
         let operation = match &impact {
+            PreviewImpact::CharacterTransferPlacement { .. } => {
+                crate::Operation::CharacterTransferPlacement
+            }
             PreviewImpact::PlayerKick { .. } => crate::Operation::PlayerKick,
             PreviewImpact::WorldState { .. } => crate::Operation::WorldStateSet,
         };

@@ -140,20 +140,148 @@ refusal when the original receipt and move are both absent.
 
 ## R4 placement execution
 
-The remaining placement execution profiles depend on GPO-0 and Bazaar
-custody contract acceptance. The owner-consent and case-bound staff profiles
-require a Game preview,
-independent R4 approval, and current authorization across both placements
-at the commit boundary. The intent binds the owner or case proof, exact
-character and lifecycle revisions, both placements, the capacity reservation,
-transfer policy revision and paid-service terms. The Game owner must check
-durable offline status, destination admissibility and source obligations
-under the effect fence. See
-[Panel proposed Game operations §1](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#1-character-world-or-channel-transfer)
-and the [panel capability matrix](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/architecture/PANELS_CAPABILITY_MATRIX.md#L181).
+**ACCEPTED for test, pre-production and staging.** Operation
+`character.transfer.placement`, version **1**, uses the
+`oteryn.admin-control.v1` command envelope and permission
+`game.player.transfer.placement`. Production requires a separate owner
+decision. Both variants use the same Character Authority and R4 controls.
+The result schema is `character.transfer.placement.result.schema.json`,
+version **1**. The existing native World request and receipt stay closed.
 
-`TransferCharacterChannel` needs its own negotiated native version and
-private audience. A Channel decision binds one World and distinct source
-and destination Channels within it. A World decision binds distinct
-Worlds. The v2 World receipt's existing field set stays closed. Exact
-preview, approval and execution wire, and channel placement effects are pending.
+### Request and approval
+
+The operation parameters are closed and the target must contain matching
+`account_ref`, `character_id` and source `world_id`. An optional
+`node_id` selects the current source node. The parameters contain:
+
+| Field | Meaning |
+| --- | --- |
+| `account_id`, `character_id` | Canonical UUIDv7 of the current owning account and character. |
+| `expected_character_revision`, `expected_lifecycle_revision` | Positive decimal uint64 strings. The active lifecycle is fenced by the root revision in v1. Compare both with that revision. |
+| `capacity_reservation_ref` | Canonical UUIDv7 of the Game placement permit. |
+| `transfer_policy_revision` | Positive decimal uint64 string of the active Game transfer policy. |
+| `transfer_operation_id` | Canonical UUIDv7 of the executable command. The dry run has its own operation and request IDs. |
+| `authorization` | One closed authorization profile below. |
+| `placement` | One closed placement variant below. |
+| `preview_digest` | Absent or null for the dry run. The execution requires the Game preview digest. |
+
+`authorization.profile` has two variants. `owner_consent` carries the
+UUIDv7 `consent_ref` plus `owner_authenticated_at_ms`, `consented_at_ms`
+and `consent_expires_at_ms` as integer Unix milliseconds. Authentication
+must precede consent by less than five minutes. The consent window can
+last up to 30 minutes and must cover the execution window.
+`staff_repair` carries UUIDv7 `repair_decision_ref` and requires Game
+control to enable case-bound repair. Both profiles require a nonempty
+reason code, text and `ticket_ref`. Platform authenticates the current
+owner, verifies consent or the repair decision against the exact intent,
+and supplies those claims in the signed ADM request. The two staff
+principals must be distinct from each other and the owner.
+
+`placement.command` is `TransferCharacterWorld` with distinct canonical
+UUIDv7 `expected_from_world_id` and `target_world_id`, or
+`TransferCharacterChannel` with one canonical UUIDv7 `world_id` and
+distinct canonical UUIDv7 `expected_from_channel_id` and
+`target_channel_id`. Channel IDs are restricted to authorized staff
+with both placement scopes. The Channel operation executes on the source
+Channel's current GameNode.
+
+The requester takes a Game dry run with fresh step-up. The reviewing
+admin steps up within five minutes before approval. The GPO-0 approval
+evidence binds the executing operation ID, both staff identities,
+authority revision and exact Game preview. Approval is less than 30
+minutes old. The executing requester steps up again if the original
+step-up is older than five minutes. In Game, the permission and grant for
+each placement are checked under the same locked authority snapshot for
+both staff principals. Each grant target equals the signed request
+target plus `placement_world_id`, `placement_channel_id` (null for a World
+decision) and `placement_profile` (the authorization profile). The
+`placement_world_id` differs between the two World grants. The signed
+`target.world_id` in each grant remains the source routing World.
+
+Game control provisions capacity permits for the exact executable operation
+and Game intent digest. A permit binds the account, character, source and
+destination placement, current policy and recovery generation, and expiry.
+Game checks live destination eligibility at preview and execution.
+The permit reserves one Game placement effect. Later login remains
+subject to live destination admission policy and capacity. The purchase
+and Wallet details remain private to Platform.
+
+### Game preview and execution receipt
+
+A successful dry run returns `succeeded` with `dry_run_preview` and no
+public result. The Game preview digest binds the signed intent, recovery
+generation, source custody generation, destination assignment and policy
+fence, current character lease generation and prospective result. The
+effect entry gives the character ID and before/after character revision.
+The dry run records a preview and receipt without consuming the permit or
+changing placement.
+
+At commit, Character Authority fences fresh admission, reconnect and
+transport handoff under the normal admission and account locks. It
+requires durable offline status, active ownership, current revisions
+and account eligibility. The World variant applies the existing transfer
+cooldown, World rules and source-obligation checks, updates progression
+and projections and rebinds the offline admission guard. The Channel
+variant checks the remembered source Channel and normal switch restrictions
+and updates progression and projections. It commits the selected Channel
+for the next fresh admission. The admission receipt consumes that selection
+only when the admitted World and Channel match and all normal admission
+checks pass. The native World path refuses to move a character with an
+unconsumed Channel placement.
+
+A successful execution returns `succeeded` with a result, Game ledger ID
+and completion time. There is no intermediate progress response. The
+closed result contains `account_id`, `character_id`, decimal-string
+`character_revision`, `projection_epoch`, `projection_revision`,
+`recovery_generation` and `placement`. The World result placement
+contains `command`, `from_world_id` and `world_id`. The Channel result
+placement contains `command`, `world_id`, `from_channel_id` and
+`channel_id`. The root, transition, permit consumption, authorization audit
+and Game receipt commit or roll back together. Durable replay of the same
+registered delivery returns the original receipt. Reuse with a different
+intent fails with `ADM_IDEMPOTENCY_CONFLICT`.
+
+| Refusal | Retryability and meaning |
+| --- | --- |
+| `ADM_UNKNOWN_OPERATION` | False. Operation is unavailable or version is unsupported. |
+| `ADM_SIGNER_UNTRUSTED`, `ADM_BAD_SIGNATURE`, `ADM_REPLAY` | False. Signer, signature or delivery authentication failed. |
+| `ADM_INVALID_PARAMS`, `ADM_LIMIT_EXCEEDED` | False. Invalid shape, binding or size. |
+| `ADM_RISK_CLASS_MISMATCH`, `ADM_CONTROL_MISSING`, `ADM_FORBIDDEN` | False. Required step-up, case, approvals, policy or coverage is absent. |
+| `ADM_EXPIRED` | False. The execution or consent window ended. |
+| `ADM_PREVIEW_STALE` | False. Current state no longer reproduces the approved preview. |
+| `ADM_IDEMPOTENCY_CONFLICT` | False. Conflicting operation, delivery or intent binding. |
+| `ADM_TARGET_NOT_FOUND` | False. Selected route, character or owner binding failed. |
+| `ADM_PRECONDITION_FAILED` | False. Offline, capacity, obligations, eligibility, policy or transfer preconditions failed. |
+| `ADM_TARGET_UNAVAILABLE`, `ADM_BUSY`, `ADM_INTERNAL` | True. Reconcile the original operation first. |
+| `ADM_AGENT_SUPERSEDED` | False for that route epoch. Reconcile through the current owner. |
+
+### Placement reservation settlement
+
+Platform verifies GPO-0's signed effect ledger evidence and current agent
+ownership before settling a matching execution receipt. The result's
+recovery generation must match Game's current recovery generation. Match
+issuer, original operation, intent digest, projection and placement to
+the held reservation. A dry-run receipt never settles a reservation.
+Release only after Game's authoritative closed no-effect attempt fences
+that exact publication from executing. Treat a refusal returned without
+that evidence, read failure, uncertain delivery, superseded and
+unreconciled restore as pending. Platform retries by reading the original
+operation and never resubmits the move. Game records no private Wallet
+charge, entitlement ID or amount. Use the reservation and recovery rules in
+[Panel proposed Game operations §1](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#1-character-world-or-channel-transfer).
+
+### Enablement and fixtures
+
+Game control enables the selected profiles with a monotone environment policy
+revision. The initial policy enables neither profile. The agent advertises
+the operation only under its configured R4 policy and node route. Provision
+the GPO-0 trust, effect owner, preview and approval authority before enabling
+the policy. Database availability, authority snapshots, placement permits and the
+native Character recovery fence are all required. World obligations follow
+the existing Character Service rules. Bazaar custody integration depends on
+the Bazaar contract acceptance in GPO-14a.
+
+The [placement fixtures](fixtures/gpo-14-b/) use the `placement-` prefix.
+They include signed dry-run and execution requests, signed result envelopes,
+canonical preview artifacts, refusal envelopes and Game ledger evidence.
+They are pinned by the Git commit containing both the executor and fixtures.

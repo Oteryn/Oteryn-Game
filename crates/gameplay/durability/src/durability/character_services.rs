@@ -16,6 +16,8 @@ use serde_json::{Value, json};
 use sqlx::Row;
 
 mod paid_world_transfer_receipt;
+mod placement;
+pub use placement::{PreparedPlacement, placement_lock_busy};
 mod world_transfer;
 
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
@@ -224,7 +226,7 @@ async fn operation_decided_by_another_profile(
     tx: &mut Tx<'_>,
     operation: &str,
 ) -> Result<bool, DurabilityError> {
-    let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
+    let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_placement_commits WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
         .bind(operation).fetch_one(&mut **tx).await?;
     Ok(occupied
         || super::character_command::account_deletion::operation_exists(tx, &uuid_text(operation)?)
@@ -583,7 +585,7 @@ pub(super) struct Change<'a> {
 }
 pub(super) async fn change(tx: &mut Tx<'_>, c: Change<'_>) -> Result<(), DurabilityError> {
     if let Some(worlds) = c.worlds {
-        return world_transfer::commit(tx, &c, worlds).await;
+        return world_transfer::commit(tx, &c, worlds, false).await;
     }
     let (old_sex, new_sex) = c.sex_change.unzip();
     sqlx::query("INSERT INTO game_character_service_changes(character_id,operation_id,purpose,old_revision,new_revision,old_name,new_name,old_lifecycle,new_lifecycle,occurred_at,old_sex,new_sex,store_purchase_request_id) VALUES($1::uuid,$2::uuid,$3,$4::numeric,$4::numeric+1,$5,$6,$7,$8,$9,$10,$11,$12)")
