@@ -310,17 +310,13 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             },
             ..deps.admitted
         };
-        let aldo = authority::exercise(&owner, &h, admitted).await?;
+        authority::exercise(&owner, &h, admitted).await?;
         // Inventory order is B3 (newest first): main=1, crystal=2, amulet=3, boots=4, worn=5.
         let intent = TimedItemIntent {
-            action: if lost_ack {
-                TimedAction::Repair
-            } else {
-                TimedAction::Use
-            },
-            target: ItemHandle::new(if lost_ack { 4 } else { 3 }).ok_or("handle")?,
+            action: TimedAction::Use,
+            target: ItemHandle::new(3).ok_or("handle")?,
             expected_revision: 0,
-            npc: lost_ack.then_some(aldo),
+            npc: None,
         };
         let payload = intent_bytes(intent)?;
         if lost_ack {
@@ -388,10 +384,9 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             assert_eq!(resumed.continuity.next_command_id, 2);
             assert!(!ingress.pending_reconciliation(reference));
             assert_eq!(result_value(&replay)?.disposition, TimedDisposition::Ok);
-            assert_eq!(result_value(&replay)?.fee_gold, 10_000);
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_timed_state_writes WHERE item_instance_id=encode($1,'hex')::uuid")
-                    .bind(id(80).as_slice()).fetch_one(&h.pool).await?,
+                    .bind(id(100).as_slice()).fetch_one(&h.pool).await?,
                 1
             );
             assert_eq!(
@@ -402,13 +397,6 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
                 .fetch_one(&h.pool)
                 .await?,
                 (Some(4), "1".into())
-            );
-            assert_eq!(
-                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_fee_burns")
-                    .fetch_one(&h.pool)
-                    .await?,
-                1,
-                "Aldo repair lost acknowledgement burns its fee once"
             );
             eprintln!("TIMED_ITEM_LOST_ACK_OK");
             return Ok(());

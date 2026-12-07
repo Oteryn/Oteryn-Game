@@ -346,17 +346,19 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
                 !rust,
                 "the seeded transform has the expected output shape"
             );
-            let issued: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM game_item_instances WHERE container_id=encode($1,'hex')::uuid AND lifecycle=1"
-            )
-            .bind(harness.backpack.as_slice())
-            .fetch_one(&harness.pool)
-            .await?;
-            assert_eq!(
-                issued,
-                i64::try_from(expected.outputs.len())?,
-                "the committed transform issues its outputs exactly once"
-            );
+            for (definition, quantity) in &expected.outputs {
+                let issued: i64 = sqlx::query_scalar(
+                    "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1"
+                )
+                .bind(definition.production_key.as_str())
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(
+                    issued,
+                    i64::from(*quantity),
+                    "the committed transform issues its outputs exactly once"
+                );
+            }
             eprintln!("CONSUME_TRANSFORM_LOST_ACK_OK");
             drop(owner);
             drop(authority);
@@ -448,6 +450,7 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
                     None,
                 )
                 .await
+                .map_err(|()| "consume-transform replay outcome unknown")?
         } else {
             owner
                 .use_item_completion(
