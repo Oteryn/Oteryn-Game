@@ -7,6 +7,7 @@ use oteryn_gameplay_durability::durability::platform_streams::{
     enforcement_wire::{Code, Command, EnforcementResult, RuntimeEffect, StreamState},
 };
 use serde_json::{Value, json};
+use sqlx::types::Json;
 
 impl PostgresStore {
     pub(super) async fn prepare_sanction(
@@ -61,7 +62,24 @@ impl PostgresStore {
                 })?;
         let mut response = commit.response.clone();
         match outcome.result_code {
-            Code::Ok => response.result = Some(public_result(op, &decision, &outcome)?),
+            Code::Ok => {
+                let targets: Json<Vec<Value>> = sqlx::query_scalar(
+                    "SELECT game_admin_sanction_effect_targets($1::uuid, $2::uuid)",
+                )
+                .bind(decision.account)
+                .bind(decision.character)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(ack_error)?;
+                authorize_legacy_effect(
+                    &mut tx,
+                    &serde_json::to_value(r).map_err(|_| E::AdmInternal)?,
+                    &targets.0,
+                )
+                .await
+                .map_err(authority_error)?;
+                response.result = Some(public_result(op, &decision, &outcome)?);
+            }
             other => {
                 let code = match other {
                     Code::OperationConflict => E::AdmIdempotencyConflict,

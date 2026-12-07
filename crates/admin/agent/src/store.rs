@@ -1,4 +1,7 @@
 use oteryn_admin_contracts::{ErrorCode as E, Request, Response, Target, digest, signed_bytes};
+use oteryn_gameplay_durability::admin_effects::{
+    AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
+};
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::{future::Future, time::Duration};
 use tokio::time::Instant;
@@ -290,6 +293,7 @@ pub(crate) async fn commit_retained_result(
     // A disconnected or timed-out COMMIT can already be durable.
     match tokio::time::timeout(DATABASE_REPLY_BUDGET, reply).await {
         Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) if authority_deadline_elapsed(&error) => Err(E::AdmExpired.into()),
         _ => Err(FinishError::CommitUnknown),
     }
 }
@@ -418,6 +422,18 @@ impl PostgresStore {
         .await
         .map_err(ack_error)?
         .ok_or(E::AdmTargetNotFound)?;
+        let resolved_target = Target {
+            world_id: Some(effective_world),
+            node_id: effective_node,
+            ..r.target.clone()
+        };
+        authorize_legacy_effect(
+            &mut tx,
+            &serde_json::to_value(r).map_err(|_| E::AdmInternal)?,
+            &[serde_json::to_value(&resolved_target).map_err(|_| E::AdmInternal)?],
+        )
+        .await
+        .map_err(authority_error)?;
         let first = existing.is_none();
         let acknowledged_at = if let Some(existing) = existing {
             existing
@@ -456,11 +472,6 @@ impl PostgresStore {
             return Err(E::AdmIdempotencyConflict);
         }
         let params_digest = digest(&r.params).map_err(|_| E::AdmInternal)?;
-        let resolved_target = Target {
-            world_id: Some(effective_world),
-            node_id: effective_node,
-            ..r.target.clone()
-        };
         append_ledger(
             &mut tx,
             r,
@@ -532,5 +543,13 @@ fn ack_error(error: sqlx::Error) -> E {
             E::AdmBusy
         }
         _ => E::AdmTargetUnavailable,
+    }
+}
+
+fn authority_error(error: AuthorityError) -> E {
+    match error {
+        AuthorityError::Forbidden => E::AdmForbidden,
+        AuthorityError::Expired => E::AdmExpired,
+        AuthorityError::Database(error) => ack_error(error),
     }
 }
