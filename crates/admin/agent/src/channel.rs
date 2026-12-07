@@ -685,7 +685,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 interval.tick().await;
-                let _ = tokio::time::timeout(Duration::from_secs(4), reconciler.reconcile()).await;
+                // The row limit bounds each pass and lets claimed rows finish
+                // while channel polling continues independently.
+                let _ = reconciler.reconcile().await;
             }
         };
         let worker = async {

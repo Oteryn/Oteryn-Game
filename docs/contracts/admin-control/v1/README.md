@@ -330,9 +330,10 @@ against the closed `node-admin.command.schema.json` operation union.
   `issued_unknown` means the result may have committed. The agent journals
   dispatch before issuance and re-reads unresolved outcomes by their
   original IDs and binding. Reconciliation runs on its own five-second
-  interval with a four-second pass budget. Acknowledgement and definitive
-  ownership refusal close the delivery. The agent retires older-epoch rows
-  without posting them and closes any remaining current-epoch rows 24 hours
+  interval and handles up to eight rows per pass. It lets each claimed row
+  finish recovery and delivery. Acknowledgement and definitive ownership
+  refusal close the delivery. The agent retires older-epoch rows without
+  posting them and closes any remaining current-epoch rows 24 hours
   after request expiry. The local grace period bounds retries for Platform's
   late acceptance of results completed within the original execution window.
 - The live executor advertises kick and World admission state. The closed

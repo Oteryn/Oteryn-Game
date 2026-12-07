@@ -44,6 +44,7 @@ pub struct MemoryStore {
     pending: Arc<Mutex<BTreeMap<String, PendingDelivery>>>,
     fail_save_delivery: bool,
     node_receipt: Option<(String, NodeReceipt)>,
+    node_receipt_delay: std::time::Duration,
     stall_nonce: bool,
     stall_audit: bool,
 }
@@ -162,6 +163,9 @@ impl IdempotencyStore for MemoryStore {
         request: &Request,
         binding: &str,
     ) -> Result<Option<NodeReceipt>, E> {
+        if !self.node_receipt_delay.is_zero() {
+            tokio::time::sleep(self.node_receipt_delay).await;
+        }
         Ok(self
             .node_receipt
             .as_ref()
@@ -1351,6 +1355,58 @@ async fn stalled_reconciliation_keeps_the_channel_poll_live() -> Result<(), Wire
                 .any(|(endpoint, body)| endpoint == "results" && body["request_id"] == *id)
         );
     }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn slow_receipt_read_still_delivers_the_committed_world_result() -> Result<(), WireError> {
+    use std::time::Duration;
+
+    let mut agent = agent()?;
+    let mut request = request()?;
+    request.operation = Operation::WorldStateSet.name().into();
+    let receipt = NodeReceipt {
+        ledger_id: uuid::Uuid::now_v7().to_string(),
+        request_id: request.request_id.clone(),
+        operation_id: request.admin_operation_id.clone(),
+        completed_at: request.issued_at.clone(),
+        preview: None,
+        preview_revision: None,
+        result: NodeResult::WorldStateSet(WorldStateResult {
+            previous_state: WorldState::Open,
+            state: WorldState::Closed,
+            sessions_kicked: 0,
+        }),
+    };
+    agent
+        .store
+        .journal("test-agent", 1, &request, "committed-world")
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    agent.store.node_receipt_delay = Duration::from_millis(4_500);
+    agent.store.node_receipt = Some(("committed-world".into(), receipt.clone()));
+
+    assert!(
+        tokio::time::timeout(Duration::from_secs(7), agent.run())
+            .await
+            .is_err()
+    );
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    let (_, posted) = calls
+        .iter()
+        .find(|(endpoint, _)| endpoint == "results")
+        .ok_or("the committed World result never reached Platform")?;
+    assert_eq!(posted["request_id"], receipt.request_id);
+    assert_eq!(posted["game_ledger_id"], receipt.ledger_id);
+    assert_eq!(posted["status"], "succeeded");
+    assert!(
+        agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .is_empty()
+    );
     Ok(())
 }
 
