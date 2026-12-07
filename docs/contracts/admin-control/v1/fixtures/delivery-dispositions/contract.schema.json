@@ -211,6 +211,228 @@
       ],
       "additionalProperties": false
     },
+    "adm_request": {
+      "$comment": "Bundled from Game v1/request.schema.json at b0dc1d21ab2adcbeca413c89e8349f996c3922c1, with the negotiated envelope field constraints.",
+      "type": "object",
+      "properties": {
+        "actor": {
+          "$ref": "#/$defs/adm_actor"
+        },
+        "admin_operation_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "approvals": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/adm_approval"
+          }
+        },
+        "contract": {
+          "type": "string"
+        },
+        "dry_run": {
+          "type": "boolean"
+        },
+        "expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "issued_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "command",
+            "query"
+          ]
+        },
+        "nonce": {
+          "type": "string"
+        },
+        "operation": {
+          "type": "string"
+        },
+        "operation_version": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0,
+          "maximum": 4294967295
+        },
+        "params": {
+          "description": "Kept opaque until verifier step 5; decoded by the operation's closed schema."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/adm_reason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+        },
+        "risk_class": {
+          "type": "string",
+          "enum": [
+            "R0",
+            "R1",
+            "R2",
+            "R3",
+            "R4"
+          ]
+        },
+        "signature": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{86}$"
+        },
+        "signer_key_id": {
+          "type": "string"
+        },
+        "target": {
+          "$ref": "#/$defs/adm_target"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "contract",
+        "request_id",
+        "admin_operation_id",
+        "operation",
+        "operation_version",
+        "kind",
+        "target",
+        "params",
+        "dry_run",
+        "actor",
+        "approvals",
+        "risk_class",
+        "issued_at",
+        "expires_at",
+        "nonce",
+        "signer_key_id",
+        "signature"
+      ]
+    },
+    "adm_actor": {
+      "type": "object",
+      "properties": {
+        "admin_id": {
+          "type": "string"
+        },
+        "ip_hash": {
+          "type": "string"
+        },
+        "mfa_at": {
+          "type": "string"
+        },
+        "permission": {
+          "type": "string"
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "session_ref": {
+          "type": "string"
+        },
+        "step_up_at": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "admin_id",
+        "roles",
+        "permission",
+        "mfa_at",
+        "ip_hash",
+        "session_ref"
+      ]
+    },
+    "adm_approval": {
+      "type": "object",
+      "properties": {
+        "admin_id": {
+          "type": "string"
+        },
+        "approval_id": {
+          "type": "string"
+        },
+        "approved_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "admin_id",
+        "approved_at",
+        "approval_id"
+      ]
+    },
+    "adm_reason": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        },
+        "ticket_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "text"
+      ]
+    },
+    "adm_target": {
+      "type": "object",
+      "properties": {
+        "account_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "character_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "node_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "world_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
     "poll_item": {
       "oneOf": [
         {
@@ -269,36 +491,7 @@
               "additionalProperties": false
             },
             "request": {
-              "type": "object",
-              "required": [
-                "request_id",
-                "admin_operation_id",
-                "signature",
-                "issued_at",
-                "expires_at"
-              ],
-              "properties": {
-                "request_id": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                },
-                "admin_operation_id": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                },
-                "signature": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9_-]{86}$"
-                },
-                "issued_at": {
-                  "type": "string",
-                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-                },
-                "expires_at": {
-                  "type": "string",
-                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-                }
-              }
+              "$ref": "#/$defs/adm_request"
             },
             "history": {
               "const": null
@@ -368,36 +561,7 @@
               "additionalProperties": false
             },
             "request": {
-              "type": "object",
-              "required": [
-                "request_id",
-                "admin_operation_id",
-                "signature",
-                "issued_at",
-                "expires_at"
-              ],
-              "properties": {
-                "request_id": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                },
-                "admin_operation_id": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                },
-                "signature": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9_-]{86}$"
-                },
-                "issued_at": {
-                  "type": "string",
-                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-                },
-                "expires_at": {
-                  "type": "string",
-                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-                }
-              }
+              "$ref": "#/$defs/adm_request"
             },
             "history": {
               "$ref": "#/$defs/history"
@@ -725,21 +889,53 @@
       "type": "object",
       "properties": {
         "error": {
-          "type": "object",
-          "properties": {
-            "code": {
-              "type": "string",
-              "pattern": "^ADM_[A-Z_]+$"
+          "oneOf": [
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "enum": [
+                    "ADM_INVALID_PARAMS",
+                    "ADM_UNKNOWN_OPERATION",
+                    "ADM_SIGNER_UNTRUSTED",
+                    "ADM_BAD_SIGNATURE",
+                    "ADM_FORBIDDEN",
+                    "ADM_CONTROL_MISSING",
+                    "ADM_TARGET_NOT_FOUND",
+                    "ADM_AGENT_SUPERSEDED",
+                    "ADM_LIMIT_EXCEEDED",
+                    "ADM_IDEMPOTENCY_CONFLICT",
+                    "ADM_PRECONDITION_FAILED",
+                    "ADM_INTERNAL"
+                  ]
+                },
+                "retryable": {
+                  "const": false
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "additionalProperties": false
             },
-            "retryable": {
-              "type": "boolean"
+            {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "const": "ADM_TARGET_UNAVAILABLE"
+                },
+                "retryable": {
+                  "const": true
+                }
+              },
+              "required": [
+                "code",
+                "retryable"
+              ],
+              "additionalProperties": false
             }
-          },
-          "required": [
-            "code",
-            "retryable"
-          ],
-          "additionalProperties": false
+          ]
         }
       },
       "required": [
@@ -810,36 +1006,7 @@
           "type": "object",
           "properties": {
             "request": {
-              "type": "object",
-              "required": [
-                "request_id",
-                "admin_operation_id",
-                "signature",
-                "issued_at",
-                "expires_at"
-              ],
-              "properties": {
-                "request_id": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                },
-                "admin_operation_id": {
-                  "type": "string",
-                  "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-                },
-                "signature": {
-                  "type": "string",
-                  "pattern": "^[A-Za-z0-9_-]{86}$"
-                },
-                "issued_at": {
-                  "type": "string",
-                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-                },
-                "expires_at": {
-                  "type": "string",
-                  "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
-                }
-              }
+              "$ref": "#/$defs/adm_request"
             },
             "delivered_event_id": {
               "type": "string",
@@ -1184,7 +1351,8 @@
         },
         "session_id": {
           "type": "string",
-          "minLength": 1
+          "maxLength": 36,
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
         }
       },
       "required": [
