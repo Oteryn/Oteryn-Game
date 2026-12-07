@@ -22,6 +22,10 @@ pub struct Config {
     pub build_revision: String,
     pub node_admin: Option<NodeAdminConfig>,
     #[serde(default)]
+    pub analytics_combat_kills_enabled: bool,
+    #[serde(default)]
+    pub analytics_house_occupancy_enabled: bool,
+    #[serde(default)]
     pub analytics_worlds: BTreeMap<String, AnalyticsContext>,
     #[serde(default)]
     pub(crate) diagnostics: crate::read::ops::DiagnosticsConfig,
