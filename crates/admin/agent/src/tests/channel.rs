@@ -35,6 +35,7 @@ pub struct MemoryStore {
     node_receipt: Option<(String, NodeReceipt)>,
     stall_nonce: bool,
     stall_audit: bool,
+    trusted_preview: Option<EffectPreview>,
 }
 impl NonceStore for MemoryStore {
     async fn claim_nonce(&mut self, nonce: &str, now: i64) -> Result<bool, E> {
@@ -71,7 +72,13 @@ impl IdempotencyStore for MemoryStore {
         response
     }
 
-    async fn journal(&mut self, _: &str, request: &Request, binding: &str) -> Result<(), E> {
+    async fn journal(
+        &mut self,
+        _: &str,
+        _: u64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<(), E> {
         self.pending
             .entry(request.request_id.clone())
             .or_insert_with(|| PendingResult {
@@ -146,6 +153,14 @@ impl IdempotencyStore for MemoryStore {
         }
     }
 
+    async fn trusted_effect_preview(&self, request: &Request) -> Result<Option<String>, E> {
+        self.trusted_preview
+            .as_ref()
+            .filter(|preview| preview.require_match(request).is_ok())
+            .map(|preview| preview.digest().map_err(|_| E::AdmInternal))
+            .transpose()
+    }
+
     async fn retained_wire(&self, response: &Response) -> Result<Option<serde_json::Value>, E> {
         Ok(self
             .original_wire
@@ -195,6 +210,7 @@ pub(super) struct FakeTransport {
     superseded: bool,
     slow_results: bool,
     reject_first_result: bool,
+    result_ack: Option<serde_json::Value>,
 }
 impl Transport for FakeTransport {
     async fn post(&self, endpoint: &str, body: serde_json::Value) -> Result<serde_json::Value, E> {
@@ -232,19 +248,23 @@ impl Transport for FakeTransport {
                 .map_err(|_| E::AdmInternal)?
                 .push(("results_finished".into(), serde_json::Value::Null));
         }
+        if endpoint == "results" {
+            return Ok(self
+                .result_ack
+                .clone()
+                .unwrap_or_else(|| json!({"status":"recorded"})));
+        }
         Ok(serde_json::Value::Null)
     }
 }
 #[derive(Clone)]
-pub(super) struct FixedClock;
+pub(super) struct FixedClock(i64);
 impl Clock for FixedClock {
     fn now(&self) -> i64 {
-        NOW
+        self.0
     }
 }
-pub(super) fn agent() -> Result<Agent<FakeTransport, MemoryStore, FixedClock>, WireError> {
-    let config = Config::parse(
-        r#"
+const AGENT_CONFIG: &str = r#"
 agent_id="test-agent"
 platform_endpoint="https://platform.example/"
 mtls_certificate_path="cert.pem"
@@ -257,17 +277,211 @@ owner_epoch=1
 worlds=["w-antica"]
 nodes=["node-1"]
 build_revision="test-build"
-"#,
-    )?;
+"#;
+pub(super) fn agent() -> Result<Agent<FakeTransport, MemoryStore, FixedClock>, WireError> {
     Ok(Agent {
-        config,
+        config: Config::parse(AGENT_CONFIG)?,
         policy: policy()?,
         transport: FakeTransport::default(),
         read_pool: None,
         store: MemoryStore::default(),
-        clock: FixedClock,
+        clock: FixedClock(NOW),
         signing_key: key(),
     })
+}
+
+fn enable_environment_trust(
+    a: &mut Agent<FakeTransport, MemoryStore, FixedClock>,
+    environment: &str,
+    result_key: &ed25519_dalek::SigningKey,
+    not_before: i64,
+    not_after: i64,
+) -> Result<(), WireError> {
+    a.config = Config::parse(&format!(
+        "{AGENT_CONFIG}\n[environment_trust]\nenvironment = \"staging\"\npublic_key = \"{}\"\nnot_before = {not_before}\nnot_after = {not_after}\n",
+        URL_SAFE_NO_PAD.encode(result_key.verifying_key().to_bytes()),
+    ))?;
+    a.policy = Policy::parse(&format!(
+        "environment = \"{environment}\"\n{}",
+        policy_text()
+    ))?;
+    a.signing_key = result_key.clone();
+    Ok(())
+}
+
+#[tokio::test]
+async fn v1_delivery_replays_identical_wire_until_platform_records_it() -> Result<(), WireError> {
+    let mut a = agent()?;
+    let r = request()?;
+    a.transport.result_ack = Some(json!({"status":"accepted"}));
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    let original = a.store.pending[&r.request_id]
+        .body
+        .clone()
+        .ok_or("missing retained envelope")?;
+    a.transport.result_ack = None;
+    assert_eq!(a.reconcile().await, Ok(()));
+    assert!(a.store.pending.is_empty());
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    assert_eq!(
+        calls.as_slice(),
+        &[
+            ("results".into(), original.clone()),
+            ("results".into(), original)
+        ]
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn environment_trust_rejects_foreign_policy_and_inactive_or_mismatched_key()
+-> Result<(), WireError> {
+    let mut a = agent()?;
+    assert_eq!(a.hello().await, Ok(()), "profile defaults off");
+    a.transport.calls.lock().map_err(|_| "poisoned")?.clear();
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    for (environment, not_before, not_after) in [
+        ("test", NOW - 1, NOW + 1),
+        ("staging", NOW - 1, NOW),
+        ("staging", NOW + 1, NOW + 2),
+    ] {
+        enable_environment_trust(&mut a, environment, &result_key, not_before, not_after)?;
+        assert_eq!(a.hello().await, Err(E::AdmSignerUntrusted));
+    }
+    enable_environment_trust(&mut a, "staging", &result_key, NOW, NOW + 1)?;
+    a.signing_key = key();
+    assert_eq!(a.hello().await, Err(E::AdmSignerUntrusted));
+    assert_eq!(
+        a.deliver(json!([request()?])).await,
+        Err(E::AdmSignerUntrusted)
+    );
+    assert!(!a.store.commit_attempted);
+    assert!(a.transport.calls.lock().map_err(|_| "poisoned")?.is_empty());
+    a.signing_key = result_key;
+    assert_eq!(a.hello().await, Ok(()));
+    Ok(())
+}
+
+#[tokio::test]
+async fn v1_result_rotation_never_relabels_pending_old_key_receipt() -> Result<(), WireError> {
+    let mut a = agent()?;
+    let old_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    let new_key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+    enable_environment_trust(&mut a, "staging", &old_key, NOW, NOW + 1)?;
+    a.transport.reject_first_result = true;
+    let r = request()?;
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    let original = a.store.pending[&r.request_id]
+        .body
+        .clone()
+        .ok_or("missing retained envelope")?;
+    a.clock.0 += 1;
+    enable_environment_trust(&mut a, "staging", &new_key, NOW + 1, NOW + 2)?;
+    assert_eq!(a.reconcile().await, Ok(()));
+    assert_eq!(
+        a.store.pending[&r.request_id].body.as_ref(),
+        Some(&original)
+    );
+    let mut fresh = r.clone();
+    fresh.request_id = "019a5620-0000-7000-8000-000000000003".into();
+    fresh.admin_operation_id.clone_from(&fresh.request_id);
+    fresh.nonce = URL_SAFE_NO_PAD.encode([3; 16]);
+    resign(&mut fresh)?;
+    assert_eq!(a.deliver(json!([&fresh])).await, Ok(()));
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    assert_eq!(calls.len(), 2);
+    assert_eq!(calls[0], ("results".into(), original));
+    assert_eq!(calls[1].1["request_id"], fresh.request_id);
+    verify_signature(
+        &calls[1].1,
+        calls[1].1["signature"]
+            .as_str()
+            .ok_or("missing signature")?,
+        &new_key.verifying_key(),
+    )?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn v1_environment_trust_publishes_closed_signed_result_fixtures() -> Result<(), WireError> {
+    macro_rules! fixture {
+        ($name:literal) => {
+            parse_json(include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../docs/contracts/fixtures/adm-gpo-0-v1/",
+                $name,
+                ".json"
+            )))?
+        };
+    }
+    let rotation = fixture!("rotation");
+    let binding = &rotation["original_result_key"];
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    assert_eq!(
+        binding["public_key"],
+        URL_SAFE_NO_PAD.encode(result_key.verifying_key().to_bytes())
+    );
+    assert_eq!(
+        rotation["request_public_key"],
+        URL_SAFE_NO_PAD.encode(key().verifying_key().to_bytes())
+    );
+    let success = json!({"request":fixture!("request"), "result":fixture!("succeeded")});
+    for case in [
+        success,
+        fixture!("invalid-params"),
+        fixture!("expired"),
+        fixture!("foreign-route"),
+        fixture!("untrusted-signer"),
+        fixture!("foreign-signature"),
+    ] {
+        let mut a = agent()?;
+        enable_environment_trust(
+            &mut a,
+            "staging",
+            &result_key,
+            binding["not_before"].as_i64().ok_or("key start")?,
+            binding["not_after"].as_i64().ok_or("key end")?,
+        )?;
+        let op = Operation::NodeGet;
+        if case["request"]["operation"] == op.name() {
+            a.policy.operations.insert(
+                op.name().into(),
+                crate::policy::OperationPolicy {
+                    min_risk_class: op.minimum(),
+                    allowed_permissions: [op.permission().into()].into(),
+                    worlds: ["w-antica".into()].into(),
+                },
+            );
+        }
+        a.transport.result_ack = Some(fixture!("recorded"));
+        assert_eq!(a.deliver(json!([&case["request"]])).await, Ok(()));
+        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+        let (endpoint, delivered) = calls.first().ok_or("missing result")?;
+        assert_eq!(endpoint, "results");
+        let expected = &case["result"];
+        for body in [delivered, expected] {
+            verify_signature(
+                body,
+                body["signature"].as_str().ok_or("missing signature")?,
+                &result_key.verifying_key(),
+            )?;
+        }
+        let mut delivered = delivered.clone();
+        assert!(
+            uuid::Uuid::parse_str(
+                delivered["game_ledger_id"]
+                    .as_str()
+                    .ok_or("missing ledger ID")?
+            )
+            .is_ok()
+        );
+        delivered["game_ledger_id"] = expected["game_ledger_id"].clone();
+        delivered["signature"] = json!(sign(&delivered, &result_key)?);
+        assert_eq!(&delivered, expected);
+        assert_eq!(a.store.commit_attempted, expected["status"] == "succeeded");
+        assert!(a.store.pending.is_empty());
+    }
+    Ok(())
 }
 #[tokio::test(start_paused = true)]
 async fn outbound_loop_hello_channel_results_heartbeat_and_supersession() -> Result<(), WireError> {
@@ -1055,5 +1269,150 @@ async fn a_rejected_result_post_keeps_polling_and_retries_the_same_signed_body()
     assert_eq!(bodies.len(), 2);
     assert_eq!(bodies[0], bodies[1]);
     assert!(agent.store.pending.is_empty());
+    Ok(())
+}
+
+#[test]
+fn r4_dispatch_requires_a_trusted_preview_for_the_exact_effect_intent() -> Result<(), WireError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(check_r4_preview_dispatch())
+        })?
+        .join()
+        .map_err(|_| "R4 agent channel worker failed")?
+}
+
+async fn check_r4_preview_dispatch() -> Result<(), WireError> {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{UnixListener, UnixStream},
+    };
+    struct SocketPath(std::path::PathBuf);
+    impl Drop for SocketPath {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let path =
+        SocketPath(std::env::temp_dir().join(format!("adm-r4-{}.sock", uuid::Uuid::now_v7())));
+    let listener = UnixListener::bind(&path.0)?;
+    let (peer, _other) = UnixStream::pair()?;
+    let node = "019a5620-0000-7000-8000-000000000012".to_owned();
+    let world = "019a5620-0000-7000-8000-000000000011".to_owned();
+    let op = Operation::WorldStateSet;
+    let mut a = agent()?;
+    a.config.worlds = vec![world.clone()];
+    a.config.nodes = vec![node.clone()];
+    a.config.node_admin = Some(crate::config::NodeAdminConfig {
+        socket_path: path.0.clone(),
+        world_id: world.clone(),
+        node_id: node.clone(),
+        node_uid: peer.peer_cred()?.uid(),
+    });
+    a.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: RiskClass::R4,
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world.clone()].into(),
+        },
+    );
+    let mut r = request()?;
+    r.operation = op.name().into();
+    r.kind = Kind::Command;
+    r.risk_class = RiskClass::R4;
+    r.actor.permission = op.permission().into();
+    r.actor.step_up_at = Some(r.issued_at.clone());
+    r.reason = Some(Reason {
+        code: "TEST".into(),
+        text: "world maintenance".into(),
+        ticket_ref: Some("case-1".into()),
+    });
+    r.approvals = vec![Approval {
+        admin_id: "second-admin".into(),
+        approval_id: "approval-1".into(),
+        approved_at: r.issued_at.clone(),
+    }];
+    r.target.world_id = Some(world.clone());
+    r.target.node_id = Some(node);
+    r.params = json!({"state":"maintenance"});
+    let preview = EffectPreview::new(
+        &r,
+        PreviewImpact::WorldState {
+            world_id: world,
+            previous_revision: None,
+            previous_state: WorldState::Open,
+            state: WorldState::Maintenance,
+            sessions: Vec::new(),
+        },
+    )?;
+    let signed = SignedEffectPreview::issue(preview.clone(), &key())?;
+    signed.verify(&key().verifying_key())?;
+    let pinned = parse_json(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/contracts/fixtures/adm-gpo-0-mutations/world-state-r4-preview.json"
+    )))?;
+    assert_eq!(serde_json::to_value(&signed)?, pinned);
+    r.params["preview_digest"] = json!(signed.preview_digest);
+    resign(&mut r)?;
+    let absent = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        absent.error.map(|error| error.code),
+        Some(E::AdmPreviewStale)
+    );
+
+    a.store.trusted_preview = Some(preview);
+    r.nonce = URL_SAFE_NO_PAD.encode([3; 16]);
+    r.params["state"] = json!("closed");
+    resign(&mut r)?;
+    let stale = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        stale.error.map(|error| error.code),
+        Some(E::AdmPreviewStale)
+    );
+
+    r.nonce = URL_SAFE_NO_PAD.encode([4; 16]);
+    r.params["state"] = json!("maintenance");
+    resign(&mut r)?;
+    let deliver = async {
+        let result = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+        assert_eq!(result.status, Status::Succeeded);
+        Ok::<_, WireError>(())
+    };
+    let owner = async {
+        let (mut stream, _) = listener.accept().await?;
+        let size = stream.read_u32().await? as usize;
+        assert!(size <= NODE_ADMIN_MAX_FRAME);
+        let mut bytes = vec![0; size];
+        stream.read_exact(&mut bytes).await?;
+        let sent: NodeAdminRequest = serde_json::from_slice(&bytes)?;
+        assert_eq!(sent.request.signature, r.signature);
+        let response = NodeAdminReply::Completed {
+            receipt: Box::new(NodeReceipt {
+                ledger_id: "019a5620-0000-7000-8000-000000000005".into(),
+                request_id: sent.request.request_id,
+                operation_id: sent.request.admin_operation_id,
+                completed_at: r.issued_at.clone(),
+                preview: None,
+                result: NodeResult::WorldStateSet(WorldStateResult {
+                    previous_state: WorldState::Open,
+                    state: WorldState::Maintenance,
+                    sessions_kicked: 0,
+                }),
+            }),
+        };
+        let bytes = serde_json::to_vec(&response)?;
+        stream.write_u32(u32::try_from(bytes.len())?).await?;
+        stream.write_all(&bytes).await?;
+        Ok::<_, WireError>(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        tokio::try_join!(deliver, owner)
+    })
+    .await??;
     Ok(())
 }

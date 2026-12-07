@@ -121,14 +121,14 @@ pub fn authorize(
         return Err(E::AdmRiskClassMismatch);
     }
     let issued = timestamp(&r.issued_at).ok_or(E::AdmExpired)?;
-    if class >= RiskClass::R2
+    if r.risk_class >= RiskClass::R2
         && r.reason
             .as_ref()
             .is_none_or(|v| v.code.trim().is_empty() || v.text.trim().is_empty())
     {
         return Err(E::AdmControlMissing);
     }
-    if class >= RiskClass::R3
+    if r.risk_class >= RiskClass::R3
         && r.actor
             .step_up_at
             .as_deref()
@@ -137,7 +137,7 @@ pub fn authorize(
     {
         return Err(E::AdmControlMissing);
     }
-    if class == RiskClass::R4 {
+    if r.risk_class == RiskClass::R4 && !r.dry_run {
         if !r.approvals.iter().any(|a| {
             a.admin_id != r.actor.admin_id
                 && !a.admin_id.is_empty()
@@ -147,14 +147,12 @@ pub fn authorize(
         }) {
             return Err(E::AdmControlMissing);
         }
-        if !r.dry_run
-            && state.preview_digest.as_deref().is_none_or(|expected| {
-                r.params
-                    .get("preview_digest")
-                    .and_then(serde_json::Value::as_str)
-                    != Some(expected)
-            })
-        {
+        if state.preview_digest.as_deref().is_none_or(|expected| {
+            r.params
+                .get("preview_digest")
+                .and_then(serde_json::Value::as_str)
+                != Some(expected)
+        }) {
             return Err(E::AdmPreviewStale);
         }
     }
