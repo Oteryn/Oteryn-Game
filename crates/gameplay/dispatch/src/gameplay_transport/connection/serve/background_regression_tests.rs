@@ -60,6 +60,7 @@ struct MoveOwner {
     autowalk_position: Option<MovementPositionSnapshot>,
     autowalk_input_denied: bool,
     autowalk_activity_read_fails: bool,
+    autowalk_retry_delay: Option<std::time::Duration>,
     move_attempts: Cell<usize>,
     holder: Option<crate::durability::DurabilityRoot>,
     holder_released: Cell<bool>,
@@ -129,6 +130,11 @@ impl FreshAdmissionAuthority for MoveOwner {
     ) -> Option<crate::gameplay_transport::input_gate::InputPermit<'_>> {
         if self.autowalk_input_denied && self.step_calls.get() != 0 {
             return None;
+        }
+        if self.step_calls.get() != 0
+            && let Some(delay) = self.autowalk_retry_delay
+        {
+            tokio::time::sleep(delay).await;
         }
         let delay = self.input_delay.get();
         if !delay.is_zero() {
@@ -508,20 +514,29 @@ impl FreshAdmissionAuthority for MoveOwner {
 
 #[test]
 fn item_move_keeps_too_far_when_autowalk_arrives_without_input() -> TestResult {
-    interrupted_item_move_autowalk(true, false)
+    interrupted_item_move_autowalk(true, false, false)
 }
 
 #[test]
 fn item_move_expiry_ignores_the_autowalk_steps_item_commit() -> TestResult {
-    interrupted_item_move_autowalk(false, false)
+    interrupted_item_move_autowalk(false, false, false)
 }
 
 #[test]
 fn unavailable_read_after_autowalk_step_completes_unissued_item_move() -> TestResult {
-    interrupted_item_move_autowalk(false, true)
+    interrupted_item_move_autowalk(false, true, false)
 }
 
-fn interrupted_item_move_autowalk(input_denied: bool, activity_read_fails: bool) -> TestResult {
+#[test]
+fn item_move_autowalk_retry_keeps_holder_deadline() -> TestResult {
+    interrupted_item_move_autowalk(false, false, true)
+}
+
+fn interrupted_item_move_autowalk(
+    input_denied: bool,
+    activity_read_fails: bool,
+    holder_parked: bool,
+) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -566,6 +581,9 @@ fn interrupted_item_move_autowalk(input_denied: bool, activity_read_fails: bool)
                         autowalk_position: Some(position),
                         autowalk_input_denied: input_denied,
                         autowalk_activity_read_fails: activity_read_fails,
+                        guard_busy: Cell::new(holder_parked),
+                        autowalk_retry_delay: holder_parked
+                            .then_some(std::time::Duration::from_millis(500)),
                         ..MoveOwner::default()
                     };
                     let (mut stream, _client) = tokio::io::duplex(1 << 20);
@@ -606,8 +624,25 @@ fn interrupted_item_move_autowalk(input_denied: bool, activity_read_fails: bool)
                         .await
                         .map_err(|_| "item move dispatch")?;
 
+                    if holder_parked {
+                        assert!(session.buffered.is_some(), "the guard must park");
+                        authority.guard_busy.set(false);
+                        tokio::time::advance(std::time::Duration::from_millis(600)).await;
+                        let input = receive(
+                            &mut stream,
+                            &authority,
+                            &mut session,
+                            Next::StepDue(ParkWake::Turn),
+                        )
+                        .await
+                        .map_err(|_| "item move wake")?
+                        .ok_or("woken item move")?;
+                        command::execute(&mut stream, &authority, &mut session, input)
+                            .await
+                            .map_err(|_| "woken item move dispatch")?;
+                    }
                     assert_eq!(authority.step_calls.get(), 1);
-                    if input_denied {
+                    if input_denied || holder_parked {
                         assert_eq!(authority.move_attempts.get(), 1);
                         assert_move_replay(session, &authority, ItemMoveOutcome::TooFar)?;
                     } else if activity_read_fails {
@@ -1171,6 +1206,7 @@ fn expired_parked_step_without_write_is_refused_in_sequence() -> TestResult {
                             received_at,
                             dispatched_at: received_at,
                             buffered_original: false,
+                            admission: None,
                             arrived_while_buffered: false,
                             deadline,
                             holder_waiter: None,
@@ -1282,6 +1318,7 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
                             received_at: tokio::time::Instant::now(),
                             dispatched_at: tokio::time::Instant::now(),
                             buffered_original: false,
+                            admission: None,
                             arrived_while_buffered: false,
                             deadline: tokio::time::Instant::now()
                                 + std::time::Duration::from_secs(30),
@@ -1695,6 +1732,7 @@ fn holder_parked_step(retry: bool) -> TestResult {
                             received_at: tokio::time::Instant::now(),
                             dispatched_at: tokio::time::Instant::now(),
                             buffered_original: false,
+                            admission: None,
                             arrived_while_buffered: false,
                             deadline: tokio::time::Instant::now()
                                 + std::time::Duration::from_secs(30),

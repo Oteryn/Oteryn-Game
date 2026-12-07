@@ -15,6 +15,7 @@ use crate::native_admission_source::character_services_v2::{
 use serde_json::{Value, json};
 use sqlx::Row;
 
+pub mod staff_rename;
 mod paid_world_transfer_receipt;
 mod placement;
 pub use placement::{PreparedPlacement, placement_lock_busy};

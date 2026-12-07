@@ -5,7 +5,9 @@ pub fn panel_text(panel: &QuestPanel) -> String {
     if !panel.state.selected {
         lines.push(tr!("Quest log unavailable in this session").into());
     }
-    if let Some(refusal) = panel.state.refusal {
+    if panel.request_busy {
+        lines.push("Quest log busy. Try the request again shortly.".into());
+    } else if let Some(refusal) = panel.state.refusal {
         lines.push(
             match refusal {
                 QuestRefusal::CapabilityNotSelected => tr!("Quest log unavailable in this session"),

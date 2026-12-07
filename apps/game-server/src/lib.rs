@@ -119,6 +119,8 @@ pub use oteryn_gameplay_social::premium;
 #[allow(unused_imports, reason = "preserve the former server module path")]
 use oteryn_gameplay_spell::spell;
 
+pub mod world_broadcast;
+
 pub use gameplay_transport::{
     FreshEvidenceSource, GameplayListenerConfig, GameplaySeamOwners, GameplayServeError,
     serve_gameplay,

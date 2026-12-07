@@ -1,5 +1,5 @@
 use crate::{ErrorCode, Operation, Request, Response, ResultSchemaRevision, WireError};
-use schemars::{JsonSchema, schema_for};
+use schemars::{JsonSchema, Schema, schema_for};
 use serde_json::json;
 use std::collections::BTreeMap;
 
@@ -8,6 +8,15 @@ type Schemas = BTreeMap<String, String>;
 fn insert<T: JsonSchema>(out: &mut Schemas, name: String) -> Result<(), WireError> {
     out.insert(name, serde_json::to_string_pretty(&schema_for!(T))? + "\n");
     Ok(())
+}
+
+fn response_schema() -> Result<Schema, WireError> {
+    let mut schema = schema_for!(Response);
+    let results = schema.ensure_object()["$defs"]["OperationResult"]["anyOf"]
+        .as_array_mut()
+        .ok_or("missing operation result alternatives")?;
+    results.sort_unstable_by(|left, right| left["$ref"].as_str().cmp(&right["$ref"].as_str()));
+    Ok(schema)
 }
 
 pub(crate) fn insert_pair<P: JsonSchema, R: JsonSchema>(
@@ -22,7 +31,10 @@ pub(crate) fn insert_pair<P: JsonSchema, R: JsonSchema>(
 pub fn schemas() -> Result<BTreeMap<String, String>, WireError> {
     let mut out = BTreeMap::new();
     insert::<Request>(&mut out, "request.schema.json".into())?;
-    insert::<Response>(&mut out, "result.schema.json".into())?;
+    out.insert(
+        "result.schema.json".into(),
+        serde_json::to_string_pretty(&response_schema()?)? + "\n",
+    );
     insert::<crate::NodeCommand>(&mut out, "node-admin.command.schema.json".into())?;
     insert::<crate::NodeAdminRequest>(&mut out, "node-admin.request.schema.json".into())?;
     insert::<crate::NodeAdminReply>(&mut out, "node-admin.reply.schema.json".into())?;
@@ -56,7 +68,7 @@ pub fn schemas() -> Result<BTreeMap<String, String>, WireError> {
 
 /// The revision 2 envelope is outside the v1 catalog and its digest.
 pub fn result_schema_v2() -> Result<String, WireError> {
-    let mut schema = serde_json::to_value(schema_for!(Response))?;
+    let mut schema = serde_json::to_value(response_schema()?)?;
     let revision = ResultSchemaRevision::V2.number();
     schema["properties"][ResultSchemaRevision::FIELD] = json!({"type":"integer","const":revision});
     schema["required"]

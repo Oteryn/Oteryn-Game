@@ -33,6 +33,7 @@ impl AdmG10Route<'_, '_, '_> {
             channel: self.channel.clone(),
             registration: self.registration,
             generation: self.generation,
+            staff_rename_recovery: None,
             value_changes: Owner::capture(self.root, self.authority, self.native, &config),
         };
         DurabilityRoot::with_holder_owner(super::super::execute(self.root, &scope, request)).await

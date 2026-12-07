@@ -14,6 +14,8 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 #[path = "tests/channel/http_fixture.rs"]
 pub(crate) mod http_fixture;
 
+mod incident;
+
 mod adm_g18_migrations;
 
 pub const PREFIX: &str = "/internal/v1/admin-control";
@@ -218,6 +220,21 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         operations
             .extend(crate::read::backup::advertised(&self.config, &self.policy).map(String::from));
+        if self
+            .policy
+            .operations
+            .get(incident::OP.name())
+            .is_some_and(|rule| {
+                rule.min_risk_class == RiskClass::R1
+                    && self
+                        .config
+                        .worlds
+                        .iter()
+                        .any(|world| rule.worlds.contains(world))
+            })
+        {
+            operations.insert(incident::OP.name().into());
+        }
         if self.config.adm_g18_migrations.is_some()
             && self.config.environment_trust.is_some()
             && self
@@ -243,6 +260,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     .map(|op| op.name().into()),
             );
         }
+        // Remove this gate when the Game ships its rescue authorization adapter.
+        operations.remove(Operation::CharacterRescueTeleport.name());
         operations
     }
 
@@ -311,6 +330,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ),
         };
         let effective_revision = match &result {
+            Some(OperationResult::CharacterRenameStaff(rename)) => {
+                Some(rename.character_revision.clone())
+            }
             Some(OperationResult::WorldGet(world)) => world.admission_revision.clone(),
             _ => None,
         };
@@ -344,7 +366,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
                 .await
                 .map_err(|_| E::AdmTargetUnavailable)??;
-        let preview_digest = if !nonce_seen && r.risk_class == RiskClass::R4 && !r.dry_run {
+        let preview_digest = if !nonce_seen && verifier::r4_approval_required(r) {
             tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.trusted_effect_preview(r))
                 .await
                 .map_err(|_| FinishError::ReadFailed)?
@@ -443,6 +465,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         if op == Operation::PlayerKick && r.operation_version != 2 {
             return Err(E::AdmPreconditionFailed.into());
+        }
+        if op == incident::OP {
+            return self.incident_execute(r).await;
         }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
@@ -677,7 +702,18 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let receipt =
             match crate::node_admin::execute(route, &self.config.agent_id, request, deadline).await
             {
+                Outcome::CharacterDisconnectPending => {
+                    return Err(FinishError::CharacterDisconnectPending);
+                }
                 Outcome::Completed(receipt) => receipt,
+                Outcome::CharacterDisconnectPreview { preview } => {
+                    let mut response = self.response(request, Ok(None))?;
+                    response.game_ledger_id = None;
+                    response.dry_run_preview = Some(preview);
+                    response.signature =
+                        sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                    return Ok(response);
+                }
                 Outcome::KickPreview {
                     generation,
                     preview,
@@ -725,11 +761,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         preview
                             .effects
                             .iter()
-                            .find(|effect| {
-                                matches!(
-                                    effect.aggregate.as_str(),
-                                    "world_admission" | "session_fence"
-                                )
+                            .find(|effect| match op {
+                                Operation::WorldStateSet => effect.aggregate == "world_admission",
+                                _ => effect.aggregate == "session_fence",
                             })
                             .map(|effect| {
                                 effect.before_revision.clone().unwrap_or_else(|| "0".into())
@@ -767,7 +801,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             Ok(response) => Ok(response),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
             Err(
-                FinishError::CommitUnknown | FinishError::IssuedUnknown | FinishError::ReadFailed,
+                FinishError::CharacterDisconnectPending
+                | FinishError::CommitUnknown
+                | FinishError::IssuedUnknown
+                | FinishError::ReadFailed,
             ) => Err(E::AdmTargetUnavailable),
             Err(FinishError::Rejected(E::AdmAgentSuperseded)) => Err(E::AdmAgentSuperseded),
             Err(FinishError::Rejected(error)) => {
@@ -898,6 +935,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             Err(E::AdmTargetUnavailable) => return Ok(()),
             Err(error) => return Err(error),
         };
+        if request.operation == incident::OP.name() {
+            let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
+            self.incident_publish(request, body).await?;
+            return Ok(());
+        }
         if let Ok(body) = self.wire(request, response).await {
             self.publish(request, &body).await?;
         }
@@ -1074,6 +1116,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 break;
             };
             if pending.owner_epoch != epoch {
+                continue;
+            }
+            if pending.request.operation == incident::OP.name() {
+                self.incident_reconcile(pending).await?;
                 continue;
             }
             let request = pending.request;

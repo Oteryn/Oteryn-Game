@@ -4,6 +4,8 @@
 
 mod admin_socket;
 mod boot_report;
+pub mod broadcast;
+mod character_relocation;
 pub use admin_socket::execute_offline_character_admin;
 pub mod config;
 pub mod descriptor_facts;
@@ -14,9 +16,13 @@ mod quest_log_content;
 mod runtime_status;
 mod scheduler_diagnostics;
 pub mod serve;
+pub(crate) mod world_admission;
 
 #[cfg(feature = "test-support")]
 pub use admin_socket::adm_g10::AdmG10Route;
+pub use admin_socket::gpo_3::execute_character_session_disconnect;
+pub use admin_socket::staff_rename::StaffRenameRoute;
+pub use admin_socket::{RescuePlacementMap, execute_character_rescue};
 
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};
 
@@ -164,4 +170,4 @@ pub mod guild_jobs;
 mod guild_scheduler;
 mod house_rent_scheduler;
 mod market_scheduler;
-mod raid_scheduler;
+pub(crate) mod raid_scheduler;

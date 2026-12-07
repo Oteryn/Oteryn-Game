@@ -176,6 +176,16 @@ pub async fn with_pass_issuance_deadline<F: Future>(deadline: TokioInstant, futu
     PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
 }
 
+/// Receipt-only work reconciles a write already issued under the live cutoff.
+pub(super) async fn with_issued_receipt_deadline<F: Future>(
+    deadline: TokioInstant,
+    read: F,
+) -> F::Output {
+    HOLDER_DEADLINE
+        .scope(Some(deadline), PASS_ISSUANCE_DEADLINE.scope(Some(deadline), read))
+        .await
+}
+
 fn pass_issuance_deadline() -> Option<TokioInstant> {
     PASS_ISSUANCE_DEADLINE.try_with(|deadline| *deadline).ok().flatten()
 }

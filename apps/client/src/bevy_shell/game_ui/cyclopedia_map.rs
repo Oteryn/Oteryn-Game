@@ -11,7 +11,9 @@ use bevy::{
     text::{EditableText, TextCursorStyle},
     ui_widgets::{Activate, TextInput},
 };
-use oteryn_client_ui::cyclopedia_map::{Intent, Panel, atlas_view, region_atlas_text};
+use oteryn_client_ui::cyclopedia_map::{
+    Intent, Panel, atlas_view, discovery_speed_tooltip, region_atlas_text,
+};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Resource, Default)]
@@ -437,6 +439,9 @@ fn project(
             )
         },
     );
+    if panel.selected && panel.map.is_some() && !panel.speed_pending {
+        label(&mut commands, &skins, root, discovery_speed_tooltip(&panel));
+    }
     if let Some(message) = panel.raid_warnings.feedback {
         label(&mut commands, &skins, root, message);
     } else if let Some(warnings) = &panel.raid_warnings.confirmed {

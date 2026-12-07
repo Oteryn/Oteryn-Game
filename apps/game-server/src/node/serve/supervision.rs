@@ -59,6 +59,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         .active_generation
         .and_then(|active| active.native_gameplay());
     let runtime = owners.runtime;
+    let movement_cells = owners.movement_cells;
     let premium = owners.premium_coordinator;
     let config = &material.config;
     let (active_layers_epoch, active_layers) =
@@ -117,22 +118,40 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         shutdown,
     )));
     use super::super::admin_socket;
+    let rescue_map = {
+        let channel = runtime.lock().await;
+        let pin = channel.content_pin();
+        admin_socket::RescuePlacementMap {
+            world: material.world,
+            channel: material.channel,
+            registration: proof.fact(),
+            generation,
+            cells: movement_cells,
+            activation_sequence: pin.activation_sequence(),
+            frame_digest: pin.frame_binding_digest(),
+            client_digest: pin.client_artifact_digest(),
+            map_digest: channel.map_revision_digest(),
+            reset_epoch,
+        }
+    };
+    let value_changes = config
+        .admin
+        .as_ref()
+        .and_then(|admin| admin.value_changes.as_ref())
+        .and_then(|policy| admin_socket::adm_g10::Owner::capture(root, authority, native, policy));
     let mut admin = holder_family(Box::pin(admin_socket::serve(
         config.admin.as_ref(),
         root,
-        admin_socket::Scope {
-            world: config.scope.world_id.clone(),
-            channel: config.scope.channel_id.clone(),
-            registration: proof.fact(),
+        admin_socket::staff_rename::StaffRenameRoute::new(
+            root,
+            authority,
+            proof,
+            material.world,
+            material.channel,
             generation,
-            value_changes: config
-                .admin
-                .as_ref()
-                .and_then(|admin| admin.value_changes.as_ref())
-                .and_then(|policy| {
-                    admin_socket::adm_g10::Owner::capture(root, authority, native, policy)
-                }),
-        },
+        )
+        .into_scope(value_changes),
+        rescue_map,
         &loops_stop,
     )));
     let mut expiry = holder_family(Box::pin(both(

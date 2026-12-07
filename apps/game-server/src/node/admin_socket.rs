@@ -3,15 +3,17 @@
 use super::{
     config::AdminConfig,
     secure_file::{effective_uid, open_read_directory},
-    uuid_text,
+    uuid_bytes, uuid_text,
+    world_admission::{AdmissionError, AdmissionFence, set_world_admission},
 };
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
 use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
+use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     Effect, EffectPreview, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME,
     NodeAdminReply as Reply, NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation,
-    Preview, PreviewImpact, PreviewSession, Request, WorldState, WorldStateParams,
-    WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
+    Preview, PreviewImpact, PreviewSession, Request, WorldStateParams, WorldStateResult, digest,
+    node_command_binding, parse_json, signed_bytes,
 };
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_durability::admin_effects::{
@@ -32,6 +34,12 @@ use tokio::{
     time::timeout,
 };
 
+mod character_rescue;
+pub(super) mod gpo_3;
+pub(super) mod staff_rename;
+
+pub use character_rescue::{RescuePlacementMap, execute_character_rescue};
+
 pub(super) mod adm_g10;
 #[path = "admin_item_corrections.rs"]
 mod item_corrections;
@@ -46,6 +54,7 @@ pub(super) struct Scope<'a> {
     pub channel: String,
     pub registration: NodeRegistrationFact,
     pub generation: u64,
+    pub staff_rename_recovery: Option<staff_rename::StaffRenameRecovery>,
     pub value_changes: Option<adm_g10::Owner<'a>>,
 }
 
@@ -121,6 +130,7 @@ pub(super) async fn serve(
     config: Option<&AdminConfig>,
     root: &DurabilityRoot,
     scope: Scope<'_>,
+    rescue_map: RescuePlacementMap<'_>,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -159,9 +169,16 @@ pub(super) async fn serve(
         // After issuance the operation runs to its own bounded conclusion even
         // if the client closes the socket. A retry consults the durable receipt.
         let reply = if socket_operation(&request.request.operation) {
-            timeout(COMMAND_TIMEOUT, execute(root, &scope, request))
-                .await
-                .unwrap_or(Reply::IssuedUnknown)
+            timeout(COMMAND_TIMEOUT, async {
+                match Operation::parse(&request.request.operation) {
+                    Some(Operation::CharacterRescueTeleport) => {
+                        execute_character_rescue(root, &rescue_map, request).await
+                    }
+                    _ => execute(root, &scope, request).await,
+                }
+            })
+            .await
+            .unwrap_or(Reply::IssuedUnknown)
         } else {
             refused(E::AdmUnknownOperation)
         };
@@ -250,6 +267,7 @@ pub async fn execute_offline_character_admin(
         channel: uuid_text(channel_id.as_bytes()),
         registration,
         generation: assignment.ownership_generation,
+        staff_rename_recovery: None,
         value_changes,
     };
     if root.await_ready().await.is_err() {
@@ -330,11 +348,14 @@ impl Validated {
         if request.risk_class < op.minimum() {
             return Err(E::AdmPreconditionFailed);
         }
-        if adm_g10::handles(op) {
+        if let NodeCommand::CharacterSessionDisconnect(params) = &command {
+            gpo_3::validate(scope, request, params)?;
+        } else if adm_g10::handles(op) {
             adm_g10::validate(scope, request, op)?;
         } else if let NodeCommand::CharacterTransferPlacement(params) = &command {
             placement::validate(request, params)?;
-        } else if !op.is_item_correction()
+        } else if op != Operation::CharacterRenameStaff
+            && !op.is_item_correction()
             && (request.target.account_ref.is_some()
                 || (op != Operation::PlayerKick && request.target.character_id.is_some()))
         {
@@ -353,6 +374,9 @@ impl Validated {
 }
 
 async fn execute(root: &DurabilityRoot, scope: &Scope<'_>, envelope: NodeAdminRequest) -> Reply {
+    if envelope.request.operation == Operation::CharacterSessionDisconnect.name() {
+        return gpo_3::execute_on_route(root, scope, envelope).await;
+    }
     let input = match Validated::new(scope, envelope) {
         Ok(input) => input,
         Err(code) => return Reply::NotIssued { code },
@@ -367,7 +391,13 @@ async fn execute(root: &DurabilityRoot, scope: &Scope<'_>, envelope: NodeAdminRe
             });
         }
     };
-    match prepare(root, &mut holder, scope, input).await {
+    let prepared = match input.command {
+        NodeCommand::CharacterRenameStaff(ref params) => {
+            staff_rename::prepare(&mut holder, scope, &input, params).await
+        }
+        _ => prepare(root, &mut holder, scope, input).await,
+    };
+    match prepared {
         Ok(Prepared::Replied(reply)) => reply,
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
             Ok(()) => Reply::Completed { receipt },
@@ -456,18 +486,14 @@ async fn prepare<'a>(
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
-    if !matches!(input.command, NodeCommand::CharacterTransferPlacement(_)) {
-        // Match the admission relation ordering. A join, transfer, reconnect or
-        // logout cannot cross this boundary between selection and the effect.
-        sqlx::query(
-        "LOCK TABLE game_durability_admission_account_guards, game_durability_admission_character_guards,
-                    game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT",
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(read_error)?;
-        check_custody(&mut tx, scope).await?;
-        check_expiry(&mut tx, &request.expires_at).await?;
+    let canonical_preview = attempt != Attempt::Legacy;
+    let mut preview_revision = None;
+    let (result, preview) = if let NodeCommand::CharacterTransferPlacement(params) = input.command {
+        placement::execute(root, &mut tx, scope, request, &request_json, *params).await?
+    } else {
+        let mut admission = AdmissionFence::lock(&mut tx).await.map_err(read_error)?;
+        check_custody(admission.connection(), scope).await?;
+        check_expiry(admission.connection(), &request.expires_at).await?;
         if !Operation::parse(&request.operation)
             .is_some_and(|op| adm_g10::handles(op) || op.is_item_correction())
         {
@@ -477,7 +503,7 @@ async fn prepare<'a>(
                 target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
                 target["channel_id"] = json!(scope.channel);
             }
-            authorize_legacy_effect(&mut tx, &request_json, &[target])
+            authorize_legacy_effect(admission.connection(), &request_json, &[target])
                 .await
                 .map_err(|error| match error {
                     AuthorityError::Forbidden => refused(E::AdmForbidden),
@@ -485,75 +511,71 @@ async fn prepare<'a>(
                     AuthorityError::Database(error) => read_error(error),
                 })?;
         }
-    }
-    let canonical_preview = attempt != Attempt::Legacy;
-    let mut preview_revision = None;
-    let (result, preview) = match input.command {
-        NodeCommand::CharacterItemCompensate(_) => {
-            item_corrections::compensate(&mut tx, request, &input.envelope.agent_id, attempt)
-                .await?
-        }
-        NodeCommand::CharacterItemConfiscate(_) => {
-            item_corrections::confiscate(&mut tx, request, &input.envelope.agent_id, attempt)
-                .await?
-        }
-        NodeCommand::CharacterTransferPlacement(params) => {
-            placement::execute(root, &mut tx, scope, request, &request_json, *params).await?
-        }
-        command @ NodeCommand::PlayerGmGrant(_) => {
-            adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
-        }
-        NodeCommand::PlayerKick(mut params) => {
-            if canonical_preview {
-                params.preview_digest = None;
+        match input.command {
+            NodeCommand::CharacterItemCompensate(_) => {
+                item_corrections::compensate(&mut tx, request, &input.envelope.agent_id, attempt)
+                    .await?
             }
-            let (session, result, mut preview) = resolve_kick(
-                &mut tx,
-                scope,
-                request.target.character_id.as_deref(),
-                params,
-                request.dry_run,
-            )
-            .await?;
-            if canonical_preview {
+            NodeCommand::CharacterItemConfiscate(_) => {
+                item_corrections::confiscate(&mut tx, request, &input.envelope.agent_id, attempt)
+                    .await?
+            }
+            command @ NodeCommand::PlayerGmGrant(_) => {
+                adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
+            }
+            NodeCommand::PlayerKick(mut params) => {
+                if canonical_preview {
+                    params.preview_digest = None;
+                }
+                let (session, result, mut preview) = resolve_kick(
+                    admission.connection(),
+                    scope,
+                    request.target.character_id.as_deref(),
+                    params,
+                    request.dry_run,
+                )
+                .await?;
+                if canonical_preview {
+                    let impact = PreviewImpact::PlayerKick {
+                        node_id: uuid_text(scope.registration.node_id().as_bytes()),
+                        channel_id: scope.channel.clone(),
+                        session: PreviewSession {
+                            game_session_id: session.clone(),
+                            generation: result.fenced_session_generation.as_str().into(),
+                        },
+                    };
+                    let digest =
+                        bind_effect_preview(admission.connection(), request, impact).await?;
+                    if let Some(preview) = &mut preview {
+                        preview.digest = digest;
+                    }
+                } else if let Some(preview) = preview {
+                    check_expiry(admission.connection(), &request.expires_at).await?;
+                    tx.rollback().await.map_err(read_error)?;
+                    return Ok(Prepared::Replied(Reply::KickPreview { result, preview }));
+                }
+                if !request.dry_run {
+                    fence_kick(admission.connection(), &session, &result).await?;
+                }
                 preview_revision = preview
                     .as_ref()
-                    .map(|_| result.fenced_session_generation.as_str().to_owned());
-                let impact = PreviewImpact::PlayerKick {
-                    node_id: uuid_text(scope.registration.node_id().as_bytes()),
-                    channel_id: scope.channel.clone(),
-                    session: PreviewSession {
-                        game_session_id: session.clone(),
-                        generation: result.fenced_session_generation.as_str().into(),
-                    },
-                };
-                let digest = bind_effect_preview(&mut tx, request, impact).await?;
-                if let Some(preview) = &mut preview {
-                    preview.digest = digest;
-                }
-            } else if let Some(preview) = preview {
-                check_expiry(&mut tx, &request.expires_at).await?;
-                tx.rollback().await.map_err(read_error)?;
-                return Ok(Prepared::Replied(Reply::KickPreview { result, preview }));
+                    .map(|_| result.fenced_session_generation.as_str().into());
+                (NodeResult::PlayerKick(result), preview)
             }
-            if !request.dry_run {
-                fence_kick(&mut tx, &session, &result).await?;
+            command @ NodeCommand::PlayerStatsSet(_) => {
+                adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
             }
-            (NodeResult::PlayerKick(result), preview)
+            NodeCommand::WorldStateSet(params) => {
+                let (result, planned) =
+                    set_world_state(admission, scope, request, params, canonical_preview).await?;
+                let preview = planned.map(|(revision, preview)| {
+                    preview_revision = Some(revision);
+                    preview
+                });
+                (result, preview)
+            }
+            _ => return Err(refused(E::AdmUnknownOperation)),
         }
-        command @ NodeCommand::PlayerStatsSet(_) => {
-            adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
-        }
-        NodeCommand::WorldStateSet(params) => {
-            let (result, planned) =
-                set_world_state(&mut tx, scope, request, params, canonical_preview).await?;
-            let preview = planned.map(|(revision, preview)| {
-                preview_revision = Some(revision);
-                preview
-            });
-            (result, preview)
-        }
-        _ => return Err(refused(E::AdmUnknownOperation)),
     };
 
     let (ledger_id, completed_at) = append_ledger(&mut tx, &input.envelope, &result).await?;
@@ -765,85 +787,59 @@ async fn bind_effect_preview(
 }
 
 async fn set_world_state(
-    tx: &mut PgConnection,
+    fence: AdmissionFence<'_, '_>,
     scope: &Scope<'_>,
     request: &Request,
     params: WorldStateParams,
     canonical_preview: bool,
 ) -> Result<(NodeResult, Option<(String, Preview)>), Reply> {
-    let previous: Option<(String, String)> = sqlx::query_as(
-        "SELECT state,revision::text FROM admin_world_admission WHERE world_id = $1::text::uuid",
-    )
-    .bind(&scope.world)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(read_error)?;
-    let previous_revision = previous.as_ref().map(|(_, rev)| rev.as_str());
-    if let Some(expected) = params.expected_revision.as_deref()
-        && previous_revision.unwrap_or("0") != expected
-    {
-        return Err(refused(
-            if canonical_preview && params.preview_digest.is_some() {
-                E::AdmPreviewStale
-            } else {
-                E::AdmPreconditionFailed
-            },
-        ));
-    }
-    let previous_state = previous
-        .as_ref()
-        .map_or(Ok(WorldState::Open), |(state, _)| {
-            serde_json::from_value(Value::String(state.clone())).map_err(|_| Reply::ReadFailed)
-        })?;
-    let captured: Vec<(String, String)> = if params.kick_sessions == Some(true) {
-        sqlx::query_as(
-            "SELECT r.game_session_id::text,r.current_generation::text
-             FROM game_durability_admission_character_guards c
-             JOIN game_durability_reconnect_sessions r ON r.game_session_id = c.holder_game_session_id
-             JOIN game_durability_admission_account_guards a ON a.account_id = c.account_id
-               AND a.holder_game_session_id = c.holder_game_session_id AND a.presence_character_id = c.character_id
-             WHERE c.world_id = $1::text::uuid AND r.world_id = c.world_id
-               AND r.character_id = c.character_id AND r.account_id = c.account_id
-               AND r.character_lease_generation = c.lease_generation
-               AND r.session_state IN (1,2) AND NOT r.security_revoked
-             ORDER BY r.game_session_id LIMIT 1025",
+    let world = uuid_bytes(&scope.world)
+        .and_then(|bytes| WorldId::decode(&bytes).ok())
+        .ok_or(Reply::ReadFailed)?;
+    let mut admission = fence
+        .inspect(
+            world,
+            params.expected_revision.as_deref(),
+            params.kick_sessions == Some(true),
         )
-        .bind(&scope.world).fetch_all(&mut *tx).await.map_err(read_error)?
-    } else {
-        Vec::new()
-    };
-    if captured.len() > 1024 {
-        return Err(refused(E::AdmLimitExceeded));
-    }
+        .await
+        .map_err(|error| match error {
+            AdmissionError::RevisionMismatch
+                if canonical_preview && params.preview_digest.is_some() =>
+            {
+                refused(E::AdmPreviewStale)
+            }
+            error => admission_error(error),
+        })?;
+    let previous_revision = admission.previous_revision();
+    let captured = admission.sessions();
     let result = NodeResult::WorldStateSet(WorldStateResult {
-        previous_state,
+        previous_state: admission.previous_state(),
         state: params.state,
         sessions_kicked: captured.len() as u32,
     });
     let preview_digest = if canonical_preview {
-        bind_effect_preview(
-            tx,
-            request,
-            PreviewImpact::WorldState {
-                world_id: scope.world.clone(),
-                previous_revision: previous_revision.map(str::to_owned),
-                previous_state,
-                state: params.state,
-                sessions: captured
-                    .iter()
-                    .map(|(session, generation)| PreviewSession {
-                        game_session_id: session.clone(),
-                        generation: generation.clone(),
-                    })
-                    .collect(),
-            },
-        )
-        .await?
+        let impact = PreviewImpact::WorldState {
+            world_id: scope.world.clone(),
+            previous_revision: previous_revision.map(str::to_owned),
+            previous_state: admission.previous_state(),
+            state: params.state,
+            sessions: captured
+                .iter()
+                .map(|(session, generation)| PreviewSession {
+                    game_session_id: session.clone(),
+                    generation: generation.clone(),
+                })
+                .collect(),
+        };
+        bind_effect_preview(admission.connection(), request, impact).await?
     } else {
-        digest(&(&scope.world, previous_revision, params.state, &captured))
+        digest(&(&scope.world, previous_revision, params.state, captured))
             .map_err(|_| refused(E::AdmInternal))?
     };
     if request.dry_run {
+        let previous_revision = admission.previous_revision();
+        let captured = admission.sessions();
         let mut effects = vec![Effect {
             aggregate: "world_admission".into(),
             id: scope.world.clone(),
@@ -877,28 +873,22 @@ async fn set_world_state(
         return Err(refused(E::AdmPreviewStale));
     }
 
-    let state = serde_json::to_value(params.state).map_err(|_| refused(E::AdmInternal))?;
-    sqlx::query(
-        "INSERT INTO admin_world_admission(world_id,state,revision) VALUES($1::text::uuid,$2,$3::text::uuid)
-         ON CONFLICT(world_id) DO UPDATE SET state = EXCLUDED.state, revision = EXCLUDED.revision",
-    )
-    .bind(&scope.world).bind(state.as_str()).bind(&request.admin_operation_id)
-    .execute(&mut *tx).await.map_err(write_error)?;
-    if !captured.is_empty() {
-        let sessions: Vec<_> = captured.into_iter().map(|(id, _)| id).collect();
-        let changed = sqlx::query(
-            "UPDATE game_durability_reconnect_sessions SET security_revoked = true
-             WHERE game_session_id = ANY($1::text[]::uuid[])",
-        )
-        .bind(&sessions)
-        .execute(&mut *tx)
+    set_world_admission(admission, params.state, &request.admin_operation_id)
         .await
-        .map_err(write_error)?;
-        if changed.rows_affected() != sessions.len() as u64 {
-            return Err(refused(E::AdmPreconditionFailed));
+        .map_err(admission_error)?;
+    Ok((result, None))
+}
+
+fn admission_error(error: AdmissionError) -> Reply {
+    match error {
+        AdmissionError::Read(error) => read_error(error),
+        AdmissionError::InvalidStoredState => Reply::ReadFailed,
+        AdmissionError::TooManySessions => refused(E::AdmLimitExceeded),
+        AdmissionError::Write(error) => write_error(error),
+        AdmissionError::RevisionMismatch | AdmissionError::ChangedSession => {
+            refused(E::AdmPreconditionFailed)
         }
     }
-    Ok((result, None))
 }
 
 async fn append_ledger(
@@ -991,7 +981,7 @@ fn peer_must_be_the_distinct_nonroot_agent() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oteryn_admin_contracts::WireError;
+    use oteryn_admin_contracts::{WireError, WorldState};
 
     const LOGGED_OUT: &str = "019a5620-0000-7000-8000-000000000032";
     const CURRENT: &str = "019a5620-0000-7000-8000-000000000033";
@@ -1089,6 +1079,7 @@ mod tests {
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),
             generation: 1,
+            staff_rename_recovery: None,
             value_changes: None,
         };
         let character = uuid_text(&id(CHARACTER));
@@ -1226,6 +1217,7 @@ mod tests {
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),
             generation: 1,
+            staff_rename_recovery: None,
             value_changes: None,
         };
         let mut connection = harness.pool.acquire().await?;
@@ -1248,10 +1240,10 @@ mod tests {
                 preview_digest: None,
             };
             let mut tx = connection.begin().await?;
-            let (result, preview) =
-                set_world_state(&mut tx, &scope, &request, params.clone(), false)
-                    .await
-                    .map_err(|e| format!("{e:?}"))?;
+            let fence = AdmissionFence::lock(&mut tx).await?;
+            let (result, preview) = set_world_state(fence, &scope, &request, params.clone(), false)
+                .await
+                .map_err(|e| format!("{e:?}"))?;
             tx.rollback().await?;
             let (observed_revision, preview) = preview.ok_or("missing World preview")?;
             assert_eq!(observed_revision, revision);
@@ -1261,7 +1253,8 @@ mod tests {
             let mut tx = connection.begin().await?;
             params.preview_digest = Some(preview.digest);
             request.dry_run = false;
-            let (executed, projection) = set_world_state(&mut tx, &scope, &request, params, false)
+            let fence = AdmissionFence::lock(&mut tx).await?;
+            let (executed, projection) = set_world_state(fence, &scope, &request, params, false)
                 .await
                 .map_err(|e| format!("{e:?}"))?;
             assert!(projection.is_none());

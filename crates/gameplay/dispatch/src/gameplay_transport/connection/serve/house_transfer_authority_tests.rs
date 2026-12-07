@@ -1884,6 +1884,8 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
             );
             assert!(authority.root.has_holder_waiter());
 
+            // The turn was selected, but no more storage work can start at the cutoff.
+            walk.busy_deadline = Some(tokio::time::Instant::now() + PARK_RESERVE);
             authority.busy.set(false);
             let third = walk
                 .advance(&mut sink, &authority, &mut services, &mut admitted)
@@ -1899,7 +1901,7 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
                 !authority.root.has_holder_waiter(),
                 "a non-Busy podium outcome must leave the holder queue"
             );
-            assert_eq!(authority.steps.get(), 3);
+            assert_eq!(authority.steps.get(), 2);
             Ok::<(), String>(())
         })
         .await
@@ -2428,15 +2430,17 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
     }
     assert_eq!(
         ids.len(),
-        244,
+        245,
         "review the parked exit codec for each new command ID before updating this count"
     );
     use crate::gameplay_transport::WriteState;
     use oteryn_protocol_oteryn::{
         ClientCommandView,
+        cyclopedia_character::achievements::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
         hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
         house_podium::{COMMAND_PROJECTION, COMMAND_QUERY},
         item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+        weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
     };
     for required in [
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
@@ -2445,6 +2449,8 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         COMMAND_TYPE_HOUSE_TRANSFER,
         COMMAND_QUERY,
         COMMAND_PROJECTION,
+        COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
     ] {
         assert!(
             ids.contains(&required),

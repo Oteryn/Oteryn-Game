@@ -11,6 +11,7 @@ use oteryn_protocol_oteryn::{
     logout::COMMAND_TYPE_LOGOUT_INTENT,
     pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
     weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+    world_object::COMMAND_TYPE_USE_INTENT,
 };
 
 pub(crate) enum ParkedCommandExit {
@@ -55,6 +56,18 @@ pub(crate) fn reject_parked_command(
         WriteState::ReceiptReadFailed(
             crate::gameplay_transport::ReceiptReadFailure::RetainedOwner,
         ) => {
+            return Ok(ParkedCommandExit::RecoverReceipt);
+        }
+        WriteState::ReceiptReadFailed(_)
+            if command_type == COMMAND_TYPE_ITEM_MOVE_INTENT
+                && admitted.item_fence.is_some_and(|fence| {
+                    matches!(
+                        fence.runtime_scope,
+                        crate::foundation::RuntimeScopeRefV1::Instance { .. }
+                    )
+                }) =>
+        {
+            // Command 9 can have several receipt owners in a House.
             return Ok(ParkedCommandExit::RecoverReceipt);
         }
         WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}
@@ -118,6 +131,12 @@ fn unissued_refusal(
         COMMAND_QUERY | COMMAND_PROJECTION | COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
+        COMMAND_TYPE_USE_INTENT if !selected.contains(CAPABILITY_ITEM_USE_V1) => {
+            ParkedCommandExit::Reply(
+                CommandStatus::Rejected,
+                encode_use_result(UseDisposition::Rejected).map_err(|_| "use_refusal_encoding")?,
+            )
+        }
         command_type
             if crate::durability::command_replay::ReceiptKey::covers(command_type)
                 || crate::gameplay_transport::item_forge::is_command(command_type) =>
@@ -165,7 +184,12 @@ fn unissued_refusal(
 pub(crate) fn discarded_guard_refusal(
     selected: SelectedCapabilities,
     command_type: u32,
+    stash_page: Option<u32>,
 ) -> Option<(CommandStatus, Vec<u8>)> {
+    if let Some(page) = stash_page {
+        use crate::gameplay_transport::stash::{encode_command_reply, rejected_reply};
+        return encode_command_reply(&rejected_reply(page)).ok();
+    }
     match unissued_refusal(selected, command_type, false) {
         Ok(ParkedCommandExit::Reply(status, payload)) => Some((status, payload)),
         Ok(ParkedCommandExit::Unregistered) => Some((CommandStatus::Rejected, Vec::new())),

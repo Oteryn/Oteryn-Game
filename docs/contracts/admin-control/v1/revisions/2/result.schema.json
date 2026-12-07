@@ -569,6 +569,98 @@
       ],
       "type": "string"
     },
+    "BroadcastPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "locale": {
+          "type": "string"
+        },
+        "message_digest": {
+          "type": "string"
+        },
+        "rendered_message": {
+          "type": "string"
+        },
+        "schedule": {
+          "$ref": "#/$defs/BroadcastSchedule"
+        },
+        "scope": {
+          "$ref": "#/$defs/BroadcastScope"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BroadcastTemplateRevision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "scope",
+        "schedule",
+        "locale",
+        "rendered_message",
+        "message_digest"
+      ],
+      "type": "object"
+    },
+    "BroadcastPublishResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "preview",
+              "type": "string"
+            },
+            "preview": {
+              "$ref": "#/$defs/BroadcastPreview"
+            },
+            "preview_digest": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "preview",
+            "preview_digest"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "broadcast_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "kind": {
+              "const": "scheduled",
+              "type": "string"
+            },
+            "message_digest": {
+              "type": "string"
+            },
+            "schedule": {
+              "$ref": "#/$defs/BroadcastSchedule"
+            },
+            "scope": {
+              "$ref": "#/$defs/BroadcastScope"
+            }
+          },
+          "required": [
+            "kind",
+            "broadcast_id",
+            "scope",
+            "message_digest",
+            "schedule"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "BroadcastResult": {
       "additionalProperties": false,
       "properties": {
@@ -580,6 +672,76 @@
       },
       "required": [
         "recipients"
+      ],
+      "type": "object"
+    },
+    "BroadcastRisk": {
+      "enum": [
+        "R3",
+        "R4"
+      ],
+      "type": "string"
+    },
+    "BroadcastSchedule": {
+      "additionalProperties": false,
+      "properties": {
+        "broadcast_expires_at": {
+          "type": "string"
+        },
+        "starts_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "starts_at",
+        "broadcast_expires_at"
+      ],
+      "type": "object"
+    },
+    "BroadcastScope": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_ids": {
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "type": "array"
+        },
+        "effective_risk": {
+          "$ref": "#/$defs/BroadcastRisk"
+        },
+        "reaches_whole_world": {
+          "type": "boolean"
+        },
+        "topology_revision": {
+          "type": "string"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "channel_ids",
+        "reaches_whole_world",
+        "effective_risk",
+        "topology_revision"
+      ],
+      "type": "object"
+    },
+    "BroadcastTemplateRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "template_id": {
+          "type": "string"
+        },
+        "template_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "template_id",
+        "template_revision"
       ],
       "type": "object"
     },
@@ -739,6 +901,76 @@
           "type": "object"
         }
       ]
+    },
+    "CharacterDisconnectResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "end_state": {
+              "const": "already_offline",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "required": [
+            "end_state",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "end_event_ref": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "end_state": {
+              "const": "ended",
+              "type": "string"
+            },
+            "ended_at": {
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "required": [
+            "end_state",
+            "session",
+            "ended_at",
+            "end_event_ref"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CharacterRescueResult": {
+      "additionalProperties": false,
+      "properties": {
+        "location_revision": {
+          "$ref": "#/$defs/LocationRevision"
+        },
+        "prior_location_ref": {
+          "type": "string"
+        },
+        "relocation_receipt": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "resolved_destination_id": {
+          "$ref": "#/$defs/SafeDestinationId"
+        }
+      },
+      "required": [
+        "prior_location_ref",
+        "resolved_destination_id",
+        "location_revision",
+        "relocation_receipt"
+      ],
+      "type": "object"
     },
     "CharacterRestoreResult": {
       "additionalProperties": false,
@@ -1282,6 +1514,34 @@
       "pattern": "^[A-Za-z0-9._:/+-]+$",
       "type": "string"
     },
+    "DisconnectedSession": {
+      "additionalProperties": false,
+      "properties": {
+        "active_session_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "channel_id",
+        "character_id",
+        "active_session_id",
+        "session_generation"
+      ],
+      "type": "object"
+    },
     "DrainResult": {
       "additionalProperties": false,
       "properties": {
@@ -1374,35 +1634,54 @@
     },
     "ErrorCode": {
       "enum": [
-        "ADM_UNKNOWN_OPERATION",
-        "ADM_SIGNER_UNTRUSTED",
-        "ADM_BAD_SIGNATURE",
-        "ADM_EXPIRED",
-        "ADM_REPLAY",
-        "ADM_INVALID_PARAMS",
-        "ADM_FORBIDDEN",
-        "ADM_RISK_CLASS_MISMATCH",
-        "ADM_CONTROL_MISSING",
-        "ADM_PREVIEW_STALE",
-        "ADM_IDEMPOTENCY_CONFLICT",
-        "ADM_TARGET_NOT_FOUND",
-        "ADM_PRECONDITION_FAILED",
-        "ADM_TARGET_UNAVAILABLE",
-        "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
-        "ADM_LIMIT_EXCEEDED",
+        "ADM_BAD_SIGNATURE",
+        "ADM_BUSY",
+        "ADM_CONTROL_MISSING",
+        "ADM_EXPIRED",
+        "ADM_FORBIDDEN",
+        "ADM_IDEMPOTENCY_CONFLICT",
         "ADM_INTERNAL",
+        "ADM_INVALID_PARAMS",
+        "ADM_LIMIT_EXCEEDED",
+        "ADM_PRECONDITION_FAILED",
+        "ADM_PREVIEW_STALE",
+        "ADM_REPLAY",
+        "ADM_RISK_CLASS_MISMATCH",
+        "ADM_SIGNER_UNTRUSTED",
+        "ADM_TARGET_NOT_FOUND",
+        "ADM_TARGET_UNAVAILABLE",
+        "ADM_UNKNOWN_OPERATION",
+        "AUDIENCE_NOT_ALLOWED",
+        "BROADCAST_EXPIRED",
+        "BROADCAST_RATE_LIMITED",
+        "CASE_SCOPE_REQUIRED",
+        "CHAR_CMD_CHARACTER_IN_SESSION",
+        "CHAR_CMD_NAME_INVALID",
+        "CHAR_CMD_NAME_UNAVAILABLE",
+        "CHAR_CMD_OWNER_MISMATCH",
+        "CHAR_CMD_STALE_PRECONDITION",
+        "CORRECTION_ALREADY_APPLIED",
+        "CURSOR_STALE",
         "DELETION_SCHEDULE_SUPERSEDED",
         "DELETION_STATUS_UNAVAILABLE",
-        "SCOPE_DENIED",
-        "CORRECTION_ALREADY_APPLIED",
+        "EVENT_FAMILY_DENIED",
+        "EVIDENCE_CUT_INCOMPLETE",
         "INVALID_ITEM_DEFINITION",
         "INVENTORY_CAPACITY",
         "ITEM_CUSTODY_MISMATCH",
         "ITEM_HELD_IN_ESCROW",
         "LOSS_ALLOWANCE_EXCEEDED",
+        "MESSAGE_INVALID",
         "PROVENANCE_UNVERIFIED",
-        "QUANTITY_LIMIT"
+        "QUANTITY_LIMIT",
+        "SCOPE_DENIED",
+        "SESSION_GENERATION_MISMATCH",
+        "SESSION_NOT_ACTIVE",
+        "SESSION_OWNER_SUPERSEDED",
+        "SESSION_TERMINATION_UNCONFIRMED",
+        "TEMPLATE_STALE",
+        "WINDOW_OUTSIDE_RETENTION"
       ],
       "type": "string"
     },
@@ -1789,6 +2068,134 @@
         "bucket_start",
         "occupied",
         "total"
+      ],
+      "type": "object"
+    },
+    "IncidentCutState": {
+      "enum": [
+        "complete"
+      ],
+      "type": "string"
+    },
+    "IncidentEventFamily": {
+      "enum": [
+        "case_linked_game_receipt",
+        "sanction_transition",
+        "session_transition"
+      ],
+      "type": "string"
+    },
+    "IncidentEvidenceEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string"
+        },
+        "event_type": {
+          "$ref": "#/$defs/IncidentEventFamily"
+        },
+        "evidence_epoch": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "redaction": {
+          "$ref": "#/$defs/IncidentRedaction"
+        },
+        "restricted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IncidentRestrictedRefs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "event_type",
+        "occurred_at",
+        "redaction",
+        "evidence_epoch",
+        "source_revision"
+      ],
+      "type": "object"
+    },
+    "IncidentRedaction": {
+      "enum": [
+        "masked",
+        "revealed"
+      ],
+      "type": "string"
+    },
+    "IncidentRestrictedRefs": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ref": {
+          "type": "string"
+        },
+        "source_event_ref": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_event_ref",
+        "evidence_ref"
+      ],
+      "type": "object"
+    },
+    "IncidentTimelinePage": {
+      "additionalProperties": false,
+      "properties": {
+        "cut_state": {
+          "$ref": "#/$defs/IncidentCutState"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/IncidentEvidenceEvent"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "watermark": {
+          "$ref": "#/$defs/IncidentWatermark"
+        }
+      },
+      "required": [
+        "events",
+        "watermark",
+        "cut_state"
+      ],
+      "type": "object"
+    },
+    "IncidentWatermark": {
+      "additionalProperties": false,
+      "properties": {
+        "covered_through": {
+          "type": "string"
+        },
+        "evidence_epoch": {
+          "type": "string"
+        },
+        "source_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_epoch",
+        "source_revision",
+        "covered_through"
       ],
       "type": "object"
     },
@@ -2185,6 +2592,11 @@
         "entries"
       ],
       "type": "object"
+    },
+    "LocationRevision": {
+      "maxLength": 41,
+      "pattern": "^[1-9][0-9]{0,19}:[1-9][0-9]{0,19}$",
+      "type": "string"
     },
     "LogLevel": {
       "enum": [
@@ -2811,10 +3223,10 @@
           "$ref": "#/$defs/AgentPage"
         },
         {
-          "$ref": "#/$defs/LedgerPage"
+          "$ref": "#/$defs/AlertAckResult"
         },
         {
-          "$ref": "#/$defs/PolicyView"
+          "$ref": "#/$defs/AlertsResult"
         },
         {
           "$ref": "#/$defs/AnalyticsCatalog"
@@ -2823,10 +3235,34 @@
           "$ref": "#/$defs/AnalyticsQueryResult"
         },
         {
+          "$ref": "#/$defs/ApplyMigrationsResult"
+        },
+        {
+          "$ref": "#/$defs/BackupListResult"
+        },
+        {
           "$ref": "#/$defs/BazaarCustodyStatus"
         },
         {
+          "$ref": "#/$defs/BroadcastPublishResult"
+        },
+        {
+          "$ref": "#/$defs/BroadcastResult"
+        },
+        {
+          "$ref": "#/$defs/Character"
+        },
+        {
           "$ref": "#/$defs/CharacterDeletionStatus"
+        },
+        {
+          "$ref": "#/$defs/CharacterDisconnectResult"
+        },
+        {
+          "$ref": "#/$defs/CharacterRescueResult"
+        },
+        {
+          "$ref": "#/$defs/CharacterRestoreResult"
         },
         {
           "$ref": "#/$defs/CompensationResult"
@@ -2835,34 +3271,55 @@
           "$ref": "#/$defs/ConfiscationResult"
         },
         {
-          "$ref": "#/$defs/PlacementResult"
-        },
-        {
-          "$ref": "#/$defs/BackupListResult"
-        },
-        {
-          "$ref": "#/$defs/ApplyMigrationsResult"
-        },
-        {
-          "$ref": "#/$defs/MigrationPage"
-        },
-        {
-          "$ref": "#/$defs/DbQueryReadResult"
-        },
-        {
           "$ref": "#/$defs/DatabaseRestoreResult"
         },
         {
           "$ref": "#/$defs/DatabaseStatus"
         },
         {
+          "$ref": "#/$defs/DbQueryReadResult"
+        },
+        {
           "$ref": "#/$defs/DrainResult"
         },
         {
-          "$ref": "#/$defs/NodeEnrollResult"
+          "$ref": "#/$defs/GmGrantResult"
+        },
+        {
+          "$ref": "#/$defs/IncidentTimelinePage"
+        },
+        {
+          "$ref": "#/$defs/Inventory"
+        },
+        {
+          "$ref": "#/$defs/ItemCorrectionCandidate"
+        },
+        {
+          "$ref": "#/$defs/KickResult"
+        },
+        {
+          "$ref": "#/$defs/LedgerPage"
+        },
+        {
+          "$ref": "#/$defs/LogsResult"
+        },
+        {
+          "$ref": "#/$defs/MessageResult"
+        },
+        {
+          "$ref": "#/$defs/MetricsResult"
+        },
+        {
+          "$ref": "#/$defs/MigrationPage"
+        },
+        {
+          "$ref": "#/$defs/MotdResult"
         },
         {
           "$ref": "#/$defs/Node"
+        },
+        {
+          "$ref": "#/$defs/NodeEnrollResult"
         },
         {
           "$ref": "#/$defs/NodePage"
@@ -2871,46 +3328,22 @@
           "$ref": "#/$defs/NodeRemoveResult"
         },
         {
-          "$ref": "#/$defs/AlertAckResult"
-        },
-        {
-          "$ref": "#/$defs/AlertsResult"
-        },
-        {
-          "$ref": "#/$defs/LogsResult"
-        },
-        {
-          "$ref": "#/$defs/MetricsResult"
+          "$ref": "#/$defs/NotationResult"
         },
         {
           "$ref": "#/$defs/Overview"
         },
         {
-          "$ref": "#/$defs/Character"
-        },
-        {
-          "$ref": "#/$defs/CharacterRestoreResult"
-        },
-        {
-          "$ref": "#/$defs/GmGrantResult"
-        },
-        {
-          "$ref": "#/$defs/Inventory"
-        },
-        {
-          "$ref": "#/$defs/KickResult"
-        },
-        {
-          "$ref": "#/$defs/MessageResult"
+          "$ref": "#/$defs/PlacementResult"
         },
         {
           "$ref": "#/$defs/PlayerPage"
         },
         {
-          "$ref": "#/$defs/StatsSetResult"
+          "$ref": "#/$defs/PolicyView"
         },
         {
-          "$ref": "#/$defs/TeleportResult"
+          "$ref": "#/$defs/RestartResult"
         },
         {
           "$ref": "#/$defs/SanctionDecisionResult"
@@ -2919,13 +3352,7 @@
           "$ref": "#/$defs/SanctionDecisionResult2"
         },
         {
-          "$ref": "#/$defs/SanctionPage"
-        },
-        {
           "$ref": "#/$defs/SanctionDecisionResult3"
-        },
-        {
-          "$ref": "#/$defs/NotationResult"
         },
         {
           "$ref": "#/$defs/SanctionDecisionResult4"
@@ -2934,7 +3361,19 @@
           "$ref": "#/$defs/SanctionDecisionResult5"
         },
         {
-          "$ref": "#/$defs/BroadcastResult"
+          "$ref": "#/$defs/SanctionPage"
+        },
+        {
+          "$ref": "#/$defs/SaveReceipt"
+        },
+        {
+          "$ref": "#/$defs/StaffRenameResult"
+        },
+        {
+          "$ref": "#/$defs/StatsSetResult"
+        },
+        {
+          "$ref": "#/$defs/TeleportResult"
         },
         {
           "$ref": "#/$defs/World"
@@ -2943,19 +3382,7 @@
           "$ref": "#/$defs/WorldPage"
         },
         {
-          "$ref": "#/$defs/MotdResult"
-        },
-        {
-          "$ref": "#/$defs/RestartResult"
-        },
-        {
-          "$ref": "#/$defs/SaveReceipt"
-        },
-        {
           "$ref": "#/$defs/WorldStateResult"
-        },
-        {
-          "$ref": "#/$defs/ItemCorrectionCandidate"
         }
       ]
     },
@@ -3346,6 +3773,11 @@
       ],
       "type": "object"
     },
+    "SafeDestinationId": {
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "type": "string"
+    },
     "Sanction": {
       "additionalProperties": false,
       "properties": {
@@ -3613,6 +4045,34 @@
         "name",
         "level",
         "progress"
+      ],
+      "type": "object"
+    },
+    "StaffRenameResult": {
+      "additionalProperties": false,
+      "properties": {
+        "character_revision": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "previous_name": {
+          "type": "string"
+        },
+        "projection_epoch": {
+          "type": "string"
+        },
+        "projection_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "previous_name",
+        "name",
+        "character_revision",
+        "projection_epoch",
+        "projection_revision"
       ],
       "type": "object"
     },

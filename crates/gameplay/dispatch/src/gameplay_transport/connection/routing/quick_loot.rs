@@ -101,7 +101,9 @@ impl transport::ComposedFreshAdmission<'_, '_, '_> {
             command_type: wire::COMMAND_TYPE_QUICK_LOOT,
             payload,
         };
-        let dispatch = match super::receipt::replay(self, admitted, command).await.route_if_not_issued() {
+        let deadline = tokio::time::Instant::now() + transport::COMMAND_HOLDER_WINDOW;
+        let replayed = super::receipt::replay(self, admitted, command, deadline).await.ok()?;
+        let dispatch = match replayed.route_if_not_issued() {
             Some(dispatch) => dispatch,
             None => super::receipt::after_probe(admitted.game_session_id, command,
                 route(self, admitted, command, Some(items))).await?,

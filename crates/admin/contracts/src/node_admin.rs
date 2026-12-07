@@ -16,6 +16,16 @@ pub struct NodeAdminRequest {
 
 /// Bind node receipts and agent preflight to the same signed request fields.
 pub fn node_command_binding(request: &Request) -> Result<String, WireError> {
+    if request.operation == Operation::CharacterRenameStaff.name() {
+        return serde_json::from_value::<StaffRenameParams>(request.params.clone())?
+            .binding(request);
+    }
+    if request.operation == CHARACTER_RESCUE {
+        return crate::character_rescue::receipt_binding(request);
+    }
+    if request.operation == Operation::CharacterSessionDisconnect.name() {
+        return crate::character_disconnect::command_binding(request);
+    }
     digest(&(
         &request.operation,
         request.operation_version,
@@ -79,6 +89,9 @@ macro_rules! commands {
 commands! {
     CharacterItemCompensate("character.item.compensate"): CompensationParams => CompensationResult,
     CharacterItemConfiscate("character.item.confiscate"): ConfiscationParams => ConfiscationResult,
+    CharacterRenameStaff("character.rename.staff"): StaffRenameParams => StaffRenameResult,
+    CharacterRescueTeleport("character.rescue.teleport"): CharacterRescueParams => CharacterRescueResult,
+    CharacterSessionDisconnect("character.session.disconnect"): CharacterDisconnectParams => CharacterDisconnectResult,
     CharacterTransferPlacement("character.transfer.placement"): Box<PlacementParams> => PlacementResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerGmGrant("player.gm.grant"): GmGrantParams => NodeGmGrantResult,
@@ -87,6 +100,7 @@ commands! {
     PlayerStatsSet("player.stats.set"): Box<StatsSetParams> => Box<NodeStatsSetResult>,
     PlayerTeleport("player.teleport"): TeleportParams => TeleportResult,
     WorldBroadcast("world.broadcast"): MessageParams => BroadcastResult,
+    WorldBroadcastPublish("world.broadcast.publish"): BroadcastPublishParams => BroadcastPublishResult,
     WorldMotdSet("world.motd.set"): MotdParams => MotdResult,
     WorldRestart("world.restart"): RestartParams => RestartResult,
     WorldSaveNow("world.save_now"): ReadParams => SaveReceipt,
@@ -109,9 +123,14 @@ pub struct NodeReceipt {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NodeAdminReply {
+    CharacterDisconnectPending,
+    CharacterDisconnectPreview {
+        preview: Preview,
+    },
     Completed {
         receipt: Box<NodeReceipt>,
     },
+    IssuedUnknown,
     KickPreview {
         result: KickResult,
         preview: Preview,
@@ -120,11 +139,13 @@ pub enum NodeAdminReply {
         code: ErrorCode,
     },
     ReadFailed,
-    IssuedUnknown,
 }
 
 /// Operations with a runtime owner wired on this build.
 pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::CharacterRenameStaff,
+    Operation::CharacterRescueTeleport,
+    Operation::CharacterSessionDisconnect,
     Operation::PlayerGmGrant,
     Operation::PlayerKick,
     Operation::WorldStateSet,

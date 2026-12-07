@@ -88,35 +88,54 @@ pub enum Status {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ErrorCode {
-    AdmUnknownOperation,
-    AdmSignerUntrusted,
-    AdmBadSignature,
-    AdmExpired,
-    AdmReplay,
-    AdmInvalidParams,
-    AdmForbidden,
-    AdmRiskClassMismatch,
-    AdmControlMissing,
-    AdmPreviewStale,
-    AdmIdempotencyConflict,
-    AdmTargetNotFound,
-    AdmPreconditionFailed,
-    AdmTargetUnavailable,
-    AdmBusy,
     AdmAgentSuperseded,
-    AdmLimitExceeded,
+    AdmBadSignature,
+    AdmBusy,
+    AdmControlMissing,
+    AdmExpired,
+    AdmForbidden,
+    AdmIdempotencyConflict,
     AdmInternal,
+    AdmInvalidParams,
+    AdmLimitExceeded,
+    AdmPreconditionFailed,
+    AdmPreviewStale,
+    AdmReplay,
+    AdmRiskClassMismatch,
+    AdmSignerUntrusted,
+    AdmTargetNotFound,
+    AdmTargetUnavailable,
+    AdmUnknownOperation,
+    AudienceNotAllowed,
+    BroadcastExpired,
+    BroadcastRateLimited,
+    CaseScopeRequired,
+    CharCmdCharacterInSession,
+    CharCmdNameInvalid,
+    CharCmdNameUnavailable,
+    CharCmdOwnerMismatch,
+    CharCmdStalePrecondition,
+    CorrectionAlreadyApplied,
+    CursorStale,
     DeletionScheduleSuperseded,
     DeletionStatusUnavailable,
-    ScopeDenied,
-    CorrectionAlreadyApplied,
+    EventFamilyDenied,
+    EvidenceCutIncomplete,
     InvalidItemDefinition,
     InventoryCapacity,
     ItemCustodyMismatch,
     ItemHeldInEscrow,
     LossAllowanceExceeded,
+    MessageInvalid,
     ProvenanceUnverified,
     QuantityLimit,
+    ScopeDenied,
+    SessionGenerationMismatch,
+    SessionNotActive,
+    SessionOwnerSuperseded,
+    SessionTerminationUnconfirmed,
+    TemplateStale,
+    WindowOutsideRetention,
 }
 impl ErrorCode {
     pub fn legacy_result_code(self) -> Self {
@@ -139,6 +158,8 @@ impl ErrorCode {
             Self::AdmTargetUnavailable
                 | Self::AdmBusy
                 | Self::AdmInternal
+                | Self::BroadcastRateLimited
+                | Self::SessionTerminationUnconfirmed
                 | Self::DeletionStatusUnavailable
         )
     }

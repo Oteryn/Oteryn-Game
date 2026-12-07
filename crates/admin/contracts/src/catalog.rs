@@ -1,9 +1,12 @@
 use crate::adm_g10::{GmGrantParams, GmGrantResult, StatsSetParams, StatsSetResult};
 use crate::node_identity::valid_node_identity_target;
 use crate::{
-    CompensationParams, CompensationResult, ConfiscationParams, ConfiscationResult,
-    DbQueryReadParams, DbQueryReadResult, NodeEnrollResult, NodeIdentityParams, NodeRemoveResult,
-    PlacementParams, PlacementResult, RiskClass, WireError,
+    BroadcastPublishParams, BroadcastPublishResult, CharacterDisconnectParams,
+    CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult, CompensationParams,
+    CompensationResult, ConfiscationParams, ConfiscationResult, DbQueryReadParams,
+    DbQueryReadResult, EnforcementId as CanonicalId, NodeEnrollResult, NodeIdentityParams,
+    NodeRemoveResult, PlacementParams, PlacementResult, RiskClass, StaffRenameParams,
+    StaffRenameResult, WireError,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -22,6 +25,9 @@ mod adm_g14;
 mod adm_g14_house;
 #[path = "bazaar_custody.rs"]
 mod bazaar_custody;
+mod incident;
+pub use incident::*;
+
 #[path = "phase2.rs"]
 mod phase2;
 pub use adm_g14::*;
@@ -213,6 +219,9 @@ operations! {
     CharacterDeletionStatusGet => ("character.deletion.status.get", 1, Query, R1, "game.player.deletion.status.read", CharacterDeletionStatusParams, CharacterDeletionStatus),
     CharacterItemCompensate => ("character.item.compensate", 3, Command, R3, "game.player.item.compensate", CompensationParams, CompensationResult),
     CharacterItemConfiscate => ("character.item.confiscate", 3, Command, R4, "game.player.item.confiscate", ConfiscationParams, ConfiscationResult),
+    CharacterRenameStaff => ("character.rename.staff", 3, Command, R3, "game.player.rename.staff", StaffRenameParams, StaffRenameResult),
+    CharacterRescueTeleport => ("character.rescue.teleport", 3, Command, R3, "game.player.rescue", CharacterRescueParams, CharacterRescueResult),
+    CharacterSessionDisconnect => ("character.session.disconnect", 3, Command, R3, "game.player.session.disconnect", CharacterDisconnectParams, CharacterDisconnectResult),
     CharacterTransferPlacement => ("character.transfer.placement", 2, Command, R4, "game.player.transfer.placement", PlacementParams, PlacementResult),
     DbBackupList => ("db.backup.list", 2, Query, R0, "game.db.read", BackupListParams, BackupListResult),
     DbMigrationsApply => ("db.migrations.apply", 4, Command, R4, "game.db.admin", ApplyMigrationsParams, ApplyMigrationsResult),
@@ -220,6 +229,7 @@ operations! {
     DbQueryRead => ("db.query.read", 3, Query, R1, "game.db.query", DbQueryReadParams, DbQueryReadResult),
     DbRestore => ("db.restore", 4, Command, R4, "game.db.admin", DatabaseRestoreParams, DatabaseRestoreResult),
     DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
+    IncidentEvidenceTimelineList => ("incident.evidence.timeline.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentTimelinePage),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
     NodeEnroll => ("node.enroll", 4, Command, R4, "game.node.admin", NodeIdentityParams, NodeEnrollResult),
     NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
@@ -247,6 +257,7 @@ operations! {
     SanctionRevoke => ("sanction.revoke", 2, Command, R3, "game.sanction.ban", RevokeParams, RevokeResult),
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
+    WorldBroadcastPublish => ("world.broadcast.publish", 3, Command, R3, "game.world.broadcast", BroadcastPublishParams, BroadcastPublishResult),
     WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
     WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
     WorldMotdSet => ("world.motd.set", 2, Command, R2, "game.world.ops", MotdParams, MotdResult),
@@ -308,8 +319,32 @@ impl Operation {
         if self == Self::BazaarCustodyStatusGet {
             return bazaar_custody::validate_target(target);
         }
+        if self == Self::CharacterRenameStaff {
+            return crate::staff_rename::validate_staff_rename_target(target);
+        }
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
+            Self::WorldBroadcastPublish => target
+                .world_id
+                .as_ref()
+                .is_some_and(|world| CanonicalId::try_from(world.clone()).is_ok()),
+            Self::CharacterRescueTeleport => {
+                [&target.world_id, &target.character_id, &target.account_ref]
+                    .into_iter()
+                    .all(|id| {
+                        id.as_ref()
+                            .is_some_and(|id| EnforcementId::try_from(id.clone()).is_ok())
+                    })
+                    && target.node_id.is_none()
+            }
+            Self::CharacterSessionDisconnect => {
+                [&target.account_ref, &target.character_id, &target.world_id]
+                    .into_iter()
+                    .all(|id| {
+                        id.as_ref()
+                            .is_some_and(|s| EnforcementId::try_from(s.clone()).is_ok())
+                    })
+            }
             Self::PlayerGmGrant | Self::PlayerStatsSet => {
                 present(&target.account_ref)
                     && present(&target.character_id)
@@ -360,6 +395,11 @@ impl Operation {
         let incompatible = match self {
             Self::PlayerGmGrant | Self::PlayerStatsSet => target.node_id.is_some(),
             op if op.is_sanction_write() || op.is_item_correction() => target.node_id.is_some(),
+            Self::WorldBroadcastPublish => {
+                target.node_id.is_some()
+                    || target.character_id.is_some()
+                    || target.account_ref.is_some()
+            }
             op if op.is_global_read()
                 || matches!(op, Self::DbMigrationsApply | Self::DbRestore) =>
             {
@@ -446,6 +486,9 @@ impl Operation {
     }
 
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {
+        if self == Self::CharacterRenameStaff {
+            return serde_json::from_value::<StaffRenameParams>(value.clone())?.validate();
+        }
         match self {
             Self::PlayerGmGrant => GmGrantParams::decode(value.clone())
                 .map(|_| ())
