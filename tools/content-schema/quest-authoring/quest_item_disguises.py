@@ -52,6 +52,7 @@ def build(root=ROOT):
     }]
 
 APPEARANCE_PROOFS = 'tools/content-schema/native-gameplay/quest-item-disguise-appearances.json'
+VENORE_CARGO_CRATE = 2471
 
 
 def capture_appearances(root, appearances):
@@ -68,7 +69,8 @@ def capture_appearances(root, appearances):
     objects = engine_items.load_appearance_objects(raw)
     import last_creep_native
     ids = ({rule['appearance'] for rule in build(root)}
-           | {form['appearance'] for form in last_creep_native.build(root=root)['forms']})
+           | {form['appearance'] for form in last_creep_native.build(root=root)['forms']}
+           | {VENORE_CARGO_CRATE})
     keys = {f'oteryn:item.tibia.i{item}' for item in ids}
     definitions = {}
     for path in json.loads((root / 'content/items/index.json').read_bytes())['shards']:

@@ -959,6 +959,25 @@ mod project_illusionable_admission_regression_tests {
 mod bounded_item_appearance_tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
+
+    #[test]
+    fn venore_cargo_crate_uses_the_exact_published_item_appearance() {
+        let registry = compile(
+            include_bytes!("../../../../../content/presentations/bindings/spell-appearances.json"),
+            [9; 32],
+        )
+        .unwrap();
+        let crate_appearance = registry
+            .for_item("oteryn:item.tibia.i2471", "definition-r1")
+            .unwrap();
+        assert_eq!(crate_appearance.family, ProjectV2Family::Item);
+        assert!(
+            registry
+                .for_item("oteryn:item.tibia.i2471", "definition-r2")
+                .is_none()
+        );
+    }
+
     #[test]
     fn exact_six_item_appearances_do_not_grant_arbitrary_item_or_revision() {
         let bytes =
