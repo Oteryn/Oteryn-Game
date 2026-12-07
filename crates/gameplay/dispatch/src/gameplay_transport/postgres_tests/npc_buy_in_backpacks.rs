@@ -3,17 +3,6 @@ use super::TestResult;
 use super::npc_shop_fixtures::{ShopScenario, scenario_for};
 
 #[test]
-fn packed_fluid_and_full_charge_quotes_buy_one_and_refuse_two() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    super::kill_reward_e2e_fixtures::scenario_thread::run(
-        "npc-packed-subtypes",
-        || scenario_for(ShopScenario::PackedSubtypes),
-    )
-}
-
-#[test]
 fn npc_buy_25_nonstackable_in_backpacks_creates_two_and_charges_both() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("npc-buy-two-backpacks", || {
         if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {

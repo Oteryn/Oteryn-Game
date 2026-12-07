@@ -74,9 +74,11 @@ fn forge_guard_preserves_marker_uncertainty_and_rejects_the_unissued_command() -
         .ok_or("deferred input deadline")?;
     assert!(deadline.contains("DurabilityError::CommitOutcomeUnknown"));
     let (_, invalid) = guard
-        .split_once("DurabilityError::InvalidStoredState =>")
+        .split_once("DurabilityError::InvalidStoredState")
         .ok_or("missing marker evidence classification")?;
-    assert!(invalid.trim_start().starts_with("{\n            (\"unavailable\", GuardOutcome::Deadline)"));
+    let (invalid, _) = invalid.split_once("(\"unavailable\", GuardOutcome::Deadline)")
+        .ok_or("deferred Forge input guard")?;
+    assert!(invalid.contains("item_forge::is_command(command.command_type)"));
 
     let dispatch = include_str!("mod.rs");
     let (_, retry) = dispatch

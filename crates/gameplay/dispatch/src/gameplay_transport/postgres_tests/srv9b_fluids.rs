@@ -12,7 +12,7 @@ use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand}
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use crate::gameplay_transport::npc_trade_command::NpcTradeStep;
 use oteryn_protocol_oteryn::npc_service::{
-    NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent, NpcTradeSide,
+    NpcIntentDisposition, NpcTalkIntent, NpcTradeIntent, NpcTradeSide, NpcTradeWindow,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::sync::Arc;
@@ -28,7 +28,7 @@ fn srv9b_fluids_postgres_buy_sell_subtype_fence_and_replay() -> TestResult {
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(false).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(false, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "SRV9B fluid PG thread panicked")??;
     assert!(started.elapsed() > std::time::Duration::from_secs(1));
@@ -47,7 +47,7 @@ fn srv9b_charges_postgres_source_purchase_and_replay() -> TestResult {
     let started = std::time::Instant::now();
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(true).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(true, false).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "SRV9B charge PG thread panicked")??;
     assert!(started.elapsed() > std::time::Duration::from_secs(1));
@@ -58,7 +58,18 @@ fn srv9b_charges_postgres_source_purchase_and_replay() -> TestResult {
     Ok(())
 }
 
-fn scenario(charged: bool) -> TestResult {
+#[test]
+fn packed_fluid_and_full_charge_quotes_buy_one_and_refuse_two() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("packed-subtype-quotes", || {
+        scenario(false, true)?;
+        scenario(true, true)
+    })
+}
+
+fn scenario(charged: bool, packed: bool) -> TestResult {
     run(async move |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "srv9b_fluids", true, false).await?;
@@ -250,6 +261,7 @@ fn scenario(charged: bool) -> TestResult {
             command_id,
             item_fence: Some(fence),
         };
+        let mut window = None;
         for (id, text) in [(1, "hi"), (2, "trade")] {
             let outcome = owner
                 .npc_talk(
@@ -263,6 +275,18 @@ fn scenario(charged: bool) -> TestResult {
                 .await;
             assert!(!outcome.unknown);
             assert_eq!(outcome.disposition, NpcIntentDisposition::Ok);
+            window = outcome.window;
+        }
+        if packed {
+            sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+                .execute(&h.pool)
+                .await?;
+            super::guild_bank_fixtures::bank_seed::balance(&h, id(40), id(41), 1_000_000, 180).await?;
+            verify_packed_quote(&h, &owner, deps.actor, command(3), window.ok_or("subtype trade window")?, charged).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         let intent = |index, side, price| NpcTradeIntent {
             npc_actor: npc,
@@ -497,4 +521,45 @@ fn scenario(charged: bool) -> TestResult {
         assert_eq!(again, count + 1);
         Ok(())
     })
+}
+
+async fn verify_packed_quote(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    window: NpcTradeWindow,
+    charged: bool,
+) -> TestResult {
+    let window = owner.npc_quote_window(command.game_session_id, &window).ok_or("packed quote")?;
+    let (npc_actor, catalogue_revision) = window.open.ok_or("open subtype shop")?;
+    let offer = &window.offers[0];
+    assert_eq!(offer.side, NpcTradeSide::Buy);
+    let quantity = window.details[0].packed.ok_or("packed subtype quote")?.maximum_quantity;
+    assert_eq!(quantity, 1);
+    let request = NpcTradeIntent {
+        npc_actor, catalogue_revision, offer_index: 0, side: offer.side, quantity,
+        expected_unit_price: offer.unit_price,
+    };
+    assert!(matches!(
+        owner.npc_trade_with_delivery(actor, command, request, true).await,
+        NpcTradeStep::Traded,
+    ));
+    let trades = "SELECT count(*) FROM game_npc_trades";
+    let custody = "SELECT item_instance_id::text, quantity::bigint FROM game_item_instances
+                   WHERE lifecycle=1 ORDER BY item_instance_id";
+    let receipt: (i64, Option<i16>, Option<i32>) = sqlx::query_as(
+        "SELECT item_units::bigint, fluid_subtype, full_charges FROM game_npc_trades",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(receipt, if charged { (1, None, Some(500)) } else { (1, Some(3), None) });
+    let purchased = sqlx::query_as::<_, (String, i64)>(custody).fetch_all(&h.pool).await?;
+    assert!(matches!(
+        owner.npc_trade_with_delivery(
+            actor, UseCommand { command_id: 4, ..command }, NpcTradeIntent { quantity: 2, ..request }, true,
+        ).await,
+        NpcTradeStep::Refused(refusal) if refusal.disposition == NpcIntentDisposition::Rejected,
+    ));
+    assert_eq!(sqlx::query_scalar::<_, i64>(trades).fetch_one(&h.pool).await?, 1);
+    assert_eq!(sqlx::query_as::<_, (String, i64)>(custody).fetch_all(&h.pool).await?, purchased);
+    Ok(())
 }

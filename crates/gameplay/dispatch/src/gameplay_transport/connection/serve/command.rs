@@ -1264,7 +1264,9 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         | crate::durability::DurabilityError::CommitRejected
         | crate::durability::DurabilityError::CommitTransactionTimeout
         | crate::durability::DurabilityError::RootTaskFailed
-        | crate::durability::DurabilityError::InvalidStoredState => {
+        | crate::durability::DurabilityError::InvalidStoredState
+            if crate::gameplay_transport::item_forge::is_command(command.command_type) =>
+        {
             ("unavailable", GuardOutcome::Deadline)
         }
         _ if routing::npc_trade::packed_command(
