@@ -13,6 +13,7 @@ use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
 use std::sync::Arc;
 
 const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
+const PIRATE_LOWER_DECK: &str = "oteryn:quest-callback/authored-pirate-voyage/lower-deck";
 
 pub(super) struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
@@ -754,7 +755,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let cradle = callback.key == CRADLE_BATTLE_LEVER;
-        if preflight && cradle {
+        let retire_abandoned_visit = cradle || callback.key == PIRATE_LOWER_DECK;
+        if preflight && retire_abandoned_visit {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
@@ -1214,7 +1216,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(phases);
         if let Some(visits) = &mut visits {
             let visit = EncounterVisit {
-                abandonment_scope: cradle.then(|| runtime.encounter_owner_scope()),
+                abandonment_scope: retire_abandoned_visit.then(|| runtime.encounter_owner_scope()),
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),

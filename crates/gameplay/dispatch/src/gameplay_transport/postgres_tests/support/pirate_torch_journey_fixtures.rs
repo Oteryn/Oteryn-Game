@@ -246,6 +246,22 @@ pub(super) async fn exercise(
     walk(owner, admitted, StepDirection::East).await?;
     assert_eq!(at(owner, admitted).await?, LOWER);
     assert_eq!(stage(h, DECK_ADMITTED).await?, Some(1));
+    let first_visit = owner.runtime.lock().await.visible_entities().creatures;
+    assert_eq!(first_visit.len(), 6);
+    walk(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, position(20748, 20741, -14));
+    walk(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, LOWER);
+    assert_eq!(stage(h, DECK_ADMITTED).await?, Some(1));
+    {
+        let runtime = owner.runtime.lock().await;
+        assert!(
+            first_visit
+                .iter()
+                .all(|member| !runtime.contains_live_creature(member.actor))
+        );
+        assert_eq!(runtime.visible_entities().creatures.len(), 6);
+    }
     arrive(owner, admitted, tile(position(20744, 20739, -15))).await?;
     assert_eq!(
         use_world(owner, admitted, DUSTER_CRATE, 1).await?,
