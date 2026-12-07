@@ -2,6 +2,7 @@
 pub(crate) mod adm_g14;
 mod adm_g14_house;
 pub(crate) mod analytics;
+pub(crate) mod bazaar_custody;
 pub(crate) mod backup;
 pub(crate) mod database;
 pub(crate) mod ops;
@@ -190,6 +191,10 @@ pub(crate) async fn execute(
                 .await?,
             )
         }
+        Operation::BazaarCustodyStatusGet => R::BazaarCustodyStatusGet(
+            bazaar_custody::status(conn.ok_or(E::AdmTargetUnavailable)?, target, parse(params)?)
+                .await?,
+        ),
         Operation::OpsAlertsList => R::OpsAlertsList(
             ops::alerts(
                 conn.ok_or(E::AdmTargetUnavailable)?,

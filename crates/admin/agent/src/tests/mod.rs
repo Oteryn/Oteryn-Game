@@ -1,4 +1,5 @@
 mod analytics;
+mod bazaar_custody;
 mod backup_list;
 mod channel;
 mod node_identity;

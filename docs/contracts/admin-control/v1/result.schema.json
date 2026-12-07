@@ -468,6 +468,186 @@
         "ban_account"
       ]
     },
+    "BazaarAssetKind": {
+      "type": "string",
+      "enum": [
+        "CHARACTER",
+        "ITEM"
+      ]
+    },
+    "BazaarCommittedCommand": {
+      "type": "string",
+      "enum": [
+        "BindBazaarCharacterTransfer",
+        "DeliverBazaarItem",
+        "EscrowBazaarItem",
+        "LockBazaarCharacter",
+        "PayoutBazaarGold",
+        "ReturnBazaarItem",
+        "TransferCharacterOwnership",
+        "UnlockBazaarCharacter"
+      ]
+    },
+    "BazaarCommittedStep": {
+      "type": "object",
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/BazaarCommittedCommand"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "receipt_digest": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation_id",
+        "command",
+        "receipt_digest"
+      ]
+    },
+    "BazaarCustodyState": {
+      "type": "string",
+      "enum": [
+        "LOCKED",
+        "UNLOCKED",
+        "ESCROWED",
+        "DELIVERED",
+        "RETURNED",
+        "INVALID"
+      ]
+    },
+    "BazaarCustodyStatus": {
+      "type": "object",
+      "properties": {
+        "admitted_generation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asset_kind": {
+          "$ref": "#/$defs/BazaarAssetKind"
+        },
+        "custody_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "custody_revision": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "custody_state": {
+          "$ref": "#/$defs/BazaarCustodyState"
+        },
+        "custody_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "funding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarFundingStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "listing_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "sale_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "listing_id",
+        "asset_kind",
+        "custody_id",
+        "custody_revision",
+        "custody_state"
+      ]
+    },
+    "BazaarFundingStatus": {
+      "type": "object",
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/BazaarGameCurrency"
+        },
+        "delivery_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hold_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "hold_revision": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "hold_state": {
+          "$ref": "#/$defs/BazaarHoldState"
+        },
+        "payout_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "hold_id",
+        "currency",
+        "hold_revision",
+        "hold_state"
+      ]
+    },
+    "BazaarGameCurrency": {
+      "type": "string",
+      "enum": [
+        "GOLD"
+      ]
+    },
+    "BazaarHoldState": {
+      "type": "string",
+      "enum": [
+        "ACTIVE",
+        "RELEASED",
+        "DISPOSITION_PENDING",
+        "AWAITING_PAYOUT",
+        "PAID"
+      ]
+    },
     "BroadcastResult": {
       "type": "object",
       "properties": {
@@ -2278,6 +2458,9 @@
         },
         {
           "$ref": "#/$defs/AnalyticsQueryResult"
+        },
+        {
+          "$ref": "#/$defs/BazaarCustodyStatus"
         },
         {
           "$ref": "#/$defs/DrainResult"

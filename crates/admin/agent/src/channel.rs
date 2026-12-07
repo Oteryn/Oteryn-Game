@@ -138,6 +138,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        operations.extend(crate::read::bazaar_custody::configured_operation(
+            &self.config,
+            &self.policy,
+        ));
         if self
             .policy
             .operations
