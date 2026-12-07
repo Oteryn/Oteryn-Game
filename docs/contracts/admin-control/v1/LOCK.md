@@ -7,6 +7,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | Path | SHA-256 |
 |---|---|
 | `README.md` | `b795b75a42d127344019bee4ff53d63315135a4a4f10a188747b94003e30c824` |
+| `adm-g4r.md` | `d543e30280622873f37d3298ada562bcfb5a82280fb59794997addd60630cfd3` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -36,6 +37,11 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
+| `fixtures/adm-g4r/player.message.json` | `59bce6062619abf931ed7f351e1bc3b7e46c1283b662fbc6c026b500b3c3e779` |
+| `fixtures/adm-g4r/world.motd.set.json` | `2269ed32dcf16d8c554a66b8f3b57025b4cb40e812cd448585fd98e5007e86ad` |
+| `fixtures/adm-g4r/world.save_now.json` | `a66b996be1a300d80073bb96dcf848417997da1459d23847db32c912f2a6cfd3` |
+| `fixtures/adm-g4r/world.state.set.json` | `85ac63f4f1f8932aa0a4d8c712084daa16d0f28f8a48f09cc1c3e19170461a21` |
+| `fixtures/adm-g4r/world.state.set.outcomes.json` | `672ef60ea7971ae3ad6c3e7eca76d4db4172e5484417d972390f51019761195a` |
 | `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
 | `node-admin.reply.schema.json` | `5995b18c2e464d064230d61d2be0c6c8e3d91605ba5522f5c589c819ba78c2ed` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
