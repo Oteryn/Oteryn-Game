@@ -52,4 +52,6 @@ Missing grant maps to nonretryable `ADM_FORBIDDEN`. An admission prerequisite fa
 
 GPO-0 must supply the environment-bound issuer trust, R4 preview-before-approval path, commit-time authorization fence for both actors, preview verification, and durable effect and delivery evidence. GPO-1 still needs the Game-owned window and build/readiness resolution, plan digest and job admission, deferred supervisor stages, and Runtime Status display integration. No ADM request or result schema is registered by this slice.
 
+The GPO-1 supervisor stages will call the Game effect functions owned by ADM-G4R and shared by legacy `world.state.set`, `node.drain` and `world.restart`. GPO-1 owns its request, impact preview, job admission and stage receipts. The inspected ADM-G4R head pins legacy wire behavior. Shared maintenance effect functions are pending on that lane. [ADM-G4R at 702765093](https://github.com/Oteryn/Oteryn-Game/tree/702765093675bbdf793acbd4b90602cd56467842)
+
 [Platform proposed operations §11](https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#11-world-maintenance-drain-and-restart) · [Platform capability matrix](https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/architecture/PANELS_CAPABILITY_MATRIX.md#L195)
