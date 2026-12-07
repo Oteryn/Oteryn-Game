@@ -1,4 +1,8 @@
 use oteryn_admin_contracts::{ErrorCode as E, Request, Response, Target, digest, signed_bytes};
+use oteryn_gameplay_durability::admin_effects::{
+    Attempt, AttemptError, AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
+    lock_effect_attempt, record_effect_attempt,
+};
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::{future::Future, time::Duration};
 use tokio::time::Instant;
@@ -65,10 +69,20 @@ pub trait IdempotencyStore {
     fn journal(
         &mut self,
         agent: &str,
+        owner_epoch: u64,
         request: &Request,
         binding: &str,
     ) -> impl Future<Output = Result<(), E>> + Send;
     fn due(&mut self, agent: &str) -> impl Future<Output = Result<Vec<PendingResult>, E>> + Send;
+    fn can_publish_attempt(
+        &self,
+        _request: &Request,
+        _agent: &str,
+        _owner_epoch: u64,
+    ) -> impl Future<Output = Result<bool, E>> + Send {
+        std::future::ready(Ok(true))
+    }
+
     fn save_delivery(
         &mut self,
         agent: &str,
@@ -105,6 +119,12 @@ pub trait IdempotencyStore {
         binding: &str,
         node_command: bool,
     ) -> impl Future<Output = Result<Option<Response>, E>> + Send;
+    fn trusted_effect_preview(
+        &self,
+        _request: &Request,
+    ) -> impl Future<Output = Result<Option<String>, E>> + Send {
+        std::future::ready(Ok(None))
+    }
     /// Fetch the original signed wire body for outbound delivery.
     fn retained_wire(
         &self,
@@ -145,8 +165,29 @@ impl IdempotencyStore for PostgresStore {
         finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
     }
 
-    async fn journal(&mut self, agent: &str, request: &Request, binding: &str) -> Result<(), E> {
-        Self::journal(self, agent, request, binding).await
+    async fn journal(
+        &mut self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<(), E> {
+        Self::journal(self, agent, owner_epoch, request, binding).await
+    }
+
+    async fn can_publish_attempt(
+        &self,
+        request: &Request,
+        agent: &str,
+        owner_epoch: u64,
+    ) -> Result<bool, E> {
+        sqlx::query_scalar("SELECT game_admin_can_publish_attempt($1,$2,$3)")
+            .bind(sqlx::types::Json(request))
+            .bind(agent)
+            .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(ack_error)
     }
 
     async fn due(&mut self, agent: &str) -> Result<Vec<PendingResult>, E> {
@@ -242,6 +283,24 @@ impl IdempotencyStore for PostgresStore {
             .map(|body| serde_json::from_value(body).map_err(|_| E::AdmInternal))
             .transpose()
     }
+    async fn trusted_effect_preview(&self, request: &Request) -> Result<Option<String>, E> {
+        let Some(digest) = request
+            .params
+            .get("preview_digest")
+            .and_then(serde_json::Value::as_str)
+        else {
+            return Ok(None);
+        };
+        let intent = oteryn_admin_contracts::effect_intent_digest(request)
+            .map_err(|_| E::AdmInvalidParams)?;
+        sqlx::query_scalar("SELECT game_admin_read_effect_preview($1,$2)")
+            .bind(digest)
+            .bind(intent)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(ack_error)
+    }
+
     async fn retained_wire(&self, response: &Response) -> Result<Option<serde_json::Value>, E> {
         sqlx::query_scalar(
             "SELECT result FROM admin_idempotency
@@ -290,6 +349,7 @@ pub(crate) async fn commit_retained_result(
     // A disconnected or timed-out COMMIT can already be durable.
     match tokio::time::timeout(DATABASE_REPLY_BUDGET, reply).await {
         Ok(Ok(())) => Ok(()),
+        Ok(Err(error)) if authority_deadline_elapsed(&error) => Err(E::AdmExpired.into()),
         _ => Err(FinishError::CommitUnknown),
     }
 }
@@ -349,6 +409,10 @@ impl PostgresStore {
         .execute(&mut *tx)
         .await
         .map_err(ack_error)?;
+        let request_json = serde_json::to_value(r).map_err(|_| E::AdmInternal)?;
+        let attempt = lock_effect_attempt(&mut tx, &request_json, &commit.response.agent_id)
+            .await
+            .map_err(attempt_error)?;
         // Serialize the operation before touching the alert. Identical retries can
         // replay even after scope data is retired; a changed binding never writes.
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))")
@@ -369,6 +433,9 @@ impl PostgresStore {
             }
             let response = serde_json::from_value(value).map_err(|_| E::AdmInternal)?;
             return Ok((None, response));
+        }
+        if attempt == Attempt::Recorded {
+            return Err(E::AdmIdempotencyConflict);
         }
         if r.dry_run {
             return Err(E::AdmPreconditionFailed);
@@ -418,6 +485,18 @@ impl PostgresStore {
         .await
         .map_err(ack_error)?
         .ok_or(E::AdmTargetNotFound)?;
+        let resolved_target = Target {
+            world_id: Some(effective_world),
+            node_id: effective_node,
+            ..r.target.clone()
+        };
+        authorize_legacy_effect(
+            &mut tx,
+            &request_json,
+            &[serde_json::to_value(&resolved_target).map_err(|_| E::AdmInternal)?],
+        )
+        .await
+        .map_err(authority_error)?;
         let first = existing.is_none();
         let acknowledged_at = if let Some(existing) = existing {
             existing
@@ -456,11 +535,6 @@ impl PostgresStore {
             return Err(E::AdmIdempotencyConflict);
         }
         let params_digest = digest(&r.params).map_err(|_| E::AdmInternal)?;
-        let resolved_target = Target {
-            world_id: Some(effective_world),
-            node_id: effective_node,
-            ..r.target.clone()
-        };
         append_ledger(
             &mut tx,
             r,
@@ -471,6 +545,14 @@ impl PostgresStore {
             effect.as_slice(),
         )
         .await?;
+        record_effect_attempt(
+            &mut tx,
+            &request_json,
+            &response.agent_id,
+            &serde_json::to_value(&response).map_err(|_| E::AdmInternal)?,
+        )
+        .await
+        .map_err(attempt_error)?;
         Ok((Some(tx), response))
     }
 }
@@ -532,5 +614,21 @@ fn ack_error(error: sqlx::Error) -> E {
             E::AdmBusy
         }
         _ => E::AdmTargetUnavailable,
+    }
+}
+
+fn authority_error(error: AuthorityError) -> E {
+    match error {
+        AuthorityError::Forbidden => E::AdmForbidden,
+        AuthorityError::Expired => E::AdmExpired,
+        AuthorityError::Database(error) => ack_error(error),
+    }
+}
+
+fn attempt_error(error: AttemptError) -> E {
+    match error {
+        AttemptError::Conflict => E::AdmIdempotencyConflict,
+        AttemptError::Superseded => E::AdmAgentSuperseded,
+        AttemptError::Database(error) => ack_error(error),
     }
 }

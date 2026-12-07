@@ -11,11 +11,16 @@ use super::{
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
 use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use oteryn_admin_contracts::{
-    Effect, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME, NodeAdminReply as Reply,
-    NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation, Preview, WorldState,
-    WorldStateParams, WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
+    Effect, EffectPreview, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME,
+    NodeAdminReply as Reply, NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation,
+    Preview, PreviewImpact, PreviewSession, Request, WorldState, WorldStateParams,
+    WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
 };
 use oteryn_foundation::CancellationToken;
+use oteryn_gameplay_durability::admin_effects::{
+    Attempt, AttemptError, AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
+    lock_effect_attempt, record_effect_attempt, store_effect_preview,
+};
 use serde_json::{Value, json};
 use sqlx::{Acquire, PgConnection, PgTransaction};
 use std::{
@@ -240,6 +245,7 @@ async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminReques
         Ok(Prepared::Replied(reply)) => reply,
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
             Ok(()) => Reply::Completed { receipt },
+            Err(error) if authority_deadline_elapsed(&error) => refused(E::AdmExpired),
             Err(_) => Reply::IssuedUnknown,
         },
         Err(reply) => reply,
@@ -262,6 +268,10 @@ async fn prepare<'a>(
         .execute(&mut *tx)
         .await
         .map_err(read_error)?;
+    let request_json = serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?;
+    let attempt = lock_effect_attempt(&mut tx, &request_json, &input.envelope.agent_id)
+        .await
+        .map_err(attempt_error)?;
     // Serialize both replay and conflicting world/character work. The
     // transaction-scoped lock is released on commit, refusal or cancellation.
     let locked: bool =
@@ -296,7 +306,7 @@ async fn prepare<'a>(
             Err(refused(E::AdmIdempotencyConflict))
         };
     }
-    if !retained.is_empty() {
+    if !retained.is_empty() || attempt == Attempt::Recorded {
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
@@ -324,9 +334,25 @@ async fn prepare<'a>(
     .map_err(read_error)?;
     check_custody(&mut tx, scope).await?;
     check_expiry(&mut tx, &request.expires_at).await?;
+    let mut target = serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
+    if matches!(input.command, NodeCommand::PlayerKick(_)) {
+        target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
+        target["channel_id"] = json!(scope.channel);
+    }
+    authorize_legacy_effect(&mut tx, &request_json, &[target])
+        .await
+        .map_err(|error| match error {
+            AuthorityError::Forbidden => refused(E::AdmForbidden),
+            AuthorityError::Expired => refused(E::AdmExpired),
+            AuthorityError::Database(error) => read_error(error),
+        })?;
+    let canonical_preview = attempt != Attempt::Legacy;
     let (result, preview) = match input.command {
-        NodeCommand::PlayerKick(params) => {
-            let (session, result, preview) = resolve_kick(
+        NodeCommand::PlayerKick(mut params) => {
+            if canonical_preview {
+                params.preview_digest = None;
+            }
+            let (session, result, mut preview) = resolve_kick(
                 &mut tx,
                 scope,
                 request.target.character_id.as_deref(),
@@ -334,23 +360,31 @@ async fn prepare<'a>(
                 request.dry_run,
             )
             .await?;
-            if let Some(preview) = preview {
+            if canonical_preview {
+                let impact = PreviewImpact::PlayerKick {
+                    node_id: uuid_text(scope.registration.node_id().as_bytes()),
+                    channel_id: scope.channel.clone(),
+                    session: PreviewSession {
+                        game_session_id: session.clone(),
+                        generation: result.fenced_session_generation.as_str().into(),
+                    },
+                };
+                let digest = bind_effect_preview(&mut tx, request, impact).await?;
+                if let Some(preview) = &mut preview {
+                    preview.digest = digest;
+                }
+            } else if let Some(preview) = preview {
                 check_expiry(&mut tx, &request.expires_at).await?;
                 tx.rollback().await.map_err(read_error)?;
                 return Ok(Prepared::Replied(Reply::KickPreview { result, preview }));
             }
-            fence_kick(&mut tx, &session, &result).await?;
-            (NodeResult::PlayerKick(result), None)
+            if !request.dry_run {
+                fence_kick(&mut tx, &session, &result).await?;
+            }
+            (NodeResult::PlayerKick(result), preview)
         }
         NodeCommand::WorldStateSet(params) => {
-            set_world_state(
-                &mut tx,
-                scope,
-                &request.admin_operation_id,
-                params,
-                request.dry_run,
-            )
-            .await?
+            set_world_state(&mut tx, scope, request, params, canonical_preview).await?
         }
         _ => return Err(refused(E::AdmUnknownOperation)),
     };
@@ -375,6 +409,14 @@ async fn prepare<'a>(
     .execute(&mut *tx)
     .await
     .map_err(write_error)?;
+    record_effect_attempt(
+        &mut tx,
+        &request_json,
+        &input.envelope.agent_id,
+        &serde_json::to_value(&receipt).map_err(|_| refused(E::AdmInternal))?,
+    )
+    .await
+    .map_err(attempt_error)?;
     check_expiry(&mut tx, &request.expires_at).await?;
     Ok(Prepared::Commit(tx, Box::new(receipt)))
 }
@@ -528,12 +570,38 @@ async fn fence_kick(
     Ok(())
 }
 
+async fn bind_effect_preview(
+    tx: &mut PgConnection,
+    request: &Request,
+    impact: PreviewImpact,
+) -> Result<String, Reply> {
+    let preview = EffectPreview::new(request, impact).map_err(|_| refused(E::AdmInternal))?;
+    let digest = preview.digest().map_err(|_| refused(E::AdmInternal))?;
+    if request.dry_run {
+        store_effect_preview(
+            tx,
+            &serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?,
+            &digest,
+            &serde_json::to_value(&preview).map_err(|_| refused(E::AdmInternal))?,
+        )
+        .await
+        .map_err(|error| match error {
+            AuthorityError::Forbidden => refused(E::AdmForbidden),
+            AuthorityError::Expired => refused(E::AdmExpired),
+            AuthorityError::Database(error) => read_error(error),
+        })?;
+    } else {
+        preview.require_match(request).map_err(refused)?;
+    }
+    Ok(digest)
+}
+
 async fn set_world_state(
     tx: &mut PgConnection,
     scope: &Scope,
-    revision: &str,
+    request: &Request,
     params: WorldStateParams,
-    dry_run: bool,
+    canonical_preview: bool,
 ) -> Result<(NodeResult, Option<Preview>), Reply> {
     let previous: Option<(String, String)> = sqlx::query_as(
         "SELECT state,revision::text FROM admin_world_admission WHERE world_id = $1::text::uuid",
@@ -578,9 +646,30 @@ async fn set_world_state(
         state: params.state,
         sessions_kicked: captured.len() as u32,
     });
-    let preview_digest = digest(&(&scope.world, previous_revision, params.state, &captured))
-        .map_err(|_| refused(E::AdmInternal))?;
-    if dry_run {
+    let preview_digest = if canonical_preview {
+        bind_effect_preview(
+            tx,
+            request,
+            PreviewImpact::WorldState {
+                world_id: scope.world.clone(),
+                previous_revision: previous_revision.map(str::to_owned),
+                previous_state,
+                state: params.state,
+                sessions: captured
+                    .iter()
+                    .map(|(session, generation)| PreviewSession {
+                        game_session_id: session.clone(),
+                        generation: generation.clone(),
+                    })
+                    .collect(),
+            },
+        )
+        .await?
+    } else {
+        digest(&(&scope.world, previous_revision, params.state, &captured))
+            .map_err(|_| refused(E::AdmInternal))?
+    };
+    if request.dry_run {
         let mut effects = vec![Effect {
             aggregate: "world_admission".into(),
             id: scope.world.clone(),
@@ -603,9 +692,10 @@ async fn set_world_state(
             }),
         ));
     }
-    if params
-        .preview_digest
-        .is_some_and(|expected| expected != preview_digest)
+    if !canonical_preview
+        && params
+            .preview_digest
+            .is_some_and(|expected| expected != preview_digest)
     {
         return Err(refused(E::AdmPreviewStale));
     }
@@ -615,7 +705,7 @@ async fn set_world_state(
         "INSERT INTO admin_world_admission(world_id,state,revision) VALUES($1::text::uuid,$2,$3::text::uuid)
          ON CONFLICT(world_id) DO UPDATE SET state = EXCLUDED.state, revision = EXCLUDED.revision",
     )
-    .bind(&scope.world).bind(state.as_str()).bind(revision)
+    .bind(&scope.world).bind(state.as_str()).bind(&request.admin_operation_id)
     .execute(&mut *tx).await.map_err(write_error)?;
     if !captured.is_empty() {
         let sessions: Vec<_> = captured.into_iter().map(|(id, _)| id).collect();
@@ -690,6 +780,14 @@ fn read_error(error: sqlx::Error) -> Reply {
         refused(E::AdmBusy)
     } else {
         Reply::ReadFailed
+    }
+}
+
+fn attempt_error(error: AttemptError) -> Reply {
+    match error {
+        AttemptError::Conflict => refused(E::AdmIdempotencyConflict),
+        AttemptError::Superseded => refused(E::AdmAgentSuperseded),
+        AttemptError::Database(error) => read_error(error),
     }
 }
 
