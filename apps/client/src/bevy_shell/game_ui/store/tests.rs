@@ -192,7 +192,10 @@ fn native_store_token_purchase_shows_every_result() -> ResultTest {
             Code::StaleQuote,
             "The price quote expired or the catalogue changed. Refresh the Store and review the new price.",
         ),
-        (Code::OfferUnavailable, "This offer is no longer available. Refresh the Store to see current offers."),
+        (
+            Code::OfferUnavailable,
+            "This offer is no longer available. Refresh the Store to see current offers.",
+        ),
         (
             Code::PurchaseDisabled,
             "Store purchases are currently disabled.",
