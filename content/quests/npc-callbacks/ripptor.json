@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/gnomadness-ripptor",
+      "quest": "oteryn:quest.primal_ordeal_quest",
+      "npc": "oteryn:npc.gnomadness",
+      "keywords": [
+        "mount"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "requires_premium": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/primal-ordeal/ripptor-received",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.noxious_ripptor",
+      "achievement": "oteryn:achievement/ripp_ripp_hooray",
+      "reply": [
+        "You've unlocked hazard level 6. The Ripptor is yours."
+      ],
+      "failure_reply": [
+        "You can claim a Ripptor once after unlocking hazard level 6."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Primal_Ordeal_Quest/Spoiler#Rewards",
+        "https://tibia.fandom.com/wiki/Ripptor",
+        "https://tibia.fandom.com/wiki/Ripp-Ripp_Hooray!",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/gnomadness.lua#L69-L95"
+      ]
+    }
+  ]
+}

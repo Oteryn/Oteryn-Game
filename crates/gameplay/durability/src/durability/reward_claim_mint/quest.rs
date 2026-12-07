@@ -11,7 +11,9 @@ use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::quest_state::QuestTransitionRequest;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_quests::quest::QuestRefusal;
-use oteryn_gameplay_quests::quest::reward_callbacks::{AccountReservation, RewardCallback};
+use oteryn_gameplay_quests::quest::reward_callbacks::{
+    AccountReservation, GNOMADNESS_RIPPTOR, RewardCallback,
+};
 
 type QuestRewardResult<T> =
     std::result::Result<std::result::Result<T, QuestRefusal>, DurabilityError>;
@@ -542,6 +544,20 @@ pub(crate) async fn apply(
         && !super::super::world_event::winterlight_active(tx, fence.runtime_scope.world_id()).await?
     {
         return Ok(Err(QuestRefusal::StageMismatch));
+    }
+    // The Quest writer holds the Character root. The unlocked level is durable
+    // and monotone, and selection can remain below the reward threshold.
+    if callback.key == GNOMADNESS_RIPPTOR {
+        let unlocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_character_hazard
+             WHERE character_id=encode($1,'hex')::uuid AND unlocked >= 6)",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
+        if !unlocked {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
     }
     // Crystal places Gnomally's equipment while the payment still occupies its slots.
     // A missing payment rolls the mint back in this same fenced transaction.

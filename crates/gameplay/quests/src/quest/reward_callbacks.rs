@@ -49,6 +49,7 @@ fn is_false(value: &bool) -> bool {
 }
 
 pub const PROVENANCE: &str = "crystal-9f5a72c-quest-rewards-v1";
+pub const GNOMADNESS_RIPPTOR: &str = "oteryn:quest-reward/gnomadness-ripptor";
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -794,6 +795,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/quest-contacts.json"),
     include_str!("../../../../../content/quests/npc-callbacks/questpc7-programmes.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rift-runner.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/ripptor.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rookgaard-exchanges.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rottin-wood.json"),
     include_str!("../../../../../content/quests/npc-callbacks/sinatuki.json"),
@@ -1544,6 +1546,15 @@ fn validate_document_with_capacity(
         }
     }
     for c in &document.callbacks {
+        if c.key == GNOMADNESS_RIPPTOR
+            && (c.npc != "oteryn:npc.gnomadness"
+                || c.mount.as_deref() != Some("oteryn:content.mount.noxious_ripptor")
+                || c.carried_item.is_some()
+                || !c.take.is_empty()
+                || c.fee.is_some())
+        {
+            return Err(format!("invalid hazard reward {}", c.key));
+        }
         if c.mount.as_ref().is_some_and(|mount| {
             !slug(mount, "oteryn:content.mount.", b"_", 160)
                 || c.repeatable
@@ -1555,7 +1566,7 @@ fn validate_document_with_capacity(
                 || if c.carried_item.is_some() {
                     !c.retains_carried_source() || c.requires_completed_quests.is_empty()
                 } else {
-                    c.take.is_empty()
+                    c.take.is_empty() && c.key != GNOMADNESS_RIPPTOR
                 }
                 || c.cosmetic_targets().next().is_some()
                 || c.give.is_some()

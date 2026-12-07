@@ -161,7 +161,7 @@ impl AppearanceContent<String> for NativeCosmeticsView {
     }
 }
 
-// Crystal 201189f data/XML/mounts.xml:211; data/XML/outfits.xml:112,244.
+// Crystal 201189f data/XML/mounts.xml:211,231; data/XML/outfits.xml:112,244.
 // These are explicit grant mappings against already admitted native definitions.
 struct SourceMountGrant {
     mount: &'static str,
@@ -189,6 +189,11 @@ const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
         mount: "oteryn:content.mount.mutated_abomination_mount",
         grant: "oteryn:content.mount.mutated_abomination_mount/quest-grant",
         look: 1599,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.noxious_ripptor",
+        grant: "oteryn:content.mount.noxious_ripptor/quest-grant",
+        look: 1577,
     },
     SourceMountGrant {
         mount: "oteryn:content.mount.rift_runner",
