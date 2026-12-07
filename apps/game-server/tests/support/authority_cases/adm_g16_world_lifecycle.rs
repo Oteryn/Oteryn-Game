@@ -89,6 +89,12 @@ async fn create(
 }
 
 async fn exercise_creation(pool: &PgPool) -> fixture::TestResult {
+    let mut read = pool.begin().await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_admin_read")
+        .execute(&mut *read)
+        .await?;
+    assert!(create_available(&mut read, WORLD).await?);
+    read.rollback().await?;
     let mut tx = pool.begin().await?;
     let revision = create(&mut tx, WORLD, OPERATION, &CHANNELS).await?;
     assert_eq!(revision.len(), 32);
@@ -144,6 +150,8 @@ async fn exercise_creation(pool: &PgPool) -> fixture::TestResult {
     sqlx::query("SET LOCAL ROLE oteryn_game_admin_read")
         .execute(&mut *tx)
         .await?;
+    assert!(!create_available(&mut tx, WORLD).await?);
+    assert!(!create_available(&mut tx, SECOND_WORLD).await?);
     let (state, ruleset, channels, stored_revision): (String, String, Vec<String>, Vec<u8>) =
         sqlx::query_as(
             "SELECT admission_state, ruleset_revision, channel_ids, effect_revision
@@ -184,6 +192,16 @@ async fn exercise_creation(pool: &PgPool) -> fixture::TestResult {
     }
     assert!(!visible(pool, SECOND_WORLD).await?);
     Ok(())
+}
+
+async fn create_available(conn: &mut PgConnection, world: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT game_admin_world_create_available($1::text::uuid, $2::text[]::uuid[])",
+    )
+    .bind(world)
+    .bind(CHANNELS.as_slice())
+    .fetch_one(conn)
+    .await
 }
 
 async fn visible(pool: &PgPool, world: &str) -> Result<bool, sqlx::Error> {

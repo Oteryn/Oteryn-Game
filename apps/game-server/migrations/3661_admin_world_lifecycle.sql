@@ -82,6 +82,25 @@ END
 $$;
 REVOKE ALL ON FUNCTION game_admin_world_lifecycle_lock(uuid) FROM PUBLIC;
 
+-- Read-only Game preflight for a validated Registry roster. The effect repeats
+-- the same availability test after taking its write fence.
+CREATE FUNCTION game_admin_world_create_available(p_world uuid, p_channels uuid[]) RETURNS boolean
+LANGUAGE sql STABLE STRICT SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT cardinality(p_channels) BETWEEN 1 AND 100
+       AND NOT EXISTS (SELECT FROM public.admin_world_admission WHERE world_id = p_world)
+       AND NOT EXISTS (SELECT FROM public.game_character_roots WHERE world_id = p_world)
+       AND NOT EXISTS (SELECT FROM public.game_durability_reconnect_sessions
+                       WHERE world_id = p_world AND session_state IN (1, 2))
+       AND NOT EXISTS (SELECT FROM public.game_runtime_scope_assignments WHERE world_id = p_world)
+       AND NOT EXISTS (SELECT FROM public.game_admin_world_channels
+                       WHERE channel_id = p_world OR channel_id = ANY(p_channels))
+       AND NOT EXISTS (SELECT FROM public.game_admin_world_lifecycle WHERE world_id = ANY(p_channels))
+$$;
+REVOKE ALL ON FUNCTION game_admin_world_create_available(uuid, uuid[]) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_world_create_available(uuid, uuid[])
+    TO oteryn_game_admin_read, oteryn_game_admin_agent;
+
 -- The caller must hold current Registry and effect authorization in this same
 -- transaction. This function neither resolves that authority nor commits.
 CREATE FUNCTION game_admin_world_create(
@@ -111,12 +130,7 @@ BEGIN
     END IF;
 
     PERFORM game_admin_world_lifecycle_lock(p_world);
-    IF EXISTS (SELECT FROM public.game_character_roots WHERE world_id = p_world)
-       OR EXISTS (SELECT FROM public.game_durability_reconnect_sessions
-                  WHERE world_id = p_world AND session_state IN (1, 2))
-       OR EXISTS (SELECT FROM public.game_runtime_scope_assignments WHERE world_id = p_world)
-       OR EXISTS (SELECT FROM public.game_admin_world_channels WHERE channel_id = p_world)
-       OR EXISTS (SELECT FROM public.game_admin_world_lifecycle WHERE world_id = ANY(p_channels))
+    IF public.game_admin_world_create_available(p_world, p_channels) IS DISTINCT FROM true
     THEN
         RAISE EXCEPTION 'World identity already has Game state' USING ERRCODE = '23505';
     END IF;

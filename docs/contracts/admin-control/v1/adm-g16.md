@@ -57,7 +57,7 @@ Keep `NotIssued` (durable proof that the effect cannot commit), `ReadFailed` (au
 
 ## Game effect storage
 
-Migration `3661_admin_world_lifecycle.sql` installs the Game-owned create and retire effects. Creation records the closed admission row, immutable bundle and ruleset binding, and between 1 and 100 distinct ChannelIds in one transaction. The channel bound matches the existing admin world read limit. The exact read in `admin_read.world_lifecycle` exposes the stored lifecycle revision, the creation bindings and any retirement record.
+Migration `3661_admin_world_lifecycle.sql` installs the Game-owned create and retire effects. Creation records the closed admission row, immutable bundle and ruleset binding, and between 1 and 100 distinct ChannelIds in one transaction. The channel bound matches the existing admin world read limit. The read-only availability function checks the Game namespace before preview, and creation repeats that check under its write fence. The exact read in `admin_read.world_lifecycle` exposes the stored lifecycle revision, the creation bindings and any retirement record.
 
 Retirement checks a closed admission revision, no nonterminal sessions across the world, and revoked runtime assignments across every scope kind. The cut includes the latest assignment source revision for the world. An assignment change invalidates that cut even if all assignments later return to revoked. The retire effect records the verified archive manifest digest, advances the admission fence and leaves admission closed. The database rejects reopening, new assignments, and incoming character placement for a retired world. Outgoing character transfer remains governed by Character Authority.
 
