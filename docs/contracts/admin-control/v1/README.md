@@ -252,9 +252,8 @@ Policies are parsed and pinned at process startup; public policy results exclude
 signer material. The outbound HTTP client enforces HTTPS, mTLS, no redirects,
 30-second deadlines, and a 1 MiB response cap. Channel batches are capped at 32;
 heartbeats run every 10 seconds during polling and request/result processing.
-Supersession and transport
-failures terminate the process for supervision; they never silently reissue an
-operation with a new id. Request results and their ledger entry commit together.
+Hello, channel and heartbeat failures terminate the process for supervision.
+Result delivery failures are handled per request. Request results and their ledger entry commit together.
 Rejected requests are audited without retaining an idempotent result. If the
 audit DB is unavailable or request identifiers are malformed, the signed
 failure carries no ledger id. Such failures never claim a persisted audit row.
@@ -313,9 +312,14 @@ against the closed `node-admin.command.schema.json` operation union.
   v1 bodies. The `world.get` envelope carries the admission revision in
   `effective_revision`. Revision `0` means the implicit open state with no
   admission row and is accepted as `expected_revision`. A successful
-  mutation returns the new revision in its envelope. A dry run carries
-  `result: null` and `dry_run_preview`, whose digest binds the current
-  admission revision and captured session generations.
+  mutation returns the new revision in its envelope.
+- Every successful preview returns `result: null`, a non-empty
+  `dry_run_preview.digest`, and the aggregate revision observed in the same
+  transaction as `effective_revision`. That revision uses the matching read
+  and execute precondition encoding. An absent admission row or sanction
+  stream uses `0`. Effect revisions describe the projected changes. When
+  execute supplies `params.preview_digest`, the executor recomputes it from
+  the same inputs and rejects a mismatch with `ADM_PREVIEW_STALE`.
 - A completed socket reply carries the ledger and request IDs, typed result
   and completion time. Replay with the same operation ID, request ID and
   binding to recover the receipt. Node and agent transactions share the
@@ -326,8 +330,13 @@ against the closed `node-admin.command.schema.json` operation union.
   `read_failed` means there was no authoritative read of the outcome.
   `issued_unknown` means the result may have committed. The agent journals
   dispatch before issuance and re-reads unresolved outcomes by their
-  original IDs and binding. It posts the durable receipt once available and
-  keeps the signed body until Platform acknowledges delivery.
+  original IDs and binding. Reconciliation runs on its own five-second
+  interval and handles up to eight rows per pass. It lets each claimed row
+  finish recovery and delivery. Acknowledgement and definitive ownership
+  refusal close the delivery. The agent retires older-epoch rows without
+  posting them and closes any remaining current-epoch rows 24 hours
+  after request expiry. The local grace period bounds retries for Platform's
+  late acceptance of results completed within the original execution window.
 - The live executor advertises kick and World admission state. The closed
   local adapter also defines teleport, private message, broadcast, MOTD,
   save, drain and restart for the gameplay owners that supply their effects.

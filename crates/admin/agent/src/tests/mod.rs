@@ -72,3 +72,24 @@ pub fn response(r: &Request) -> Response {
         signature: String::new(),
     }
 }
+
+// The payload predicate from Oteryn-Platform a2be8f56, control/scheduled_commands.rs.
+fn assert_platform_preview(body: &serde_json::Value, expected_revision: &str) {
+    let preview = &body["dry_run_preview"];
+    let revision = body["effective_revision"].as_str();
+    let nonempty = |s: &str| !s.is_empty();
+    assert_eq!(body["status"], "succeeded");
+    assert_eq!(body.get("result"), Some(&serde_json::Value::Null));
+    assert!(
+        preview["digest"].as_str().is_some_and(nonempty)
+            && (revision.is_some_and(nonempty)
+                || preview["effects"].as_array().is_some_and(|effects| {
+                    !effects.is_empty()
+                        && effects
+                            .iter()
+                            .all(|effect| effect["before_revision"].as_str().is_some_and(nonempty))
+                })),
+        "Platform would discard this preview: {body}"
+    );
+    assert_eq!(revision, Some(expected_revision));
+}

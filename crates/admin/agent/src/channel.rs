@@ -124,6 +124,7 @@ pub fn advertised() -> BTreeSet<String> {
         .collect()
 }
 
+#[derive(Clone)]
 pub struct Agent<T, S, C> {
     pub config: Config,
     pub policy: Policy,
@@ -439,7 +440,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<(), E> {
         tokio::time::timeout_at(
             deadline.min(tokio::time::Instant::now() + DATABASE_REPLY_BUDGET),
-            self.store.journal(&self.config.agent_id, request, binding),
+            self.store.journal(
+                &self.config.agent_id,
+                self.config.owner_epoch as i64,
+                request,
+                binding,
+            ),
         )
         .await
         .map_err(|_| E::AdmTargetUnavailable)??;
@@ -482,19 +488,28 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             match crate::node_admin::execute(route, &self.config.agent_id, request, deadline).await
             {
                 Outcome::Completed(receipt) => receipt,
-                Outcome::KickPreview { preview } => {
-                    let mut response = self.response(request, Ok(None))?;
-                    response.game_ledger_id = None;
-                    response.dry_run_preview = Some(preview);
-                    response.signature =
-                        sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
-                    return Ok(response);
-                }
+                Outcome::KickPreview {
+                    generation,
+                    preview,
+                } => return self.kick_preview_response(request, generation, preview),
                 Outcome::NotIssued(code) => return Err(code.into()),
                 Outcome::ReadFailed => return Err(FinishError::ReadFailed),
                 Outcome::IssuedUnknown => return Err(FinishError::IssuedUnknown),
             };
         self.node_response(op, request, *receipt)
+    }
+
+    pub(crate) fn kick_preview_response(
+        &self,
+        request: &Request,
+        generation: String,
+        preview: oteryn_admin_contracts::Preview,
+    ) -> Result<Response, FinishError> {
+        let mut response = self.response(request, Ok(None))?;
+        response.game_ledger_id = None;
+        response.finish_preview(generation, preview)?;
+        response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+        Ok(response)
     }
 
     fn node_response(
@@ -509,7 +524,19 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.game_ledger_id = Some(receipt.ledger_id);
         response.completed_at = Some(receipt.completed_at);
         if let Some(preview) = receipt.preview {
-            response.dry_run_preview = Some(preview);
+            // Receipts retained before preview_revision carried the observation
+            // in the World admission effect.
+            let revision = receipt
+                .preview_revision
+                .or_else(|| {
+                    preview
+                        .effects
+                        .iter()
+                        .find(|effect| effect.aggregate == "world_admission")
+                        .map(|effect| effect.before_revision.clone().unwrap_or_else(|| "0".into()))
+                })
+                .ok_or(E::AdmInternal)?;
+            response.finish_preview(revision, preview)?;
         } else if op == Operation::WorldStateSet {
             response.effective_revision = Some(receipt.operation_id);
         }
@@ -561,7 +588,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 Err(error) => return Err(error),
             };
             if let Ok(body) = self.wire(&request, response).await {
-                self.publish(&request.request_id, &body).await?;
+                self.save_and_publish(&request.request_id, body).await;
             }
         }
         Ok(())
@@ -573,7 +600,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         {
             tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.retained_wire(&response))
                 .await
-                .map_err(|_| E::AdmTargetUnavailable)??
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
         } else {
             None
         };
@@ -587,48 +616,71 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         Ok(body)
     }
 
-    async fn publish(&mut self, request_id: &str, body: &Value) -> Result<(), E> {
+    async fn save_and_publish(&mut self, request_id: &str, body: Value) {
+        let agent = &self.config.agent_id;
+        let epoch = self.config.owner_epoch as i64;
         let stored = tokio::time::timeout(
             DATABASE_REPLY_BUDGET,
-            self.store
-                .save_delivery(&self.config.agent_id, request_id, body),
+            self.store.save_delivery(agent, epoch, request_id, &body),
         )
         .await;
-        let Ok(Ok(stored)) = stored else {
-            return Ok(());
+        // A definitive response can still be delivered during a journal outage.
+        self.publish(request_id, stored.ok().and_then(Result::ok).unwrap_or(body))
+            .await;
+    }
+
+    async fn publish(&mut self, request_id: &str, mut body: Value) {
+        let agent = &self.config.agent_id;
+        let epoch = self.config.owner_epoch as i64;
+        // A same-epoch replacement can have a different signing key. Sign the
+        // original durable payload so its completion time and result stay intact.
+        let Ok(signature) = sign(&body, &self.signing_key) else {
+            return;
         };
-        match self.transport.post("results", stored).await {
-            Ok(_) => {
+        let Some(fields) = body.as_object_mut() else {
+            return;
+        };
+        fields.insert("signature".into(), json!(signature));
+        match self.transport.post("results", body).await {
+            // A 409 here can be specific to a World. Hello, channel and heartbeat
+            // still decide whether the agent itself has lost ownership.
+            Ok(_) | Err(E::AdmAgentSuperseded) => {
                 let _ = tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,
-                    self.store.acknowledge(&self.config.agent_id, request_id),
+                    self.store.close_delivery(agent, epoch, request_id),
                 )
                 .await;
             }
-            Err(E::AdmAgentSuperseded) => return Err(E::AdmAgentSuperseded),
-            Err(_) => {} // Leave the signed body in the journal for another delivery attempt.
+            Err(_) => {} // Retry from the journal until it expires.
         }
-        Ok(())
     }
 
     pub(crate) async fn reconcile(&mut self) -> Result<(), E> {
-        let due =
-            tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.due(&self.config.agent_id))
-                .await;
-        let Ok(Ok(due)) = due else {
-            return Ok(());
-        };
-        for pending in due {
+        let epoch = self.config.owner_epoch as i64;
+        for _ in 0..8 {
+            let Some(pending) = tokio::time::timeout(
+                DATABASE_REPLY_BUDGET,
+                self.store
+                    .due(&self.config.agent_id, epoch, self.clock.now()),
+            )
+            .await
+            .map_err(|_| E::AdmTargetUnavailable)??
+            else {
+                break;
+            };
+            if pending.owner_epoch != epoch {
+                continue;
+            }
             let request = pending.request;
             let body = if let Some(body) = pending.body {
                 body
             } else {
-                let evidence = tokio::time::timeout(
+                let Ok(Some(response)) = tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,
                     self.recover(&request, &pending.binding),
                 )
-                .await;
-                let Ok(Some(response)) = evidence else {
+                .await
+                else {
                     continue;
                 };
                 let Ok(body) = self.wire(&request, response).await else {
@@ -636,7 +688,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 };
                 body
             };
-            self.publish(&request.request_id, &body).await?;
+            self.publish(&request.request_id, body).await;
         }
         Ok(())
     }
@@ -665,9 +717,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .then_some(response)
     }
 
-    /// Heartbeats run independently during both polling and batch processing.
-    /// Any supersession response terminates the session immediately.
-    pub async fn run(&mut self) -> Result<(), E> {
+    /// Heartbeat and journal recovery have independent schedules.
+    /// The reconciler's store clone must access the same durable records.
+    pub async fn run(&mut self) -> Result<(), E>
+    where
+        S: Clone,
+    {
         self.hello().await?;
         let transport = self.transport.clone();
         let agent_id = self.config.agent_id.clone();
@@ -689,25 +744,28 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     .await?;
             }
         };
+        let mut reconciler = self.clone();
+        let reconciliation = async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(5));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                // The row limit bounds each pass and lets claimed rows finish
+                // while channel polling continues independently.
+                let _ = reconciler.reconcile().await;
+            }
+        };
         let worker = async {
-            let transport = self.transport.clone();
-            let mut retry = tokio::time::interval(Duration::from_secs(5));
-            retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 let body = json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"wait_seconds":25,"limit":32});
-                let mut poll = std::pin::pin!(transport.post("channel", body));
-                let batch = loop {
-                    tokio::select! {
-                        batch = &mut poll => break batch?,
-                        _ = retry.tick() => self.reconcile().await?,
-                    }
-                };
+                let batch = self.transport.post("channel", body).await?;
                 self.deliver(batch).await?;
             }
         };
         tokio::select! {
             result = worker => result,
             result = heartbeat => result,
+            result = reconciliation => result,
         }
     }
 }
