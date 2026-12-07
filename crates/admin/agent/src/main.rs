@@ -4,6 +4,7 @@ use oteryn_admin_agent::{
     store::PostgresStore,
 };
 use oteryn_admin_contracts::{ErrorCode, WireError};
+use oteryn_error_codes::{FieldValue, Level, Line, emit};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use std::process::ExitCode;
 
@@ -30,15 +31,26 @@ fn exit_status(outcome: Result<(), AgentFailure>) -> ExitCode {
     match outcome {
         Ok(()) => ExitCode::SUCCESS,
         Err(AgentFailure::Startup(error)) => {
-            eprintln!("Error: {error:?}");
+            emit(
+                env!("CARGO_PKG_NAME"),
+                &Line::new(Level::Error, "admin_agent", "startup_refused")
+                    .detail(&format!("{error:?}")),
+            );
             ExitCode::from(REFUSAL_STATUS)
         }
         Err(AgentFailure::DatabaseUnavailable) => {
-            eprintln!("admin DB connection failed");
+            emit(
+                env!("CARGO_PKG_NAME"),
+                &Line::new(Level::Error, "admin_agent", "database_unavailable"),
+            );
             ExitCode::FAILURE
         }
         Err(AgentFailure::Channel(code)) => {
-            eprintln!("admin agent stopped: {code:?}");
+            emit(
+                env!("CARGO_PKG_NAME"),
+                &Line::new(Level::Error, "admin_agent", "channel_stopped")
+                    .field("adm_code", FieldValue::Owned(format!("{code:?}"))),
+            );
             if code == ErrorCode::AdmAgentSuperseded {
                 ExitCode::from(REFUSAL_STATUS)
             } else {
