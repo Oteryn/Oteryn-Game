@@ -384,8 +384,8 @@ where
                     input.received_at,
                 ));
             } else {
-                let selected = match command {
-                    Ok(command) => {
+                let cancels_walk = match command {
+                    Ok(command) if command_id.checked_add(1) == Some(command.command_id) => {
                         super::command::selected_for_controller(
                             authority,
                             session.admitted,
@@ -393,18 +393,17 @@ where
                         )
                         .await?
                     }
-                    // Preserve ingress handling of malformed successor frames.
-                    Err(_) => true,
+                    _ => false,
                 };
                 session.held.push_front((
                     input.frame,
                     input.arrived_while_buffered,
                     input.received_at,
                 ));
-                if selected {
+                if cancels_walk {
                     return Ok(false);
                 }
-                // Keep refused input in wire order until the pending result is sent.
+                // Defer non-cancelling input to ordinary ingress in wire order.
                 *deferred = true;
             }
             if reached_deadline {

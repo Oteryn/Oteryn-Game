@@ -396,12 +396,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     continue;
                 }
                 house_hireling::step::Event::PodiumWalk(wake) => {
-                    queue.set_podium_due(None);
                     let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
                     if wake == ParkWake::Expired {
                         let refusal = walk.refusal(&admitted)?;
                         walk.finish(stream, &mut admitted, &mut commands, refusal)
                             .await?;
+                        queue.set_podium_due(None);
                         continue;
                     }
                     match walk
@@ -420,6 +420,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             integrity.observe(&dispatch);
                             walk.finish(stream, &mut admitted, &mut commands, dispatch)
                                 .await?;
+                            queue.set_podium_due(None);
                         }
                     }
                     continue;
@@ -452,6 +453,18 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let command = envelope
                 .client_command(generation)
                 .map_err(ServeEnd::Closed)?;
+            if podium
+                .as_ref()
+                .is_some_and(|walk| walk.command_id.checked_add(1) == Some(command.command_id))
+                && !admitted
+                    .continuity
+                    .selected_capabilities
+                    .command_selected(command.command_type)
+            {
+                // Keep the successor in wire order until the walk settles its reservation.
+                queue.hold_for_podium(frame, arrived_while_buffered, received_at);
+                continue;
+            }
             let mut limited = if buffered_original {
                 false
             } else {
