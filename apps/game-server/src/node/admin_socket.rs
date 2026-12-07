@@ -32,14 +32,17 @@ use tokio::{
     time::timeout,
 };
 
+pub(super) mod adm_g10;
+
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
-pub(super) struct Scope {
+pub(super) struct Scope<'a> {
     pub world: String,
     pub channel: String,
     pub registration: NodeRegistrationFact,
     pub generation: u64,
+    pub value_changes: Option<adm_g10::Owner<'a>>,
 }
 
 struct Socket {
@@ -113,7 +116,7 @@ fn peer_allowed(node_uid: u32, agent_uid: u32, peer: u32) -> bool {
 pub(super) async fn serve(
     config: Option<&AdminConfig>,
     root: &DurabilityRoot,
-    scope: Scope,
+    scope: Scope<'_>,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -186,7 +189,7 @@ struct Validated {
 }
 
 impl Validated {
-    fn new(scope: &Scope, envelope: NodeAdminRequest) -> Result<Self, E> {
+    fn new(scope: &Scope<'_>, envelope: NodeAdminRequest) -> Result<Self, E> {
         let request = &envelope.request;
         let command = NodeCommand::decode(request)?;
         let node = uuid_text(scope.registration.node_id().as_bytes());
@@ -206,7 +209,9 @@ impl Validated {
         if request.risk_class < op.minimum() {
             return Err(E::AdmPreconditionFailed);
         }
-        if request.target.account_ref.is_some()
+        if adm_g10::handles(op) {
+            adm_g10::validate(scope, request, op)?;
+        } else if request.target.account_ref.is_some()
             || (op != Operation::PlayerKick && request.target.character_id.is_some())
         {
             return Err(E::AdmInvalidParams);
@@ -223,7 +228,7 @@ impl Validated {
     }
 }
 
-async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminRequest) -> Reply {
+async fn execute(root: &DurabilityRoot, scope: &Scope<'_>, envelope: NodeAdminRequest) -> Reply {
     let input = match Validated::new(scope, envelope) {
         Ok(input) => input,
         Err(code) => return Reply::NotIssued { code },
@@ -256,7 +261,7 @@ enum Prepared<'a> {
 
 async fn prepare<'a>(
     holder: &'a mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     input: Validated,
 ) -> Result<Prepared<'a>, Reply> {
     let request = &input.envelope.request;
@@ -336,15 +341,20 @@ async fn prepare<'a>(
         target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
         target["channel_id"] = json!(scope.channel);
     }
-    authorize_legacy_effect(&mut tx, &request_json, &[target])
-        .await
-        .map_err(|error| match error {
-            AuthorityError::Forbidden => refused(E::AdmForbidden),
-            AuthorityError::Expired => refused(E::AdmExpired),
-            AuthorityError::Database(error) => read_error(error),
-        })?;
+    if !Operation::parse(&request.operation).is_some_and(adm_g10::handles) {
+        authorize_legacy_effect(&mut tx, &request_json, &[target])
+            .await
+            .map_err(|error| match error {
+                AuthorityError::Forbidden => refused(E::AdmForbidden),
+                AuthorityError::Expired => refused(E::AdmExpired),
+                AuthorityError::Database(error) => read_error(error),
+            })?;
+    }
     let canonical_preview = attempt != Attempt::Legacy;
     let (result, preview) = match input.command {
+        command @ NodeCommand::PlayerGmGrant(_) => {
+            adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
+        }
         NodeCommand::PlayerKick(mut params) => {
             if canonical_preview {
                 params.preview_digest = None;
@@ -379,6 +389,9 @@ async fn prepare<'a>(
                 fence_kick(&mut tx, &session, &result).await?;
             }
             (NodeResult::PlayerKick(result), preview)
+        }
+        command @ NodeCommand::PlayerStatsSet(_) => {
+            adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
         }
         NodeCommand::WorldStateSet(params) => {
             set_world_state(&mut tx, scope, request, params, canonical_preview).await?
@@ -418,7 +431,7 @@ async fn prepare<'a>(
     Ok(Prepared::Commit(tx, Box::new(receipt)))
 }
 
-async fn check_custody(tx: &mut PgConnection, scope: &Scope) -> Result<(), Reply> {
+async fn check_custody(tx: &mut PgConnection, scope: &Scope<'_>) -> Result<(), Reply> {
     let owned: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM game_runtime_scope_assignments a
          JOIN game_durability_admission_runtime_guards g USING (scope_key, ownership_generation)
@@ -481,7 +494,7 @@ const CURRENT_KICK_SESSIONS: &str =
 
 async fn resolve_kick(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     character: Option<&str>,
     params: KickParams,
     dry_run: bool,
@@ -570,7 +583,7 @@ async fn fence_kick(
 async fn bind_effect_preview(
     tx: &mut PgConnection,
     request: &Request,
-    impact: PreviewImpact,
+    impact: impl oteryn_admin_contracts::EffectPreviewImpact,
 ) -> Result<String, Reply> {
     let preview = EffectPreview::new(request, impact).map_err(|_| refused(E::AdmInternal))?;
     let digest = preview.digest().map_err(|_| refused(E::AdmInternal))?;
@@ -595,7 +608,7 @@ async fn bind_effect_preview(
 
 async fn set_world_state(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_>,
     request: &Request,
     params: WorldStateParams,
     canonical_preview: bool,
@@ -902,6 +915,7 @@ mod tests {
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),
             generation: 1,
+            value_changes: None,
         };
         let character = uuid_text(&id(CHARACTER));
         let logged_out = uuid_text(&id(SESSION));

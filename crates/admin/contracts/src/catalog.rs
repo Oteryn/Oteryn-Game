@@ -1,3 +1,4 @@
+use crate::adm_g10::{GmGrantParams, GmGrantResult, StatsSetParams, StatsSetResult};
 use crate::{RiskClass, WireError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -166,8 +167,10 @@ operations! {
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
     OpsLogsTail => ("ops.logs.tail", 2, Query, R1, "game.ops.logs.read", LogsParams, LogsResult),
     OpsMetricsSeries => ("ops.metrics.series", 2, Query, R0, "game.ops.read", MetricsParams, MetricsResult),
+    PlayerGmGrant => ("player.gm.grant", 3, Command, R3, "game.staff.admin", GmGrantParams, GmGrantResult),
     PlayerKick => ("player.kick", 2, Command, R2, "game.player.moderate", KickParams, KickResult),
     PlayerMessage => ("player.message", 2, Command, R2, "game.player.moderate", MessageParams, MessageResult),
+    PlayerStatsSet => ("player.stats.set", 3, Command, R3, "game.player.value.write", StatsSetParams, Box<StatsSetResult>),
     PlayerTeleport => ("player.teleport", 2, Command, R2, "game.player.moderate", TeleportParams, TeleportResult),
     SanctionBanAccount => ("sanction.ban.account", 2, Command, R3, "game.sanction.ban", BanParams, BanAccountResult),
     SanctionBanCharacter => ("sanction.ban.character", 2, Command, R3, "game.sanction.ban", BanParams, BanCharacterResult),
@@ -222,6 +225,11 @@ impl Operation {
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
+            Self::PlayerGmGrant | Self::PlayerStatsSet => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::AnalyticsQuery
             | Self::WorldGet
             | Self::WorldMotdSet
@@ -247,6 +255,7 @@ impl Operation {
             return Err("required operation target missing".into());
         }
         let incompatible = match self {
+            Self::PlayerGmGrant | Self::PlayerStatsSet => target.node_id.is_some(),
             op if op.is_sanction_write() => target.node_id.is_some(),
             Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
                 target.world_id.is_some()
@@ -306,7 +315,15 @@ impl Operation {
     }
 
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {
-        self.decode_params(value)?;
+        match self {
+            Self::PlayerGmGrant => GmGrantParams::decode(value.clone())
+                .map(|_| ())
+                .map_err(|_| "invalid GM grant params")?,
+            Self::PlayerStatsSet => StatsSetParams::decode(value.clone())
+                .map(|_| ())
+                .map_err(|_| "invalid stats params")?,
+            _ => self.decode_params(value)?,
+        }
         let integer = |key| value.get(key).and_then(Value::as_u64);
         if integer("effective_at_ms")
             .zip(integer("expires_at_ms"))

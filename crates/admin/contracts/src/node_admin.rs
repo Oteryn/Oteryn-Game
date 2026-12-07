@@ -1,4 +1,5 @@
 //! Local GameNode control protocol. ADM-01 authentication and policy run on the agent.
+use crate::adm_g10::{GmGrantParams, NodeGmGrantResult, NodeStatsSetResult, StatsSetParams};
 use crate::*;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,6 +24,10 @@ pub fn node_command_binding(request: &Request) -> Result<String, WireError> {
         &request.actor.admin_id,
         &request.params,
     ))
+}
+
+fn node_body<T, R: From<T>>(value: T) -> R {
+    R::from(value)
 }
 
 macro_rules! commands {
@@ -65,7 +70,7 @@ macro_rules! commands {
 
         impl From<NodeResult> for OperationResult {
             fn from(result: NodeResult) -> Self {
-                match result { $(NodeResult::$variant(value) => Self::$variant(value)),+ }
+                match result { $(NodeResult::$variant(value) => Self::$variant(node_body(value))),+ }
             }
         }
     };
@@ -73,8 +78,10 @@ macro_rules! commands {
 
 commands! {
     NodeDrain("node.drain"): ReadParams => DrainResult,
+    PlayerGmGrant("player.gm.grant"): GmGrantParams => NodeGmGrantResult,
     PlayerKick("player.kick"): KickParams => KickResult,
     PlayerMessage("player.message"): MessageParams => MessageResult,
+    PlayerStatsSet("player.stats.set"): Box<StatsSetParams> => Box<NodeStatsSetResult>,
     PlayerTeleport("player.teleport"): TeleportParams => TeleportResult,
     WorldBroadcast("world.broadcast"): MessageParams => BroadcastResult,
     WorldMotdSet("world.motd.set"): MotdParams => MotdResult,
@@ -112,4 +119,9 @@ pub enum NodeAdminReply {
 }
 
 /// Operations with a runtime owner wired on this build.
-pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[Operation::PlayerKick, Operation::WorldStateSet];
+pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::PlayerGmGrant,
+    Operation::PlayerKick,
+    Operation::PlayerStatsSet,
+    Operation::WorldStateSet,
+];

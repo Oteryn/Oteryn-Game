@@ -198,10 +198,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 ACTIVE_NODE_OPERATIONS
                     .iter()
                     .filter(|op| {
-                        self.policy
-                            .operations
-                            .get(op.name())
-                            .is_some_and(|rule| rule.worlds.contains(&route.world_id))
+                        (!matches!(op, Operation::PlayerGmGrant | Operation::PlayerStatsSet)
+                            || self.config.environment_trust.is_some())
+                            && self
+                                .policy
+                                .operations
+                                .get(op.name())
+                                .is_some_and(|rule| rule.worlds.contains(&route.world_id))
                     })
                     .map(|op| op.name().into()),
             );
@@ -560,6 +563,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         request: &Request,
         receipt: NodeReceipt,
     ) -> Result<Response, FinishError> {
+        let metadata = oteryn_admin_contracts::adm_g10::result_metadata(&receipt.result)
+            .map(|(event, revision)| (event.to_owned(), revision.to_owned()));
         let result = (!request.dry_run).then(|| receipt.result.into());
         let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
@@ -567,6 +572,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.completed_at = Some(receipt.completed_at);
         if let Some(preview) = receipt.preview {
             response.dry_run_preview = Some(preview);
+        } else if let Some((event, revision)) = metadata {
+            response.audit_event_ids.push(event);
+            response.effective_revision = Some(revision);
         } else if op == Operation::WorldStateSet {
             response.effective_revision = Some(receipt.operation_id);
         }

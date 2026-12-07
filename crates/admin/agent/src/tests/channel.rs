@@ -1,4 +1,6 @@
 use super::*;
+#[path = "adm_g10.rs"]
+mod adm_g10;
 use crate::{
     channel::{Agent, Clock, Transport},
     config::Config,

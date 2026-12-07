@@ -1418,9 +1418,18 @@ async fn load_transfer_capacity(
     let vocation = vocation
         .as_deref()
         .unwrap_or(super::character_build::NO_VOCATION);
-    let base =
-        oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(level, vocation)
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let base = match super::admin_value::read_capacity_override(
+        tx,
+        sqlx::types::Uuid::from_bytes(*character.as_bytes()),
+    )
+    .await?
+    {
+        Some(capacity) => u64::from(capacity),
+        None => {
+            oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(level, vocation)
+                .map_err(|_| DurabilityError::InvalidStoredState)?
+        }
+    };
     let wheel = if weights.wheel_premium_current(account) {
         super::character_wheel::read_capacity_bonus_in_transaction(tx, character, vocation, level)
             .await?

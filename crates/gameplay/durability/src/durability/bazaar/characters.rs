@@ -511,11 +511,22 @@ async fn capture(
     else {
         return Ok(None);
     };
-    let Ok(capacity) =
-        oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(level, &vocation)
-    else {
-        return Ok(None);
-    };
+    let character_uuid =
+        sqlx::types::Uuid::from_bytes(super::super::character_authority::uuid_text(character)?);
+    let capacity =
+        match super::super::admin_value::read_capacity_override(tx, character_uuid).await? {
+            Some(capacity) => u64::from(capacity),
+            None => {
+                let Ok(derived) =
+                    oteryn_gameplay_items::item_capacity::project_global_capacity_centi_oz(
+                        level, &vocation,
+                    )
+                else {
+                    return Ok(None);
+                };
+                derived
+            }
+        };
     let Some(speed) = oteryn_gameplay_characters::speed::player_base_speed(level) else {
         return Ok(None);
     };
