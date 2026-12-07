@@ -148,7 +148,7 @@ mod tests {
 
     #[tokio::test]
     async fn unavailable_details_and_affordability_reads_are_terminal_refusals() -> Result<(), String> {
-        let id = [1, 0x90, 0, 0, 0, 9, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 9];
+        let id = [1, 0x90, 0, 0, 0, 9, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 9];
         let mut admitted = AdmittedSession {
             game_session_id: GameSessionId::decode(&id).map_err(|e| format!("{e:?}"))?,
             world_id: WorldId::decode(&id).map_err(|e| format!("{e:?}"))?,
