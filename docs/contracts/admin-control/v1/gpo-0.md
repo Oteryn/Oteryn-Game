@@ -31,7 +31,7 @@ R4 execution requires both actors to have the current operation grant for each
 resolved target. The R4 approval profile additionally binds the signed evidence
 to the execution intent and preview.
 
-ready: authorize_effect at crates/gameplay/durability/src/admin_effects.rs:15
+ready: authorize_effect at crates/gameplay/durability/src/admin_effects.rs:17
 
 ## Commands, attempts and owner epochs
 
@@ -50,7 +50,7 @@ and writes its receipt with the effect. A stale owner receives
 `ADM_AGENT_SUPERSEDED`. A recorded attempt is read-only. Platform still
 dispatches a command once.
 
-ready: register_effect_attempt, lock_effect_attempt, record_effect_attempt at crates/gameplay/durability/src/admin_effects.rs:77
+ready: register_effect_attempt, lock_effect_attempt, record_effect_attempt at crates/gameplay/durability/src/admin_effects.rs:80
 
 ## Typed canonical previews
 
@@ -72,7 +72,7 @@ R4 profile.
 
 The pinned [signed World State fixture] covers the exact artifact and digest.
 
-ready: EffectPreview::new at crates/admin/contracts/src/effect.rs:75 and store_effect_preview at crates/gameplay/durability/src/admin_effects.rs:143
+ready: EffectPreview::new at crates/admin/contracts/src/effect.rs:89 and store_effect_preview at crates/gameplay/durability/src/admin_effects.rs:147
 
 [signed World State fixture]: ../../fixtures/adm-gpo-0-mutations/world-state-r4-preview.json
 
@@ -94,7 +94,7 @@ and blocks a later effect. Missing, stale, mismatched or revoked evidence
 returns `ADM_FORBIDDEN` at the effect boundary. The closed ADM v1 approval
 object keeps its existing fields.
 
-ready: EffectApprovalEvidence at crates/admin/contracts/src/effect.rs:157 and game_admin_record_effect_approval at apps/game-server/migrations/3636_admin_effect_foundation.sql:369
+ready: EffectApprovalEvidence at crates/admin/contracts/src/effect.rs:169 and game_admin_record_effect_approval at apps/game-server/migrations/3636_admin_effect_foundation.sql:386
 
 ## Authenticated effect ledger and no-effect proof
 
@@ -119,4 +119,41 @@ committing the cut. The verifier checks the signature against the trusted
 current Game result key and uses the original receipt unchanged. This
 evidence is a separate schema from the closed v1 result envelope.
 
-ready: read_effect_ledger at crates/gameplay/durability/src/admin_effects.rs:176 and signed_effect_ledger at crates/admin/agent/src/store.rs:686
+ready: read_effect_ledger at crates/gameplay/durability/src/admin_effects.rs:183 and signed_effect_ledger at crates/admin/agent/src/store.rs:690
+
+## Deferred Game stages
+
+The signed operation's typed params bind the job plan digest and its execution
+window. The Game owner admits `oteryn.admin-effect-job.v1` with the authorized
+parent receipt. The ordered plan is immutable. Every stage has a distinct ID,
+a named Game service operation, exact targets, a deadline, and the expected
+digest of the owner's locked revisions. Operation lanes own the closed stage
+params and compute the observed digest under their domain locks.
+
+Game control provisions a separate authority decision for each stage and owner
+epoch using `game_admin_provision_stage_authority`. The durable stage checks
+the plan, preceding receipts, current route owner, active authority decision,
+current requester and approver grants, and any active R4 approval. It also
+verifies the observed revisions. If a stage refuses, commit its refusal
+receipt without applying the effect. A successful stage commits its effect
+and receipt together. The database blocks a commit with missing or expired
+stage receipt evidence.
+
+A replacement owner uses the authenticated `game_admin_read_effect_stage` cut
+before retrying an unknown stage. It can close a superseded stage and provision
+a fresh authorization for that stage. Earlier committed receipts remain
+authoritative. A fresh R4 approval may be supplied to stage provisioning for
+the same immutable plan and preview. None of these APIs add fields to the
+envelope used by existing ADM v1 operations.
+
+ready: admit_effect_job, begin_effect_stage, commit_effect_stage, read_effect_stage at crates/gameplay/durability/src/admin_effects.rs:204
+
+## Platform hand-off
+
+The [mutation fixtures] pin the World State preview and approval evidence,
+ledger outcomes, and deferred plan. Fixture set SHA-256 is
+`623ac2a40e5cab1cd7af456bf7bcadbc3148d66e03a6566ad141eaa56fdb81ea` (`LC_ALL=C sha256sum *.json | sha256sum`).
+Migration 3636 is the foundation migration for this branch. Use the migration
+from the final candidate when qualifying a fresh database.
+
+[mutation fixtures]: ../../fixtures/adm-gpo-0-mutations/
