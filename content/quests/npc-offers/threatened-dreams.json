@@ -90,6 +90,46 @@
       "reply": [
         "All right."
       ]
+    },
+    {
+      "npc": "oteryn:npc.tired_tree",
+      "keywords": [
+        "map",
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Have you found a story that could help us fall asleep?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tired_tree",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "I am listening."
+      ]
     }
   ]
 }

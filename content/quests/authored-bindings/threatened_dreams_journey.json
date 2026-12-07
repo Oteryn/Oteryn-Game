@@ -64,6 +64,42 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 5
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone1",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone2",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone3",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone4",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone5",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
         }
       ],
       "stages": [
@@ -1099,6 +1135,436 @@
                 "item": "oteryn:item.tibia.i3033",
                 "count": 1,
                 "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "tree-story-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/tree-story-report",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.tired_tree",
+              "keywords": [
+                "seeds of life"
+              ],
+              "topic": 3,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i24944",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "What a lovely story. Take my part of the map. My siblings in the mountains north of Kazordoon have another piece."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tired_tree.lua:64-87",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tired_Tree"
+              ],
+              "msg_contains": true
+            }
+          }
+        },
+        {
+          "key": "scratch-stone1",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/scratch-stone1",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32617,
+                  "y": 31863,
+                  "floor": -7
+                },
+                "appearance": 25448,
+                "ordinal": 1
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone1",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
+              ],
+              "success_message": "The stone sighs in relief.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i3452",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "scratch-stone2",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/scratch-stone2",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32616,
+                  "y": 31864,
+                  "floor": -7
+                },
+                "appearance": 25449,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone2",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
+              ],
+              "success_message": "The stone sighs in relief.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i3452",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "scratch-stone3",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/scratch-stone3",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32615,
+                  "y": 31866,
+                  "floor": -7
+                },
+                "appearance": 25459,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone3",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
+              ],
+              "success_message": "The stone sighs in relief.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i3452",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "scratch-stone4",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/scratch-stone4",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32620,
+                  "y": 31864,
+                  "floor": -7
+                },
+                "appearance": 25456,
+                "ordinal": 3
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone4",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
+              ],
+              "success_message": "The stone sighs in relief.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i3452",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "scratch-stone5",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/scratch-stone5",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32619,
+                  "y": 31865,
+                  "floor": -7
+                },
+                "appearance": 25454,
+                "ordinal": 1
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone5",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/rake.lua:16-47",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
+              ],
+              "success_message": "The stone sighs in relief.",
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i3452",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
+              }
+            }
+          }
+        },
+        {
+          "key": "stone-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/stone-report",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.grumpy_stone",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i24945",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You brought my siblings some relief. Here is my map piece. Look for a big fly agaric in the Fields of Glory for the last piece."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/grumpy_stone.lua:75-97",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Grumpy_Stone"
+              ],
+              "msg_contains": true,
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone1",
+                  "minimum": 1,
+                  "maximum": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone2",
+                  "minimum": 1,
+                  "maximum": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone3",
+                  "minimum": 1,
+                  "maximum": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone4",
+                  "minimum": 1,
+                  "maximum": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone5",
+                  "minimum": 1,
+                  "maximum": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "agaric-map-part",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/agaric-map-part",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32319,
+                  "y": 31701,
+                  "floor": -7
+                },
+                "appearance": 25385,
+                "ordinal": 1
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_big_fly_agaric.lua:3-14",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Last_Part"
+              ],
+              "success_message": "You find the final piece of the map under the fly agaric.",
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i24946",
+                  "count": 1
+                }
               }
             }
           }

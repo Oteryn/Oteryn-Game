@@ -1,7 +1,8 @@
 //! Global dialogue and Fairy Treasure through the fenced NPC and world-object routes.
-use super::classic_quests_fixtures::{install, progress, talk};
+use super::classic_quests_fixtures::{install_with_offsets, progress, talk};
 use super::fixture::{Harness, debug, id, run};
-use super::quest_world_callbacks_fixtures::input_item;
+use super::l6_native_signs_fixtures::relocate;
+use super::quest_world_callbacks_fixtures::{input_item, wire, world_cells};
 use super::rust_lottery_fixtures::exchange;
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
@@ -10,8 +11,8 @@ use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
 use oteryn_gameplay_quests::quest::{threatened_dreams as quest, world_callbacks::{Offering, Position}};
 use oteryn_protocol_oteryn::world_object::{
-    CAPABILITY_ITEM_USE_V1, UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
-    encode_item_use_intent,
+    CAPABILITY_ITEM_USE_V1, COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition, UseIntent,
+    UseTarget, WorldObjectTarget, decode_use_result, encode_item_use_intent,
 };
 
 const MOSAIC: Position = Position {
@@ -31,6 +32,25 @@ const MAP_PARTS: [&str; 4] = [
     "oteryn:item.tibia.i24946",
 ];
 const COMPLETE_MAP: &str = "oteryn:item.tibia.i24947";
+const RAKE: &str = "oteryn:item.tibia.i3452";
+const AGARIC: Position = ground(32319, 31701);
+// Depth-zero props above the ground in the published World stacks.
+const STONES: [(Position, &[u16]); 5] = [
+    (ground(32617, 31863), &[25448]),
+    (ground(32616, 31864), &[4536, 25449]),
+    (ground(32615, 31866), &[4535, 25459]),
+    (ground(32620, 31864), &[4538, 4536, 25456]),
+    (ground(32619, 31865), &[25454]),
+];
+
+const fn ground(x: u16, y: u16) -> Position {
+    Position { x, y, floor: -7 }
+}
+
+const fn west(site: Position) -> Position {
+    Position { x: site.x - 1, ..site }
+}
+
 
 #[test]
 fn threatened_dreams_assembles_four_map_parts_and_claims_fairy_treasure_once() -> TestResult {
@@ -38,7 +58,7 @@ fn threatened_dreams_assembles_four_map_parts_and_claims_fairy_treasure_once() -
         return Ok(());
     }
     let started = std::time::Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run("qcx-threatened-dreams", scenario);
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run("qcx-threatened-dreams", || scenario(false));
     eprintln!(
         "PG qcx_threatened_dreams {:?}, passed={}",
         started.elapsed(),
@@ -47,7 +67,15 @@ fn threatened_dreams_assembles_four_map_parts_and_claims_fairy_treasure_once() -
     result
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn threatened_dreams_earns_remaining_fragments_from_tree_stones_and_agaric() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("fairy-treasure-fragments", || scenario(true))
+}
+
+fn scenario(earn_fragments: bool) -> TestResult {
     let trigger = MOSAIC;
     // Use the exact source target independently of whether the quest registers it.
     let mut callback = oteryn_gameplay_quests::quest::world_callbacks::load()?
@@ -58,7 +86,17 @@ fn scenario() -> TestResult {
     callback.selector.appearance = Some(25380);
     callback.selector.unique = None;
     callback.selector.action = None;
-    let world = super::quest_world_callbacks_fixtures::world(&callback, trigger)?;
+    let objects: Vec<_> = STONES
+        .into_iter()
+        .flat_map(|(site, props)| props.iter().map(move |&appearance| (site, appearance)))
+        .chain([(AGARIC, 25385)])
+        .collect();
+    let cells: Vec<_> = STONES
+        .into_iter()
+        .map(|(site, _)| west(site))
+        .chain([west(AGARIC)])
+        .collect();
+    let world = world_cells(&callback, trigger, 25380, 1, &objects, &[], None, &cells)?;
     let local = super::quest_world_callbacks_fixtures::local;
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "quest_world_callbacks", false, false)
@@ -203,7 +241,7 @@ fn scenario() -> TestResult {
         let fairy_key = "oteryn:npc.dancing_fairy";
         let wolf_key = "oteryn:npc.ghostly_wolf";
         let tree_key = "oteryn:npc.tired_tree";
-        let [alkestios, aurita, fairy, wolf, tree] = install(
+        let [alkestios, aurita, fairy, wolf, tree, stone] = install_with_offsets(
             &owner,
             &admitted,
             [
@@ -212,11 +250,13 @@ fn scenario() -> TestResult {
                 fairy_key,
                 wolf_key,
                 tree_key,
+                "oteryn:npc.grumpy_stone",
             ],
+            Some([(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (1, -1)]),
         )
         .await?;
 
-        let early = use_mosaic(&mut owner, &admitted, 2199).await?;
+        let early = use_site(&mut owner, &admitted, MOSAIC, 2199).await?;
         talk(&mut owner, &admitted, alkestios, 2200, "hi").await?;
         let offer = talk(&mut owner, &admitted, alkestios, 2201, "mission").await?;
         talk(&mut owner, &admitted, alkestios, 2202, "yes").await?;
@@ -266,7 +306,7 @@ fn scenario() -> TestResult {
         talk(&mut owner, &admitted, tree, 2212, "yes").await?;
         let tree_stage = progress(&owner, &admitted, &authority, tree_track).await?;
 
-        assert_ne!(use_mosaic(&mut owner, &admitted, 2213).await?, UseDisposition::Committed);
+        assert_ne!(use_site(&mut owner, &admitted, MOSAIC, 2213).await?, UseDisposition::Committed);
         // Resume the last chapter from a save made before map assembly shipped.
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
@@ -297,7 +337,26 @@ fn scenario() -> TestResult {
         })
         .map_err(debug)?;
         let part_position = Position { x: MOSAIC.x - 1, ..MOSAIC };
-        for (index, item) in MAP_PARTS.into_iter().enumerate() {
+        if earn_fragments {
+            input_item(
+                &owner,
+                fence.item_fence(),
+                &Offering { position: part_position, item: MAP_PARTS[0].into(), count: 1 },
+                1,
+                true,
+            )
+            .await?;
+            input_item(
+                &owner,
+                fence.item_fence(),
+                &Offering { position: part_position, item: RAKE.into(), count: 1 },
+                2,
+                true,
+            )
+            .await?;
+            earn_map_fragments(&mut owner, &mut admitted, &h, &authority, [tree, stone]).await?;
+        }
+        for (index, item) in MAP_PARTS.into_iter().enumerate().filter(|_| !earn_fragments) {
             input_item(
                 &owner,
                 fence.item_fence(),
@@ -333,8 +392,8 @@ fn scenario() -> TestResult {
         assert_eq!(quantity(&h, COMPLETE_MAP).await?, 1);
         assert_eq!(progress(&owner, &admitted, &authority, STONE).await?, 4);
 
-        let claimed = use_mosaic(&mut owner, &admitted, 2214).await?;
-        let repeated = use_mosaic(&mut owner, &admitted, 2215).await?;
+        let claimed = use_site(&mut owner, &admitted, MOSAIC, 2214).await?;
+        let repeated = use_site(&mut owner, &admitted, MOSAIC, 2215).await?;
         let treasure: Vec<(String, i64)> = sqlx::query_as("SELECT definition_production_key,sum(quantity)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key IN ('oteryn:item.tibia.i24390','oteryn:item.tibia.i25698','oteryn:item.tibia.i25737') GROUP BY definition_production_key ORDER BY definition_production_key")
             .fetch_all(&h.pool).await?;
 
@@ -384,6 +443,68 @@ fn scenario() -> TestResult {
     })
 }
 
+async fn earn_map_fragments(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    [tree, stone]: [oteryn_protocol_oteryn::world_spatial_entities::EntityRef; 2],
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    talk(owner, admitted, tree, 2220, "seeds of life").await?;
+    assert_eq!(quantity(h, MAP_PARTS[1]).await?, 0);
+    talk(owner, admitted, tree, 2221, "map").await?;
+    talk(owner, admitted, tree, 2222, "yes").await?;
+    talk(owner, admitted, tree, 2223, "the seeds of life").await?;
+    assert_eq!(quantity(h, MAP_PARTS[1]).await?, 1, "telling the story awards the second fragment");
+    talk(owner, admitted, tree, 2224, "the seeds of life").await?;
+    assert_eq!(quantity(h, MAP_PARTS[1]).await?, 1);
+
+    talk(owner, admitted, stone, 2230, "hi").await?;
+    talk(owner, admitted, stone, 2231, "mission").await?;
+    talk(owner, admitted, stone, 2232, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority, STONE).await?, 1);
+    talk(owner, admitted, stone, 2233, "mission").await?;
+    assert_eq!(quantity(h, MAP_PARTS[2]).await?, 0);
+    relocate(owner, actor, session, west(AGARIC)).await?;
+    assert_ne!(use_site(owner, admitted, AGARIC, 2240).await?, UseDisposition::Committed);
+    assert_eq!(quantity(h, MAP_PARTS[3]).await?, 0);
+
+    let rake = owner.active_generation.and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", RAKE, "definition-r1"))
+        .ok_or("rake definition")?;
+    for (site, props) in STONES {
+        relocate(owner, actor, session, west(site)).await?;
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::ItemByDefinition(rake),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Object(object_target(owner, site, u8::try_from(props.len())?)?)),
+            use_with_position: None,
+        }).map_err(debug)?;
+        let command_id = admitted.continuity.next_command_id;
+        let result = wire(owner, admitted, command_id, COMMAND_TYPE_USE_INTENT, payload).await?;
+        assert_eq!(decode_use_result(&result).map_err(debug)?, UseDisposition::Committed);
+    }
+    assert_eq!(quantity(h, RAKE).await?, 1);
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    talk(owner, admitted, stone, 2250, "hi").await?;
+    talk(owner, admitted, stone, 2251, "mission").await?;
+    assert_eq!(progress(owner, admitted, authority, STONE).await?, 2);
+    assert_eq!(quantity(h, MAP_PARTS[2]).await?, 1);
+    talk(owner, admitted, stone, 2252, "mission").await?;
+    assert_eq!(quantity(h, MAP_PARTS[2]).await?, 1);
+
+    relocate(owner, actor, session, west(AGARIC)).await?;
+    assert_eq!(use_site(owner, admitted, AGARIC, 2260).await?, UseDisposition::Committed);
+    assert_eq!(progress(owner, admitted, authority, STONE).await?, 3);
+    assert_eq!(quantity(h, MAP_PARTS[3]).await?, 1);
+    assert_ne!(use_site(owner, admitted, AGARIC, 2261).await?, UseDisposition::Committed);
+    assert_eq!(quantity(h, MAP_PARTS[3]).await?, 1);
+    relocate(owner, actor, session, west(MOSAIC)).await
+}
+
 async fn quantity(h: &Harness, item: &str) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
         "SELECT COALESCE(sum(quantity), 0)::bigint FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1",
@@ -393,9 +514,10 @@ async fn quantity(h: &Harness, item: &str) -> TestResult<i64> {
     .await?)
 }
 
-async fn use_mosaic(
+async fn use_site(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
+    site: Position,
     command_id: u64,
 ) -> TestResult<UseDisposition> {
     owner.clock_origin = owner
@@ -407,11 +529,6 @@ async fn use_mosaic(
         .await
         .map_err(|()| "fence")?
         .ok_or("fence")?;
-    let map = owner.bundle_map().ok_or("mosaic map")?;
-    let key = oteryn_world_bundle::bundle::placement_key(MOSAIC.floor, MOSAIC.x, MOSAIC.y, 1)
-        .ok_or("mosaic key")?;
-    let mut placement = map.overlay.base().digest().to_vec();
-    placement.extend_from_slice(&key.to_be_bytes());
     Ok(owner
         .use_world_object(
             admitted.runtime_actor.ok_or("actor")?,
@@ -420,11 +537,21 @@ async fn use_mosaic(
                 command_id,
                 item_fence: Some(fence.item_fence()),
             },
-            WorldObjectTarget {
-                placement,
-                expected_revision: 0,
-            },
+            object_target(owner, site, 1)?,
         )
         .await
         .disposition)
+}
+
+fn object_target(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    site: Position,
+    ordinal: u8,
+) -> TestResult<WorldObjectTarget> {
+    let map = owner.bundle_map().ok_or("fairy treasure map")?;
+    let key = oteryn_world_bundle::bundle::placement_key(site.floor, site.x, site.y, ordinal)
+        .ok_or("fairy treasure placement")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    Ok(WorldObjectTarget { placement, expected_revision: 0 })
 }
