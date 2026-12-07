@@ -7,6 +7,7 @@ mod host_lifecycle;
 mod json;
 mod node_admin;
 mod schema;
+mod world_lifecycle;
 mod wire_versions;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 pub use catalog::*;
@@ -20,6 +21,7 @@ pub use schema::{result_schema_v2, schemas};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+pub use world_lifecycle::*;
 pub use wire_versions::*;
 
 pub const CONTRACT: &str = "oteryn.admin-control.v1";
