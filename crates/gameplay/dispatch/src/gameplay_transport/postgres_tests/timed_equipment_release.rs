@@ -95,21 +95,27 @@ fn exercise() -> TestResult {
                 reference,
                 crate::gameplay_transport::session_ingress::ItemMutationReceipt::Move,
             );
-            fail_post_equip_refresh_once();
-            assert_eq!(
-                move_equipment(
-                    &owner,
-                    deps.actor,
-                    UseCommand {
-                        game_session_id: session,
-                        command_id,
-                        item_fence: Some(fence),
-                    },
-                    request
-                )
-                .await,
-                EquipmentMoveResult::Unknown,
+            let moving = move_equipment(
+                &owner,
+                deps.actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id,
+                    item_fence: Some(fence),
+                },
+                request,
             );
+            let outcome = if command_id == 1 {
+                let (outcome, lost_ack) =
+                    crate::durability::character_equipment::with_lost_equipment_move_ack(moving).await;
+                assert!(lost_ack, "the acknowledgement must be lost after PostgreSQL commits");
+                outcome
+            } else {
+                fail_post_equip_refresh_once();
+                moving.await
+            };
+            assert_eq!(outcome, EquipmentMoveResult::Unknown);
+            assert!(stream.requires_receipt(command_id));
             drop(stream);
             let (next, payload) = recover(&owner, admitted, reference).await?;
             admitted = next;

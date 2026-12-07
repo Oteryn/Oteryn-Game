@@ -24,7 +24,7 @@ diagnostics = [
 qualification-clock = ["oteryn-gameplay-dispatch/qualification-clock", "oteryn-gameplay-world/qualification-clock"]
 # Disposable node-boot builds only: the root-only `spawn` control command reaches the
 # test-support owners that place a creature (`qualification_wild_spawn`); absent from production.
-qualification-spawn = ["dep:time", "oteryn-gameplay-durability/test-support", "oteryn-gameplay-entities/test-support"]
+qualification-spawn = ["oteryn-gameplay-durability/test-support", "oteryn-gameplay-entities/test-support"]
 # Disposable node-boot run without sudo, with an explicit runtime opt-in.
 qualification-unprivileged = ["qualification-spawn"]
 # Recognized by the remaining path-loaded integration fixtures.
@@ -59,6 +59,7 @@ oteryn-gameplay-domain = { version = "=0.1.0", path = "../../crates/gameplay/dom
 base64.workspace = true
 console-subscriber = { workspace = true, optional = true }
 ed25519-dalek.workspace = true
+httparse = "=1.10.1"
 oteryn-error-codes = { version = "=0.1.0", path = "../../crates/error-codes" }
 oteryn-task-supervisor = { version = "=0.1.0", path = "../../crates/task-supervisor" }
 oteryn-foundation = { version = "=0.1.0", path = "../../crates/foundation" }
@@ -79,13 +80,14 @@ serde_json = { workspace = true, features = ["raw_value"] }
 rustls.workspace = true
 webpki = { package = "rustls-webpki", version = "=0.103.16", default-features = false, features = ["alloc"] }
 sqlx = { workspace = true, features = ["json"] }
-time = { version = "=0.3.55", optional = true }
+time = { version = "=0.3.55", features = ["parsing"] }
 tokio = { workspace = true, features = ["macros", "signal"] }
 tokio-rustls.workspace = true
 toml.workspace = true
 tracing-subscriber = { workspace = true, optional = true }
 
 [dev-dependencies]
+oteryn-admin-agent = { version = "=0.1.0", path = "../../crates/admin/agent" }
 # Standalone server tests must not rely on another package enabling these features.
 tokio = { workspace = true, features = ["test-util", "macros"] }
 oteryn-gameplay-content-promotion = { version = "=0.1.0", path = "../../crates/gameplay/content-promotion" }

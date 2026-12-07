@@ -148,6 +148,7 @@ mod native_claim_reward;
 mod native_cue_offer;
 mod newhaven_arrival;
 mod newhaven_travel;
+pub mod node_metrics;
 mod novelty_item_use;
 mod npc_actor;
 mod npc_command;
@@ -286,6 +287,7 @@ pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use promotion_login::PremiumSessions;
+pub use raid_notices::ChannelBroadcastRefusal;
 pub use seam_rooms::SeamRooms;
 #[allow(
     unused_imports,
@@ -294,8 +296,8 @@ pub use seam_rooms::SeamRooms;
 pub use spell_presentations::PreparedPresentation as PreparedSpellPresentation;
 pub use staff::StaffReply;
 pub use store::{
-    StorePurchaseMode, run_retained_store_reconciliation, run_store_receipt_outbox,
-    with_store_offer,
+    StorePurchaseMode, run_retained_store_reconciliation, run_store_delivery_status_reconciliation,
+    run_store_receipt_outbox, with_store_offer,
 };
 
 use crate::achievement_catalogue::AccountAchievementsRequest;
@@ -1790,13 +1792,17 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// lock refresh (NODEBOOT-1): a busy holder is retried, waiting for its return, for at most
     /// [`COMMAND_HOLDER_WINDOW`], then the command fails closed as before.
     fn for_command(root: &'r DurabilityRoot) -> Self {
+        Self::for_command_with_optional_root(Some(root))
+    }
+
+    fn for_command_with_optional_root(root: Option<&'r DurabilityRoot>) -> Self {
         Self {
             deadline: operation_deadline(COMMAND_HOLDER_WINDOW),
             backoff: RECONCILE_BACKOFF,
             retry_holder: true,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
-            root: Some(root),
-            _foreground: root.foreground_demand().ok(),
+            root,
+            _foreground: root.and_then(|root| root.foreground_demand().ok()),
             waiter: std::sync::OnceLock::new(),
         }
     }

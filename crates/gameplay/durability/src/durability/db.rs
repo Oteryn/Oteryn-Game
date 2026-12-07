@@ -20,6 +20,7 @@ use tokio::time::Instant as TokioInstant;
 
 mod foreground;
 mod holder_queue;
+mod metrics;
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
 mod ready_admission;
@@ -27,6 +28,7 @@ mod ready_admission;
 use foreground::HolderPriority;
 pub use holder_queue::HolderWaiter;
 use holder_queue::{HolderQueue, Turn};
+pub use metrics::HolderPoolMetrics;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes::ErrorCode::new(
@@ -172,6 +174,16 @@ pub async fn outside_holder_deadline<F: Future>(future: F) -> F::Output {
 pub async fn with_pass_issuance_deadline<F: Future>(deadline: TokioInstant, future: F) -> F::Output {
     let deadline = pass_issuance_deadline().map_or(deadline, |outer| deadline.min(outer));
     PASS_ISSUANCE_DEADLINE.scope(Some(deadline), future).await
+}
+
+/// Receipt-only work reconciles a write already issued under the live cutoff.
+pub(super) async fn with_issued_receipt_deadline<F: Future>(
+    deadline: TokioInstant,
+    read: F,
+) -> F::Output {
+    HOLDER_DEADLINE
+        .scope(Some(deadline), PASS_ISSUANCE_DEADLINE.scope(Some(deadline), read))
+        .await
 }
 
 fn pass_issuance_deadline() -> Option<TokioInstant> {

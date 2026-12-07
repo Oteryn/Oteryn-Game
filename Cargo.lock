@@ -4846,6 +4846,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "hmac",
+ "httparse",
  "oteryn-admin-contracts",
  "oteryn-error-codes",
  "oteryn-gameplay-durability",
@@ -4855,6 +4856,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.3",
  "sqlx",
+ "tempfile",
  "time",
  "tokio",
  "toml",
@@ -4872,6 +4874,8 @@ dependencies = [
  "serde_jcs",
  "serde_json",
  "sha2 0.11.3",
+ "time",
+ "uuid",
 ]
 
 [[package]]
@@ -5037,6 +5041,8 @@ dependencies = [
  "base64 0.22.1",
  "console-subscriber",
  "ed25519-dalek",
+ "httparse",
+ "oteryn-admin-agent",
  "oteryn-admin-contracts",
  "oteryn-dev-client",
  "oteryn-error-codes",

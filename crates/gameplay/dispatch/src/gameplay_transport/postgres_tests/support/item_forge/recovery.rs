@@ -19,7 +19,7 @@ use crate::gameplay_transport::last_position::AdmissionPosition;
 
 use oteryn_protocol_oteryn::logout::LogoutResult;
 
-pub(super) async fn fresh_login(
+pub(in super::super) async fn fresh_login(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     deps: &Dependencies,

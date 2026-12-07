@@ -1,16 +1,61 @@
 use crate::{
     config::Config,
     policy::Policy,
-    store::{DATABASE_REPLY_BUDGET, FinishError, IdempotencyStore, NonceStore, StoredEffect},
+    store::{
+        DATABASE_REPLY_BUDGET, DeliverySave, FinishError, IdempotencyStore, NonceStore,
+        StoredEffect,
+    },
     verifier::{self, Evidence},
 };
 use ed25519_dalek::SigningKey;
 use oteryn_admin_contracts::{ErrorCode as E, *};
 use serde_json::{Value, json};
-use std::{collections::BTreeSet, future::Future, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    future::Future,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
+use tokio::sync::mpsc;
+
+#[cfg(test)]
+#[path = "tests/channel/http_fixture.rs"]
+pub(crate) mod http_fixture;
+
+mod incident;
 
 pub const PREFIX: &str = "/internal/v1/admin-control";
+const RESULT_RETRY_CAPACITY: usize = 32;
+
+// The expiry bounds how long a retained delivery can be retried. The digest
+// binds the entire signed request, including both delivery and operation IDs.
+type AttemptKey = (i64, String, u64, String);
+type AttemptPublications =
+    Arc<Mutex<BTreeMap<AttemptKey, Arc<tokio::sync::Mutex<AttemptPublication>>>>>;
+type ResultRetry = (Request, Value, bool);
+
+#[derive(Default)]
+struct AttemptPublication {
+    confirmed_body: Option<Value>,
+    retired: bool,
+}
+
+impl AttemptPublication {
+    fn retire(&mut self) {
+        self.confirmed_body = None;
+        self.retired = true;
+    }
+}
+
+#[derive(PartialEq, Eq)]
+enum DeliveryEvidence {
+    None,
+    BadSignature,
+    SignerUntrusted,
+    LegacyJournal,
+}
+
 pub trait Transport {
     fn post(&self, endpoint: &str, body: Value) -> impl Future<Output = Result<Value, E>> + Send;
 }
@@ -133,6 +178,7 @@ fn executor_versions(operation: &str) -> &'static [u32] {
     }
 }
 
+#[derive(Clone)]
 pub struct Agent<T, S, C> {
     pub config: Config,
     pub policy: Policy,
@@ -142,6 +188,7 @@ pub struct Agent<T, S, C> {
     pub clock: C,
     pub signing_key: SigningKey,
     negotiated: Option<NegotiatedWireVersions>,
+    attempt_publications: AttemptPublications,
 }
 impl<T, S, C> Agent<T, S, C> {
     pub fn new(
@@ -162,6 +209,7 @@ impl<T, S, C> Agent<T, S, C> {
             clock,
             signing_key,
             negotiated: None,
+            attempt_publications: AttemptPublications::default(),
         }
     }
 }
@@ -185,14 +233,59 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
     }
 
+    fn clock_time(&self) -> Result<OffsetDateTime, E> {
+        OffsetDateTime::from_unix_timestamp(self.clock.now()).map_err(|_| E::AdmInternal)
+    }
+
     fn clock_text(&self) -> Result<String, E> {
-        OffsetDateTime::from_unix_timestamp(self.clock.now())
-            .map_err(|_| E::AdmInternal)?
+        self.clock_time()?
             .format(&Rfc3339)
             .map_err(|_| E::AdmInternal)
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        let deletion_status = Operation::CharacterDeletionStatusGet.name();
+        if self
+            .policy
+            .operations
+            .get(deletion_status)
+            .is_some_and(|rule| {
+                self.config
+                    .worlds
+                    .iter()
+                    .any(|world| rule.worlds.contains(world))
+            })
+        {
+            operations.insert(deletion_status.into());
+        }
+        operations.extend(crate::read::bazaar_custody::configured_operation(
+            &self.config,
+            &self.policy,
+        ));
+        if self
+            .policy
+            .operations
+            .contains_key(Operation::DbQueryRead.name())
+        {
+            operations.insert(Operation::DbQueryRead.name().into());
+        }
+        operations
+            .extend(crate::read::backup::advertised(&self.config, &self.policy).map(String::from));
+        if self
+            .policy
+            .operations
+            .get(incident::OP.name())
+            .is_some_and(|rule| {
+                rule.min_risk_class == RiskClass::R1
+                    && self
+                        .config
+                        .worlds
+                        .iter()
+                        .any(|world| rule.worlds.contains(world))
+            })
+        {
+            operations.insert(incident::OP.name().into());
+        }
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
@@ -212,7 +305,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     pub async fn hello(&mut self) -> Result<(), E> {
         self.negotiated = None;
         self.check_environment_trust()?;
-        let operations = self.operations();
+        let mut operations = self.operations();
+        // Remove this gate when the Game ships its rescue authorization adapter.
+        operations.remove(Operation::CharacterRescueTeleport.name());
         let legacy = WireVersions {
             operations: operations
                 .iter()
@@ -274,6 +369,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         request: &Request,
         result: Result<Option<OperationResult>, E>,
     ) -> Result<Response, E> {
+        self.response_at(request, result, self.clock_time()?)
+    }
+
+    fn response_at(
+        &self,
+        request: &Request,
+        result: Result<Option<OperationResult>, E>,
+        completed_at: OffsetDateTime,
+    ) -> Result<Response, E> {
         let (status, error, result) = match result {
             Ok(value) => (Status::Succeeded, None, value),
             Err(code) => (
@@ -291,6 +395,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ),
         };
         let effective_revision = match &result {
+            Some(OperationResult::CharacterRenameStaff(rename)) => {
+                Some(rename.character_revision.clone())
+            }
             Some(OperationResult::WorldGet(world)) => world.admission_revision.clone(),
             _ => None,
         };
@@ -305,7 +412,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             audit_event_ids: Vec::new(),
             effective_revision,
             progress: None,
-            completed_at: Some(self.clock_text()?),
+            completed_at: Some(completed_at.format(&Rfc3339).map_err(|_| E::AdmInternal)?),
             agent_id: self.config.agent_id.clone(),
             agent_build: self.config.build_revision.clone(),
             signature: String::new(),
@@ -316,9 +423,19 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     async fn process_inner(
         &mut self,
         r: &Request,
-        op: Operation,
-        now: i64,
+        delivery_evidence: &mut DeliveryEvidence,
     ) -> Result<Response, FinishError> {
+        let now = self.clock.now();
+        let op = verifier::authenticate(r, &self.policy, &self.operations(), now).inspect_err(
+            |code| {
+                *delivery_evidence = match code {
+                    E::AdmBadSignature => DeliveryEvidence::BadSignature,
+                    E::AdmSignerUntrusted => DeliveryEvidence::SignerUntrusted,
+                    _ => DeliveryEvidence::None,
+                };
+            },
+        )?;
+        self.require_operation_version(op, r.operation_version)?;
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
         let nonce_seen =
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
@@ -338,6 +455,18 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
+        if op == Operation::CharacterDeletionStatusGet {
+            crate::read::character_deletion_status::validate(r)?;
+        }
+        if op == Operation::DbQueryRead {
+            crate::read::sql_read::check_request(r, &self.config, &self.policy)?;
+        }
+        if op == Operation::AnalyticsQuery {
+            crate::read::adm_g14::check_request(r, &self.config)?;
+        }
+        if op == incident::OP {
+            return self.incident_execute(r).await;
+        }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
         // Keep policy-only records from previous agents readable.
@@ -364,7 +493,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .map_err(|_| E::AdmInternal)?
         };
         let replay_digest = match op {
-            op if op == Operation::OpsAlertsAck || op.is_sanction_write() => {
+            op if retains_adm4_result(op) => {
                 digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
             }
             Operation::AnalyticsQuery if r.params["query_id"] == "top_wealth" => {
@@ -393,8 +522,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
 
         let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
-        if r.kind == Kind::Command {
-            self.journal(r, &replay_digest, deadline).await?;
+        if r.kind == Kind::Command && self.journal(r, &replay_digest, deadline).await? {
+            *delivery_evidence = DeliveryEvidence::LegacyJournal;
         }
         let retained = tokio::time::timeout_at(
             deadline,
@@ -414,6 +543,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 crate::read::preconditions(op, &r.target, self.read_pool.as_ref(), deadline)
                     .await?;
             if let Some(response) = retained {
+                if op == Operation::CharacterDeletionStatusGet {
+                    crate::read::character_deletion_status::recheck_replay_scope(
+                        r,
+                        self.read_pool.as_ref(),
+                        deadline,
+                    )
+                    .await?;
+                }
                 if op == Operation::SanctionList {
                     crate::read::check_retained_sanctions(
                         r,
@@ -427,7 +564,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 return Ok((response, false));
             }
-            let result = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
+            let result = if retains_adm4_result(op) {
                 None
             } else {
                 Some(
@@ -455,8 +592,17 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if r.kind == Kind::Query {
             self.journal(r, &replay_digest, deadline).await?;
         }
+        if op == Operation::DbQueryRead {
+            crate::read::sql_read::authorize_receipt(
+                r,
+                &self.config,
+                &self.policy,
+                &self.operations(),
+                self.clock.now(),
+            )?;
+        }
         let params_digest = replay_digest;
-        let finished = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
+        let finished = if retains_adm4_result(op) {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)
                 .map_err(FinishError::NotIssued)?;
             let commit = crate::store::CommandCommit {
@@ -480,7 +626,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .await
         };
         if matches!(finished, Err(FinishError::CommitUnknown))
-            && let Ok(Some(response)) =
+            && let Ok(Some((response, _))) =
                 tokio::time::timeout(DATABASE_REPLY_BUDGET, self.recover(r, &params_digest)).await
         {
             return Ok(response);
@@ -492,8 +638,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         request: &Request,
         binding: &str,
         deadline: tokio::time::Instant,
-    ) -> Result<(), FinishError> {
-        tokio::time::timeout_at(
+    ) -> Result<bool, FinishError> {
+        let legacy_delivery = tokio::time::timeout_at(
             deadline.min(tokio::time::Instant::now() + DATABASE_REPLY_BUDGET),
             self.store.journal(
                 &self.config.agent_id,
@@ -504,7 +650,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         )
         .await
         .map_err(|_| E::AdmTargetUnavailable)??;
-        crate::read::check_deadline(deadline).map_err(FinishError::NotIssued)
+        crate::read::check_deadline(deadline).map_err(FinishError::NotIssued)?;
+        Ok(legacy_delivery)
     }
     async fn process_node(
         &self,
@@ -542,8 +689,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let receipt =
             match crate::node_admin::execute(route, &self.config.agent_id, request, deadline).await
             {
+                Outcome::CharacterDisconnectPending => {
+                    return Err(FinishError::CharacterDisconnectPending);
+                }
                 Outcome::Completed(receipt) => receipt,
-                Outcome::KickPreview { preview } => {
+                Outcome::CharacterDisconnectPreview { preview } => {
                     let mut response = self.response(request, Ok(None))?;
                     response.game_ledger_id = None;
                     response.dry_run_preview = Some(preview);
@@ -551,11 +701,28 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
                     return Ok(response);
                 }
+                Outcome::KickPreview {
+                    generation,
+                    preview,
+                } => return self.kick_preview_response(request, generation, preview),
                 Outcome::NotIssued(code) => return Err(FinishError::NotIssued(code)),
                 Outcome::ReadFailed => return Err(FinishError::ReadFailed),
                 Outcome::IssuedUnknown => return Err(FinishError::IssuedUnknown),
             };
         self.node_response(op, request, *receipt)
+    }
+
+    pub(crate) fn kick_preview_response(
+        &self,
+        request: &Request,
+        generation: String,
+        preview: oteryn_admin_contracts::Preview,
+    ) -> Result<Response, FinishError> {
+        let mut response = self.response(request, Ok(None))?;
+        response.game_ledger_id = None;
+        response.finish_preview(generation, preview)?;
+        response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+        Ok(response)
     }
 
     fn node_response(
@@ -570,7 +737,25 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.game_ledger_id = Some(receipt.ledger_id);
         response.completed_at = Some(receipt.completed_at);
         if let Some(preview) = receipt.preview {
-            response.dry_run_preview = Some(preview);
+            if op == Operation::WorldStateSet {
+                // Receipts retained before preview_revision carried the observation
+                // in the World admission effect.
+                let revision = receipt
+                    .preview_revision
+                    .or_else(|| {
+                        preview
+                            .effects
+                            .iter()
+                            .find(|effect| effect.aggregate == "world_admission")
+                            .map(|effect| {
+                                effect.before_revision.clone().unwrap_or_else(|| "0".into())
+                            })
+                    })
+                    .ok_or(E::AdmInternal)?;
+                response.finish_preview(revision, preview)?;
+            } else {
+                response.dry_run_preview = Some(preview);
+            }
         } else if op == Operation::WorldStateSet {
             response.effective_revision = Some(receipt.operation_id);
         }
@@ -579,56 +764,77 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     pub async fn process(&mut self, request: &Request) -> Result<Response, E> {
+        self.process_delivery(request, false)
+            .await
+            .map(|(response, _)| response)
+    }
+
+    async fn process_delivery(
+        &mut self,
+        request: &Request,
+        fresh_channel_delivery: bool,
+    ) -> Result<(Response, bool), E> {
         self.check_environment_trust()?;
-        if self.config.negotiate_wire_versions && self.negotiated.is_none() {
-            return Err(E::AdmTargetUnavailable);
-        }
-        let now = self.clock.now();
-        let authentication = verifier::authenticate(request, &self.policy, &self.operations(), now);
-        let outcome = match authentication
-            .and_then(|op| self.require_operation_version(op, request.operation_version))
-        {
-            Ok(op) => self.process_inner(request, op, now).await,
-            Err(code) => Err(code.into()),
-        };
-        match outcome {
-            Ok(response) => Ok(response),
+        self.result_schema_revision()?;
+        let mut evidence = DeliveryEvidence::None;
+        match self.process_inner(request, &mut evidence).await {
+            Ok(response) => Ok((response, evidence == DeliveryEvidence::LegacyJournal)),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
             Err(
-                FinishError::CommitUnknown | FinishError::IssuedUnknown | FinishError::ReadFailed,
+                FinishError::CharacterDisconnectPending
+                | FinishError::CommitUnknown
+                | FinishError::IssuedUnknown
+                | FinishError::ReadFailed,
             ) => Err(E::AdmTargetUnavailable),
             Err(
                 FinishError::Rejected(E::AdmAgentSuperseded)
                 | FinishError::NotIssued(E::AdmAgentSuperseded),
             ) => Err(E::AdmAgentSuperseded),
             Err(failure @ (FinishError::Rejected(error) | FinishError::NotIssued(error))) => {
-                let journalable = uuid::Uuid::try_parse(&request.request_id).is_ok();
-                if request.kind == Kind::Command && journalable {
-                    let not_issued = matches!(failure, FinishError::NotIssued(_)).then_some(error);
-                    match self.reconcile_local_effect(request, not_issued).await? {
-                        StoredEffect::Legacy if error == E::AdmReplay => {
-                            let binding = tokio::time::timeout(
+                let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
+                // Platform claims each exact channel envelope once. These authentication
+                // refusals happen before nonce claim or execution.
+                let authentication_refused = (evidence == DeliveryEvidence::BadSignature
+                    || (fresh_channel_delivery && evidence == DeliveryEvidence::SignerUntrusted))
+                    && verifier::is_canonical_v7(&request.admin_operation_id);
+                let not_issued = matches!(failure, FinishError::NotIssued(_)).then_some(error);
+                let fresh_not_issued =
+                    evidence == DeliveryEvidence::LegacyJournal && not_issued.is_some();
+                let mut publish_without_writer = authentication_refused || fresh_not_issued;
+                if has_delivery_id && request.kind == Kind::Command {
+                    match self.reconcile_local_effect(request, not_issued).await {
+                        Ok(StoredEffect::Legacy(Some(binding))) => {
+                            let receipt = tokio::time::timeout(
                                 DATABASE_REPLY_BUDGET,
-                                self.store
-                                    .legacy_delivery_binding(&self.config.agent_id, request),
+                                self.recover_receipt(request, &binding),
                             )
                             .await
-                            .map_err(|_| E::AdmTargetUnavailable)??;
-                            if let Some(binding) = binding {
-                                return tokio::time::timeout(
-                                    DATABASE_REPLY_BUDGET,
-                                    self.recover_legacy(request, &binding),
-                                )
-                                .await
-                                .ok()
-                                .flatten()
-                                .ok_or(E::AdmTargetUnavailable);
+                            .map_err(|_| E::AdmTargetUnavailable)
+                            .and_then(|result| result);
+                            match receipt {
+                                Ok(Some(response)) => return Ok((response, true)),
+                                Ok(None) => {}
+                                Err(E::AdmTargetUnavailable) if fresh_not_issued => {}
+                                Err(error) => return Err(error),
                             }
+                            // A replay or expiry says nothing about the earlier
+                            // delivery. Leave its journal available for recovery.
+                            if matches!(
+                                failure,
+                                FinishError::Rejected(E::AdmReplay | E::AdmExpired)
+                            ) {
+                                return Err(E::AdmTargetUnavailable);
+                            }
+                            publish_without_writer = true;
                         }
-                        StoredEffect::Legacy | StoredEffect::NoAttempt => {}
-                        StoredEffect::Unknown => return Err(E::AdmTargetUnavailable),
-                        StoredEffect::Evidence(proof) => {
-                            return self.proof_response(request, &proof);
+                        Ok(StoredEffect::Legacy(None) | StoredEffect::NoAttempt) => {}
+                        Err(E::AdmTargetUnavailable) if publish_without_writer => {}
+                        Err(error) => return Err(error),
+                        Ok(StoredEffect::Unknown) => return Err(E::AdmTargetUnavailable),
+                        Ok(StoredEffect::Evidence(proof)) => {
+                            return self
+                                .proof_response(request, &proof)
+                                .map(|response| (response, false));
                         }
                     }
                 }
@@ -637,7 +843,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 // If the DB itself is unavailable, report no ledger id rather than
                 // claiming an audit row that could not be persisted.
                 let params_digest = digest(&request.params).unwrap_or_default();
-                if !journalable
+                if !has_delivery_id
                     || !matches!(
                         tokio::time::timeout(
                             DATABASE_REPLY_BUDGET,
@@ -652,11 +858,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 response.signature =
                     sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
-                Ok(response)
+                Ok((response, publish_without_writer))
             }
         }
     }
-
     fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
         match &self.negotiated {
             Some(versions) if versions.allows_operation(op.name(), version) => Ok(op),
@@ -667,6 +872,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     pub async fn deliver(&mut self, batch: Value) -> Result<(), E> {
+        self.deliver_batch(batch, None).await
+    }
+
+    async fn deliver_batch(
+        &mut self,
+        batch: Value,
+        channel_retry: Option<&mpsc::Sender<ResultRetry>>,
+    ) -> Result<(), E> {
         let requests = batch.as_array().ok_or(E::AdmInvalidParams)?;
         if requests.len() > 32 {
             return Err(E::AdmLimitExceeded);
@@ -674,13 +887,27 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         for value in requests {
             let request: Request =
                 serde_json::from_value(value.clone()).map_err(|_| E::AdmInvalidParams)?;
-            let response = match self.process(&request).await {
-                Ok(response) => response,
+            let (response, publish_without_writer) = match self
+                .process_delivery(&request, channel_retry.is_some())
+                .await
+            {
+                Ok(result) => result,
                 Err(E::AdmTargetUnavailable) => continue,
                 Err(error) => return Err(error),
             };
-            if let Ok(body) = self.wire(&request, response).await {
-                self.publish(&request, &body).await?;
+            if request.operation == incident::OP.name() {
+                let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
+                self.incident_publish(&request, body).await?;
+                continue;
+            }
+            if let Ok(body) = self.wire(&request, response).await
+                && let Some(body) = self.publish(&request, body, publish_without_writer).await
+                && let Some(retry) = channel_retry
+            {
+                retry
+                    .send((request, body, publish_without_writer))
+                    .await
+                    .map_err(|_| E::AdmTargetUnavailable)?;
             }
         }
         Ok(())
@@ -718,14 +945,50 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
     }
 
+    fn is_strict_adm4_delivery(&self, request: &Request, op: Option<Operation>) -> bool {
+        self.config.environment_trust.is_some()
+            && request.kind == Kind::Command
+            && op.is_some_and(retains_adm4_result)
+    }
+
     async fn wire(&self, request: &Request, response: Response) -> Result<Value, E> {
         let op = Operation::parse(&request.operation);
+        if self.is_strict_adm4_delivery(request, op) {
+            if response.admin_operation_id != request.admin_operation_id {
+                return Err(E::AdmInternal);
+            }
+            if response.request_id != request.request_id {
+                // The retained signature and ledger belong to the original
+                // delivery. This delivery has its own terminal refusal.
+                let completed_at = self.clock_time()?;
+                let expires_at = OffsetDateTime::parse(&request.expires_at, &Rfc3339)
+                    .map_err(|_| E::AdmExpired)?;
+                let code = if completed_at >= expires_at {
+                    E::AdmExpired
+                } else {
+                    E::AdmIdempotencyConflict
+                };
+                let mut refusal = self.response_at(request, Err(code), completed_at)?;
+                refusal.game_ledger_id = None;
+                refusal.signature =
+                    sign(&refusal, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                return self
+                    .result_schema_revision()?
+                    .encode(
+                        serde_json::to_value(refusal).map_err(|_| E::AdmInternal)?,
+                        &self.signing_key,
+                    )
+                    .map_err(|_| E::AdmInvalidParams);
+            }
+        }
         let original = if response.game_ledger_id.is_some()
             && !op.is_some_and(|op| ACTIVE_NODE_OPERATIONS.contains(&op))
         {
             tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.retained_wire(&response))
                 .await
-                .map_err(|_| E::AdmTargetUnavailable)??
+                .ok()
+                .and_then(Result::ok)
+                .flatten()
         } else {
             None
         };
@@ -764,8 +1027,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         };
         trust.contains(self.clock.now())
             && body["agent_id"] == self.config.agent_id
-            && body["request_id"] == request.request_id
-            && body["admin_operation_id"] == request.admin_operation_id
+            && delivery_ids_match(request, body)
             && body["completed_at"]
                 .as_str()
                 .and_then(crate::policy::timestamp)
@@ -775,94 +1037,279 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .is_some_and(|sig| verify_signature(body, sig, &trust.public_key).is_ok())
     }
 
-    async fn publish(&mut self, request: &Request, body: &Value) -> Result<(), E> {
-        if !self.result_can_be_published(request, body) {
-            return Ok(());
+    async fn save_delivery(&mut self, request: &Request, body: &Value) -> Result<DeliverySave, E> {
+        tokio::time::timeout(
+            DATABASE_REPLY_BUDGET,
+            self.store.save_delivery(
+                &self.config.agent_id,
+                self.config.owner_epoch,
+                request,
+                body,
+            ),
+        )
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)?
+    }
+
+    pub(crate) async fn publish(
+        &mut self,
+        request: &Request,
+        body: Value,
+        publish_without_writer: bool,
+    ) -> Option<Value> {
+        if self.config.environment_trust.is_some() && !delivery_ids_match(request, &body) {
+            return None;
         }
-        let journalable = uuid::Uuid::try_parse(&request.request_id).is_ok();
-        let stored = if journalable {
-            let stored = tokio::time::timeout(
+        let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
+        if has_delivery_id && request.kind == Kind::Command && !publish_without_writer {
+            return self.publish_attempt(request, body).await;
+        }
+        let bound_fallback = publish_without_writer
+            && body["agent_id"] == self.config.agent_id
+            && delivery_ids_match(request, &body);
+        let completed_preview =
+            request.kind == Kind::Command && request.dry_run && body["dry_run_preview"].is_object();
+        let (mut stored, durable, retry_save) = if has_delivery_id {
+            match self.save_delivery(request, &body).await {
+                Ok(DeliverySave::Exact(stored)) => (stored, true, false),
+                Ok(DeliverySave::Absent) if !completed_preview => (body, false, false),
+                Err(error) if completed_preview => {
+                    // Confirm the original open preview if only its body write failed.
+                    match tokio::time::timeout(
+                        DATABASE_REPLY_BUDGET,
+                        self.store.bound_preview_body(
+                            &self.config.agent_id,
+                            self.config.owner_epoch,
+                            request,
+                            &body,
+                        ),
+                    )
+                    .await
+                    {
+                        Ok(Ok(Some(stored))) => (stored, false, true),
+                        Err(_) | Ok(Err(E::AdmTargetUnavailable))
+                            if bound_fallback && error == E::AdmTargetUnavailable =>
+                        {
+                            (body, false, false)
+                        }
+                        _ => return None,
+                    }
+                }
+                Err(E::AdmTargetUnavailable) if bound_fallback => (body, false, false),
+                Ok(
+                    DeliverySave::Absent
+                    | DeliverySave::Occupied
+                    | DeliverySave::Closed
+                    | DeliverySave::Pending,
+                )
+                | Err(_) => return None,
+            }
+        } else {
+            // Invalid delivery IDs cannot address the journal.
+            (body, false, false)
+        };
+        if !self.result_can_be_published(request, &stored) {
+            return None;
+        }
+        // A same-epoch replacement may have rotated the signing key.
+        let signature = sign(&stored, &self.signing_key).ok()?;
+        let fields = stored.as_object_mut()?;
+        fields.insert("signature".into(), json!(signature));
+        if !self.result_can_be_published(request, &stored) {
+            return None;
+        }
+        let mut needs_retry = false;
+        if has_delivery_id && request.kind == Kind::Command {
+            let bound_fallback = bound_fallback
+                && stored["agent_id"] == self.config.agent_id
+                && delivery_ids_match(request, &stored);
+            needs_retry = bound_fallback && !durable;
+            match tokio::time::timeout(
                 DATABASE_REPLY_BUDGET,
-                self.store.save_delivery(
+                self.store.can_publish_attempt(
+                    request,
                     &self.config.agent_id,
                     self.config.owner_epoch,
-                    request,
-                    body,
                 ),
             )
-            .await;
-            let Ok(Ok(stored)) = stored else {
-                return Ok(());
-            };
-            stored
-        } else if matches!(body["status"].as_str(), Some("rejected" | "expired")) {
-            // No attempt or journal can exist for a non-UUID request ID.
-            body.clone()
-        } else {
-            return Ok(());
-        };
-        // The journal may already hold a different envelope. Verify what we send.
-        if !self.result_can_be_published(request, &stored) {
-            return Ok(());
+            .await
+            {
+                Ok(Ok(true)) => {}
+                Err(_) | Ok(Err(E::AdmTargetUnavailable)) if bound_fallback => {}
+                Ok(Err(E::AdmBusy)) if needs_retry => return Some(stored),
+                _ => return None,
+            }
         }
-        if journalable
-            && request.kind == Kind::Command
-            && !matches!(
-                tokio::time::timeout(
-                    DATABASE_REPLY_BUDGET,
-                    self.store.can_publish_attempt(
-                        request,
-                        &self.config.agent_id,
-                        self.config.owner_epoch
-                    ),
-                )
-                .await,
-                Ok(Ok(true))
+        let retry = (needs_retry || retry_save).then(|| stored.clone());
+        let outcome = self.transport.post("results", stored).await;
+        let close = match outcome {
+            Ok(ack) => ack == json!({"status":"recorded"}),
+            Err(E::AdmAgentSuperseded) => true,
+            Err(_) => false,
+        };
+        if has_delivery_id && close {
+            let _ = tokio::time::timeout(
+                DATABASE_REPLY_BUDGET,
+                self.store
+                    .close_delivery(&self.config.agent_id, self.config.owner_epoch, request),
+            )
+            .await;
+        } else if retry_save
+            && let Some(body) = &retry
+            && matches!(
+                self.save_delivery(request, body).await,
+                Ok(DeliverySave::Exact(_))
             )
         {
-            return Ok(());
+            // Hand an unacknowledged preview to durable reconciliation if the writer recovered.
+            return None;
+        }
+        if close { None } else { retry }
+    }
+
+    async fn publish_attempt(&mut self, request: &Request, body: Value) -> Option<Value> {
+        if !self.result_can_be_published(request, &body) {
+            return None;
+        }
+        let expiry = crate::policy::timestamp(&request.expires_at)?
+            .saturating_add(crate::store::JOURNAL_LATE_GRACE_SECONDS);
+        let now = self.clock.now();
+        if now >= expiry {
+            return None;
+        }
+        let key = (
+            expiry,
+            self.config.agent_id.clone(),
+            self.config.owner_epoch,
+            digest(request).ok()?,
+        );
+        let entry = {
+            let mut entries = self.attempt_publications.lock().ok()?;
+            entries.retain(|key, _| key.0 > now);
+            Arc::clone(entries.entry(key).or_default())
+        };
+        // The worker and reconciliation clones can compete for the same
+        // delivery. Serialize only that delivery, including its Platform ACK.
+        let mut state = entry.lock().await;
+        if state.retired {
+            return None;
+        }
+
+        let owner = tokio::time::timeout(
+            DATABASE_REPLY_BUDGET,
+            self.store
+                .can_publish_attempt(request, &self.config.agent_id, self.config.owner_epoch),
+        )
+        .await;
+        let (stored, confirmed_online) = match owner {
+            Ok(Ok(true)) => match self.save_delivery(request, &body).await {
+                Ok(DeliverySave::Exact(stored)) => (stored, true),
+                Ok(DeliverySave::Absent)
+                    if matches!(body["status"].as_str(), Some("rejected" | "expired")) =>
+                {
+                    (body, false)
+                }
+                Ok(DeliverySave::Occupied | DeliverySave::Closed | DeliverySave::Pending) => {
+                    state.confirmed_body = None;
+                    return None;
+                }
+                _ => return None,
+            },
+            Err(_) | Ok(Err(E::AdmTargetUnavailable)) => {
+                // Consume one previously confirmed exact binding. A new
+                // fallback requires another positive current-owner check.
+                (state.confirmed_body.take()?, false)
+            }
+            Ok(Ok(false)) => {
+                if state.confirmed_body.is_some() {
+                    state.retire();
+                }
+                return None;
+            }
+            Ok(Err(_)) => return None,
+        };
+        if !delivery_ids_match(request, &stored)
+            || stored["agent_id"] != self.config.agent_id
+            || !self.result_can_be_published(request, &stored)
+        {
+            state.confirmed_body = None;
+            return None;
+        }
+        if confirmed_online {
+            state.confirmed_body = Some(stored.clone());
         }
         match self.transport.post("results", stored).await {
-            Ok(ack) if journalable && ack == json!({"status":"recorded"}) => {
+            Ok(ack) if ack == json!({"status":"recorded"}) => {
+                state.retire();
                 let _ = tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,
-                    self.store.acknowledge(&self.config.agent_id, request),
+                    self.store.close_delivery(
+                        &self.config.agent_id,
+                        self.config.owner_epoch,
+                        request,
+                    ),
                 )
                 .await;
+                None
             }
-            Err(E::AdmAgentSuperseded) => return Err(E::AdmAgentSuperseded),
-            Ok(_) | Err(_) => {} // Keep the signed body until the peer records it.
+            Err(E::AdmAgentSuperseded) => {
+                state.retire();
+                // Keep the unacknowledged journal available for reconciliation.
+                // The Platform's fence does not prove that the effect failed.
+                let _ = self.reconcile_local_effect(request, None).await;
+                None
+            }
+            _ => state.confirmed_body.clone(),
         }
-        Ok(())
     }
 
     pub(crate) async fn reconcile(&mut self) -> Result<(), E> {
         self.check_environment_trust()?;
-        let due =
-            tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.due(&self.config.agent_id))
-                .await;
-        let Ok(Ok(due)) = due else {
-            return Ok(());
-        };
-        for pending in due {
+        let epoch = i64::try_from(self.config.owner_epoch).map_err(|_| E::AdmInvalidParams)?;
+        for _ in 0..8 {
+            let Some(pending) = tokio::time::timeout(
+                DATABASE_REPLY_BUDGET,
+                self.store
+                    .due(&self.config.agent_id, epoch, self.clock.now()),
+            )
+            .await
+            .map_err(|_| E::AdmTargetUnavailable)??
+            else {
+                break;
+            };
+            if pending.owner_epoch != epoch {
+                continue;
+            }
+            if pending.request.operation == incident::OP.name() {
+                self.incident_reconcile(pending).await?;
+                continue;
+            }
             let request = pending.request;
-            let body = if let Some(body) = pending.body {
-                body
+            let (body, legacy_delivery) = if let Some(body) = pending.body.filter(|body| {
+                !self.is_strict_adm4_delivery(&request, Operation::parse(&request.operation))
+                    || delivery_ids_match(&request, body)
+            }) {
+                let legacy = request.kind == Kind::Command
+                    && matches!(
+                        self.reconcile_local_effect(&request, None).await,
+                        Ok(StoredEffect::Legacy(Some(binding))) if binding == pending.binding
+                    );
+                (body, legacy)
             } else {
-                let evidence = tokio::time::timeout(
+                let Ok(Some((response, legacy_delivery))) = tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,
                     self.recover(&request, &pending.binding),
                 )
-                .await;
-                let Ok(Some(response)) = evidence else {
+                .await
+                else {
                     continue;
                 };
                 let Ok(body) = self.wire(&request, response).await else {
                     continue;
                 };
-                body
+                (body, legacy_delivery)
             };
-            self.publish(&request, &body).await?;
+            let _ = self.publish(&request, body, legacy_delivery).await;
         }
         Ok(())
     }
@@ -920,45 +1367,71 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
     }
 
-    async fn recover(&mut self, request: &Request, binding: &str) -> Option<Response> {
-        if request.kind == Kind::Command {
+    async fn recover(&mut self, request: &Request, binding: &str) -> Option<(Response, bool)> {
+        let legacy_delivery = if request.kind == Kind::Command {
             match self.reconcile_local_effect(request, None).await.ok()? {
-                StoredEffect::Legacy => {}
+                StoredEffect::Legacy(exact_binding) => exact_binding.as_deref() == Some(binding),
                 StoredEffect::NoAttempt | StoredEffect::Unknown => return None,
-                StoredEffect::Evidence(proof) => return self.proof_response(request, &proof).ok(),
+                StoredEffect::Evidence(proof) => {
+                    return self
+                        .proof_response(request, &proof)
+                        .ok()
+                        .map(|response| (response, false));
+                }
             }
-        }
+        } else {
+            false
+        };
 
-        self.recover_legacy(request, binding).await
+        self.recover_receipt(request, binding)
+            .await
+            .ok()
+            .flatten()
+            .map(|response| (response, legacy_delivery))
     }
 
-    async fn recover_legacy(&mut self, request: &Request, binding: &str) -> Option<Response> {
-        let op = Operation::parse(&request.operation)?;
+    async fn recover_receipt(
+        &mut self,
+        request: &Request,
+        binding: &str,
+    ) -> Result<Option<Response>, E> {
+        let Some(op) = Operation::parse(&request.operation) else {
+            return Ok(None);
+        };
         if ACTIVE_NODE_OPERATIONS.contains(&op) {
-            let receipt = self.store.node_receipt(request, binding).await.ok()??;
+            let Some(receipt) = self.store.node_receipt(request, binding).await? else {
+                return Ok(None);
+            };
             if receipt.request_id != request.request_id
                 || receipt.operation_id != request.admin_operation_id
                 || receipt.result.operation() != op
                 || receipt.preview.is_some() != request.dry_run
             {
-                return None;
+                return Ok(None);
             }
-            return self.node_response(op, request, receipt).ok();
+            return self
+                .node_response(op, request, receipt)
+                .map(Some)
+                .map_err(|_| E::AdmTargetUnavailable);
         }
-        let (recorded_binding, response) = self
-            .store
-            .lookup(&request.admin_operation_id)
-            .await
-            .ok()??;
-        (recorded_binding == binding
+        let Some((recorded_binding, response)) =
+            self.store.lookup(&request.admin_operation_id).await?
+        else {
+            return Ok(None);
+        };
+        Ok((recorded_binding == binding
             && response.admin_operation_id == request.admin_operation_id
-            && response.request_id == request.request_id)
-            .then_some(response)
+            && (response.request_id == request.request_id
+                || self.is_strict_adm4_delivery(request, Some(op))))
+        .then_some(response))
     }
 
-    /// Heartbeats run independently during both polling and batch processing.
-    /// Any supersession response terminates the session immediately.
-    pub async fn run(&mut self) -> Result<(), E> {
+    /// Heartbeat and journal recovery have independent schedules.
+    /// The reconciler's store clone must access the same durable records.
+    pub async fn run(&mut self) -> Result<(), E>
+    where
+        S: Clone,
+    {
         self.hello().await?;
         let transport = self.transport.clone();
         let agent_id = self.config.agent_id.clone();
@@ -980,28 +1453,64 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     .await?;
             }
         };
+        let mut reconciler = self.clone();
+        let reconciliation = async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(5));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                // The row limit bounds each pass and lets claimed rows finish
+                // while channel polling continues independently.
+                let _ = reconciler.reconcile().await;
+            }
+        };
+        // Bound both the input channel and the round-robin queue. Saturation
+        // backpressures the worker while the retry loop and heartbeat stay live.
+        let (retry_tx, mut retry_rx) = mpsc::channel(RESULT_RETRY_CAPACITY);
+        let mut publisher = self.clone();
+        let retry_results = async move {
+            let mut pending = VecDeque::<ResultRetry>::new();
+            let mut interval = tokio::time::interval(Duration::from_secs(5));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                tokio::select! {
+                    Some(result) = retry_rx.recv(), if pending.len() < RESULT_RETRY_CAPACITY => {
+                        pending.push_back(result);
+                    }
+                    _ = interval.tick() => {
+                        if let Some((request, body, legacy)) = pending.pop_front()
+                            && let Some(body) = publisher.publish(&request, body, legacy).await
+                        {
+                            pending.push_back((request, body, legacy));
+                        }
+                    }
+                }
+            }
+        };
         let worker = async {
-            let transport = self.transport.clone();
-            let mut retry = tokio::time::interval(Duration::from_secs(5));
-            retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 self.check_environment_trust()?;
                 let body = json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"wait_seconds":25,"limit":32});
-                let mut poll = std::pin::pin!(transport.post("channel", body));
-                let batch = loop {
-                    tokio::select! {
-                        batch = &mut poll => break batch?,
-                        _ = retry.tick() => self.reconcile().await?,
-                    }
-                };
-                self.deliver(batch).await?;
+                let batch = self.transport.post("channel", body).await?;
+                self.deliver_batch(batch, Some(&retry_tx)).await?;
             }
         };
         tokio::select! {
             result = worker => result,
             result = heartbeat => result,
+            result = reconciliation => result,
+            result = retry_results => result,
         }
     }
+}
+
+fn retains_adm4_result(op: Operation) -> bool {
+    op == Operation::OpsAlertsAck || op.is_sanction_write()
+}
+
+fn delivery_ids_match(request: &Request, body: &Value) -> bool {
+    body["request_id"] == request.request_id
+        && body["admin_operation_id"] == request.admin_operation_id
 }
 
 // A retained body from the pre-release writer may still contain the removed members.

@@ -1146,7 +1146,16 @@ fn house_receipt_replay(policy: LivenessPolicy) -> Result<(), String> {
 }
 
 #[test]
-fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Result<(), String> {
+fn house_stale_receipt_cancels_due_podium_walk_without_closing_stream() -> Result<(), String> {
+    house_receipt_preempts_podium_walk(false)
+}
+
+#[test]
+fn house_failed_receipt_cancels_podium_walk_and_keeps_rotation_unanswered() -> Result<(), String> {
+    house_receipt_preempts_podium_walk(true)
+}
+
+fn house_receipt_preempts_podium_walk(read_failed: bool) -> Result<(), String> {
     use crate::durability::{DurabilityError, command_replay::CommandReceipt};
     use crate::gameplay_transport::session_ingress::SessionCommands;
     use oteryn_protocol_oteryn::{
@@ -1165,6 +1174,7 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
         commands: SessionCommands,
         approach_at: Cell<Option<Instant>>,
         unexpected_rotation: Cell<Option<u64>>,
+        read_failed: bool,
     }
 
     impl FreshAdmissionAuthority for Authority {
@@ -1195,7 +1205,8 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
         ) -> Result<Option<CommandReceipt>, DurabilityError> {
             assert_eq!(command.command_type, rotation_wire::COMMAND);
             match command.command_id {
-                2 => Err(DurabilityError::Unavailable),
+                2 if self.read_failed => Err(DurabilityError::Unavailable),
+                2 => Ok(Some(CommandReceipt::Stale)),
                 3 => Ok(Some(CommandReceipt::Committed)),
                 id => {
                     self.unexpected_rotation.set(Some(id));
@@ -1229,13 +1240,16 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
         }
     }
 
-    run_command_test(|| async {
+    run_command_test(move || async move {
         tokio::time::pause();
         let (admitted, _) = command_fixture(&[
             podium_wire::CAPABILITY_HOUSE_PODIUM_V1,
             rotation_wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
         ])?;
-        let authority = Authority::default();
+        let authority = Authority {
+            read_failed,
+            ..Authority::default()
+        };
         authority.commands.admit(admitted.game_session_id);
         let (server, mut client) = tokio::io::duplex(1 << 16);
         let (reader, writer) = tokio::io::split(server);
@@ -1307,7 +1321,8 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
                     .await
                     .map_err(|e| e.to_string())?;
             }
-            for expected in [1, 2, 3] {
+            let expected_results: &[u64] = if read_failed { &[1] } else { &[1, 2, 3] };
+            for &expected in expected_results {
                 let frame = read_frame(&mut client).await.map_err(|e| {
                     format!(
                         "House closed before command {expected} received a sequenced reply: {e}"
@@ -1325,7 +1340,7 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
                         assert_eq!(
                             rotation_wire::Reply::decode(reply.payload),
                             Some(rotation_wire::Reply::Applied(
-                                rotation_wire::UseDisposition::Exhausted
+                                rotation_wire::UseDisposition::StaleState
                             ))
                         );
                         write_frame(&mut client, &command(3, rotation_wire::COMMAND, &rotation)?)
@@ -1343,10 +1358,16 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
                     }
                 }
             }
+            if read_failed {
+                let Err(error) = read_frame(&mut client).await else {
+                    return Err("the failed receipt must leave rotation unanswered".to_string());
+                };
+                assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
+            }
             drop(client);
-            Ok(())
+            Ok::<(), String>(())
         };
-        let (result, _) = tokio::time::timeout(Duration::from_secs(3), async {
+        let (result, end) = tokio::time::timeout(Duration::from_secs(3), async {
             tokio::join!(biased; driving, serving)
         })
         .await
@@ -1354,7 +1375,18 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
         if let Some(id) = authority.unexpected_rotation.get() {
             return Err(format!("unexpected rotation command {id}"));
         }
-        result
+        result?;
+        if read_failed {
+            let Err(end) = end else {
+                return Err("the failed receipt must close the connection".into());
+            };
+            let ConnectionEnd::AdmittedThenDisconnected(lost) = *end else {
+                return Err("the failed receipt must preserve the session".into());
+            };
+            assert_eq!(lost.continuity.next_command_id, 2);
+            assert!(authority.commands.resumable(&lost));
+        }
+        Ok(())
     })
 }
 
@@ -1852,6 +1884,8 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
             );
             assert!(authority.root.has_holder_waiter());
 
+            // The turn was selected, but no more storage work can start at the cutoff.
+            walk.busy_deadline = Some(tokio::time::Instant::now() + PARK_RESERVE);
             authority.busy.set(false);
             let third = walk
                 .advance(&mut sink, &authority, &mut services, &mut admitted)
@@ -1867,7 +1901,7 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
                 !authority.root.has_holder_waiter(),
                 "a non-Busy podium outcome must leave the holder queue"
             );
-            assert_eq!(authority.steps.get(), 3);
+            assert_eq!(authority.steps.get(), 2);
             Ok::<(), String>(())
         })
         .await
@@ -2396,15 +2430,17 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
     }
     assert_eq!(
         ids.len(),
-        243,
+        245,
         "review the parked exit codec for each new command ID before updating this count"
     );
     use crate::gameplay_transport::WriteState;
     use oteryn_protocol_oteryn::{
         ClientCommandView,
+        cyclopedia_character::achievements::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
         hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
         house_podium::{COMMAND_PROJECTION, COMMAND_QUERY},
         item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+        weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
     };
     for required in [
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
@@ -2413,6 +2449,8 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         COMMAND_TYPE_HOUSE_TRANSFER,
         COMMAND_QUERY,
         COMMAND_PROJECTION,
+        COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
     ] {
         assert!(
             ids.contains(&required),

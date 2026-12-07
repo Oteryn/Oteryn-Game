@@ -196,6 +196,12 @@
         },
         {
           "$ref": "#/$defs/TopWealthResult"
+        },
+        {
+          "$ref": "#/$defs/HouseOccupancyResult"
+        },
+        {
+          "$ref": "#/$defs/KillsByCreatureResult"
         }
       ]
     },
@@ -255,6 +261,97 @@
       "maxItems": 10000,
       "type": "array"
     },
+    "BackupEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "backup_id": {
+          "pattern": "^[0-9]{8}T[0-9]{6}Z$",
+          "type": "string"
+        },
+        "created_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "restore_test": {
+          "$ref": "#/$defs/BackupRestoreEvidence"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "size_bytes": {
+          "maxLength": 20,
+          "pattern": "^[1-9][0-9]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "backup_id",
+        "created_at",
+        "size_bytes",
+        "sha256",
+        "restore_test"
+      ],
+      "type": "object"
+    },
+    "BackupListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "backups": {
+          "$ref": "#/$defs/BackupRows"
+        },
+        "published_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "published_at",
+        "backups"
+      ],
+      "type": "object"
+    },
+    "BackupRestoreEvidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BackupRestoreTest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "BackupRestoreStatus": {
+      "enum": [
+        "passed",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "BackupRestoreTest": {
+      "additionalProperties": false,
+      "properties": {
+        "completed_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/BackupRestoreStatus"
+        }
+      },
+      "required": [
+        "status",
+        "completed_at"
+      ],
+      "type": "object"
+    },
+    "BackupRows": {
+      "items": {
+        "$ref": "#/$defs/BackupEntry"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
     "BanAccountProfile": {
       "enum": [
         "ban_account"
@@ -274,6 +371,278 @@
       ],
       "type": "string"
     },
+    "BazaarAssetKind": {
+      "enum": [
+        "CHARACTER",
+        "ITEM"
+      ],
+      "type": "string"
+    },
+    "BazaarCommittedCommand": {
+      "enum": [
+        "BindBazaarCharacterTransfer",
+        "DeliverBazaarItem",
+        "EscrowBazaarItem",
+        "LockBazaarCharacter",
+        "PayoutBazaarGold",
+        "ReturnBazaarItem",
+        "TransferCharacterOwnership",
+        "UnlockBazaarCharacter"
+      ],
+      "type": "string"
+    },
+    "BazaarCommittedStep": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/BazaarCommittedCommand"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "receipt_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "command",
+        "receipt_digest"
+      ],
+      "type": "object"
+    },
+    "BazaarCustodyState": {
+      "enum": [
+        "LOCKED",
+        "UNLOCKED",
+        "ESCROWED",
+        "DELIVERED",
+        "RETURNED",
+        "INVALID"
+      ],
+      "type": "string"
+    },
+    "BazaarCustodyStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "admitted_generation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asset_kind": {
+          "$ref": "#/$defs/BazaarAssetKind"
+        },
+        "custody_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "custody_revision": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "custody_state": {
+          "$ref": "#/$defs/BazaarCustodyState"
+        },
+        "custody_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "funding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarFundingStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "listing_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "sale_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "listing_id",
+        "asset_kind",
+        "custody_id",
+        "custody_revision",
+        "custody_state"
+      ],
+      "type": "object"
+    },
+    "BazaarFundingStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/BazaarGameCurrency"
+        },
+        "delivery_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hold_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "hold_revision": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "hold_state": {
+          "$ref": "#/$defs/BazaarHoldState"
+        },
+        "payout_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "hold_id",
+        "currency",
+        "hold_revision",
+        "hold_state"
+      ],
+      "type": "object"
+    },
+    "BazaarGameCurrency": {
+      "enum": [
+        "GOLD"
+      ],
+      "type": "string"
+    },
+    "BazaarHoldState": {
+      "enum": [
+        "ACTIVE",
+        "RELEASED",
+        "DISPOSITION_PENDING",
+        "AWAITING_PAYOUT",
+        "PAID"
+      ],
+      "type": "string"
+    },
+    "BroadcastPreview": {
+      "additionalProperties": false,
+      "properties": {
+        "locale": {
+          "type": "string"
+        },
+        "message_digest": {
+          "type": "string"
+        },
+        "rendered_message": {
+          "type": "string"
+        },
+        "schedule": {
+          "$ref": "#/$defs/BroadcastSchedule"
+        },
+        "scope": {
+          "$ref": "#/$defs/BroadcastScope"
+        },
+        "template": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BroadcastTemplateRevision"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "scope",
+        "schedule",
+        "locale",
+        "rendered_message",
+        "message_digest"
+      ],
+      "type": "object"
+    },
+    "BroadcastPublishResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "preview",
+              "type": "string"
+            },
+            "preview": {
+              "$ref": "#/$defs/BroadcastPreview"
+            },
+            "preview_digest": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "preview",
+            "preview_digest"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "broadcast_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "kind": {
+              "const": "scheduled",
+              "type": "string"
+            },
+            "message_digest": {
+              "type": "string"
+            },
+            "schedule": {
+              "$ref": "#/$defs/BroadcastSchedule"
+            },
+            "scope": {
+              "$ref": "#/$defs/BroadcastScope"
+            }
+          },
+          "required": [
+            "kind",
+            "broadcast_id",
+            "scope",
+            "message_digest",
+            "schedule"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "BroadcastResult": {
       "additionalProperties": false,
       "properties": {
@@ -285,6 +654,76 @@
       },
       "required": [
         "recipients"
+      ],
+      "type": "object"
+    },
+    "BroadcastRisk": {
+      "enum": [
+        "R3",
+        "R4"
+      ],
+      "type": "string"
+    },
+    "BroadcastSchedule": {
+      "additionalProperties": false,
+      "properties": {
+        "broadcast_expires_at": {
+          "type": "string"
+        },
+        "starts_at": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "starts_at",
+        "broadcast_expires_at"
+      ],
+      "type": "object"
+    },
+    "BroadcastScope": {
+      "additionalProperties": false,
+      "properties": {
+        "channel_ids": {
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "type": "array"
+        },
+        "effective_risk": {
+          "$ref": "#/$defs/BroadcastRisk"
+        },
+        "reaches_whole_world": {
+          "type": "boolean"
+        },
+        "topology_revision": {
+          "type": "string"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "channel_ids",
+        "reaches_whole_world",
+        "effective_risk",
+        "topology_revision"
+      ],
+      "type": "object"
+    },
+    "BroadcastTemplateRevision": {
+      "additionalProperties": false,
+      "properties": {
+        "template_id": {
+          "type": "string"
+        },
+        "template_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "template_id",
+        "template_revision"
       ],
       "type": "object"
     },
@@ -367,6 +806,154 @@
       ],
       "type": "object"
     },
+    "CharacterDeletionStatus": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "character_revision": {
+              "type": "string"
+            },
+            "deletion_effective_at": {
+              "type": "string"
+            },
+            "lifecycle": {
+              "const": "DELETION_PENDING",
+              "type": "string"
+            },
+            "projection_epoch": {
+              "type": "string"
+            },
+            "projection_revision": {
+              "type": "string"
+            },
+            "source_observed_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lifecycle",
+            "deletion_effective_at",
+            "character_revision",
+            "projection_epoch",
+            "projection_revision",
+            "source_observed_at"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "character_revision": {
+              "type": "string"
+            },
+            "deletion_effective_at": {
+              "type": "string"
+            },
+            "finalized_at": {
+              "type": "string"
+            },
+            "lifecycle": {
+              "const": "DELETED",
+              "type": "string"
+            },
+            "projection_epoch": {
+              "type": "string"
+            },
+            "projection_revision": {
+              "type": "string"
+            },
+            "source_observed_at": {
+              "type": "string"
+            },
+            "tombstone_ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lifecycle",
+            "deletion_effective_at",
+            "character_revision",
+            "projection_epoch",
+            "projection_revision",
+            "source_observed_at",
+            "tombstone_ref",
+            "finalized_at"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CharacterDisconnectResult": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "end_state": {
+              "const": "already_offline",
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "required": [
+            "end_state",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "end_event_ref": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "end_state": {
+              "const": "ended",
+              "type": "string"
+            },
+            "ended_at": {
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "required": [
+            "end_state",
+            "session",
+            "ended_at",
+            "end_event_ref"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CharacterRescueResult": {
+      "additionalProperties": false,
+      "properties": {
+        "location_revision": {
+          "$ref": "#/$defs/LocationRevision"
+        },
+        "prior_location_ref": {
+          "type": "string"
+        },
+        "relocation_receipt": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "resolved_destination_id": {
+          "$ref": "#/$defs/SafeDestinationId"
+        }
+      },
+      "required": [
+        "prior_location_ref",
+        "resolved_destination_id",
+        "location_revision",
+        "relocation_receipt"
+      ],
+      "type": "object"
+    },
     "Completeness": {
       "enum": [
         "PROVEN_COMPLETE_FOR_DECLARED_DURABLE_SCOPE",
@@ -374,6 +961,36 @@
         "PARTIAL",
         "UNKNOWN"
       ],
+      "type": "string"
+    },
+    "CreatureKillRow": {
+      "additionalProperties": false,
+      "properties": {
+        "boss": {
+          "type": "boolean"
+        },
+        "bucket_start": {
+          "type": "string"
+        },
+        "creature_type_id": {
+          "$ref": "#/$defs/CreatureTypeId"
+        },
+        "kills": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "creature_type_id",
+        "boss",
+        "kills"
+      ],
+      "type": "object"
+    },
+    "CreatureTypeId": {
+      "maxLength": 255,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9:._/-]+$",
       "type": "string"
     },
     "DatabaseStatus": {
@@ -427,6 +1044,53 @@
         "connections",
         "locks_waiting",
         "cache_hit_ratio"
+      ],
+      "type": "object"
+    },
+    "DbQueryCharacter": {
+      "additionalProperties": false,
+      "properties": {
+        "character_id": {
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/DbQueryLevel"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "character_id",
+        "name",
+        "level"
+      ],
+      "type": "object"
+    },
+    "DbQueryLevel": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "DbQueryReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "items": {
+            "$ref": "#/$defs/DbQueryCharacter"
+          },
+          "maxItems": 5000,
+          "type": "array"
+        }
+      },
+      "required": [
+        "records"
       ],
       "type": "object"
     },
@@ -522,6 +1186,34 @@
       "minLength": 1,
       "pattern": "^[A-Za-z0-9._:/+-]+$",
       "type": "string"
+    },
+    "DisconnectedSession": {
+      "additionalProperties": false,
+      "properties": {
+        "active_session_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "required": [
+        "world_id",
+        "channel_id",
+        "character_id",
+        "active_session_id",
+        "session_generation"
+      ],
+      "type": "object"
     },
     "DrainResult": {
       "additionalProperties": false,
@@ -632,7 +1324,29 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "DELETION_SCHEDULE_SUPERSEDED",
+        "DELETION_STATUS_UNAVAILABLE",
+        "SCOPE_DENIED",
+        "AUDIENCE_NOT_ALLOWED",
+        "BROADCAST_EXPIRED",
+        "BROADCAST_RATE_LIMITED",
+        "MESSAGE_INVALID",
+        "TEMPLATE_STALE",
+        "CASE_SCOPE_REQUIRED",
+        "CURSOR_STALE",
+        "EVENT_FAMILY_DENIED",
+        "EVIDENCE_CUT_INCOMPLETE",
+        "WINDOW_OUTSIDE_RETENTION",
+        "CHAR_CMD_CHARACTER_IN_SESSION",
+        "CHAR_CMD_NAME_INVALID",
+        "CHAR_CMD_NAME_UNAVAILABLE",
+        "CHAR_CMD_OWNER_MISMATCH",
+        "CHAR_CMD_STALE_PRECONDITION",
+        "SESSION_GENERATION_MISMATCH",
+        "SESSION_NOT_ACTIVE",
+        "SESSION_OWNER_SUPERSEDED",
+        "SESSION_TERMINATION_UNCONFIRMED"
       ],
       "type": "string"
     },
@@ -860,6 +1574,251 @@
       ],
       "type": "string"
     },
+    "HostId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
+      "type": "string"
+    },
+    "HostNumber": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "HouseGrain": {
+      "enum": [
+        "day"
+      ],
+      "type": "string"
+    },
+    "HouseOccupancyFilters": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "HouseOccupancyId": {
+      "enum": [
+        "house_occupancy"
+      ],
+      "type": "string"
+    },
+    "HouseOccupancyParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/HouseGrain"
+        },
+        "params": {
+          "$ref": "#/$defs/HouseOccupancyFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/HouseOccupancyId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "HouseOccupancyResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/HouseOccupancyParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/HouseOccupancyId"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/HouseOccupancyRow"
+          },
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "HouseOccupancyRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "occupied": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "total": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "occupied",
+        "total"
+      ],
+      "type": "object"
+    },
+    "IncidentCutState": {
+      "enum": [
+        "complete"
+      ],
+      "type": "string"
+    },
+    "IncidentEventFamily": {
+      "enum": [
+        "case_linked_game_receipt",
+        "sanction_transition",
+        "session_transition"
+      ],
+      "type": "string"
+    },
+    "IncidentEvidenceEvent": {
+      "additionalProperties": false,
+      "properties": {
+        "event_id": {
+          "type": "string"
+        },
+        "event_type": {
+          "$ref": "#/$defs/IncidentEventFamily"
+        },
+        "evidence_epoch": {
+          "type": "string"
+        },
+        "occurred_at": {
+          "type": "string"
+        },
+        "redaction": {
+          "$ref": "#/$defs/IncidentRedaction"
+        },
+        "restricted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IncidentRestrictedRefs"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "event_id",
+        "event_type",
+        "occurred_at",
+        "redaction",
+        "evidence_epoch",
+        "source_revision"
+      ],
+      "type": "object"
+    },
+    "IncidentRedaction": {
+      "enum": [
+        "masked",
+        "revealed"
+      ],
+      "type": "string"
+    },
+    "IncidentRestrictedRefs": {
+      "additionalProperties": false,
+      "properties": {
+        "evidence_ref": {
+          "type": "string"
+        },
+        "source_event_ref": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "source_event_ref",
+        "evidence_ref"
+      ],
+      "type": "object"
+    },
+    "IncidentTimelinePage": {
+      "additionalProperties": false,
+      "properties": {
+        "cut_state": {
+          "$ref": "#/$defs/IncidentCutState"
+        },
+        "events": {
+          "items": {
+            "$ref": "#/$defs/IncidentEvidenceEvent"
+          },
+          "type": "array"
+        },
+        "next_cursor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "watermark": {
+          "$ref": "#/$defs/IncidentWatermark"
+        }
+      },
+      "required": [
+        "events",
+        "watermark",
+        "cut_state"
+      ],
+      "type": "object"
+    },
+    "IncidentWatermark": {
+      "additionalProperties": false,
+      "properties": {
+        "covered_through": {
+          "type": "string"
+        },
+        "evidence_epoch": {
+          "type": "string"
+        },
+        "source_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "evidence_epoch",
+        "source_revision",
+        "covered_through"
+      ],
+      "type": "object"
+    },
     "Inventory": {
       "additionalProperties": false,
       "properties": {
@@ -1038,6 +1997,105 @@
       ],
       "type": "object"
     },
+    "KillGrain": {
+      "enum": [
+        "day"
+      ],
+      "type": "string"
+    },
+    "KillRows": {
+      "items": {
+        "$ref": "#/$defs/CreatureKillRow"
+      },
+      "maxItems": 2000,
+      "type": "array"
+    },
+    "KillsByCreatureFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "creature_type_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CreatureTypeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "KillsByCreatureId": {
+      "enum": [
+        "kills_by_creature"
+      ],
+      "type": "string"
+    },
+    "KillsByCreatureParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/KillGrain"
+        },
+        "params": {
+          "$ref": "#/$defs/KillsByCreatureFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/KillsByCreatureId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "KillsByCreatureResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/KillsByCreatureParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/KillsByCreatureId"
+        },
+        "rows": {
+          "$ref": "#/$defs/KillRows"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
     "LedgerEntry": {
       "additionalProperties": false,
       "properties": {
@@ -1116,6 +2174,11 @@
         "entries"
       ],
       "type": "object"
+    },
+    "LocationRevision": {
+      "maxLength": 41,
+      "pattern": "^[1-9][0-9]{0,19}:[1-9][0-9]{0,19}$",
+      "type": "string"
     },
     "LogLevel": {
       "enum": [
@@ -1547,6 +2610,22 @@
       ],
       "type": "object"
     },
+    "NodeEnrollResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enrollment_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "token_expires_at": {
+          "$ref": "#/$defs/HostNumber"
+        }
+      },
+      "required": [
+        "enrollment_id",
+        "token_expires_at"
+      ],
+      "type": "object"
+    },
     "NodePage": {
       "additionalProperties": false,
       "properties": {
@@ -1565,6 +2644,18 @@
       },
       "required": [
         "nodes"
+      ],
+      "type": "object"
+    },
+    "NodeRemoveResult": {
+      "additionalProperties": false,
+      "properties": {
+        "revocation_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "required": [
+        "revocation_id"
       ],
       "type": "object"
     },
@@ -1711,37 +2802,7 @@
     "OperationResult": {
       "anyOf": [
         {
-          "$ref": "#/$defs/Overview"
-        },
-        {
-          "$ref": "#/$defs/WorldPage"
-        },
-        {
-          "$ref": "#/$defs/World"
-        },
-        {
-          "$ref": "#/$defs/NodePage"
-        },
-        {
-          "$ref": "#/$defs/Node"
-        },
-        {
-          "$ref": "#/$defs/DatabaseStatus"
-        },
-        {
-          "$ref": "#/$defs/MigrationPage"
-        },
-        {
-          "$ref": "#/$defs/PlayerPage"
-        },
-        {
-          "$ref": "#/$defs/Character"
-        },
-        {
-          "$ref": "#/$defs/Inventory"
-        },
-        {
-          "$ref": "#/$defs/SanctionPage"
+          "$ref": "#/$defs/AgentPage"
         },
         {
           "$ref": "#/$defs/LedgerPage"
@@ -1750,16 +2811,55 @@
           "$ref": "#/$defs/PolicyView"
         },
         {
-          "$ref": "#/$defs/AgentPage"
-        },
-        {
           "$ref": "#/$defs/AnalyticsCatalog"
         },
         {
           "$ref": "#/$defs/AnalyticsQueryResult"
         },
         {
+          "$ref": "#/$defs/BazaarCustodyStatus"
+        },
+        {
+          "$ref": "#/$defs/CharacterDeletionStatus"
+        },
+        {
+          "$ref": "#/$defs/StaffRenameResult"
+        },
+        {
+          "$ref": "#/$defs/CharacterRescueResult"
+        },
+        {
+          "$ref": "#/$defs/CharacterDisconnectResult"
+        },
+        {
+          "$ref": "#/$defs/BackupListResult"
+        },
+        {
+          "$ref": "#/$defs/MigrationPage"
+        },
+        {
+          "$ref": "#/$defs/DbQueryReadResult"
+        },
+        {
+          "$ref": "#/$defs/DatabaseStatus"
+        },
+        {
+          "$ref": "#/$defs/IncidentTimelinePage"
+        },
+        {
           "$ref": "#/$defs/DrainResult"
+        },
+        {
+          "$ref": "#/$defs/NodeEnrollResult"
+        },
+        {
+          "$ref": "#/$defs/Node"
+        },
+        {
+          "$ref": "#/$defs/NodePage"
+        },
+        {
+          "$ref": "#/$defs/NodeRemoveResult"
         },
         {
           "$ref": "#/$defs/AlertAckResult"
@@ -1774,10 +2874,22 @@
           "$ref": "#/$defs/MetricsResult"
         },
         {
+          "$ref": "#/$defs/Overview"
+        },
+        {
+          "$ref": "#/$defs/Character"
+        },
+        {
+          "$ref": "#/$defs/Inventory"
+        },
+        {
           "$ref": "#/$defs/KickResult"
         },
         {
           "$ref": "#/$defs/MessageResult"
+        },
+        {
+          "$ref": "#/$defs/PlayerPage"
         },
         {
           "$ref": "#/$defs/TeleportResult"
@@ -1787,6 +2899,9 @@
         },
         {
           "$ref": "#/$defs/SanctionDecisionResult2"
+        },
+        {
+          "$ref": "#/$defs/SanctionPage"
         },
         {
           "$ref": "#/$defs/SanctionDecisionResult3"
@@ -1802,6 +2917,15 @@
         },
         {
           "$ref": "#/$defs/BroadcastResult"
+        },
+        {
+          "$ref": "#/$defs/BroadcastPublishResult"
+        },
+        {
+          "$ref": "#/$defs/World"
+        },
+        {
+          "$ref": "#/$defs/WorldPage"
         },
         {
           "$ref": "#/$defs/MotdResult"
@@ -2111,6 +3235,11 @@
       ],
       "type": "object"
     },
+    "SafeDestinationId": {
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]*$",
+      "type": "string"
+    },
     "Sanction": {
       "additionalProperties": false,
       "properties": {
@@ -2378,6 +3507,34 @@
         "name",
         "level",
         "progress"
+      ],
+      "type": "object"
+    },
+    "StaffRenameResult": {
+      "additionalProperties": false,
+      "properties": {
+        "character_revision": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "previous_name": {
+          "type": "string"
+        },
+        "projection_epoch": {
+          "type": "string"
+        },
+        "projection_revision": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "previous_name",
+        "name",
+        "character_revision",
+        "projection_epoch",
+        "projection_revision"
       ],
       "type": "object"
     },

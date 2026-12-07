@@ -80,17 +80,11 @@ pub fn authorize(
         .map_err(|_| E::AdmInvalidParams)?;
     op.validate_target(&r.target)
         .map_err(|_| E::AdmInvalidParams)?;
-    let uuid7 = |s: &str| {
-        uuid::Uuid::parse_str(s).is_ok_and(|u| {
-            u.get_version_num() == 7
-                && u.get_variant() == uuid::Variant::RFC4122
-                && u.to_string() == s
-        })
-    };
-    if !uuid7(&r.request_id)
-        || !uuid7(&r.admin_operation_id)
+    if !is_canonical_v7(&r.request_id)
+        || !is_canonical_v7(&r.admin_operation_id)
         || r.kind != op.kind()
         || (r.kind == Kind::Query && r.admin_operation_id != r.request_id)
+        || (op == Operation::DbBackupList && r.dry_run)
     {
         return Err(E::AdmInvalidParams);
     }
@@ -156,11 +150,24 @@ pub fn authorize(
             return Err(E::AdmPreviewStale);
         }
     }
+    if op == Operation::CharacterSessionDisconnect {
+        serde_json::from_value::<CharacterDisconnectParams>(r.params.clone())
+            .map_err(|_| E::AdmInvalidParams)?
+            .validate_controls(r)?;
+    }
     if let Some(error) = state.precondition_error {
         return Err(error);
     }
     digest(&r.params).map_err(|_| E::AdmInvalidParams)
 }
+pub(crate) fn is_canonical_v7(id: &str) -> bool {
+    uuid::Uuid::parse_str(id).is_ok_and(|parsed| {
+        parsed.get_version_num() == 7
+            && parsed.get_variant() == uuid::Variant::RFC4122
+            && parsed.to_string() == id
+    })
+}
+
 pub(crate) fn r4_approval_required(r: &Request) -> bool {
     r.risk_class == RiskClass::R4 && !(r.kind == Kind::Command && r.dry_run)
 }

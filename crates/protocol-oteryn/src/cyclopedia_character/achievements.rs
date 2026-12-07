@@ -6,6 +6,58 @@ use crate::account_achievements::{
 use crate::charm_wire::CyclopediaWireError as Error;
 pub const SELECTOR: u8 = 128;
 pub const MAX_RESULT_BYTES: usize = 19 + 29 + MAX_ACCOUNT_ACHIEVEMENTS_RESULT_BYTES;
+pub const CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1: u32 = 738;
+pub const COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER: u32 = 6478;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Completion {
+    Completed,
+    Incomplete,
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct FilteredRequest {
+    pub completion: Completion,
+    pub page: u8,
+    pub target: Option<[u8; 16]>,
+}
+
+impl FilteredRequest {
+    pub fn encode(self) -> Vec<u8> {
+        let completion = match self.completion {
+            Completion::Completed => 0,
+            Completion::Incomplete => 1,
+            Completion::All => 2,
+        };
+        let mut bytes = vec![completion, self.page];
+        if let Some(target) = self.target {
+            bytes.extend_from_slice(&target);
+        }
+        bytes
+    }
+
+    pub fn decode(bytes: &[u8]) -> Result<Self, Error> {
+        let [completion, page, target @ ..] = bytes else {
+            return Err(Error::Malformed);
+        };
+        Ok(Self {
+            completion: match completion {
+                0 => Completion::Completed,
+                1 => Completion::Incomplete,
+                2 => Completion::All,
+                _ => return Err(Error::Malformed),
+            },
+            page: *page,
+            target: if target.is_empty() {
+                None
+            } else {
+                Some(target.try_into().map_err(|_| Error::Malformed)?)
+            },
+        })
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AchievementRequest {
     pub page: u8,

@@ -15,6 +15,16 @@ pub struct NodeAdminRequest {
 
 /// Bind node receipts and agent preflight to the same signed request fields.
 pub fn node_command_binding(request: &Request) -> Result<String, WireError> {
+    if request.operation == Operation::CharacterRenameStaff.name() {
+        return serde_json::from_value::<StaffRenameParams>(request.params.clone())?
+            .binding(request);
+    }
+    if request.operation == CHARACTER_RESCUE {
+        return crate::character_rescue::receipt_binding(request);
+    }
+    if request.operation == Operation::CharacterSessionDisconnect.name() {
+        return crate::character_disconnect::command_binding(request);
+    }
     digest(&(
         &request.operation,
         request.operation_version,
@@ -72,11 +82,15 @@ macro_rules! commands {
 }
 
 commands! {
+    CharacterRenameStaff("character.rename.staff"): StaffRenameParams => StaffRenameResult,
+    CharacterRescueTeleport("character.rescue.teleport"): CharacterRescueParams => CharacterRescueResult,
+    CharacterSessionDisconnect("character.session.disconnect"): CharacterDisconnectParams => CharacterDisconnectResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerKick("player.kick"): KickParams => KickResult,
     PlayerMessage("player.message"): MessageParams => MessageResult,
     PlayerTeleport("player.teleport"): TeleportParams => TeleportResult,
     WorldBroadcast("world.broadcast"): MessageParams => BroadcastResult,
+    WorldBroadcastPublish("world.broadcast.publish"): BroadcastPublishParams => BroadcastPublishResult,
     WorldMotdSet("world.motd.set"): MotdParams => MotdResult,
     WorldRestart("world.restart"): RestartParams => RestartResult,
     WorldSaveNow("world.save_now"): ReadParams => SaveReceipt,
@@ -91,12 +105,18 @@ pub struct NodeReceipt {
     pub operation_id: String,
     pub completed_at: String,
     pub preview: Option<Preview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_revision: Option<String>,
     pub result: NodeResult,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NodeAdminReply {
+    CharacterDisconnectPending,
+    CharacterDisconnectPreview {
+        preview: Preview,
+    },
     Completed {
         receipt: Box<NodeReceipt>,
     },
@@ -112,4 +132,10 @@ pub enum NodeAdminReply {
 }
 
 /// Operations with a runtime owner wired on this build.
-pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[Operation::PlayerKick, Operation::WorldStateSet];
+pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::CharacterRenameStaff,
+    Operation::CharacterRescueTeleport,
+    Operation::CharacterSessionDisconnect,
+    Operation::PlayerKick,
+    Operation::WorldStateSet,
+];

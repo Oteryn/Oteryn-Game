@@ -75,12 +75,16 @@ fn schemas_golden_check() -> Result<(), WireError> {
 #[test]
 fn phase_two_signed_vectors_cover_every_schema_pair() -> Result<(), WireError> {
     let root = contract_dir().join("vectors/phase-2");
+    let backups = contract_dir().join("fixtures/adm-g7");
+    let mut expected_backups = BTreeSet::new();
     let mut expected_files = BTreeSet::new();
     for op in Operation::ALL.into_iter().filter(|op| op.phase() == 2) {
         if op == Operation::AnalyticsQuery {
             for query in ECONOMY_QUERY_IDS {
                 check_vector_pair(&root, op, Some(query), &mut expected_files)?;
             }
+        } else if op == Operation::DbBackupList {
+            check_vector_pair(&backups, op, None, &mut expected_backups)?;
         } else {
             check_vector_pair(&root, op, None, &mut expected_files)?;
         }
@@ -91,6 +95,10 @@ fn phase_two_signed_vectors_cover_every_schema_pair() -> Result<(), WireError> {
         .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
         .collect::<Result<BTreeSet<_>, WireError>>()?;
     assert_eq!(actual_files, expected_files);
+    let actual_backups = fs::read_dir(backups)?
+        .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<BTreeSet<_>, WireError>>()?;
+    assert_eq!(actual_backups, expected_backups);
     Ok(())
 }
 

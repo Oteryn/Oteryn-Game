@@ -1,0 +1,45 @@
+{
+  "contract": "oteryn.admin-control.v1",
+  "request_id": "019a5620-0000-7000-8000-000000000007",
+  "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+  "operation": "character.session.disconnect",
+  "operation_version": 1,
+  "kind": "command",
+  "target": {
+    "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a",
+    "node_id": null,
+    "character_id": "29020304-0506-7008-800a-0b0c0d0e0f29",
+    "account_ref": "28020304-0506-7008-800a-0b0c0d0e0f28"
+  },
+  "params": {
+    "channel_id": "2b020304-0506-7008-800a-0b0c0d0e0f2b",
+    "active_session_id": "32020304-0506-7008-800a-0b0c0d0e0f32",
+    "session_generation": "1",
+    "expected_session_revision": "1",
+    "preview_digest": "FNu58lzbFyTvpXpeptTAjveHRtXzXuV7f7DGT2NTTm0"
+  },
+  "dry_run": false,
+  "actor": {
+    "admin_id": "a-17",
+    "roles": [
+      "game_master"
+    ],
+    "permission": "game.player.session.disconnect",
+    "mfa_at": "2026-11-05T11:59:00Z",
+    "step_up_at": "2026-11-05T11:59:45Z",
+    "ip_hash": "fixture-ip-hash",
+    "session_ref": "fixture-platform-session"
+  },
+  "reason": {
+    "code": "INCIDENT",
+    "text": "Disconnect the affected character",
+    "ticket_ref": "CASE-31"
+  },
+  "approvals": [],
+  "risk_class": "R3",
+  "issued_at": "2026-11-05T12:00:00Z",
+  "expires_at": "2026-11-05T12:01:00Z",
+  "nonce": "BwcHBwcHBwcHBwcHBwcHBw",
+  "signer_key_id": "platform-admin-signer-1",
+  "signature": "JNLv6aG6brubkoK0LP90vec5Sk1hDiSaLm749FIuXUES5wYTSP9EYUHehuyV3f3VRrdeKQedkUd7z4LuCU6iCw"
+}

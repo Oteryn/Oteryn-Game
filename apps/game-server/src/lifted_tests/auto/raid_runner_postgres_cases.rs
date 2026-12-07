@@ -376,6 +376,22 @@ async fn global_exercise(h: &Harness, case: GlobalCase, qualify_t94: bool) -> Te
     } else {
         10
     };
+    if matches!(case, GlobalCase::Badger) {
+        // Claim at firing time. The only wave is due at the first-claim cutoff.
+        assert!(
+            h.root
+                .advance_raid_run(
+                    &h.node,
+                    firing,
+                    channel,
+                    generation,
+                    definition.clone(),
+                    time_base,
+                )
+                .await?
+                .is_none()
+        );
+    }
     let first_at = first_at + time_base;
     let first = global_next(h, firing, &definition, first_at).await?;
     let replay = global_next(h, firing, &definition, first_at).await?;

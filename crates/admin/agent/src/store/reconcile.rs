@@ -5,6 +5,7 @@ use sqlx::types::Json;
 
 #[derive(Clone)]
 pub struct PendingResult {
+    pub owner_epoch: i64,
     pub request: Request,
     pub binding: String,
     pub body: Option<Value>,
@@ -17,34 +18,37 @@ impl PostgresStore {
         owner_epoch: u64,
         request: &Request,
         binding: &str,
-    ) -> Result<(), E> {
+    ) -> Result<bool, E> {
         let mut tx = self.pool.begin().await.map_err(ack_error)?;
-        let conflict = if request.kind == oteryn_admin_contracts::Kind::Command {
+        let attempt = if request.kind == oteryn_admin_contracts::Kind::Command {
             let envelope = serde_json::to_value(request).map_err(|_| E::AdmInternal)?;
             let intent = oteryn_admin_contracts::effect_command_digest(request)
                 .map_err(|_| E::AdmInvalidParams)?;
-            oteryn_gameplay_durability::admin_effects::register_effect_attempt(
-                &mut tx,
-                &envelope,
-                &intent,
-                agent,
-                i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?,
+            Some(
+                oteryn_gameplay_durability::admin_effects::register_effect_attempt(
+                    &mut tx,
+                    &envelope,
+                    &intent,
+                    agent,
+                    i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?,
+                )
+                .await
+                .map_err(attempt_error)?,
             )
-            .await
-            .map_err(attempt_error)?
-                == Attempt::ConflictRecorded
         } else {
-            false
+            None
         };
+        let conflict = attempt == Some(Attempt::ConflictRecorded);
         let journaled: Option<String> = sqlx::query_scalar(
-            "INSERT INTO admin_result_delivery AS d(agent_id,request_id,request,binding)
-             VALUES ($1,$2::uuid,$3,$4)
+            "INSERT INTO admin_result_delivery AS d(agent_id,owner_epoch,request_id,request,binding)
+             VALUES ($1,$2,$3::uuid,$4,$5)
              ON CONFLICT (agent_id,request_id) DO UPDATE SET binding=d.binding
-             WHERE d.binding=excluded.binding
+             WHERE d.owner_epoch=excluded.owner_epoch AND d.binding=excluded.binding
                AND d.request=excluded.request
              RETURNING request_id::text",
         )
         .bind(agent)
+        .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
         .bind(&request.request_id)
         .bind(Json(request))
         .bind(binding)
@@ -66,34 +70,52 @@ impl PostgresStore {
         if conflict {
             Err(E::AdmIdempotencyConflict)
         } else {
-            Ok(())
+            Ok(attempt == Some(Attempt::Legacy))
         }
     }
 
-    pub(super) async fn due(&self, agent: &str) -> Result<Vec<PendingResult>, E> {
-        // Advance the retry time before probing so an unresolved row cannot starve the queue.
-        let rows: Vec<(Json<Request>, String, Option<Value>)> = sqlx::query_as(
-            "WITH due AS (
+    pub(super) async fn due(
+        &self,
+        agent: &str,
+        epoch: i64,
+        now: i64,
+    ) -> Result<Option<PendingResult>, E> {
+        // Claim one at a time so a pass that runs out of time leaves the other
+        // rows ready. Closed rows retain their binding through the late window,
+        // including across owner replacement, and are never due for publication.
+        let row: Option<(i64, Json<Request>, String, Option<Value>)> = sqlx::query_as(
+            "WITH retire AS (
                 SELECT request_id FROM admin_result_delivery
-                WHERE agent_id=$1 AND retry_at<=clock_timestamp()
-                ORDER BY retry_at,request_id LIMIT 8 FOR UPDATE SKIP LOCKED
+                WHERE agent_id=$1 AND ((owner_epoch<$2 AND retry_at <> 'infinity') OR (owner_epoch<=$2 AND
+                    (request->>'expires_at')::timestamptz <= to_timestamp($3)))
+                ORDER BY owner_epoch,retry_at,request_id LIMIT 32 FOR UPDATE SKIP LOCKED
+             ), retired AS (
+                DELETE FROM admin_result_delivery d USING retire
+                WHERE d.agent_id=$1 AND d.request_id=retire.request_id
+             ), due AS (
+                SELECT request_id FROM admin_result_delivery
+                WHERE agent_id=$1 AND owner_epoch=$2 AND retry_at<=clock_timestamp()
+                  AND (request->>'expires_at')::timestamptz > to_timestamp($3)
+                ORDER BY retry_at,request_id LIMIT 1 FOR UPDATE SKIP LOCKED
              )
              UPDATE admin_result_delivery d SET retry_at=clock_timestamp()+interval '10 seconds'
              FROM due WHERE d.agent_id=$1 AND d.request_id=due.request_id
-             RETURNING d.request,d.binding,d.body",
+             RETURNING d.owner_epoch,d.request,d.binding,d.body",
         )
         .bind(agent)
-        .fetch_all(&self.pool)
+        .bind(epoch)
+        .bind(now.saturating_sub(JOURNAL_LATE_GRACE_SECONDS) as f64)
+        .fetch_optional(&self.pool)
         .await
         .map_err(ack_error)?;
-        Ok(rows
-            .into_iter()
-            .map(|(Json(request), binding, body)| PendingResult {
+        Ok(row.map(
+            |(owner_epoch, Json(request), binding, body)| PendingResult {
+                owner_epoch,
                 request,
                 binding,
                 body,
-            })
-            .collect())
+            },
+        ))
     }
 
     pub(super) async fn save_delivery(
@@ -102,14 +124,26 @@ impl PostgresStore {
         owner_epoch: u64,
         request: &Request,
         body: &Value,
-    ) -> Result<Value, E> {
-        // Never pin a response while the command is still pending. The
-        // publication path separately rechecks the owner just before the POST.
-        let stored = sqlx::query_scalar(
-            "UPDATE admin_result_delivery SET body=COALESCE(body,$3)
-             WHERE agent_id=$1 AND request_id=$2::uuid AND request=$4
-               AND ($4::jsonb->>'kind' <> 'command' OR game_admin_can_publish_attempt($4,$1,$5))
-             RETURNING body",
+    ) -> Result<DeliverySave, E> {
+        // Classify the slot and pin the result under the same row lock.
+        // Commands can pin a body only when the attempt is publishable.
+        let stored: Option<(bool, bool, Option<Value>)> = sqlx::query_as(
+            "WITH delivery AS (
+                SELECT request=$4 AND owner_epoch=$5 AS exact, retry_at='infinity' AS closed
+                FROM admin_result_delivery WHERE agent_id=$1 AND request_id=$2::uuid
+                FOR UPDATE
+             ), saved AS (
+                UPDATE admin_result_delivery d SET body=CASE
+                    WHEN d.body->>'request_id' = $4::jsonb->>'request_id'
+                     AND d.body->>'admin_operation_id' = $4::jsonb->>'admin_operation_id'
+                    THEN d.body ELSE $3 END,
+                    retry_at=GREATEST(d.retry_at,clock_timestamp()+interval '10 seconds')
+                FROM delivery
+                WHERE d.agent_id=$1 AND d.request_id=$2::uuid AND delivery.exact AND NOT delivery.closed
+                  AND ($4::jsonb->>'kind' <> 'command' OR game_admin_can_publish_attempt($4,$1,$5))
+                RETURNING d.body
+             )
+             SELECT delivery.exact,delivery.closed,saved.body FROM delivery LEFT JOIN saved ON true",
         )
         .bind(agent)
         .bind(&request.request_id)
@@ -119,14 +153,26 @@ impl PostgresStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(ack_error)?;
-        Ok(stored.unwrap_or_else(|| body.clone()))
+        match stored {
+            None => Ok(DeliverySave::Absent),
+            Some((false, _, _)) => Ok(DeliverySave::Occupied),
+            Some((true, true, _)) => Ok(DeliverySave::Closed),
+            Some((true, false, Some(body))) => Ok(DeliverySave::Exact(body)),
+            Some((true, false, None)) => Ok(DeliverySave::Pending),
+        }
     }
 
-    pub(super) async fn acknowledge(&self, agent: &str, request: &Request) -> Result<(), E> {
-        sqlx::query("DELETE FROM admin_result_delivery WHERE agent_id=$1 AND request_id=$2::uuid AND request=$3")
+    pub(super) async fn close_delivery(
+        &self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+    ) -> Result<(), E> {
+        sqlx::query("UPDATE admin_result_delivery SET retry_at='infinity' WHERE agent_id=$1 AND request_id=$2::uuid AND request=$3 AND owner_epoch=$4")
             .bind(agent)
             .bind(&request.request_id)
             .bind(Json(request))
+            .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
             .execute(&self.pool)
             .await
             .map_err(ack_error)?;

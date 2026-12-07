@@ -11,7 +11,7 @@ use tokio::{
     time::{Instant, timeout_at},
 };
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NodeAdminConfig {
     pub socket_path: PathBuf,
@@ -21,8 +21,15 @@ pub struct NodeAdminConfig {
 }
 
 pub(crate) enum Outcome {
+    CharacterDisconnectPending,
+    CharacterDisconnectPreview {
+        preview: Preview,
+    },
     Completed(Box<NodeReceipt>),
-    KickPreview { preview: Preview },
+    KickPreview {
+        generation: String,
+        preview: Preview,
+    },
     NotIssued(E),
     ReadFailed,
     IssuedUnknown,
@@ -76,6 +83,18 @@ pub(crate) async fn execute(
         return Outcome::IssuedUnknown;
     };
     match parse_json(&reply).and_then(serde_json::from_value) {
+        Ok(NodeAdminReply::CharacterDisconnectPending)
+            if !request.dry_run
+                && request.operation == Operation::CharacterSessionDisconnect.name() =>
+        {
+            Outcome::CharacterDisconnectPending
+        }
+        Ok(NodeAdminReply::CharacterDisconnectPreview { preview })
+            if request.dry_run
+                && request.operation == Operation::CharacterSessionDisconnect.name() =>
+        {
+            Outcome::CharacterDisconnectPreview { preview }
+        }
         Ok(NodeAdminReply::Completed { receipt })
             if receipt.operation_id == request.admin_operation_id
                 && receipt.result.operation().name() == request.operation
@@ -86,10 +105,13 @@ pub(crate) async fn execute(
         {
             Outcome::Completed(receipt)
         }
-        Ok(NodeAdminReply::KickPreview { preview, .. })
+        Ok(NodeAdminReply::KickPreview { result, preview })
             if request.dry_run && request.operation == Operation::PlayerKick.name() =>
         {
-            Outcome::KickPreview { preview }
+            Outcome::KickPreview {
+                generation: result.fenced_session_generation.as_str().into(),
+                preview,
+            }
         }
         Ok(NodeAdminReply::NotIssued { code }) => Outcome::NotIssued(code),
         Ok(NodeAdminReply::ReadFailed) => Outcome::ReadFailed,

@@ -35,6 +35,7 @@ impl Mailbox {
         self.spellbook_details.info.clear();
         self.chat.pending = false;
         self.quest_pending = false;
+        self.quest_automatic_pending = false;
         self.animus.pending = Default::default();
         self.arena.pending = Default::default();
         self.boss_capture = Default::default();
@@ -96,7 +97,7 @@ impl Mailbox {
         self.bar_actions.item_cooldown_rejected.clear();
         self.potion_durations.pending = Default::default();
         self.item_forge.scope_changed();
-        self.store.pending = Default::default();
+        self.store.abandon_browse();
         self.sanctions.pending = false;
         self.tutorial_vocation = oteryn_client_ui::tutorial_vocation::VocationPanel {
             selected: self.tutorial_vocation.selected,

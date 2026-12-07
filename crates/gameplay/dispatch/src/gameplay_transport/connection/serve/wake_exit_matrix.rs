@@ -1,8 +1,12 @@
 //! Inject receipt facts after production ingress reserves the original wire command.
 use super::*;
+use crate::durability::{DurabilityError, command_replay::CommandReceipt};
 use crate::gameplay_transport::session_ingress::{SessionCommands, UseReceipt};
 use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
-use oteryn_protocol_oteryn::{ClientCommandValue, ClientCommandView, encode_client_command};
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, ClientCommandView, encode_client_command,
+    world_object::COMMAND_TYPE_USE_INTENT,
+};
 
 #[derive(Clone, Copy, Debug)]
 enum Fault {
@@ -51,11 +55,75 @@ struct Authority {
     busy_guard: Option<tokio::sync::Notify>,
     busy_guard_once: std::cell::Cell<bool>,
     busy_item_receipt: Option<tokio::sync::Notify>,
+    issued_move: Option<IssuedMove>,
+    storage_receipt: Option<Vec<u8>>,
+    storage_receipt_at: std::cell::Cell<Option<tokio::time::Instant>>,
     opaque_write_issued: bool,
     lost_vip_ack: bool,
+    door: Option<DoorFixture>,
+    owner_park: Option<OwnerPark>,
+    guard_park: Option<std::cell::Cell<usize>>,
+    receipt_busy_until: std::cell::Cell<Option<tokio::time::Instant>>,
+    observed_activity: std::cell::Cell<Option<tokio::time::Instant>>,
+}
+
+#[derive(Default)]
+struct IssuedMove {
+    writes: std::cell::Cell<usize>,
+    reads: std::cell::Cell<usize>,
+    busy: bool,
+}
+
+const ENTRY_DOOR: &[u8] = b"oteryn:cell/entry-door";
+
+#[derive(Clone, Copy)]
+enum KeyPark {
+    LateMiss,
+    BusyRead,
+    Issued,
+}
+
+struct OwnerPark {
+    case: KeyPark,
+    admitted_at: std::cell::Cell<Option<tokio::time::Instant>>,
+    receipt_reads: std::cell::Cell<usize>,
+    owner_calls: std::cell::Cell<usize>,
+}
+
+struct DoorFixture {
+    first_read_error: std::cell::Cell<Option<DurabilityError>>,
+    reads: std::cell::Cell<usize>,
+    closed: std::cell::Cell<bool>,
+}
+
+impl DoorFixture {
+    fn overlay(&self) -> WorldObjectOverlayEntry {
+        let (state, revision) = if self.closed.get() {
+            ("oteryn:reference.state.closed", 2)
+        } else {
+            ("oteryn:reference.state.open", 1)
+        };
+        WorldObjectOverlayEntry {
+            content_generation: [1; 32],
+            placement: ENTRY_DOOR.to_vec(),
+            state: state.as_bytes().to_vec(),
+            revision,
+        }
+    }
 }
 
 impl Authority {
+    async fn observe_storage_exit(&self) {
+        if self.storage_receipt.is_some() {
+            use std::time::Duration;
+            tokio::time::sleep(Duration::from_millis(700)).await;
+            self.storage_receipt_at.set(Some(
+                tokio::time::Instant::now() + Duration::from_millis(400),
+            ));
+        }
+        self.observe_opaque_exit();
+    }
+
     fn observe_opaque_exit(&self) {
         self.unavailable_calls.set(self.unavailable_calls.get() + 1);
         if self.opaque_write_issued {
@@ -65,6 +133,171 @@ impl Authority {
 }
 
 impl FreshAdmissionAuthority for Authority {
+    async fn replay_or_fence(
+        &self,
+        _: AdmittedSession,
+        command: ClientCommandView<'_>,
+    ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        if let Some(ready) = self.storage_receipt_at.get() {
+            return if tokio::time::Instant::now() < ready {
+                Err(DurabilityError::RootNotReady)
+            } else {
+                Ok(self.storage_receipt.clone().map(CommandReceipt::Payload))
+            };
+        }
+        if let Some(park) = &self.owner_park {
+            let reads = park.receipt_reads.get();
+            park.receipt_reads.set(reads + 1);
+            let now = tokio::time::Instant::now();
+            if reads == 0 {
+                park.admitted_at.set(Some(now));
+            } else if matches!(park.case, KeyPark::BusyRead) {
+                if park
+                    .admitted_at
+                    .get()
+                    .is_some_and(|started| now - started < std::time::Duration::from_millis(800))
+                {
+                    return Err(DurabilityError::RootNotReady);
+                }
+            } else {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                if matches!(park.case, KeyPark::Issued) {
+                    return Ok(Some(CommandReceipt::Committed));
+                }
+            }
+        }
+        if let Some(until) = self.receipt_busy_until.get() {
+            return if tokio::time::Instant::now() < until {
+                Err(DurabilityError::RootNotReady)
+            } else if self.door.is_none() {
+                Ok(Some(CommandReceipt::Committed))
+            } else {
+                Ok(None)
+            };
+        }
+        if let Some(door) = &self.door {
+            assert_eq!(command.command_type, COMMAND_TYPE_USE_INTENT);
+            door.reads.set(door.reads.get() + 1);
+            if let Some(error) = door.first_read_error.take() {
+                return Err(error);
+            }
+        }
+        Ok(None)
+    }
+
+    async fn observe_world_object_overlay(&self) -> Option<WorldObjectOverlayEntry> {
+        // Key USE selects the map view, which supersedes the legacy overlay.
+        if self.owner_park.is_some() {
+            None
+        } else {
+            self.door.as_ref().map(DoorFixture::overlay)
+        }
+    }
+
+    fn observe_gameplay_idle(&self, admitted: AdmittedSession) {
+        self.observed_activity
+            .set(admitted.continuity.gameplay_idle.last_activity());
+    }
+
+    async fn use_object(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        target: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> UseOutcome {
+        let Some(door) = &self.door else {
+            return UseOutcome::rejected();
+        };
+        assert_eq!(target.placement, ENTRY_DOOR);
+        assert_eq!(target.expected_revision, 1);
+        assert!(!door.closed.replace(true));
+        UseOutcome {
+            disposition: UseDisposition::Committed,
+            committed: Some(door.overlay()),
+            ..UseOutcome::rejected()
+        }
+    }
+
+    async fn observe_world_map(
+        &self,
+        _: ExactActorRef,
+        view: &mut SessionMapView,
+        _: &mut SessionItemView,
+    ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
+        use crate::gameplay_transport::item_view::ItemViewSnapshotDomain;
+        use oteryn_protocol_oteryn::world_map::{
+            MapViewHeader, STATE_DOMAIN_WORLD_MAP_VIEW, WorldMapViewSnapshot,
+            encode_world_map_snapshot,
+        };
+        if view.revision() != 0 {
+            return Some(Ok(None));
+        }
+        let payload = encode_world_map_snapshot(&WorldMapViewSnapshot {
+            header: MapViewHeader {
+                content_generation: [1; 32],
+                bundle_digest: [8; 32],
+                reset_epoch: 0,
+                origin: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+                first_visible_floor: 7,
+            },
+            tiles: Vec::new(),
+        })
+        .ok()?;
+        *view = SessionMapView::starting_after(1);
+        Some(Ok(Some(MapUpdate::Snapshot(ItemViewSnapshotDomain {
+            domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
+            revision: 1,
+            snapshot_type: 1,
+            payload,
+        }))))
+    }
+
+    async fn observe_house_map(
+        &self,
+        admitted: AdmittedSession,
+        view: &mut SessionMapView,
+        items: &mut SessionItemView,
+    ) -> Option<Result<Option<MapUpdate>, MapViewError>> {
+        self.observe_world_map(admitted.runtime_actor?, view, items)
+            .await
+    }
+
+    async fn use_key_on_door(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        key: ItemKey,
+        target: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        let park = self.owner_park.as_ref()?;
+        assert_eq!(key, ItemKey::Instance([7; 16]));
+        let calls = park.owner_calls.get();
+        park.owner_calls.set(calls + 1);
+        if calls == 0 {
+            // The key inventory checkout fails before the door owner runs.
+            tokio::time::sleep(std::time::Duration::from_millis(550)).await;
+            if matches!(park.case, KeyPark::Issued) {
+                crate::gameplay_transport::record_unresolved();
+                let reference = crate::foundation::CommandRef::new(
+                    command.game_session_id,
+                    crate::foundation::CommandId::new(command.command_id).ok()?,
+                );
+                let wire = routing::receipt::original_wire(reference, COMMAND_TYPE_USE_INTENT)?;
+                self.commands.remember_use_wire(reference, &wire)?;
+                self.commands.wait_for_use_receipt(reference);
+            }
+            crate::gameplay_transport::park_command(crate::durability::HolderBusy::for_test());
+            return Some(UseOutcome::rejected());
+        }
+        let mut outcome = self.use_object(actor, command, target).await;
+        outcome.committed = None;
+        Some(outcome)
+    }
+
     async fn admit(
         &self,
         _: FreshAdmissionAttempt<'_>,
@@ -80,6 +313,20 @@ impl FreshAdmissionAuthority for Authority {
         &self,
         _: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
+        if let Some(guard) = &self.guard_park {
+            let calls = guard.get();
+            guard.set(calls + 1);
+            if calls == 0 {
+                tokio::time::sleep(std::time::Duration::from_millis(550)).await;
+                return Err(DurabilityError::HolderBusy(
+                    crate::durability::HolderBusy::for_test(),
+                ));
+            }
+            if calls == 1 {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+                guard.set(3);
+            }
+        }
         let busy_once = self.busy_guard_once.replace(false);
         if busy_once || self.busy_guard.is_some() {
             if let Some(entered) = &self.busy_guard {
@@ -98,6 +345,58 @@ impl FreshAdmissionAuthority for Authority {
         None
     }
 
+    async fn enter_input(
+        &self,
+        _: GameSessionId,
+    ) -> Option<crate::gameplay_transport::input_gate::InputPermit<'_>> {
+        if self
+            .issued_move
+            .as_ref()
+            .is_some_and(|move_| move_.writes.get() != 0)
+        {
+            // The prerequisite permit becomes available after the live deadline.
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        }
+        Some(crate::gameplay_transport::input_gate::InputPermit::ungated())
+    }
+
+    async fn move_loop_item(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: crate::gameplay_transport::item_move::LoopMove,
+    ) -> crate::gameplay_transport::item_move::LoopMoveResult {
+        use crate::gameplay_transport::item_move::LoopMoveResult;
+        let Some(move_) = &self.issued_move else {
+            return LoopMoveResult::Unknown;
+        };
+        assert_eq!(move_.writes.replace(1), 0, "the writer must run only once");
+        tokio::time::sleep(std::time::Duration::from_millis(800)).await;
+        crate::gameplay_transport::record_unresolved();
+        LoopMoveResult::HolderBusy(crate::durability::HolderBusy::for_test())
+    }
+
+    async fn probe_loop_move_receipt(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+    ) -> Result<
+        ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
+        crate::durability::HolderBusy,
+    > {
+        use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+        if let Some(move_) = &self.issued_move
+            && move_.writes.get() != 0
+        {
+            if move_.busy {
+                return Err(crate::durability::HolderBusy::for_test());
+            }
+            crate::gameplay_transport::record_committed();
+            return Ok(ReceiptOutcome::Committed(ItemMoveOutcome::Moved));
+        }
+        Ok(ReceiptOutcome::NotIssued)
+    }
+
     async fn committed_item_move(
         &self,
         _: ExactActorRef,
@@ -107,6 +406,17 @@ impl FreshAdmissionAuthority for Authority {
         crate::durability::item_transfer::ItemTransferError,
     > {
         use crate::durability::{DurabilityError, HolderBusy, item_transfer::ItemTransferError};
+        if let Some(move_) = &self.issued_move
+            && move_.writes.get() != 0
+        {
+            let reads = move_.reads.get();
+            move_.reads.set(reads + 1);
+            if reads == 0 {
+                return Err(ItemTransferError::Unavailable(
+                    DurabilityError::RootPassDeadlineExceeded,
+                ));
+            }
+        }
         if let Some(probe) = &self.busy_item_receipt {
             probe.notify_one();
             return Err(ItemTransferError::Unavailable(DurabilityError::HolderBusy(
@@ -248,8 +558,24 @@ impl FreshAdmissionAuthority for Authority {
         _: bool,
     ) -> Result<Option<std::num::NonZeroU32>, crate::durability::DurabilityError> {
         assert!(request.action.changes_loot_list());
-        self.observe_opaque_exit();
-        Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        self.observe_storage_exit().await;
+        Err(DurabilityError::CommitOutcomeUnknown)
+    }
+
+    async fn depot_search_on_wire(
+        &self,
+        _: ExactActorRef,
+        _: AdmittedSession,
+        _: u64,
+        request: oteryn_protocol_oteryn::depot_search::Request,
+        _: &[u8],
+    ) -> Result<oteryn_protocol_oteryn::depot_search::Reply, DurabilityError> {
+        assert!(matches!(
+            request,
+            oteryn_protocol_oteryn::depot_search::Request::Retrieve { .. }
+        ));
+        self.observe_storage_exit().await;
+        Err(DurabilityError::CommitOutcomeUnknown)
     }
 
     async fn observe_character_inventory(
@@ -265,6 +591,15 @@ impl FreshAdmissionAuthority for Authority {
                 item_definition_ref: std::num::NonZeroU32::MIN,
                 count: std::num::NonZeroU32::MIN,
                 sub_type: 0,
+            }),
+            entries: self.issued_move.as_ref().map_or_else(Vec::new, |_| {
+                vec![ViewItem {
+                    appearance_id: 0,
+                    key: ItemKey::Instance([8; 16]),
+                    item_definition_ref: std::num::NonZeroU32::MIN,
+                    count: std::num::NonZeroU32::MIN,
+                    sub_type: 0,
+                }]
             }),
             ..InventoryItems::default()
         })
@@ -370,6 +705,111 @@ async fn serve_case(
     Ok(end)
 }
 
+#[test]
+fn issued_item_recovery_after_live_cutoff_in_channel() -> TestResult {
+    issued_item_recovery_after_live_cutoff(false, false)
+}
+
+#[test]
+fn issued_item_recovery_after_live_cutoff_in_house() -> TestResult {
+    issued_item_recovery_after_live_cutoff(true, false)
+}
+
+#[test]
+fn issued_item_recovery_busy_reparks_share_one_deadline() -> TestResult {
+    issued_item_recovery_after_live_cutoff(false, true)?;
+    issued_item_recovery_after_live_cutoff(true, true)
+}
+
+fn issued_item_recovery_after_live_cutoff(house: bool, busy: bool) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{
+        COMMAND_TYPE_ITEM_MOVE_INTENT, ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome,
+        decode_item_move_result_for, encode_item_move_intent,
+    };
+    use std::{num::NonZeroU64, time::Duration};
+
+    oteryn_task_supervisor::spawn_thread_supervised("issued-item-park", 64 << 20, move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?
+            .block_on(async {
+                let selected = SelectedCapabilities::select(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &[4, 6, CAPABILITY_ITEM_USE_V1],
+                )
+                .ok_or("item move capabilities")?;
+                let admitted = admitted_for_matrix(selected)?;
+                let authority = Authority {
+                    issued_move: Some(IssuedMove {
+                        busy,
+                        ..IssuedMove::default()
+                    }),
+                    ..Authority::default()
+                };
+                authority.commands.admit(admitted.game_session_id);
+                let (server, mut client) = tokio::io::duplex(1 << 17);
+                let payload = encode_item_move_intent(&ItemMoveIntent {
+                    source: NonZeroU64::new(2).ok_or("inventory item handle")?,
+                    destination: ItemMoveDestination::MainBackpack,
+                })
+                .map_err(|error| format!("{error:?}"))?;
+                let frame = encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+                        payload: &payload,
+                    },
+                )?;
+                let started = tokio::time::Instant::now();
+                let drive = async {
+                    write_frame(&mut client, &frame).await?;
+                    let result = read_result(&mut client).await?;
+                    tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                    Ok::<_, Box<dyn std::error::Error + Send + Sync>>(result)
+                };
+                let (end, reply) = tokio::time::timeout(Duration::from_secs(3), async {
+                    tokio::join!(serve_case(server, &authority, admitted, house), drive)
+                })
+                .await?;
+                end?;
+                let move_ = authority.issued_move.as_ref().ok_or("move fixture")?;
+                assert_eq!(move_.writes.get(), 1);
+                let elapsed = started.elapsed();
+                if busy {
+                    assert_eq!(reply?, None, "an unresolved receipt stays pending");
+                    assert!(move_.reads.get() > 2, "busy receipts must repark");
+                    assert!(
+                        elapsed < Duration::from_secs(2),
+                        "reparks must not renew recovery"
+                    );
+                } else {
+                    let (id, status, payload) =
+                        reply?.ok_or("issued item lost its live recovery turn")?;
+                    assert_eq!((id, status), (1, CommandStatus::Accepted));
+                    assert_eq!(
+                        decode_item_move_result_for(&payload, Default::default())
+                            .map_err(|e| format!("{e:?}"))?,
+                        ItemMoveOutcome::Moved,
+                    );
+                    assert_eq!(
+                        move_.reads.get(),
+                        2,
+                        "receipt SQL must retry within recovery"
+                    );
+                }
+                assert!(
+                    elapsed > Duration::from_secs(1),
+                    "test must cross the live cutoff"
+                );
+                Ok(())
+            })
+    })?
+    .join()
+    .map_err(|_| "issued item recovery test panicked")?
+}
+
 async fn matrix_case(
     selected: SelectedCapabilities,
     house: bool,
@@ -417,6 +857,14 @@ async fn matrix_case(
             integrity::refusal(&selected, id)
         };
         match staged_refusal {
+            _ if id == COMMAND_TYPE_USE_INTENT && !selected.contains(CAPABILITY_ITEM_USE_V1) => {
+                assert_eq!(status, CommandStatus::Rejected);
+                assert_eq!(
+                    payload,
+                    encode_use_result(UseDisposition::Rejected)
+                        .map_err(|error| format!("{error:?}"))?
+                );
+            }
             Dispatch::Reply(CommandStatus::Accepted, expected_payload)
                 if is_forge || crate::durability::command_replay::ReceiptKey::covers(id) =>
             {
@@ -488,6 +936,503 @@ async fn read_result(
 }
 
 #[test]
+fn busy_receipt_keeps_liveness_in_channel() -> TestResult {
+    busy_receipt_keeps_liveness(false)
+}
+
+#[test]
+fn busy_receipt_keeps_liveness_in_house() -> TestResult {
+    busy_receipt_keeps_liveness(true)
+}
+
+fn busy_receipt_keeps_liveness(house: bool) -> TestResult {
+    use oteryn_protocol_oteryn::encode_liveness_ack;
+    use std::time::Duration;
+
+    oteryn_task_supervisor::spawn_thread_supervised("busy-receipt-liveness", 64 << 20, move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let admitted = admitted_for_matrix(SessionContinuity::FRESH.selected_capabilities)?;
+            let authority = Authority::default();
+            authority.commands.admit(admitted.game_session_id);
+            let (server, mut client) = tokio::io::duplex(1 << 17);
+            let drive = async {
+                for id in 1..=3 {
+                    assert_eq!(read_probe(&mut client).await?, id);
+                }
+                // Two misses are recorded. The USE bumps into a holder still
+                // busy when the ACK arrives and when probe 4 is due.
+                tokio::time::sleep(IDLE_LIVENESS.interval - Duration::from_millis(100)).await;
+                authority.receipt_busy_until.set(Some(
+                    tokio::time::Instant::now() + Duration::from_millis(150),
+                ));
+                let command = encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: COMMAND_TYPE_USE_INTENT,
+                        payload: b"retained wire bytes",
+                    },
+                )?;
+                write_frame(&mut client, &command).await?;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                write_frame(&mut client, &encode_liveness_ack(1, 3, 0)?).await?;
+                assert_eq!(read_probe(&mut client).await?, 4);
+                let (id, status, payload) = read_result(&mut client)
+                    .await?
+                    .ok_or("missing use receipt")?;
+                assert_eq!((id, status), (1, CommandStatus::Accepted));
+                assert_eq!(
+                    oteryn_protocol_oteryn::world_object::decode_use_result(&payload)
+                        .map_err(|error| format!("{error:?}"))?,
+                    UseDisposition::Committed,
+                );
+                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+            };
+            let (end, drove) = tokio::time::timeout(IDLE_LIVENESS.interval * 5, async {
+                tokio::join!(serve_case(server, &authority, admitted, house), drive)
+            })
+            .await?;
+            drove?;
+            end?;
+            Ok(())
+        })
+    })?
+    .join()
+    .map_err(|_| "busy receipt liveness test panicked")?
+}
+
+async fn read_probe(
+    client: &mut tokio::io::DuplexStream,
+) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+    loop {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(client)
+            .await
+            .map_err(|error| format!("connection ended before liveness probe: {error}"))?;
+        let envelope = decode_wire_envelope(&frame)?;
+        match envelope.message_type() {
+            MessageType::LivenessProbe => {
+                return Ok(oteryn_protocol_oteryn::decode_liveness_probe(
+                    envelope.payload(),
+                )?);
+            }
+            MessageType::CommandResult => {
+                return Err("receipt resolved before liveness probe".into());
+            }
+            _ => {}
+        }
+    }
+}
+
+#[test]
+fn parked_receipt_keeps_full_window_in_channel() -> TestResult {
+    parked_admission(false, AdmissionCase::Deadline)
+}
+
+#[test]
+fn parked_receipt_keeps_full_window_in_house() -> TestResult {
+    parked_admission(true, AdmissionCase::Deadline)
+}
+
+#[test]
+fn parked_use_keeps_activity_stamp_in_channel() -> TestResult {
+    parked_admission(false, AdmissionCase::Activity)
+}
+
+#[test]
+fn parked_use_keeps_activity_stamp_in_house() -> TestResult {
+    parked_admission(true, AdmissionCase::Activity)
+}
+
+#[test]
+fn parked_use_keeps_rate_decision_in_channel() -> TestResult {
+    parked_admission(false, AdmissionCase::Rate)
+}
+
+#[test]
+fn parked_use_keeps_rate_decision_in_house() -> TestResult {
+    parked_admission(true, AdmissionCase::Rate)
+}
+
+// Both serve loops use BufferedStep::wait for the same paced STEP frame.
+#[tokio::test(start_paused = true)]
+async fn holder_parked_step_does_not_restart_its_window_when_paced() {
+    let now = tokio::time::Instant::now();
+    let deadline = now + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+    let mut admission = FrameAdmission::new(now, deadline, false);
+    admission.holder_turned = true;
+    let step = BufferedStep {
+        frame: Vec::new(),
+        due: deadline,
+        received_at: now,
+        deadline,
+        holder_waiter: None,
+        write: WriteState::not_issued(),
+        admission: Box::new(admission),
+        paced: true,
+        eof_recovery: true,
+    };
+    assert_eq!(step.wait(None).await, ParkWake::Expired);
+    assert_eq!(tokio::time::Instant::now(), deadline - PARK_RESERVE);
+}
+
+#[test]
+fn channel_guard_park_keeps_original_execution_deadline() -> TestResult {
+    parked_admission(false, AdmissionCase::Guard)
+}
+
+#[test]
+fn house_guard_park_keeps_original_execution_deadline() -> TestResult {
+    parked_admission(true, AdmissionCase::Guard)
+}
+
+#[derive(Clone, Copy)]
+enum AdmissionCase {
+    Deadline,
+    Guard,
+    Activity,
+    Rate,
+}
+
+fn parked_admission(house: bool, case: AdmissionCase) -> TestResult {
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use oteryn_protocol_oteryn::world_object::{
+        WorldObjectTarget, decode_use_result, encode_use_intent,
+    };
+    use std::time::Duration;
+    use tokio::time::Instant;
+
+    oteryn_task_supervisor::spawn_thread_supervised("parked-admission", 64 << 20, move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let selected =
+                SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 15])
+                    .ok_or("item use selection")?;
+            assert!(selected.contains(CAPABILITY_ITEM_USE_V1));
+            let admitted = admitted_for_matrix(selected)?;
+            let authority = Authority {
+                door: (!matches!(case, AdmissionCase::Deadline)).then(|| DoorFixture {
+                    first_read_error: std::cell::Cell::new(None),
+                    reads: std::cell::Cell::new(0),
+                    closed: std::cell::Cell::new(false),
+                }),
+                guard_park: matches!(case, AdmissionCase::Guard).then(Default::default),
+                ..Authority::default()
+            };
+            authority.commands.admit(admitted.game_session_id);
+            let (server, mut client) = tokio::io::duplex(1 << 17);
+            let drive = async {
+                let encode = |command_id, command_type, payload| {
+                    encode_client_command(
+                        1,
+                        &ClientCommandValue {
+                            command_id,
+                            command_type,
+                            payload,
+                        },
+                    )
+                };
+                let (id, busy_for) = match case {
+                    AdmissionCase::Deadline => (1, 775),
+                    AdmissionCase::Guard => (1, 0),
+                    AdmissionCase::Activity => (1, 100),
+                    AdmissionCase::Rate => {
+                        let seed = encode(1, u32::MAX, &[])?;
+                        // Retained replays count against the same 100-command window.
+                        for _ in 0..100 {
+                            write_frame(&mut client, &seed).await?;
+                            read_result(&mut client)
+                                .await?
+                                .ok_or("missing rate-window result")?;
+                        }
+                        (2, 200)
+                    }
+                };
+                tokio::time::sleep(Duration::from_millis(if id == 2 { 900 } else { 100 })).await;
+                let activity_at = Instant::now();
+                if busy_for != 0 {
+                    authority
+                        .receipt_busy_until
+                        .set(Some(activity_at + Duration::from_millis(busy_for)));
+                }
+                let payload = encode_use_intent(&WorldObjectTarget {
+                    placement: ENTRY_DOOR.to_vec(),
+                    expected_revision: 1,
+                })
+                .map_err(|error| format!("{error:?}"))?;
+                write_frame(&mut client, &encode(id, COMMAND_TYPE_USE_INTENT, &payload)?).await?;
+                let (result_id, _, payload) = read_result(&mut client)
+                    .await?
+                    .ok_or("missing use result")?;
+                assert_eq!(result_id, id);
+                let disposition =
+                    decode_use_result(&payload).map_err(|error| format!("{error:?}"))?;
+                match case {
+                    AdmissionCase::Deadline => assert_eq!(
+                        disposition,
+                        UseDisposition::Committed,
+                        "receipt still within its window"
+                    ),
+                    AdmissionCase::Guard => {
+                        assert_eq!(
+                            authority.guard_park.as_ref().ok_or("guard fixture")?.get(),
+                            2,
+                            "the second guard must start and time out"
+                        );
+                        assert!(!authority.door.as_ref().ok_or("door fixture")?.closed.get());
+                    }
+                    AdmissionCase::Activity => {
+                        assert_eq!(
+                            disposition,
+                            if house {
+                                UseDisposition::Rejected
+                            } else {
+                                UseDisposition::Committed
+                            }
+                        );
+                        assert_eq!(
+                            authority.observed_activity.get(),
+                            Some(activity_at),
+                            "use keeps its original activity stamp"
+                        );
+                    }
+                    AdmissionCase::Rate => {
+                        assert_eq!(
+                            disposition,
+                            UseDisposition::Exhausted,
+                            "receipt miss keeps the rate refusal"
+                        );
+                        assert!(
+                            !authority
+                                .door
+                                .as_ref()
+                                .is_some_and(|door| door.closed.get())
+                        );
+                    }
+                }
+                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+            };
+            let (end, drove) = tokio::time::timeout(Duration::from_secs(3), async {
+                tokio::join!(serve_case(server, &authority, admitted, house), drive)
+            })
+            .await?;
+            drove?;
+            end?;
+            Ok(())
+        })
+    })?
+    .join()
+    .map_err(|_| "parked admission test panicked")?
+}
+
+#[test]
+fn key_use_owner_park_keeps_original_receipt_deadline() -> TestResult {
+    key_use_owner_park(KeyPark::LateMiss, false)
+}
+
+#[test]
+fn key_use_issued_recovery_gets_a_receipt_window() -> TestResult {
+    key_use_owner_park(KeyPark::Issued, false)
+}
+
+#[test]
+fn house_key_use_issued_recovery_gets_a_receipt_window() -> TestResult {
+    key_use_owner_park(KeyPark::Issued, true)
+}
+
+#[test]
+fn key_use_reparked_receipt_keeps_the_rest_of_the_original_window() -> TestResult {
+    key_use_owner_park(KeyPark::BusyRead, false)
+}
+
+fn key_use_owner_park(case: KeyPark, house: bool) -> TestResult {
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseIntent, UseTarget, WorldObjectTarget, decode_use_result,
+        encode_item_use_intent,
+    };
+    use std::{num::NonZeroU64, time::Duration};
+
+    oteryn_task_supervisor::spawn_thread_supervised("key-owner-park", 64 << 20, move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let selected = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &[4, 6, 11, 15, 18],
+            )
+            .ok_or("item use selection")?;
+            let admitted = admitted_for_matrix(selected)?;
+            let authority = Authority {
+                door: Some(DoorFixture {
+                    first_read_error: Default::default(),
+                    reads: Default::default(),
+                    closed: Default::default(),
+                }),
+                owner_park: Some(OwnerPark {
+                    case,
+                    admitted_at: Default::default(),
+                    receipt_reads: Default::default(),
+                    owner_calls: Default::default(),
+                }),
+                ..Authority::default()
+            };
+            authority.commands.admit(admitted.game_session_id);
+            let payload = encode_item_use_intent(&UseIntent {
+                target: UseTarget::Item(NonZeroU64::MIN),
+                use_with: None,
+                use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
+                    placement: ENTRY_DOOR.to_vec(),
+                    expected_revision: 1,
+                })),
+                use_with_position: None,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let frame = encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: COMMAND_TYPE_USE_INTENT,
+                    payload: &payload,
+                },
+            )?;
+            let (server, mut client) = tokio::io::duplex(1 << 17);
+            let receive = async {
+                write_frame(&mut client, &frame).await?;
+                let result = read_result(&mut client)
+                    .await?
+                    .ok_or("missing USE result")?;
+                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(result)
+            };
+            let (end, reply) = tokio::time::timeout(Duration::from_secs(3), async {
+                tokio::join!(serve_case(server, &authority, admitted, house), receive)
+            })
+            .await?;
+            end?;
+            let (ordinal, _, payload) = reply?;
+            assert_eq!(ordinal, 1);
+            let park = authority.owner_park.as_ref().ok_or("owner fixture")?;
+            if matches!(case, KeyPark::BusyRead) {
+                assert!(park.receipt_reads.get() > 2, "receipt must repark");
+            } else {
+                assert_eq!(park.receipt_reads.get(), 2, "receipt must retry on wake");
+            }
+            assert_eq!(
+                decode_use_result(&payload).map_err(|error| format!("{error:?}"))?,
+                match case {
+                    KeyPark::LateMiss => UseDisposition::Exhausted,
+                    KeyPark::BusyRead | KeyPark::Issued => UseDisposition::Committed,
+                },
+            );
+            let ran_after_wake = matches!(case, KeyPark::BusyRead);
+            assert_eq!(park.owner_calls.get(), if ran_after_wake { 2 } else { 1 });
+            assert_eq!(
+                authority.door.as_ref().ok_or("door fixture")?.closed.get(),
+                ran_after_wake,
+            );
+            Ok(())
+        })
+    })?
+    .join()
+    .map_err(|_| "key owner park test panicked")?
+}
+
+#[test]
+fn door_close_retries_busy_receipt_before_dispatch() -> TestResult {
+    use oteryn_protocol_oteryn::{
+        decode_state_delta,
+        logout::CAPABILITY_LOGOUT_V1,
+        world_object::{WorldObjectTarget, decode_use_result, encode_use_intent},
+    };
+    oteryn_task_supervisor::spawn_thread_supervised("door-close-receipt", 64 << 20, || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let selected = SelectedCapabilities::select(
+                PRODUCTION_OFFERED_CAPABILITIES,
+                &[CAPABILITY_LOGOUT_V1],
+            )
+            .ok_or("logout capability")?;
+            let admitted = admitted_for_matrix(selected)?;
+            let authority = Authority {
+                door: Some(DoorFixture {
+                    first_read_error: std::cell::Cell::new(Some(DurabilityError::RootNotReady)),
+                    reads: std::cell::Cell::new(0),
+                    closed: std::cell::Cell::new(false),
+                }),
+                ..Authority::default()
+            };
+            authority.commands.admit(admitted.game_session_id);
+            let door = authority.door.as_ref().ok_or("door fixture")?;
+            let payload = encode_use_intent(&WorldObjectTarget {
+                placement: ENTRY_DOOR.to_vec(),
+                expected_revision: 1,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let command = encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: COMMAND_TYPE_USE_INTENT,
+                    payload: &payload,
+                },
+            )?;
+            let (server, mut client) = tokio::io::duplex(1 << 17);
+            let drive = async {
+                write_frame(&mut client, &command).await?;
+                let (id, status, payload) =
+                    read_result(&mut client).await?.ok_or("missing use reply")?;
+                let disposition =
+                    decode_use_result(&payload).map_err(|error| format!("{error:?}"))?;
+                assert_eq!(
+                    disposition,
+                    UseDisposition::Committed,
+                    "USE_INTENT must close the entry door"
+                );
+                assert_eq!((id, status), (1, CommandStatus::Accepted));
+                let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame)?;
+                assert_eq!(envelope.message_type(), MessageType::StateDelta);
+                let delta = decode_state_delta(envelope.payload())?;
+                assert_eq!(
+                    (delta.domain_id, delta.base_revision, delta.new_revision),
+                    (STATE_DOMAIN_WORLD_OBJECT_OVERLAY, 1, 2)
+                );
+                let committed = encode_world_object_overlay_delta(&door.overlay())
+                    .map_err(|error| format!("{error:?}"))?;
+                assert_eq!(delta.payload, committed);
+                assert_eq!(door.reads.get(), 2);
+                assert!(door.closed.get());
+                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+            };
+            let (end, drove) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                tokio::join!(serve_case(server, &authority, admitted, false), drive)
+            })
+            .await?;
+            drove?;
+            end?;
+            Ok(())
+        })
+    })?
+    .join()
+    .map_err(|_| "door close receipt test panicked")?
+}
+
+#[test]
 fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
     oteryn_task_supervisor::spawn_thread_supervised(
         "parked-exit-matrix",
@@ -513,7 +1458,7 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
                         ids.insert(u32::try_from(data["id"].as_u64().ok_or("command id")?)?);
                     }
                 }
-                assert_eq!(ids.len(), 243);
+                assert_eq!(ids.len(), 245);
                 assert!(selected.command_selected(
                     oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                 ));
@@ -691,6 +1636,7 @@ fn assert_opaque_house_failure(
                             .ok_or("replacement stream")?;
                         let Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(
                             frame,
+                            _,
                         )) = stream.begin(1, 2, resumed.continuity.server_sequence, false)
                         else {
                             return Err("replacement did not retain the receipt result".into());
@@ -1130,7 +2076,7 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
                 lost.continuity.connection_generation = 2;
                 let mut successor = SessionCommandStream::open(Some(&authority.commands), &lost)
                     .ok_or("open replacement stream")?;
-                let Ok(CommandAction::Replay(frame)) =
+                let Ok(CommandAction::Replay(frame, _)) =
                     successor.begin(1, 2, lost.continuity.server_sequence, false)
                 else {
                     return Err("the abandoned command did not replay its refusal".into());
@@ -1173,6 +2119,120 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
     })?
     .join()
     .map_err(|_| "guard EOF serve test panicked")?
+}
+
+#[test]
+fn parked_stash_and_depot_receipts_recover_after_live_cutoff() -> TestResult {
+    use oteryn_protocol_oteryn::{depot_search, stash};
+    use std::{num::NonZeroU32, time::Duration};
+
+    oteryn_task_supervisor::spawn_thread_supervised("storage-receipt-park", 64 << 20, || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?
+            .block_on(async {
+                let cases = [
+                    (
+                        stash::COMMAND_TYPE_STASH_ROW_ACTION,
+                        stash::encode_stash_row_intent(stash::StashRowIntent {
+                            row: [7; 16],
+                            action: stash::StashRowAction::LootAdd,
+                        })
+                        .map_err(|error| format!("{error:?}"))?,
+                        stash::encode_stash_row_result(NonZeroU32::MIN),
+                    ),
+                    (
+                        depot_search::COMMAND_TYPE_DEPOT_SEARCH,
+                        depot_search::encode_request(depot_search::Request::Retrieve {
+                            client_id: 3031,
+                            all: false,
+                        })
+                        .map_err(|error| format!("{error:?}"))?,
+                        depot_search::encode_reply(&depot_search::Reply {
+                            outcome: depot_search::Outcome::Retrieved,
+                            retrieved: 1,
+                            results: Vec::new(),
+                        })
+                        .map_err(|error| format!("{error:?}"))?,
+                    ),
+                ];
+                let selected = SelectedCapabilities::select(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &[
+                        4,
+                        6,
+                        37,
+                        62,
+                        98,
+                        depot_search::CAPABILITY_DEPOT_SEARCH_V1,
+                        stash::CAPABILITY_STASH_ACTIONS_V1,
+                    ],
+                )
+                .ok_or("storage capabilities")?;
+                for (command_type, payload, receipt) in cases {
+                    use crate::foundation::{
+                        ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+                    };
+                    let mut admitted = admitted_for_matrix(selected)?;
+                    admitted.item_fence = Some(
+                        crate::durability::item_transfer::CurrentCharacterItemFence {
+                            character_id: crate::domain::CharacterId::from_bytes(
+                                *admitted.game_session_id.as_bytes(),
+                            )
+                            .map_err(|error| format!("{error:?}"))?,
+                            game_session_id: admitted.game_session_id,
+                            connection_generation: ConnectionGeneration::new(1)
+                                .map_err(|error| format!("{error:?}"))?,
+                            character_lease_generation: 1,
+                            runtime_scope: RuntimeScopeRefV1::channel(
+                                admitted.world_id,
+                                admitted.channel_id,
+                            ),
+                            scope_ownership_generation: ScopeOwnershipGeneration::new(1)
+                                .map_err(|error| format!("{error:?}"))?,
+                        },
+                    );
+                    let authority = Authority {
+                        busy_guard_once: std::cell::Cell::new(true),
+                        storage_receipt: Some(receipt.clone()),
+                        ..Authority::default()
+                    };
+                    authority.commands.admit(admitted.game_session_id);
+                    let frame = encode_client_command(
+                        1,
+                        &ClientCommandValue {
+                            command_id: 1,
+                            command_type,
+                            payload: &payload,
+                        },
+                    )?;
+                    let started = tokio::time::Instant::now();
+                    let (server, mut client) = tokio::io::duplex(1 << 17);
+                    let receive = async {
+                        write_frame(&mut client, &frame).await?;
+                        let result = read_result(&mut client).await?;
+                        tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                        Ok::<_, Box<dyn std::error::Error + Send + Sync>>(result)
+                    };
+                    let (end, reply) = tokio::time::timeout(Duration::from_secs(3), async {
+                        tokio::join!(serve_case(server, &authority, admitted, false), receive)
+                    })
+                    .await?;
+                    end?;
+                    assert_eq!(authority.unavailable_calls.get(), 1);
+                    assert_eq!(
+                        reply?,
+                        Some((1, CommandStatus::Accepted, receipt)),
+                        "command {command_type}"
+                    );
+                    assert!(started.elapsed() > Duration::from_secs(1));
+                }
+                Ok(())
+            })
+    })?
+    .join()
+    .map_err(|_| "storage receipt recovery test panicked")?
 }
 
 #[test]

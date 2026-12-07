@@ -69,8 +69,12 @@ impl SessionIngress {
         {
             return None;
         }
-        let (status, payload) = if let Some(command_type) = pending.buffered_guard {
-            super::super::connection::discarded_guard_refusal(pending.selected, command_type)?
+        let (status, payload) = if let Some(guard) = pending.buffered_guard {
+            super::super::connection::discarded_guard_refusal(
+                pending.selected,
+                guard.command_type,
+                guard.stash_page,
+            )?
         } else {
             let mut payload =
                 encode_step_outcome(pending.selected.as_slice(), StepDisposition::Rejected, 0);

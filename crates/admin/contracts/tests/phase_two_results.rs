@@ -16,13 +16,17 @@ fn phase_two_result_samples_match_vectors_and_schemas() -> Result<(), WireError>
         } else {
             vec![None]
         };
+        let fixtures = match op {
+            Operation::DbBackupList => "fixtures/adm-g7",
+            _ => "vectors/phase-2",
+        };
         for query in queries {
             let stem = query.map_or_else(|| op.name().to_owned(), |q| format!("{}.{q}", op.name()));
             let sample = parse_json(&fs::read(
-                root.join(format!("vectors/phase-2/{stem}.result.json")),
+                root.join(format!("{fixtures}/{stem}.result.json")),
             )?)?;
             let vector = parse_json(&fs::read(
-                root.join(format!("vectors/phase-2/{stem}-valid.json")),
+                root.join(format!("{fixtures}/{stem}-valid.json")),
             )?)?;
             assert_eq!(sample, vector["result"], "{stem}");
             op.validate_result(&sample)?;
@@ -228,6 +232,29 @@ fn valid(root: &Value, schema: &Value, value: &Value) -> bool {
             let ok = match pattern {
                 "^(0|[1-9][0-9]*)$" => s == "0" || positive,
                 "^[1-9][0-9]*$" => positive,
+                "^[0-9]{8}T[0-9]{6}Z$" => {
+                    s.len() == 16
+                        && s.bytes().enumerate().all(|(i, b)| match i {
+                            8 => b == b'T',
+                            15 => b == b'Z',
+                            _ => b.is_ascii_digit(),
+                        })
+                }
+                "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" => {
+                    s.len() == 20
+                        && s.bytes().enumerate().all(|(i, b)| match i {
+                            4 | 7 => b == b'-',
+                            10 => b == b'T',
+                            13 | 16 => b == b':',
+                            19 => b == b'Z',
+                            _ => b.is_ascii_digit(),
+                        })
+                }
+                "^[0-9a-f]{64}$" => {
+                    s.len() == 64
+                        && s.bytes()
+                            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+                }
                 "^[A-Za-z0-9._:/+-]+$" => {
                     !s.is_empty()
                         && s.bytes()

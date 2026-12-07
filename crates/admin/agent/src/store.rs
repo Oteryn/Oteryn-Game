@@ -13,8 +13,11 @@ use tokio::time::Instant;
 mod reconcile;
 mod sanctions;
 pub use reconcile::PendingResult;
+#[cfg(test)]
+pub(crate) use sanctions::finish_sanction_projection;
 
 pub(crate) const DATABASE_REPLY_BUDGET: Duration = Duration::from_secs(5);
+pub(crate) const JOURNAL_LATE_GRACE_SECONDS: i64 = 24 * 60 * 60;
 
 pub trait NonceStore {
     /// Atomic claim, including expired-row replacement. False is a replay.
@@ -37,9 +40,11 @@ pub struct CommandCommit<'a> {
 /// Whether finalization failed before COMMIT or lost proof of the outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FinishError {
-    /// A refusal without definitive evidence about an existing attempt.
+    /// The disconnect fence committed and the native terminal receipt is pending.
+    CharacterDisconnectPending,
+    /// Finalization stopped before submitting COMMIT.
     Rejected(E),
-    /// The execution path proved it did not issue an effect.
+    /// This delivery was journaled, and its executor proved it did not issue an effect.
     NotIssued(E),
     /// COMMIT was attempted by the store and the durable outcome needs confirmation.
     CommitUnknown,
@@ -56,10 +61,23 @@ impl From<E> for FinishError {
 }
 
 pub enum StoredEffect {
-    Legacy,
+    /// A journaled legacy delivery carries the binding for its exact envelope.
+    Legacy(Option<String>),
     NoAttempt,
     Unknown,
     Evidence(Box<EffectLedgerEvidence>),
+}
+
+pub enum DeliverySave {
+    /// The exact envelope owns the slot and this is its retained body.
+    Exact(serde_json::Value),
+    Absent,
+    /// The slot belongs to another envelope or owner epoch.
+    Occupied,
+    /// The exact delivery has already been closed.
+    Closed,
+    /// The exact envelope has an attempt that cannot publish yet.
+    Pending,
 }
 
 pub trait IdempotencyStore {
@@ -70,7 +88,7 @@ pub trait IdempotencyStore {
         _owner_epoch: u64,
         _close: Option<E>,
     ) -> impl Future<Output = Result<StoredEffect, E>> + Send {
-        std::future::ready(Ok(StoredEffect::Legacy))
+        std::future::ready(Ok(StoredEffect::Legacy(None)))
     }
 
     /// A store without transactional alert ownership cannot acknowledge an alert.
@@ -88,14 +106,24 @@ pub trait IdempotencyStore {
         std::future::ready(Err(E::AdmTargetUnavailable.into()))
     }
 
+    fn incident_pool(&self) -> Option<&PgPool> {
+        None
+    }
+
+    /// Returns true when the exact command envelope was journaled at authority revision zero.
     fn journal(
         &mut self,
         agent: &str,
         owner_epoch: u64,
         request: &Request,
         binding: &str,
-    ) -> impl Future<Output = Result<(), E>> + Send;
-    fn due(&mut self, agent: &str) -> impl Future<Output = Result<Vec<PendingResult>, E>> + Send;
+    ) -> impl Future<Output = Result<bool, E>> + Send;
+    fn due(
+        &mut self,
+        agent: &str,
+        epoch: i64,
+        now: i64,
+    ) -> impl Future<Output = Result<Option<PendingResult>, E>> + Send;
     fn can_publish_attempt(
         &self,
         _request: &Request,
@@ -105,24 +133,30 @@ pub trait IdempotencyStore {
         std::future::ready(Ok(true))
     }
 
-    fn legacy_delivery_binding(
-        &self,
-        _agent: &str,
-        _request: &Request,
-    ) -> impl Future<Output = Result<Option<String>, E>> + Send {
-        std::future::ready(Ok(None))
-    }
-
+    /// Returns the durable body when the exact delivery row was updated.
     fn save_delivery(
         &mut self,
         agent: &str,
         owner_epoch: u64,
         request: &Request,
         body: &serde_json::Value,
-    ) -> impl Future<Output = Result<serde_json::Value, E>> + Send;
-    fn acknowledge(
+    ) -> impl Future<Output = Result<DeliverySave, E>> + Send;
+    /// Recheck a preview's exact, open journal binding after a failed save.
+    fn bound_preview_body(
+        &self,
+        _agent: &str,
+        _owner_epoch: u64,
+        _request: &Request,
+        _body: &serde_json::Value,
+    ) -> impl Future<Output = Result<Option<serde_json::Value>, E>> + Send {
+        std::future::ready(Ok(None))
+    }
+
+    /// Close an acknowledged delivery or retire a definitively refused delivery.
+    fn close_delivery(
         &mut self,
         agent: &str,
+        owner_epoch: u64,
         request: &Request,
     ) -> impl Future<Output = Result<(), E>> + Send;
     fn node_receipt(
@@ -213,13 +247,17 @@ impl IdempotencyStore for PostgresStore {
         finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
     }
 
+    fn incident_pool(&self) -> Option<&PgPool> {
+        Some(&self.pool)
+    }
+
     async fn journal(
         &mut self,
         agent: &str,
         owner_epoch: u64,
         request: &Request,
         binding: &str,
-    ) -> Result<(), E> {
+    ) -> Result<bool, E> {
         Self::journal(self, agent, owner_epoch, request, binding).await
     }
 
@@ -238,25 +276,8 @@ impl IdempotencyStore for PostgresStore {
             .map_err(ack_error)
     }
 
-    async fn due(&mut self, agent: &str) -> Result<Vec<PendingResult>, E> {
-        Self::due(self, agent).await
-    }
-
-    async fn legacy_delivery_binding(
-        &self,
-        agent: &str,
-        request: &Request,
-    ) -> Result<Option<String>, E> {
-        sqlx::query_scalar(
-            "SELECT binding FROM admin_result_delivery
-             WHERE agent_id=$1 AND request_id=$2::uuid AND request=$3",
-        )
-        .bind(agent)
-        .bind(&request.request_id)
-        .bind(sqlx::types::Json(request))
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(ack_error)
+    async fn due(&mut self, agent: &str, epoch: i64, now: i64) -> Result<Option<PendingResult>, E> {
+        Self::due(self, agent, epoch, now).await
     }
 
     async fn save_delivery(
@@ -265,12 +286,39 @@ impl IdempotencyStore for PostgresStore {
         owner_epoch: u64,
         request: &Request,
         body: &serde_json::Value,
-    ) -> Result<serde_json::Value, E> {
+    ) -> Result<DeliverySave, E> {
         Self::save_delivery(self, agent, owner_epoch, request, body).await
     }
 
-    async fn acknowledge(&mut self, agent: &str, request: &Request) -> Result<(), E> {
-        Self::acknowledge(self, agent, request).await
+    async fn close_delivery(
+        &mut self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+    ) -> Result<(), E> {
+        Self::close_delivery(self, agent, owner_epoch, request).await
+    }
+
+    async fn bound_preview_body(
+        &self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        body: &serde_json::Value,
+    ) -> Result<Option<serde_json::Value>, E> {
+        sqlx::query_scalar(
+            "SELECT COALESCE(body,$4) FROM admin_result_delivery
+             WHERE agent_id=$1 AND request_id=$2::uuid AND request=$3 AND owner_epoch=$5
+               AND retry_at <> 'infinity'",
+        )
+        .bind(agent)
+        .bind(&request.request_id)
+        .bind(sqlx::types::Json(request))
+        .bind(body)
+        .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(ack_error)
     }
 
     async fn node_receipt(
@@ -419,7 +467,9 @@ async fn resolve_attempt(
         return Ok(StoredEffect::Unknown);
     };
     if proof["legacy"] == true {
-        return Ok(StoredEffect::Legacy);
+        return Ok(StoredEffect::Legacy(
+            proof["binding"].as_str().map(str::to_owned),
+        ));
     }
     if proof["no_attempt"] == true {
         return Ok(StoredEffect::NoAttempt);
@@ -755,7 +805,7 @@ async fn insert_ledger(
         .map_err(|_| E::AdmInternal)?;
     // Reconciliation can inspect the same terminal receipt repeatedly. Its
     // ledger id is already fixed by the attempt lock and must be inserted once.
-    let inserted = sqlx::query("INSERT INTO admin_command_ledger(ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,canonical_request,signer_key_id,admin_id,risk_class,target,status,error_code,effects,started_at,finished_at,agent_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,to_timestamp($15::double precision),to_timestamp($15::double precision),$16) ON CONFLICT (ledger_id) DO NOTHING")
+    let inserted = sqlx::query("INSERT INTO admin_command_ledger(ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,canonical_request,signer_key_id,admin_id,risk_class,target,status,error_code,effects,started_at,finished_at,agent_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,to_timestamp($15::double precision),to_timestamp($15::double precision),$16) ON CONFLICT DO NOTHING")
         .bind(outcome.id).bind(&r.request_id).bind(&r.admin_operation_id).bind(&r.operation).bind(i32::try_from(r.operation_version).map_err(|_| E::AdmInternal)?)
         .bind(digest).bind(signed_bytes(r).map_err(|_| E::AdmInternal)?).bind(&r.signer_key_id).bind(&r.actor.admin_id).bind(risk.as_str().ok_or(E::AdmInternal)?)
         .bind(target).bind(status.as_str().ok_or(E::AdmInternal)?).bind(error.as_ref().and_then(|v| v.as_str())).bind(sqlx::types::Json(effects)).bind(outcome.now as f64).bind(outcome.agent)

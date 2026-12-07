@@ -145,20 +145,28 @@ CREATE OR REPLACE FUNCTION game_admin_reconcile_local_effect(
     p_request jsonb, p_agent text, p_epoch bigint, p_close_reason text
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-    delivery_id uuid := (p_request->>'request_id')::uuid;
+    delivery_id uuid;
+    active boolean;
+    legacy_binding text;
     attempt public.admin_effect_attempts;
     command public.admin_effect_commands;
 BEGIN
-    IF NOT EXISTS (SELECT FROM public.admin_effect_authority WHERE singleton AND revision > 0) THEN
-        RETURN jsonb_build_object('legacy', true);
+    IF pg_input_is_valid(p_request->>'request_id', 'uuid') IS NOT TRUE THEN
+        RETURN '{"no_attempt":true}'::jsonb;
     END IF;
-
-    SELECT * INTO attempt FROM public.admin_effect_attempts WHERE request_id = delivery_id;
-    IF NOT FOUND THEN
+    delivery_id := (p_request->>'request_id')::uuid;
+    SELECT EXISTS (SELECT FROM public.admin_effect_authority WHERE singleton AND revision > 0)
+    INTO active;
+    IF active THEN
+        SELECT * INTO attempt FROM public.admin_effect_attempts WHERE request_id = delivery_id;
+    END IF;
+    IF attempt.request_id IS NULL THEN
         -- Activation does not invalidate an existing legacy journal entry.
-        IF EXISTS (SELECT FROM public.admin_result_delivery
-            WHERE agent_id = p_agent AND request_id = delivery_id AND request = p_request) THEN
-            RETURN jsonb_build_object('legacy', true);
+        SELECT d.binding INTO legacy_binding FROM public.admin_result_delivery d
+        WHERE d.agent_id = p_agent AND d.owner_epoch = p_epoch
+          AND d.request_id = delivery_id AND d.request = p_request;
+        IF FOUND OR NOT active THEN
+            RETURN jsonb_build_object('legacy', true, 'binding', legacy_binding);
         END IF;
         RETURN jsonb_build_object('no_attempt', true);
     END IF;

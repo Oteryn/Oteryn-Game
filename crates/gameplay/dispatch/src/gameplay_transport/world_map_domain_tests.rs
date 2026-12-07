@@ -338,17 +338,14 @@ async fn serve(
     }
 }
 
-fn run<F: Future<Output = TestResult>>(test: impl FnOnce() -> F + Send + 'static) -> TestResult {
-    // Construct the join/resume scenario on the full-session worker's stack.
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(move || run_on_current_thread(test()).map_err(|error| error.to_string()))?
-        .join()
-        .expect("world-map session thread panicked")
-        .map_err(Into::into)
+fn run<F>(test: impl FnOnce() -> F + Send + 'static) -> TestResult
+where
+    F: std::future::Future<Output = TestResult>,
+{
+    crate::gameplay_transport::connection::serve::run_connection_test(test)
 }
 
-fn run_on_current_thread(test: impl Future<Output = TestResult>) -> TestResult {
+fn run_current(test: impl std::future::Future<Output = TestResult>) -> TestResult {
     tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()?
@@ -397,7 +394,7 @@ fn served_bundle_snapshot_reports_map_tiles_and_origin() -> TestResult {
             let mut result = Ok(());
             let lines = oteryn_error_codes::capture(|| {
                 result =
-                    run_on_current_thread(async {
+                    run_current(async {
                         let channel = BundleChannel::new();
                         let sent = serve(&channel, bundle_session(), &[], NO_HOLD).await;
                         let map = map_snapshot(&sent)?;
@@ -978,7 +975,7 @@ fn floor_change_replaces_map_and_keeps_serving_without_old_floor_tiles() -> Test
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| -> Result<(), String> {
-            run_on_current_thread(async {
+            run_current(async {
                 use oteryn_protocol_oteryn::{decode_snapshot_begin, decode_snapshot_id};
 
                 async fn read(client: &mut tokio::io::DuplexStream) -> Vec<u8> {

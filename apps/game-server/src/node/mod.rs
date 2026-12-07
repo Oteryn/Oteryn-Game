@@ -3,13 +3,23 @@
 //! shared by `oteryn-game-server serve` and `oteryn-game-ops`.
 
 mod admin_socket;
+mod boot_report;
+pub mod broadcast;
+mod character_relocation;
 pub mod config;
 pub mod descriptor_facts;
+mod log_file;
+mod metrics_exporter;
+mod metrics_http;
 mod quest_log_content;
 mod runtime_status;
 mod scheduler_diagnostics;
 pub mod serve;
+pub(crate) mod world_admission;
 
+pub use admin_socket::gpo_3::execute_character_session_disconnect;
+pub use admin_socket::staff_rename::StaffRenameRoute;
+pub use admin_socket::{RescuePlacementMap, execute_character_rescue};
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};
 
 use crate::durability::{DurabilityError, DurabilityRoot, DurabilityRootConfig};
@@ -156,4 +166,4 @@ pub mod guild_jobs;
 mod guild_scheduler;
 mod house_rent_scheduler;
 mod market_scheduler;
-mod raid_scheduler;
+pub(crate) mod raid_scheduler;

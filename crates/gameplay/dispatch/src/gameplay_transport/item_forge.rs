@@ -272,9 +272,9 @@ pub(super) async fn execute(
         Err(ForgeDustLimitError::Unavailable(
             DurabilityError::CommitOutcomeUnknown,
         )) => {
-            // Keep the lane until the receipt read finishes so another writer
-            // cannot interleave between the unknown COMMIT and its probe.
-            owner.root.await_ready().await.ok()?;
+            // The receipt reader serializes with the writer on the occurrence.
+            // Release the spell lane before waiting for the receipt holder.
+            drop(permit);
             let result = read_issued_receipt(owner, command, fence, &intent).await?;
             Some(result_bytes(&admitted, result))
         }
@@ -289,9 +289,9 @@ async fn read_issued_receipt(
     wire: &[u8],
 ) -> Option<ForgeReply> {
     let key = ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: wire };
-    match owner.root.replay_or_fence(key, fence).await {
-        Ok(Some(CommandReceipt::Forge(Ok(result)))) => Some(result),
-        _ => None,
+    match owner.root.recover_issued_item_forge(key, fence).await.ok()?? {
+        ForgeRecovery::Reply(result) => Some(result),
+        ForgeRecovery::Prepared => None,
     }
 }
 

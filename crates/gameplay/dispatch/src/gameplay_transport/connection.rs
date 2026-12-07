@@ -16,19 +16,6 @@ mod moved_step;
 mod routing;
 pub(super) use routing::receipt::original_wire;
 #[cfg(test)]
-pub(super) async fn route_npc_trade_fixture<A: FreshAdmissionAuthority>(
-    authority: &A,
-    admitted: &mut AdmittedSession,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Option<NpcIntentDisposition> {
-    let actor = admitted.runtime_actor?;
-    match routing::npc_trade::route(authority, actor, admitted, command, &mut None).await? {
-        Dispatch::NpcTrade(disposition, _, _) => Some(disposition),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -192,7 +179,15 @@ async fn wait_parked(
     earliest: tokio::time::Instant,
     deadline: tokio::time::Instant,
 ) -> ParkWake {
-    let expires = deadline - PARK_RESERVE;
+    wait_parked_until(root, waiter, earliest, deadline - PARK_RESERVE).await
+}
+
+async fn wait_parked_until(
+    root: Option<&crate::durability::DurabilityRoot>,
+    waiter: Option<&crate::durability::HolderWaiter>,
+    earliest: tokio::time::Instant,
+    expires: tokio::time::Instant,
+) -> ParkWake {
     let latest = (earliest + super::RECONCILE_BACKOFF).min(expires);
     if let (Some(root), Some(waiter)) = (root, waiter) {
         if !root.wait_parked_turn(waiter, earliest, latest).await {
@@ -803,6 +798,7 @@ struct BufferedStep {
     /// The existing durability holder queue position retained while this command is parked.
     holder_waiter: Option<crate::durability::HolderWaiter>,
     write: super::WriteState,
+    admission: Box<serve::FrameAdmission>,
     paced: bool,
     /// The buffered frame is a STEP whose ingress reservation must be released on EOF.
     /// This is independent of `paced`: holder parking did not consume a pacing turn.
