@@ -163,7 +163,7 @@ GRANT EXECUTE ON FUNCTION game_admin_sanction_effect_targets(uuid, uuid) TO oter
 CREATE TABLE admin_effect_owners (
     route text PRIMARY KEY,
     agent_id text NOT NULL CHECK (agent_id <> ''),
-    owner_epoch bigint NOT NULL CHECK (owner_epoch > 0)
+    owner_epoch bigint NOT NULL CHECK (owner_epoch BETWEEN 1 AND 9007199254740991)
 );
 CREATE TABLE admin_effect_commands (
     operation_id uuid PRIMARY KEY,
@@ -300,6 +300,7 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, publ
             JOIN public.admin_effect_owners o USING (route)
             WHERE a.request_id = (p_request->>'request_id')::uuid AND a.envelope = p_request
               AND a.agent_id = p_agent AND a.owner_epoch = p_epoch
+              AND a.state IN ('committed', 'no_effect')
               AND o.agent_id = p_agent AND o.owner_epoch = p_epoch
         )
 $$;
@@ -456,3 +457,84 @@ REVOKE ALL ON FUNCTION game_admin_record_effect_approval(jsonb),
 GRANT SELECT ON admin_effect_approvals TO oteryn_game_control;
 GRANT EXECUTE ON FUNCTION game_admin_record_effect_approval(jsonb),
     game_admin_revoke_effect_approval(text,bigint) TO oteryn_game_control;
+
+CREATE FUNCTION game_admin_reconcile_effect_ledger(
+    p_issuer text, p_operation uuid, p_intent text, p_previous_request uuid,
+    p_agent text, p_epoch bigint, p_close_reason text
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    route_key text;
+    holder public.admin_effect_owners;
+    command public.admin_effect_commands;
+    attempt public.admin_effect_attempts;
+BEGIN
+    SELECT route INTO route_key FROM public.admin_effect_commands
+    WHERE operation_id = p_operation AND issuer = p_issuer AND intent_digest = p_intent;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    SELECT * INTO holder FROM public.admin_effect_owners WHERE route = route_key FOR SHARE;
+    IF NOT FOUND OR holder.agent_id IS DISTINCT FROM p_agent OR holder.owner_epoch IS DISTINCT FROM p_epoch THEN
+        RETURN NULL;
+    END IF;
+    SELECT * INTO STRICT command FROM public.admin_effect_commands WHERE operation_id = p_operation FOR UPDATE;
+    SELECT * INTO attempt FROM public.admin_effect_attempts
+    WHERE request_id = p_previous_request AND operation_id = p_operation FOR UPDATE;
+    IF NOT FOUND OR attempt.owner_epoch > holder.owner_epoch THEN RETURN NULL; END IF;
+
+    IF attempt.state = 'pending' AND p_close_reason IS NOT NULL THEN
+        IF attempt.owner_epoch < holder.owner_epoch THEN
+            p_close_reason := 'ADM_AGENT_SUPERSEDED';
+        ELSIF attempt.agent_id IS DISTINCT FROM p_agent OR p_close_reason NOT IN (
+            'ADM_EXPIRED','ADM_FORBIDDEN','ADM_PRECONDITION_FAILED','ADM_CONTROL_MISSING',
+            'ADM_PREVIEW_STALE','ADM_INVALID_PARAMS','ADM_TARGET_NOT_FOUND','ADM_RISK_CLASS_MISMATCH'
+        ) THEN
+            RETURN NULL;
+        END IF;
+        attempt.state := 'no_effect';
+        attempt.receipt := jsonb_build_object(
+            'ledger_id', gen_random_uuid(), 'reason', p_close_reason,
+            'closed_at', clock_timestamp()
+        );
+        UPDATE public.admin_effect_attempts SET state = attempt.state, receipt = attempt.receipt
+        WHERE request_id = attempt.request_id;
+    END IF;
+
+    RETURN jsonb_build_object(
+        'contract', 'oteryn.admin-effect-ledger.v1',
+        'issuer', command.issuer, 'admin_operation_id', p_operation, 'intent_digest', command.intent_digest,
+        'request_id', p_previous_request, 'original_agent_id', attempt.agent_id,
+        'original_owner_epoch', attempt.owner_epoch, 'current_agent_id', p_agent,
+        'current_owner_epoch', p_epoch, 'status', CASE WHEN attempt.state = 'pending' THEN 'issued_unknown' ELSE attempt.state END,
+        'receipt', attempt.receipt
+    );
+END;
+$$;
+
+CREATE FUNCTION game_admin_reconcile_local_effect(
+    p_request jsonb, p_agent text, p_epoch bigint, p_close_reason text
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    command public.admin_effect_commands;
+    prior public.admin_effect_attempts;
+BEGIN
+    IF NOT EXISTS (SELECT FROM public.admin_effect_authority WHERE singleton AND revision > 0) THEN
+        RETURN '{"legacy":true}'::jsonb;
+    END IF;
+    SELECT * INTO prior FROM public.admin_effect_attempts WHERE request_id = (p_request->>'request_id')::uuid;
+    IF NOT FOUND OR prior.envelope IS DISTINCT FROM p_request OR prior.owner_epoch IS DISTINCT FROM p_epoch
+        OR prior.agent_id IS DISTINCT FROM p_agent THEN
+        RETURN NULL;
+    END IF;
+    SELECT * INTO STRICT command FROM public.admin_effect_commands WHERE operation_id = prior.operation_id;
+    RETURN public.game_admin_reconcile_effect_ledger(
+        command.issuer, command.operation_id, command.intent_digest, prior.request_id,
+        p_agent, p_epoch, p_close_reason
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION game_admin_reconcile_effect_ledger(text,uuid,text,uuid,text,bigint,text),
+    game_admin_reconcile_local_effect(jsonb,text,bigint,text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_reconcile_effect_ledger(text,uuid,text,uuid,text,bigint,text)
+    TO oteryn_game_control;
+GRANT EXECUTE ON FUNCTION game_admin_reconcile_local_effect(jsonb,text,bigint,text)
+    TO oteryn_game_admin_agent;

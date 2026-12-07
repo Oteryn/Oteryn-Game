@@ -1,7 +1,10 @@
-use oteryn_admin_contracts::{ErrorCode as E, Request, Response, Target, digest, signed_bytes};
+use oteryn_admin_contracts::{
+    EffectLedgerEvidence, ErrorCode as E, Request, Response, SignedEffectLedger, Target, digest,
+    signed_bytes,
+};
 use oteryn_gameplay_durability::admin_effects::{
-    Attempt, AttemptError, AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
-    lock_effect_attempt, record_effect_attempt,
+    Attempt, AttemptError, AuthorityError, EffectLedgerRead, authority_deadline_elapsed,
+    authorize_legacy_effect, lock_effect_attempt, read_effect_ledger, record_effect_attempt,
 };
 use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::{future::Future, time::Duration};
@@ -50,7 +53,23 @@ impl From<E> for FinishError {
     }
 }
 
+pub enum StoredEffect {
+    Legacy,
+    Unknown,
+    Evidence(Box<EffectLedgerEvidence>),
+}
+
 pub trait IdempotencyStore {
+    fn reconcile_local_effect(
+        &self,
+        _request: &Request,
+        _agent: &str,
+        _owner_epoch: u64,
+        _close: Option<E>,
+    ) -> impl Future<Output = Result<StoredEffect, E>> + Send {
+        std::future::ready(Ok(StoredEffect::Legacy))
+    }
+
     /// A store without transactional alert ownership cannot acknowledge an alert.
     fn finish_ack(
         &mut self,
@@ -154,6 +173,35 @@ impl NonceStore for PostgresStore {
     }
 }
 impl IdempotencyStore for PostgresStore {
+    async fn reconcile_local_effect(
+        &self,
+        request: &Request,
+        agent: &str,
+        owner_epoch: u64,
+        close: Option<E>,
+    ) -> Result<StoredEffect, E> {
+        let reason = close
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|_| E::AdmInternal)?;
+        let proof: Option<serde_json::Value> =
+            sqlx::query_scalar("SELECT game_admin_reconcile_local_effect($1,$2,$3,$4)")
+                .bind(sqlx::types::Json(request))
+                .bind(agent)
+                .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+                .bind(reason.as_ref().and_then(serde_json::Value::as_str))
+                .fetch_one(&self.pool)
+                .await
+                .map_err(ack_error)?;
+        match proof {
+            None => Ok(StoredEffect::Unknown),
+            Some(proof) if proof["legacy"] == true => Ok(StoredEffect::Legacy),
+            Some(proof) => serde_json::from_value(proof)
+                .map(StoredEffect::Evidence)
+                .map_err(|_| E::AdmInternal),
+        }
+    }
+
     async fn finish_ack(&mut self, commit: CommandCommit<'_>) -> Result<Response, FinishError> {
         finish_prepared(commit.deadline, self.prepare_ack(&commit)).await
     }
@@ -631,4 +679,33 @@ fn attempt_error(error: AttemptError) -> E {
         AttemptError::Superseded => E::AdmAgentSuperseded,
         AttemptError::Database(error) => ack_error(error),
     }
+}
+
+/// Reconcile an original delivery using the authenticated Game control pool.
+/// Sign only a known durable reconciliation cut with the current owner's key.
+pub async fn signed_effect_ledger(
+    control: &PgPool,
+    read: &EffectLedgerRead<'_>,
+    close: Option<E>,
+    signing_key: &ed25519_dalek::SigningKey,
+) -> Result<Option<SignedEffectLedger>, E> {
+    let reason = close
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|_| E::AdmInternal)?;
+    let mut tx = control.begin().await.map_err(ack_error)?;
+    let proof = read_effect_ledger(
+        &mut tx,
+        read,
+        reason.as_ref().and_then(serde_json::Value::as_str),
+    )
+    .await
+    .map_err(ack_error)?;
+    tx.commit().await.map_err(ack_error)?;
+    proof
+        .map(|proof| {
+            let evidence = serde_json::from_value(proof).map_err(|_| E::AdmInternal)?;
+            SignedEffectLedger::issue(evidence, signing_key).map_err(|_| E::AdmInternal)
+        })
+        .transpose()
 }
