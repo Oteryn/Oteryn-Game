@@ -623,6 +623,7 @@ pub(crate) async fn postgres_start(
     target: RuntimeTarget,
     read_pool: PgPool,
     failed: bool,
+    ambiguous: bool,
     event: impl AsyncFn(StartEvent) -> Result<(), WireError>,
 ) -> Result<HostReceipt, WireError> {
     struct TestMachine<F> {
@@ -630,6 +631,7 @@ pub(crate) async fn postgres_start(
         event: F,
         reads: Cell<u32>,
         quiescent: UnitState,
+        ambiguous: bool,
         error: Cell<Option<WireError>>,
     }
 
@@ -670,7 +672,11 @@ pub(crate) async fn postgres_start(
             self.local
                 .start_with(deadline, async |_| {
                     self.record(StartEvent::Enqueue).await;
-                    UnitCall::Acknowledged
+                    if self.ambiguous {
+                        UnitCall::IssuedUnknown
+                    } else {
+                        UnitCall::Acknowledged
+                    }
                 })
                 .await
         }
@@ -689,6 +695,7 @@ pub(crate) async fn postgres_start(
         } else {
             UnitState::Stopped
         },
+        ambiguous,
         error: Cell::new(None),
     };
     let directory = TestDirectory::new()?;
