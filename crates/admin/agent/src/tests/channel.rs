@@ -6,7 +6,7 @@ use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},
     config::Config,
-    store::{FinishError, IdempotencyStore, NonceStore, PendingResult, StoredEffect},
+    store::{DeliverySave, FinishError, IdempotencyStore, NonceStore, PendingResult, StoredEffect},
 };
 use ErrorCode as E;
 use std::{
@@ -162,26 +162,25 @@ impl IdempotencyStore for MemoryStore {
         epoch: u64,
         request: &Request,
         body: &serde_json::Value,
-    ) -> Result<serde_json::Value, E> {
+    ) -> Result<DeliverySave, E> {
         let epoch = i64::try_from(epoch).map_err(|_| E::AdmInvalidParams)?;
-        let request_id = &request.request_id;
         if self.fail_save_delivery {
             return Err(E::AdmTargetUnavailable);
         }
-        Ok(self
-            .pending
-            .lock()
-            .map_err(|_| E::AdmInternal)?
-            .get_mut(request_id)
-            .filter(|item| item.row.owner_epoch == epoch)
-            .map_or_else(
-                || body.clone(),
-                |item| {
-                    item.retry_at =
-                        tokio::time::Instant::now() + std::time::Duration::from_secs(10);
-                    item.row.body.get_or_insert_with(|| body.clone()).clone()
-                },
-            ))
+        let mut pending = self.pending.lock().map_err(|_| E::AdmInternal)?;
+        let Some(item) = pending.get_mut(&request.request_id) else {
+            return Ok(DeliverySave::Absent);
+        };
+        if item.row.owner_epoch != epoch
+            || serde_json::to_value(&item.row.request).map_err(|_| E::AdmInternal)?
+                != serde_json::to_value(request).map_err(|_| E::AdmInternal)?
+        {
+            return Ok(DeliverySave::Occupied);
+        }
+        item.retry_at = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+        Ok(DeliverySave::Exact(
+            item.row.body.get_or_insert_with(|| body.clone()).clone(),
+        ))
     }
     async fn close_delivery(&mut self, _: &str, epoch: u64, request: &Request) -> Result<(), E> {
         let epoch = i64::try_from(epoch).map_err(|_| E::AdmInvalidParams)?;
@@ -312,7 +311,7 @@ pub(super) struct FakeTransport {
     batches: Arc<Mutex<VecDeque<serde_json::Value>>>,
     superseded: bool,
     slow_results: bool,
-    reject_first_result: bool,
+    pub(super) reject_first_result: bool,
     pub(super) superseded_result: Option<String>,
     stalled_result: Option<String>,
     long_poll: bool,
@@ -1732,7 +1731,7 @@ async fn stalled_journal_queries_allow_later_passes_to_deliver() -> Result<(), W
 }
 
 #[tokio::test]
-async fn definitive_result_is_posted_when_the_journal_save_fails() -> Result<(), WireError> {
+async fn definitive_result_waits_for_a_confirmed_journal_binding() -> Result<(), WireError> {
     let mut agent = agent()?;
     agent.store.fail_save_delivery = true;
     let r = request()?;
@@ -1740,9 +1739,23 @@ async fn definitive_result_is_posted_when_the_journal_save_fails() -> Result<(),
         .deliver(json!([r]))
         .await
         .map_err(|e| format!("{e:?}"))?;
-    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
-    let (endpoint, body) = calls.first().ok_or("definitive result was dropped")?;
-    assert_eq!(endpoint, "results");
+    assert!(
+        agent
+            .transport
+            .take_results()
+            .map_err(|e| format!("{e:?}"))?
+            .is_empty()
+    );
+
+    agent.store.fail_save_delivery = false;
+    agent.reconcile().await.map_err(|e| format!("{e:?}"))?;
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|e| format!("{e:?}"))?;
+    let [body] = posts.as_slice() else {
+        return Err("expected one definitive result after journal recovery".into());
+    };
     assert_eq!(body["request_id"], r.request_id);
     assert_eq!(body["status"], "succeeded");
     verify_signature(

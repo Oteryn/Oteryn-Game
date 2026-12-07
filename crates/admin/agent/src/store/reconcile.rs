@@ -79,12 +79,12 @@ impl PostgresStore {
         now: i64,
     ) -> Result<Option<PendingResult>, E> {
         // Claim one at a time so a pass that runs out of time leaves the other
-        // rows ready. Retirement closes the journal only. Evidence is retained
-        // under its original receipt, idempotency and ledger identities.
+        // rows ready. Closed rows retain their binding through the late window,
+        // including across owner replacement, and are never due for publication.
         let row: Option<(i64, Json<Request>, String, Option<Value>)> = sqlx::query_as(
             "WITH retire AS (
                 SELECT request_id FROM admin_result_delivery
-                WHERE agent_id=$1 AND (owner_epoch<$2 OR (owner_epoch=$2 AND
+                WHERE agent_id=$1 AND ((owner_epoch<$2 AND retry_at <> 'infinity') OR (owner_epoch<=$2 AND
                     (request->>'expires_at')::timestamptz <= to_timestamp($3)))
                 ORDER BY owner_epoch,retry_at,request_id LIMIT 32 FOR UPDATE SKIP LOCKED
              ), retired AS (
@@ -122,15 +122,23 @@ impl PostgresStore {
         owner_epoch: u64,
         request: &Request,
         body: &Value,
-    ) -> Result<Value, E> {
-        // Never pin a response while the command is still pending. The
-        // publication path separately rechecks the owner just before the POST.
-        let stored = sqlx::query_scalar(
-            "UPDATE admin_result_delivery SET body=COALESCE(body,$3),
-                 retry_at=GREATEST(retry_at,clock_timestamp()+interval '10 seconds')
-             WHERE agent_id=$1 AND request_id=$2::uuid AND request=$4 AND owner_epoch=$5
-               AND ($4::jsonb->>'kind' <> 'command' OR game_admin_can_publish_attempt($4,$1,$5))
-             RETURNING body",
+    ) -> Result<DeliverySave, E> {
+        // Classify the slot and pin the result under the same row lock.
+        // Commands can pin a body only when the attempt is publishable.
+        let stored: Option<(bool, bool, Option<Value>)> = sqlx::query_as(
+            "WITH delivery AS (
+                SELECT request=$4 AND owner_epoch=$5 AS exact, retry_at='infinity' AS closed
+                FROM admin_result_delivery WHERE agent_id=$1 AND request_id=$2::uuid
+                FOR UPDATE
+             ), saved AS (
+                UPDATE admin_result_delivery d SET body=COALESCE(d.body,$3),
+                    retry_at=GREATEST(d.retry_at,clock_timestamp()+interval '10 seconds')
+                FROM delivery
+                WHERE d.agent_id=$1 AND d.request_id=$2::uuid AND delivery.exact AND NOT delivery.closed
+                  AND ($4::jsonb->>'kind' <> 'command' OR game_admin_can_publish_attempt($4,$1,$5))
+                RETURNING d.body
+             )
+             SELECT delivery.exact,delivery.closed,saved.body FROM delivery LEFT JOIN saved ON true",
         )
         .bind(agent)
         .bind(&request.request_id)
@@ -140,7 +148,13 @@ impl PostgresStore {
         .fetch_optional(&self.pool)
         .await
         .map_err(ack_error)?;
-        Ok(stored.unwrap_or_else(|| body.clone()))
+        match stored {
+            None => Ok(DeliverySave::Absent),
+            Some((false, _, _)) => Ok(DeliverySave::Occupied),
+            Some((true, true, _)) => Ok(DeliverySave::Closed),
+            Some((true, false, Some(body))) => Ok(DeliverySave::Exact(body)),
+            Some((true, false, None)) => Err(E::AdmTargetUnavailable),
+        }
     }
 
     pub(super) async fn close_delivery(
@@ -149,7 +163,7 @@ impl PostgresStore {
         owner_epoch: u64,
         request: &Request,
     ) -> Result<(), E> {
-        sqlx::query("DELETE FROM admin_result_delivery WHERE agent_id=$1 AND request_id=$2::uuid AND request=$3 AND owner_epoch=$4")
+        sqlx::query("UPDATE admin_result_delivery SET retry_at='infinity' WHERE agent_id=$1 AND request_id=$2::uuid AND request=$3 AND owner_epoch=$4")
             .bind(agent)
             .bind(&request.request_id)
             .bind(Json(request))
