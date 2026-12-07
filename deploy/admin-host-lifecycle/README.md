@@ -43,10 +43,12 @@ The socket and service templates dispatch each authenticated connection to
 `oteryn-host-supervisor`. The dedicated relay's configured UID, GID and
 unified cgroup service path must match the socket peer. The socket is
 root-owned and restricted to the relay group. The supervisor starts only
-the fixed game unit and has no IP network path. Game read access uses a
-local PostgreSQL Unix socket and the existing read role. The supervisor's
-state directory holds the host journal, and systemd supplies the separate
-receipt signing seed from `/etc/oteryn/host-receipt-seed`.
+the fixed game unit and has no IP network path. Configure `postgres_user`
+as a dedicated local PostgreSQL login authenticated through the Unix socket.
+Grant that login `oteryn_game_host_supervisor` with `SET TRUE, INHERIT FALSE`.
+The supervisor sets this role for readiness, impact reads, and launch fencing.
+The supervisor's state directory holds the host journal. Systemd supplies
+the separate receipt signing seed from `/etc/oteryn/host-receipt-seed`.
 
 The root-owned `/etc/oteryn/host-lifecycle.toml` names the local `environment`,
 `host_id`, `node_id`, `relay_uid`, `relay_gid`, `relay_cgroup`,
@@ -66,6 +68,15 @@ relay account has no sudo access in either path. Both approved wire
 environments share the narrow start/status execution path. Other verbs are
 refused, and authenticated pre-admission refusals currently close the socket
 and log the refusal code.
+
+If systemd's enqueue outcome is ambiguous, the database retains the exact
+launch attempt across supervisor exit. Registration retries while the binding
+is fenced. The deployment owner can clear the attempt using
+`admin_read.release_host_start_launch(binding, attempt)` after obtaining
+positive evidence that the request was enqueued or that it can no longer
+enqueue (for example, the host has rebooted since submission).
+Use the attempt UUID recorded in `game_node_bootstrap_authorizations.host_start_attempt`
+for that binding. A quiescent unit alone cannot establish the outcome.
 
 ## Native staged releases
 

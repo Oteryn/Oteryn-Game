@@ -187,7 +187,7 @@ fn receipt_key() -> Result<SigningKey, WireError> {
 }
 
 /// Handle exactly one connected AF_UNIX stream passed by the root-owned
-/// systemd socket service. Bind solely to a Unix PostgreSQL socket for reads.
+/// systemd socket service. Bind solely to the local Unix PostgreSQL socket.
 pub async fn run_systemd_connection() -> Result<(), WireError> {
     let config = load_config()?;
     let peer = RelayPeer::new(config.relay_uid, config.relay_gid, config.relay_cgroup)
@@ -207,6 +207,14 @@ pub async fn run_systemd_connection() -> Result<(), WireError> {
     let read_pool = PgPoolOptions::new()
         .max_connections(1)
         .acquire_timeout(Duration::from_secs(3))
+        .after_connect(|conn, _| {
+            Box::pin(async move {
+                sqlx::query("SET ROLE oteryn_game_host_supervisor")
+                    .execute(conn)
+                    .await?;
+                Ok(())
+            })
+        })
         .connect_lazy_with(
             PgConnectOptions::new()
                 .socket(&config.postgres_socket)

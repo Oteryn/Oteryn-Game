@@ -1,6 +1,6 @@
 use oteryn_admin_contracts::{HostError, HostId, WireError};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Postgres, Transaction};
+use sqlx::PgPool;
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
@@ -76,25 +76,56 @@ pub(super) async fn observe(
     })
 }
 
-pub(super) async fn lock_launch(
+pub(super) async fn reserve_launch(
     target: &RuntimeTarget,
     pool: &PgPool,
     deadline: Instant,
-) -> Result<Transaction<'static, Postgres>, HostError> {
-    let fence = timeout_at(deadline, async {
+) -> Result<Uuid, HostError> {
+    let attempt = Uuid::now_v7();
+    let reserved = timeout_at(deadline, async {
         let mut tx = pool
             .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE")
             .await?;
-        let available: bool = sqlx::query_scalar("SELECT admin_read.lock_host_start_launch($1)")
+        sqlx::query("SET LOCAL synchronous_commit = on")
+            .execute(&mut *tx)
+            .await?;
+        let reserved: bool = sqlx::query_scalar("SELECT admin_read.lock_host_start_launch($1, $2)")
             .bind(&target.launch_binding)
+            .bind(attempt)
             .fetch_one(&mut *tx)
             .await?;
-        Ok::<_, sqlx::Error>(available.then_some(tx))
+        tx.commit().await?;
+        Ok::<_, sqlx::Error>(reserved)
     })
     .await
     .map_err(|_| HostError::TargetUnavailable)?
     .map_err(|_| HostError::TargetUnavailable)?;
-    fence.ok_or(HostError::PreconditionFailed)
+    reserved
+        .then_some(attempt)
+        .ok_or(HostError::PreconditionFailed)
+}
+
+pub(super) async fn release_launch(
+    target: &RuntimeTarget,
+    pool: &PgPool,
+    attempt: Uuid,
+    deadline: Instant,
+) -> bool {
+    matches!(
+        timeout_at(deadline, async {
+            let mut tx = pool.begin_with("BEGIN READ WRITE").await?;
+            let released =
+                sqlx::query_scalar("SELECT admin_read.release_host_start_launch($1, $2)")
+                    .bind(&target.launch_binding)
+                    .bind(attempt)
+                    .fetch_one(&mut *tx)
+                    .await?;
+            tx.commit().await?;
+            Ok::<_, sqlx::Error>(released)
+        })
+        .await,
+        Ok(Ok(true))
+    )
 }
 
 impl RuntimeTarget {
