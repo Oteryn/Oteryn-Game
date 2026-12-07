@@ -62,14 +62,17 @@ impl DurabilityRoot {
                     if !prove_current_incarnation(&mut tx, &proof).await? {
                         return Err(DurabilityError::Unavailable);
                     }
+                    let listed = ListedCommand {
+                        source: &source,
+                        command: &command,
+                        operation: &operation,
+                        source_revision: listed_source_revision,
+                        raw: &raw,
+                    };
                     let result = decide(
                         &durability,
                         &mut tx,
-                        &source,
-                        &command,
-                        &operation,
-                        listed_source_revision,
-                        &raw,
+                        &listed,
                         recovery.recovery_generation,
                     )
                     .await?;
@@ -216,16 +219,27 @@ async fn replay_receipt(tx:&mut Tx<'_>,command:&str,operation:&str,raw:&[u8],rec
     Ok(None)
 }
 
+struct ListedCommand<'a> {
+    source: &'a str,
+    command: &'a str,
+    operation: &'a str,
+    source_revision: u64,
+    raw: &'a [u8],
+}
+
 async fn decide(
     durability: &DurabilityRoot,
     tx: &mut Tx<'_>,
-    source: &str,
-    command: &str,
-    operation: &str,
-    listed_source_revision: u64,
-    raw: &[u8],
+    listed: &ListedCommand<'_>,
     recovery: u64,
 ) -> Result<Decision, DurabilityError> {
+    let ListedCommand {
+        source,
+        command,
+        operation,
+        source_revision: listed_source_revision,
+        raw,
+    } = *listed;
     if let Some(stored)=replay_receipt(tx,command,operation,raw,recovery).await? {return Ok(stored);}
     let enabled = character_service_command_enabled(command);
     let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
