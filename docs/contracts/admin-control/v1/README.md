@@ -69,7 +69,7 @@ with location and parent ids. ADM-G3 implements the Phase-1 reads below.
 | `player.search` | Character roots and progression with matching durable session presence. IP hash lookup is unavailable. |
 | `player.character.get` | Offline Character root, progression, build, last saved position, account premium and bank projections, guild, house, sanctions, and retained online interval starts. Skill progress percentages are unavailable (zero). Missing saved position returns `ADM_TARGET_UNAVAILABLE`. The offline guard returns `ADM_PRECONDITION_FAILED` for a nonterminal session or outstanding holder. |
 | `player.inventory.get` | Offline durable equipment, backpack, depot, and inbox custody trees. Stash balances follow instance rows in the same pagination stream. Each balance contains a type ID and decimal-string count. Item definitions without a numeric type ID use zero. The same offline guard applies. |
-| `sanction.list` | Game staff mutes and account bans, plus the Game projection of Platform sanction decisions. Character bindings must be visible in scope. An account-wide sanction requires a visible Character of that account in scope, matching any signed Character selector. |
+| `sanction.list` | Game staff mutes and account bans, ADM enforcement decisions, and the Game projection of Platform sanction decisions. Character bindings must be visible in scope. An account-wide sanction requires a visible Character of that account in scope, matching any signed Character selector. |
 | `admin.ledger.query` | Existing Game ledger, restricted to the result fields. Time ranges are half-open and at most 31 days. |
 | `admin.policy.get` | Pinned local policy. |
 | `ops.metrics.series` | Configured loopback `/metrics` using existing reqwest; exact unlabelled allowlisted names, 10-second collection after first query, 360 samples per series, missing data null. A signed configured Node and policy-scoped source World are required. Windows are at most one hour, steps multiples of 10 seconds. Restart loses history. |
@@ -108,6 +108,31 @@ bookkeeping. An omitted read connection leaves the world roster and overview
 fallback available, returns an empty node page, and returns
 `ADM_TARGET_UNAVAILABLE` for other database-backed reads. Enable each
 operation explicitly in the pinned policy.
+
+### Sanction executors
+
+The agent advertises `sanction.ban.character`, `sanction.ban.account`,
+`sanction.mute`, `sanction.unmute`, `sanction.revoke` and
+`sanction.notation.add`. Enable each operation in the pinned policy. Mute,
+unmute, and notation use R2. Both bans and ban revocation use R3 and require an
+unexpired step-up. Sanction commands reject dry runs and Node selectors.
+
+Character bans bind the Character and its current account. Account bans and
+account-targeted notations require scope over every World in the live
+portfolio. Ban and mute decisions must be effective and unexpired at Game
+execution time. Bans may omit expiry. Mute and unmute bind the complete MUTE
+Enforcement Command and require its policy revision to be supported by Game.
+Mute duration uses the signed staff mute maximum.
+Revocation advances the same stream from the requested prior revision.
+Notation uses the operation ID as its stream ID and returns only its notation
+ID. Its text stays in the restricted canonical ledger request.
+
+The signed result, enforcement receipt and outbox, session fence, and ledger
+entry commit together. ADM results are retained for the ADM channel to deliver.
+The Platform A3 worker skips ADM-originated receipts. Identical operation
+retries replay the retained ADM response. Changes to the operation binding
+conflict, and reusing a request ID cannot issue a second sanction. Revoking a
+sanction does not restore a session that the fence already closed.
 
 ## Operations
 
@@ -191,8 +216,8 @@ rules apply to the data returned by a future executor.
   decision revision. Lifts also carry the prior decision revision. The operation
   ID binds to the envelope's `admin_operation_id`. Mute expires, while an omitted
   or null ban expiry represents a permanent ban. Mute and unmute use the
-  existing Enforcement Command v1 MUTE payload. Ban and revoke carry the
-  decision fields for ADM forms, pending a ban profile in Enforcement Command.
+  existing Enforcement Command v1 MUTE payload. Ban and revoke use the
+  character and account ban profiles through ADM.
   The operations use the distinct IDs and permissions in ADM-01. Notations are staff
   notes of up to 1,024 characters. ADM decision summaries carry the profile,
   resulting state and runtime effect. The enforcement consumer owns ordering,

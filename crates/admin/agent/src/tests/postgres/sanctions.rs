@@ -1,0 +1,228 @@
+use super::read_executors::{ACCOUNT, CHANNEL, CHARACTER, ITEM, OTHER_WORLD, WORLD, fixture};
+use super::*;
+use crate::{channel::Agent, policy::OperationPolicy};
+use serde_json::Value;
+
+const SIBLING: &str = "019a5620-0000-7000-8000-000000000032";
+
+#[test]
+fn postgres_admin_bans_preserve_scope_and_revision_order() -> Result<(), WireError> {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_on_thread(bans)
+}
+
+#[test]
+fn postgres_admin_mute_unmute_and_notation_share_atomic_evidence() -> Result<(), WireError> {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_on_thread(mute_and_notation)
+}
+
+async fn setup(pool: &sqlx::PgPool) -> Result<Agent<crate::tests::channel::FakeTransport, PostgresStore, crate::tests::channel::FixedClock>, WireError> {
+    crate::read::database::MIGRATOR.run(pool).await?;
+    fixture(pool).await?;
+    sqlx::query("INSERT INTO game_character_recovery_admissions(authority_scope_id,recovery_generation,recovery_event_id,predecessor_generation,issued_at,issuer_identity,reconciled_at) VALUES('test',1,$1::uuid,0,1,'test',1)")
+        .bind(ITEM).execute(pool).await?;
+    sqlx::query("UPDATE game_platform_enforcement_configuration SET supported_policy_revision=1")
+        .execute(pool).await?;
+    let writer = PgPoolOptions::new()
+        .max_connections(2)
+        .after_connect(|conn, _| Box::pin(async move {
+            sqlx::query("SET ROLE oteryn_game_admin_agent").execute(conn).await?;
+            Ok(())
+        }))
+        .connect_with(pool.connect_options().as_ref().clone()).await?;
+    let base = crate::tests::channel::agent()?;
+    let mut config = base.config;
+    config.worlds = vec![WORLD.into(), OTHER_WORLD.into()];
+    let mut policy = base.policy;
+    for op in Operation::ALL.into_iter().filter(|op| op.is_sanction_write()) {
+        policy.operations.insert(op.name().into(), OperationPolicy {
+            min_risk_class: op.minimum(), allowed_permissions: [op.permission().into()].into(), worlds: [WORLD.into()].into(),
+        });
+    }
+    Ok(Agent {
+        config, policy, transport: base.transport, read_pool: None,
+        store: PostgresStore { pool: writer }, clock: base.clock, signing_key: base.signing_key,
+    })
+}
+
+fn command(op: Operation, target: Value, mut params: Value) -> Result<Request, WireError> {
+    let mut r = request()?;
+    refresh_delivery(&mut r);
+    r.admin_operation_id = uuid::Uuid::now_v7().to_string();
+    if op != Operation::SanctionNotationAdd {
+        params["operation_id"] = json!(r.admin_operation_id);
+    }
+    r.kind = Kind::Command;
+    r.operation = op.name().into();
+    r.risk_class = op.minimum();
+    r.actor.permission = op.permission().into();
+    r.actor.step_up_at = Some(r.issued_at.clone());
+    r.target = serde_json::from_value(target)?;
+    r.reason = Some(serde_json::from_value(json!({"code":"TEST","text":"Sanction conformance"}))?);
+    r.params = params;
+    resign(&mut r)?;
+    Ok(r)
+}
+
+fn refresh_delivery(r: &mut Request) {
+    let id = uuid::Uuid::now_v7();
+    r.request_id = id.to_string();
+    r.nonce = URL_SAFE_NO_PAD.encode(id.as_bytes());
+}
+
+async fn session(pool: &sqlx::PgPool, character: &str, world: &str) -> Result<String, sqlx::Error> {
+    let id = uuid::Uuid::now_v7().to_string();
+    sqlx::query("INSERT INTO game_durability_reconnect_sessions (
+        game_session_id,account_id,character_id,world_id,runtime_scope_kind,runtime_scope_world_id,
+        runtime_scope_channel_id,control_loss_epoch,original_grace_deadline,predecessor_generation,
+        character_lease_generation,scope_ownership_generation,current_generation,session_state)
+        VALUES($1::uuid,$2::uuid,$3::uuid,$4::uuid,1,$4::uuid,$5::uuid,1,1794000000,1,2,1,1,1)")
+        .bind(&id).bind(ACCOUNT).bind(character).bind(world).bind(CHANNEL).execute(pool).await?;
+    Ok(id)
+}
+
+async fn fenced(pool: &sqlx::PgPool, session: &str) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT game_security_session_revoked($1::uuid)")
+        .bind(session).fetch_one(pool).await
+}
+
+async fn evidence(pool: &sqlx::PgPool, r: &Request) -> Result<(i64, i64, i64, i64), sqlx::Error> {
+    sqlx::query_as("SELECT
+        (SELECT count(*) FROM game_platform_enforcement_receipts WHERE operation_id=$1::uuid),
+        (SELECT count(*) FROM game_platform_enforcement_result_outbox WHERE operation_id=$1::uuid),
+        (SELECT count(*) FROM admin_idempotency WHERE admin_operation_id=$1::uuid),
+        (SELECT count(*) FROM admin_command_ledger WHERE admin_operation_id=$1::uuid AND status='succeeded')")
+        .bind(&r.admin_operation_id).fetch_one(pool).await
+}
+
+async fn bans(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    use Operation::*;
+    let mut agent = setup(pool).await?;
+    // Give the character an account sibling in a different World.
+    sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,profile_revision,ruleset_revision,content_revision,starter_template_revision,name)
+                 VALUES ($1::uuid,$2::uuid,$3::uuid,1,1,'p','r','c','s','Sibling')")
+        .bind(SIBLING).bind(ACCOUNT).bind(OTHER_WORLD).execute(pool).await?;
+    let character = json!({"world_id":WORLD,"character_id":CHARACTER});
+    let account = json!({"account_ref":ACCOUNT});
+    let character_stream = uuid::Uuid::now_v7().to_string();
+    let account_stream = uuid::Uuid::now_v7().to_string();
+    let start: i64 = sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()").fetch_one(pool).await?;
+    let char_params = json!({"sanction_stream_id":character_stream,"decision_revision":1,"effective_at_ms":start});
+    let ban = command(SanctionBanCharacter, character.clone(), char_params)?;
+    let first = agent.process(&ban).await.map_err(code)?;
+    assert_eq!(first.status, Status::Succeeded, "{:?}", first.error);
+    assert_eq!(serde_json::to_value(&first.result)?["runtime_effect"], "on_next_admission");
+    assert_eq!(evidence(pool, &ban).await?, (1, 1, 1, 1));
+    let mut retry = ban.clone();
+    refresh_delivery(&mut retry);
+    resign(&mut retry)?;
+    let replay = agent.process(&retry).await.map_err(code)?;
+    assert_eq!(replay.signature, first.signature);
+    retry.params["effective_at_ms"] = json!(start - 1);
+    refresh_delivery(&mut retry);
+    resign(&mut retry)?;
+    assert_eq!(agent.process(&retry).await.map_err(code)?.error.map(|e| e.code), Some(ErrorCode::AdmIdempotencyConflict));
+
+    let denied = session(pool, CHARACTER, WORLD).await.err().ok_or("banned character admitted")?;
+    assert_eq!(denied.as_database_error().map(|e| e.message()), Some("admission fenced by enforcement decision"));
+    let sibling_session = session(pool, SIBLING, OTHER_WORLD).await?;
+    assert!(!fenced(pool, &sibling_session).await?);
+    let account_params = json!({"sanction_stream_id":account_stream,"decision_revision":1,"effective_at_ms":start,"expires_at_ms":start + 60000});
+    let too_narrow = command(SanctionBanAccount, account.clone(), account_params.clone())?;
+    assert_eq!(agent.process(&too_narrow).await.map_err(code)?.error.map(|e| e.code), Some(ErrorCode::AdmTargetNotFound));
+    assert!(!fenced(pool, &sibling_session).await?);
+
+    for op in [SanctionBanAccount, SanctionRevoke] {
+        agent.policy.operations.get_mut(op.name()).ok_or("missing policy")?.worlds.insert(OTHER_WORLD.into());
+    }
+    let mut account_ban = command(SanctionBanAccount, account.clone(), account_params)?;
+    // One request id cannot issue another operation with a fresh nonce.
+    account_ban.request_id.clone_from(&ban.request_id);
+    resign(&mut account_ban)?;
+    assert_eq!(agent.process(&account_ban).await.map_err(code)?.error.map(|e| e.code), Some(ErrorCode::AdmIdempotencyConflict));
+    refresh_delivery(&mut account_ban);
+    resign(&mut account_ban)?;
+    let applied = agent.process(&account_ban).await.map_err(code)?;
+    assert_eq!(serde_json::to_value(applied.result)?["runtime_effect"], "online_applied");
+    assert!(fenced(pool, &sibling_session).await?);
+
+    for (prior, revision, expected) in [(2, 3, Status::Rejected), (1, 2, Status::Succeeded)] {
+        let r = command(SanctionRevoke, account.clone(), json!({"sanction_stream_id":account_stream,
+            "decision_revision":revision,"prior_decision_revision":prior,"profile":"ban_account"}))?;
+        assert_eq!(agent.process(&r).await.map_err(code)?.status, expected);
+    }
+    assert!(fenced(pool, &sibling_session).await?);
+    let states: (bool,bool) = sqlx::query_as("SELECT game_admin_enforcement_banned($1::uuid,$2::uuid),game_admin_enforcement_banned($1::uuid,$3::uuid)")
+        .bind(ACCOUNT).bind(CHARACTER).bind(SIBLING).fetch_one(pool).await?;
+    assert_eq!(states, (true, false));
+    let revoke = command(SanctionRevoke, character, json!({"sanction_stream_id":character_stream,
+        "decision_revision":2,"prior_decision_revision":1,"profile":"ban_character"}))?;
+    assert_eq!(agent.process(&revoke).await.map_err(code)?.status, Status::Succeeded);
+    eprintln!("ADM_G5_PG_EXECUTED character and account bans, scope, replay, revoke");
+    Ok(())
+}
+
+async fn mute_and_notation(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    use Operation::*;
+    let mut agent = setup(pool).await?;
+    let active = session(pool, CHARACTER, WORLD).await?;
+    let target = json!({"world_id":WORLD,"character_id":CHARACTER});
+    let stream = uuid::Uuid::now_v7().to_string();
+    let start: i64 = sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()").fetch_one(pool).await?;
+    let audit = uuid::Uuid::now_v7().to_string();
+    let mute = command(SanctionMute, target.clone(), json!({
+        "sanction_stream_id":stream,"decision_revision":1,"effective_at_ms":start,"expires_at_ms":start+60000,
+        "account_id":ACCOUNT,"character_id":CHARACTER,"intent":"APPLY","profile":"MUTE","command_version":1,
+        "prior_decision_revision":null,"policy_revision":1,"reason_code":42,"decided_at_ms":start,
+        "audit_ref":audit,"correlation_id":audit
+    }))?;
+    let mut competing = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:platform-enforcement:stream:'||$1,0))")
+        .bind(&stream).execute(&mut *competing).await?;
+    assert_eq!(agent.process(&mute).await.map_err(code)?.error.map(|e| e.code), Some(ErrorCode::AdmBusy));
+    assert!(!fenced(pool, &active).await?);
+    competing.rollback().await?;
+    let mut mute = mute;
+    refresh_delivery(&mut mute);
+    resign(&mut mute)?;
+    assert_eq!(agent.process(&mute).await.map_err(code)?.status, Status::Succeeded);
+    assert_eq!(evidence(pool, &mute).await?, (1, 1, 1, 1));
+    assert!(fenced(pool, &active).await?);
+
+    let unmute = command(SanctionUnmute, target.clone(), json!({
+        "sanction_stream_id":stream,"decision_revision":2,"effective_at_ms":null,"expires_at_ms":null,
+        "account_id":ACCOUNT,"character_id":CHARACTER,"intent":"REVOKE","profile":"MUTE","command_version":1,
+        "prior_decision_revision":1,"policy_revision":1,"reason_code":42,"decided_at_ms":start,
+        "audit_ref":audit,"correlation_id":audit
+    }))?;
+    let release = agent.process(&unmute).await.map_err(code)?;
+    assert_eq!(serde_json::to_value(release.result)?["sanction_state"], "revoked");
+    assert_eq!(evidence(pool, &unmute).await?, (1, 1, 1, 1));
+
+    let note = command(SanctionNotationAdd, target, json!({"note":"Private staff note"}))?;
+    pool.execute(sqlx::raw_sql("CREATE FUNCTION test_reject_notation_ledger() RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN IF NEW.operation='sanction.notation.add' AND NEW.status='succeeded' THEN
+            RAISE EXCEPTION 'test ledger unavailable';
+        END IF; RETURN NEW; END $$;
+        CREATE TRIGGER test_reject_notation_ledger BEFORE INSERT ON admin_command_ledger
+        FOR EACH ROW EXECUTE FUNCTION test_reject_notation_ledger()")).await?;
+    assert_eq!(agent.process(&note).await.map_err(code)?.error.map(|e| e.code), Some(ErrorCode::AdmInternal));
+    assert_eq!(evidence(pool, &note).await?, (0, 0, 0, 0));
+    let absent: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT FROM game_platform_enforcement_streams WHERE sanction_stream_id=$1::uuid)")
+        .bind(&note.admin_operation_id).fetch_one(pool).await?;
+    assert!(absent);
+    pool.execute("DROP TRIGGER test_reject_notation_ledger ON admin_command_ledger").await?;
+    let mut retry = note;
+    refresh_delivery(&mut retry);
+    resign(&mut retry)?;
+    let recorded = agent.process(&retry).await.map_err(code)?;
+    assert_eq!(serde_json::to_value(recorded.result)?, json!({"notation_id":retry.admin_operation_id}));
+    assert_eq!(evidence(pool, &retry).await?, (1, 1, 1, 1));
+    eprintln!("ADM_G5_PG_EXECUTED mute, unmute, notation and ledger rollback");
+    Ok(())
+}

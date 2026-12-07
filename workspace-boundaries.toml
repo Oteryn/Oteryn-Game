@@ -46,7 +46,7 @@ boss_identifier_mode = "error"
 
 [edges]
 oteryn-client-ui-bevy = []
-oteryn-admin-agent = ["oteryn-admin-contracts", "oteryn-error-codes", "oteryn-task-supervisor"]
+oteryn-admin-agent = ["oteryn-admin-contracts", "oteryn-error-codes", "oteryn-gameplay-durability", "oteryn-task-supervisor"]
 oteryn-admin-contracts = []
 oteryn-client-ui = ["oteryn-client-domain","oteryn-client-runtime","oteryn-input-actions","oteryn-renderer"]
 oteryn-client = ["oteryn-client-assets","oteryn-client-domain","oteryn-client-runtime","oteryn-client-simulation","oteryn-client-ui","oteryn-client-ui-bevy","oteryn-diagnostics","oteryn-foundation","oteryn-identity","oteryn-input-actions","oteryn-input-platform","oteryn-platform-client","oteryn-platform-contracts","oteryn-renderer","oteryn-session","oteryn-session-tcp"]

@@ -3,6 +3,8 @@ use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::{future::Future, time::Duration};
 use tokio::time::Instant;
 
+mod sanctions;
+
 pub(crate) const DATABASE_REPLY_BUDGET: Duration = Duration::from_secs(5);
 
 pub trait NonceStore {
@@ -13,7 +15,7 @@ pub trait NonceStore {
         now: i64,
     ) -> impl Future<Output = Result<bool, E>> + Send;
 }
-pub struct AlertAckCommit<'a> {
+pub struct CommandCommit<'a> {
     pub request: &'a Request,
     pub replay_digest: &'a str,
     pub response: &'a Response,
@@ -42,12 +44,19 @@ pub trait IdempotencyStore {
     /// A store without transactional alert ownership cannot acknowledge an alert.
     fn finish_ack(
         &mut self,
-        _commit: AlertAckCommit<'_>,
+        _commit: CommandCommit<'_>,
     ) -> impl Future<Output = Result<Response, FinishError>> + Send {
         std::future::ready(Err(E::AdmTargetUnavailable.into()))
     }
 
-    /// Rejections have no retained idempotent result, but remain audit evidence.
+    fn finish_sanction(
+        &mut self,
+        _commit: CommandCommit<'_>,
+    ) -> impl Future<Output = Result<Response, FinishError>> + Send {
+        std::future::ready(Err(E::AdmTargetUnavailable.into()))
+    }
+
+    /// Audit refusals that happen outside a command transaction.
     fn audit(
         &mut self,
         request: &Request,
@@ -81,8 +90,15 @@ impl NonceStore for PostgresStore {
     }
 }
 impl IdempotencyStore for PostgresStore {
-    async fn finish_ack(&mut self, commit: AlertAckCommit<'_>) -> Result<Response, FinishError> {
+    async fn finish_ack(&mut self, commit: CommandCommit<'_>) -> Result<Response, FinishError> {
         finish_prepared(commit.deadline, self.prepare_ack(&commit)).await
+    }
+
+    async fn finish_sanction(
+        &mut self,
+        commit: CommandCommit<'_>,
+    ) -> Result<Response, FinishError> {
+        finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
     }
 
     async fn audit(
@@ -209,7 +225,7 @@ impl PostgresStore {
     }
     async fn prepare_ack(
         &self,
-        commit: &AlertAckCommit<'_>,
+        commit: &CommandCommit<'_>,
     ) -> Result<(Option<Transaction<'static, Postgres>>, Response), E> {
         use oteryn_admin_contracts::{AlertAckParams, AlertAckResult, OperationResult, sign};
         let r = commit.request;
@@ -350,6 +366,9 @@ impl PostgresStore {
 #[derive(serde::Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum LedgerEffect<'a> {
+    SanctionDecision {
+        result: &'a oteryn_admin_contracts::OperationResult,
+    },
     AlertAcknowledged {
         alert_id: &'a str,
         acknowledged_at: &'a str,
