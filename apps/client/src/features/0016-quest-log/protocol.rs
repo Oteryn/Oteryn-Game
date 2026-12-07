@@ -25,7 +25,10 @@ pub(in crate::play) async fn send<S: SessionStream>(
 impl Outbox {
     pub(in crate::play) fn quest_initialize(&self, state: QuestState) {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
+        mailbox.quest_last_request = None;
+        mailbox.quest_last_automatic = None;
         let panel = &mut mailbox.quest;
+        panel.request_busy = false;
         panel.pinned.clear();
         panel.hidden.clear();
         panel.show_hidden = false;
@@ -38,6 +41,9 @@ impl Outbox {
             panel.tracker.observe(&state.list);
         }
         panel.state = state;
+        if panel.open {
+            panel.tracker.defer_list_poll(std::time::Instant::now());
+        }
     }
 
     pub(in crate::play) fn quest_result(&self, result: &oteryn_session::GatedCommandResult) {

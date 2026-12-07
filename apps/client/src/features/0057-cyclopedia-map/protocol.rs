@@ -13,7 +13,15 @@ impl crate::play::mailbox::Mailbox {
         events: &[oteryn_session::SessionEvent],
     ) {
         let panel = &mut self.properties.cyclopedia_map;
+        let mut own = self.pushed.own;
         for event in events {
+            if let oteryn_session::SessionEvent::WorldSpatial(delta) = event
+                && own != Some(delta.value.actor_position)
+            {
+                panel.speed_bonus = None;
+                panel.speed_reply_stale = true;
+                own = Some(delta.value.actor_position);
+            }
             // Session permits a sequence rewind only for a committed House/activity
             // destination; ordinary replacement snapshots advance the current sequence.
             // Apply each barrier in order, retaining any discovery awaiting presentation.
@@ -83,14 +91,14 @@ pub(in crate::play) fn apply(
     result: &GatedCommandResult,
 ) {
     if command.kind == wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY {
-        panel.speed_pending = false;
-        panel.speed_bonus = if accepted(result) {
-            <[u8; 2]>::try_from(result.payload.as_slice())
-                .map(u16::from_le_bytes)
-                .unwrap_or(0)
-        } else {
-            0
-        };
+        if panel.speed_pending {
+            panel.speed_pending = false;
+            panel.speed_bonus = if !panel.speed_reply_stale && accepted(result) {
+                <[u8; 2]>::try_from(result.payload.as_slice()).ok().map(u16::from_le_bytes)
+            } else {
+                None
+            };
+        }
         return;
     }
     if super::input::atlas::apply(panel, command, result) {

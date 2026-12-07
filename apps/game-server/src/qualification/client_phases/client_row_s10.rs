@@ -168,6 +168,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 offer.side, offer.item_definition_ref, offer.count, offer.unit_price
             ));
         }
+        capture("s10-capabilities.txt", &client_npc_shop::capture_capabilities(client.selected_capabilities()));
         capture("s10-trade-window.bin", &window_delta.payload);
         expected.push_str(&format!(
             "trade\t{}\t{}\t{}\t{}\t{}\t{}\n",

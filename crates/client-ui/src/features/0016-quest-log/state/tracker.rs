@@ -27,7 +27,7 @@ pub struct QuestTracker {
     needs_fresh_list: bool,
 }
 impl QuestTracker {
-    pub(super) fn defer_list_poll(&mut self, now: Instant) {
+    pub fn defer_list_poll(&mut self, now: Instant) {
         self.next_poll = Some(now + Duration::from_secs(5));
     }
 
@@ -106,8 +106,7 @@ pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQue
     }
     // The server pushes the current view. ListOnly keeps the list beside a line current
     // without replacing the open line or changing the tracked missions.
-    let refresh_journal =
-        panel.open && !matches!(panel.state.log.view, Some(QuestLogView::List(_)));
+    let refresh_journal = panel.open && matches!(panel.state.log.view, Some(QuestLogView::Line(_)));
     if !panel.tracker_automation_available() {
         return panel.tracker.poll_list(refresh_journal, now);
     }

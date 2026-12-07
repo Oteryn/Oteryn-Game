@@ -240,6 +240,16 @@ fn tracker_automation(remove: bool) -> Result {
         .parent();
     app.world_mut().trigger(Activate { entity: control });
     app.update();
+    assert!(
+        next_query().is_err(),
+        "background refresh used the foreground rate window"
+    );
+    let clock = std::time::Instant::now();
+    let window = std::time::Duration::from_secs(1);
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualInstant(
+        clock + window,
+    ));
+    app.update();
     let shows = |app: &mut App, label: &str| {
         app.world_mut()
             .query::<&Text>()
@@ -273,6 +283,14 @@ fn tracker_automation(remove: bool) -> Result {
         })]);
     };
     push(1, delta.clone());
+    app.update();
+    assert!(
+        next_query().is_err(),
+        "automatic tracking used the previous request's rate window"
+    );
+    app.insert_resource(bevy::time::TimeUpdateStrategy::ManualInstant(
+        clock + 2 * window,
+    ));
     app.update();
     let quest_indexes = if remove {
         vec![]

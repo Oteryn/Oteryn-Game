@@ -96,7 +96,15 @@ pub(crate) fn candidates(
     now_ms: i64,
     bundle: [u8; 32],
 ) -> Result<Vec<RaidScheduleCandidate>, RaidError> {
-    let mut records = catalogue.active().collect::<Vec<_>>();
+    let mut records = catalogue
+        .active()
+        // Bundle boot cannot finish a pending reset until its House metadata
+        // is qualified. Keep save-anchored raids out of its scheduler.
+        .filter(|raid| {
+            scheduler.bundle_digest.is_none()
+                || !matches!(raid.schedule, CatalogueSchedule::PostSave { .. })
+        })
+        .collect::<Vec<_>>();
     records.sort_by_key(|raid| source_order(raid));
     records
         .into_iter()

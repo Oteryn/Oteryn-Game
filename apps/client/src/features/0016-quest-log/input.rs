@@ -5,6 +5,9 @@ use oteryn_client_ui::quest_log::{
     encode_quest_mission_track, request, tracking_query,
 };
 use oteryn_input_actions::NormalizedInputEvent;
+use std::time::{Duration, Instant};
+
+const QUERY_WINDOW: Duration = Duration::from_secs(1);
 
 impl PlayLink {
     pub fn quest_list_options(&self, search: &str, sort: QuestSort) {
@@ -43,8 +46,8 @@ impl PlayLink {
     }
 
     /// Feature controls enter the same chronological session command channel as movement.
-    pub fn quest_request(&self, query: &QuestLogQuery) {
-        self.enqueue_quest_request(&mut lock(&self.mailbox), query);
+    pub fn quest_request(&self, query: &QuestLogQuery) -> bool {
+        self.enqueue_quest_request(&mut lock(&self.mailbox), query, Instant::now())
     }
 
     #[cfg(bevy_shell)]
@@ -63,16 +66,23 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn quest_tracker_tick(&self) {
+    pub(crate) fn quest_tracker_tick(&self, now: Instant) {
         let mut mailbox = lock(&self.mailbox);
-        if !mailbox.quest_pending
-            && let Some(query) = oteryn_client_ui::quest_log::tracker_query(
-                &mut mailbox.quest,
-                std::time::Instant::now(),
-            )
-            && !self.enqueue_quest_request(&mut mailbox, &query)
+        // Leave a full server rate window free before spending a slot on background work.
+        if mailbox.quest_pending
+            || mailbox.quest.pending_missions.is_some()
+            || mailbox.quest_last_request.is_some_and(|last| now.duration_since(last) < QUERY_WINDOW)
         {
-            mailbox.quest.tracker.command_failed();
+            return;
+        }
+        if let Some(query) = oteryn_client_ui::quest_log::tracker_query(&mut mailbox.quest, now) {
+            let busy = mailbox.quest.request_busy;
+            if self.enqueue_quest_request(&mut mailbox, &query, now) {
+                mailbox.quest_last_automatic = mailbox.quest_last_request;
+                mailbox.quest.request_busy = busy;
+            } else {
+                mailbox.quest.tracker.command_failed();
+            }
         }
     }
 
@@ -83,8 +93,7 @@ impl PlayLink {
             let Some(query) = tracking_query(panel) else {
                 return false;
             };
-            self.enqueue_quest_request(&mut mailbox, &query);
-            return true;
+            return self.enqueue_quest_request(&mut mailbox, &query, Instant::now());
         }
         let Some(pair) = panel.selected_mission() else {
             return false;
@@ -129,7 +138,7 @@ impl PlayLink {
         if quest_indexes.len() == tracked.len() {
             return false;
         }
-        self.enqueue_quest_request(&mut mailbox, &QuestLogQuery::Track { quest_indexes })
+        self.enqueue_quest_request(&mut mailbox, &QuestLogQuery::Track { quest_indexes }, Instant::now())
     }
 
     fn enqueue_mission_tracking(
@@ -137,14 +146,16 @@ impl PlayLink {
         mailbox: &mut crate::play::mailbox::Mailbox,
         pairs: Vec<TrackedMission>,
     ) -> bool {
-        let panel = &mut mailbox.quest;
-        if mailbox.quest_pending || panel.pending_missions.is_some() || !panel.state.selected {
+        let now = Instant::now();
+        if !request_available(mailbox, now) || !mailbox.quest.state.selected {
             return false;
         }
+        let panel = &mut mailbox.quest;
         match encode_quest_mission_track(&pairs) {
             Ok(payload) => {
                 mailbox.quest_pending = self.commands.send(PlayCommand::QuestLog(payload)).is_ok();
                 if mailbox.quest_pending {
+                    mailbox.quest_last_request = Some(now);
                     panel.pending_missions = Some(pairs);
                     panel.state.refusal = None;
                 } else {
@@ -165,8 +176,9 @@ impl PlayLink {
         &self,
         mailbox: &mut crate::play::mailbox::Mailbox,
         query: &QuestLogQuery,
+        now: Instant,
     ) -> bool {
-        if mailbox.quest_pending || mailbox.quest.pending_missions.is_some() {
+        if !request_available(mailbox, now) {
             return false;
         }
         if let Ok(payload) = request(&mut mailbox.quest, query) {
@@ -174,7 +186,9 @@ impl PlayLink {
                 mailbox.quest.tracker_selection = None;
             }
             mailbox.quest_pending = self.commands.send(PlayCommand::QuestLog(payload)).is_ok();
-            if !mailbox.quest_pending {
+            if mailbox.quest_pending {
+                mailbox.quest_last_request = Some(now);
+            } else {
                 mailbox.quest.pending_query = None;
                 mailbox.quest.state.refusal =
                     Some(oteryn_client_ui::quest_log::QuestRefusal::Rejected);
@@ -196,7 +210,18 @@ impl PlayLink {
         if !self.quest_panel().open {
             self.quest_request(&QuestLogQuery::List);
         }
-        lock(&self.mailbox).quest.open = true;
+        self.quest_set_open(true);
         true
     }
+}
+
+fn request_available(mailbox: &mut crate::play::mailbox::Mailbox, now: Instant) -> bool {
+    // An automatic request leaves room for one foreground request in the same window.
+    let automatic_budget_used = mailbox.quest_last_automatic.is_some_and(|automatic| {
+        now.duration_since(automatic) < QUERY_WINDOW
+            && mailbox.quest_last_request.is_some_and(|last| last > automatic)
+    });
+    let busy = mailbox.quest_pending || mailbox.quest.pending_missions.is_some() || automatic_budget_used;
+    mailbox.quest.request_busy = busy;
+    !busy
 }

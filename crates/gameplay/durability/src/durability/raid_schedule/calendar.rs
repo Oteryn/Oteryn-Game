@@ -29,6 +29,8 @@ pub(super) struct RaidCalendarClock {
     pub epoch_month: u8,
     pub epoch_month_day: u8,
     pub server_save_at_ms: i64,
+    pub save_month: u8,
+    pub save_month_day: u8,
     pub activated_save_start_ms: Option<i64>,
 }
 
@@ -42,7 +44,7 @@ pub(super) async fn clock(
     let row = sqlx::query(
         "WITH instant AS (SELECT to_timestamp($2::double precision/1000.0) AS now), \
          local AS (SELECT now, now AT TIME ZONE 'Europe/Berlin' AS t FROM instant), \
-         c AS (SELECT *, (date_trunc('day',t)+interval '6 hours') AT TIME ZONE 'Europe/Berlin' AS today_save FROM local) \
+         c AS (SELECT *, date_trunc('day',t-interval '6 hours') AS save_day FROM local) \
          SELECT (c.t::date-DATE '1970-01-01')::bigint AS day, \
                 (extract(hour FROM c.t)::int*60+extract(minute FROM c.t)::int)::int AS minute_of_day, \
                 floor(extract(epoch FROM date_trunc('minute',c.now))*1000)::bigint AS minute_started_at_ms, \
@@ -51,8 +53,10 @@ pub(super) async fn clock(
                 extract(month FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS epoch_month, \
                 extract(day FROM e.activated_at AT TIME ZONE 'Europe/Berlin')::smallint AS epoch_month_day, \
                 floor(extract(epoch FROM ((date_trunc('day',c.t-interval '6 hours')+interval '1 day 6 hours') AT TIME ZONE 'Europe/Berlin'))*1000)::bigint AS server_save, \
-                CASE WHEN e.activated_at BETWEEN c.today_save AND c.now \
-                     THEN (extract(epoch FROM c.today_save)*1000)::bigint END AS activated_save_start_ms \
+                extract(month FROM c.save_day)::smallint AS save_month, \
+                extract(day FROM c.save_day)::smallint AS save_month_day, \
+                CASE WHEN e.activated_at BETWEEN ((c.save_day+interval '6 hours') AT TIME ZONE 'Europe/Berlin') AND c.now \
+                     THEN (extract(epoch FROM ((c.save_day+interval '6 hours') AT TIME ZONE 'Europe/Berlin'))*1000)::bigint END AS activated_save_start_ms \
          FROM c,game_world_reset_active a JOIN game_world_reset_epochs e USING(world_id,reset_epoch) \
          WHERE a.world_id=encode($1,'hex')::uuid AND e.calendar='TIBIA_SERVER_SAVE_BERLIN_06'",
     )
@@ -72,6 +76,8 @@ pub(super) async fn clock(
         epoch_month: byte("epoch_month")?,
         epoch_month_day: byte("epoch_month_day")?,
         server_save_at_ms: row.try_get("server_save")?,
+        save_month: byte("save_month")?,
+        save_month_day: byte("save_month_day")?,
         activated_save_start_ms: row.try_get("activated_save_start_ms")?,
     })
 }

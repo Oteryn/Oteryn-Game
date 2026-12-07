@@ -35,9 +35,12 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, (automate, project).chain());
 }
 
-fn automate(owner: NonSend<HostOwner>) {
+fn automate(owner: NonSend<HostOwner>, clock: Option<Res<Time<Real>>>) {
     if let Some(play) = &owner.play {
-        play.link.quest_tracker_tick();
+        let now = clock
+            .and_then(|clock| clock.last_update())
+            .unwrap_or_else(std::time::Instant::now);
+        play.link.quest_tracker_tick(now);
     }
 }
 fn project(

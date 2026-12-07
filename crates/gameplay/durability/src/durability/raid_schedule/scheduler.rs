@@ -163,7 +163,7 @@ impl DurabilityRoot {
                 }) = &candidate.calendar_window {
                     let clock = calendar::clock(&mut tx, request.world, request.now_ms).await?;
                     let Some(save_slot) = clock.activated_save_start_ms else { continue; };
-                    if !window.contains(clock.month, clock.month_day)
+                    if !window.contains(clock.save_month, clock.save_month_day)
                         .map_err(|_| DurabilityError::InvalidStoredState)? { continue; }
                     Some(save_slot)
                 } else { None };

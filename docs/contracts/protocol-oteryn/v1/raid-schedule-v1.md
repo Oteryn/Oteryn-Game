@@ -4,6 +4,11 @@ Capability 149 routes read-only command 171 on bundle-booted Worlds. Raid firing
 server driven by the game node's raid scheduler, and no client command can start,
 advance or cancel a raid. Commands 172 and 173 remain reserved and unrouted.
 
+The Halloween Hare's October 31 window follows the Europe/Berlin 06:00 save
+day through the next save. Bundle nodes hold save-anchored raids until the
+bundle reset path can qualify House metadata and commit a save. This gate also
+applies to Worlds with an active epoch retained from a previous boot.
+
 ## Query
 
 Empty payload. Asks for the current channel's raid schedule as seen by the

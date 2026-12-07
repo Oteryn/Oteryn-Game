@@ -220,6 +220,8 @@ pub(super) struct Mailbox {
     pub(super) loyalty_skills: oteryn_client_ui::loyalty_skills::LoyaltySkillsPanel,
     pub(super) skills_layout: super::feature_0274_loyalty_skills::view::SkillsLayoutState,
     pub(super) quest: oteryn_client_ui::quest_log::QuestPanel,
+    pub(super) quest_last_request: Option<std::time::Instant>,
+    pub(super) quest_last_automatic: Option<std::time::Instant>,
     pub(super) quest_pending: bool,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
