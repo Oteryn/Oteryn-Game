@@ -41,6 +41,7 @@ oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
 oteryn-world-bundle = { version = "=0.1.0", path = "../../world-bundle" }
 prost.workspace = true
 serde = { workspace = true, features = ["derive"] }
+serde_jcs = "=0.4.0"
 serde_json = { workspace = true, features = ["raw_value"] }
 sha2.workspace = true
 sqlx.workspace = true
