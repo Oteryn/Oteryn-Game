@@ -392,7 +392,7 @@ fn postgres_node_delivery_journal_survives_agent_replacement() -> Result<(), Wir
             .bind(binding).bind(receipt).execute(pool).await?;
         let mut restarted = Agent { store: PostgresStore { pool: agent.store.pool.clone() }, ..agent };
         restarted.reconcile().await.map_err(code)?;
-        let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_result_delivery WHERE request_id=$1::uuid")
+        let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_result_delivery WHERE request_id=$1::uuid AND retry_at <> 'infinity'")
             .bind(&node.request_id).fetch_one(pool).await?;
         assert_eq!(pending, 0);
         Ok(())
@@ -517,7 +517,7 @@ fn postgres_live_redelivery_posts_the_bodyless_legacy_receipt() -> Result<(), Wi
         agent.deliver(json!([&request])).await.map_err(code)?;
 
         assert_eq!(agent.transport.take_results().map_err(code)?, [serde_json::to_value(response)?]);
-        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM admin_result_delivery").fetch_one(pool).await?, 0);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM admin_result_delivery WHERE retry_at <> 'infinity'").fetch_one(pool).await?, 0);
         Ok(())
     })
 }
@@ -549,10 +549,7 @@ async fn timed_ban(pool: &sqlx::PgPool, clock: &mut crate::tests::channel::Fixed
 
 #[test]
 fn postgres_worker_suppresses_occupied_delivery_results() -> Result<(), WireError> {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    run_on_thread(delivery_collisions)
+    run_optional(delivery_collisions)
 }
 
 async fn delivery_collisions(pool: &sqlx::PgPool) -> Result<(), WireError> {
@@ -601,17 +598,16 @@ async fn delivery_collisions(pool: &sqlx::PgPool) -> Result<(), WireError> {
                 "SELECT to_jsonb(d) FROM admin_result_delivery d WHERE request_id=$1::uuid",
             )
             .bind(&original.request_id)
-            .fetch_one(pool)
+            .fetch_optional(pool)
             .await
         };
-        let saved = journal().await?;
+        let saved = journal().await?.ok_or("missing pending delivery")?;
         assert_eq!(saved["body"], *first);
         let original_evidence = evidence(pool, &original).await?;
         assert_eq!(original_evidence.2, 1);
         assert_eq!(original_evidence.3, 1);
 
-        agent.transport.reject_first_result = false;
-        for incoming in [Kind::Command, Kind::Query] {
+        let changed_envelope = |incoming| -> Result<Request, WireError> {
             let mut changed = original.clone();
             refresh_delivery(&mut changed);
             changed.request_id.clone_from(&original.request_id);
@@ -620,12 +616,24 @@ async fn delivery_collisions(pool: &sqlx::PgPool) -> Result<(), WireError> {
                 changed.actor.permission = "game.ops.other".into();
             }
             resign(&mut changed)?;
+            Ok(changed)
+        };
+        agent.transport.reject_first_result = false;
+        let mut refusals = Vec::new();
+        for incoming in [Kind::Command, Kind::Query] {
+            let changed = changed_envelope(incoming)?;
             agent.deliver(json!([&changed])).await.map_err(code)?;
             for post in agent.transport.take_results().map_err(code)? {
                 competing_posts.push((original.kind, incoming, post["error"]["code"].clone()));
             }
-            assert_eq!(journal().await?, saved);
+            assert_eq!(journal().await?.as_ref(), Some(&saved));
             assert_eq!(evidence(pool, &original).await?, original_evidence);
+
+            // Prepare a refusal while the original still owns the slot.
+            let changed = changed_envelope(incoming)?;
+            let response = agent.process(&changed).await.map_err(code)?;
+            assert_eq!(response.status, Status::Rejected);
+            refusals.push((changed, serde_json::to_value(response)?));
         }
 
         sqlx::query(
@@ -639,16 +647,78 @@ async fn delivery_collisions(pool: &sqlx::PgPool) -> Result<(), WireError> {
             agent.transport.take_results().map_err(code)?.as_slice(),
             std::slice::from_ref(first)
         );
-        assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM admin_result_delivery")
-                .fetch_one(pool)
-                .await?,
-            0
-        );
+
+        // The acknowledgment lands between processing a refusal and publishing it.
+        let closed = journal().await?;
+        for (changed, body) in refusals {
+            agent.publish(&changed, &body, false).await.map_err(code)?;
+            for post in agent.transport.take_results().map_err(code)? {
+                competing_posts.push((original.kind, changed.kind, post["error"]["code"].clone()));
+            }
+        }
+        assert_eq!(journal().await?, closed);
+        assert_eq!(evidence(pool, &original).await?, original_evidence);
     }
     if !competing_posts.is_empty() {
         return Err(format!("competing POSTs: {competing_posts:?}").into());
     }
-    eprintln!("ADMIN_PG_EXECUTED: all four occupied delivery kind pairs and exact retries");
+    let closed: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM admin_result_delivery WHERE retry_at = 'infinity'",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(closed, 2);
+    agent.reconcile().await.map_err(code)?;
+    assert!(agent.transport.take_results().map_err(code)?.is_empty());
+    eprintln!("ADMIN_PG_EXECUTED: all four delivery kind pairs before and after acknowledgment");
+    Ok(())
+}
+
+#[test]
+fn postgres_preview_survives_a_failed_journal_body_write() -> Result<(), WireError> {
+    run_optional(preview_body_write_failure)
+}
+
+async fn preview_body_write_failure(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    let mut agent = setup(pool).await?;
+    let mut preview = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+    preview.dry_run = true;
+    preview.admin_operation_id.clone_from(&preview.request_id);
+    resign(&mut preview)?;
+    pool.execute(
+        "CREATE SEQUENCE test_preview_save;
+         GRANT USAGE ON test_preview_save TO oteryn_game_admin_agent;
+         CREATE FUNCTION test_preview_save() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF nextval('test_preview_save') = 1 THEN
+                 RAISE EXCEPTION 'test journal body write failed';
+             END IF;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER test_preview_save BEFORE UPDATE OF body ON admin_result_delivery
+         FOR EACH ROW EXECUTE FUNCTION test_preview_save()",
+    )
+    .await?;
+
+    agent.transport.reject_first_result = true;
+    agent.deliver(json!([&preview])).await.map_err(code)?;
+    let posts = agent.transport.take_results().map_err(code)?;
+    let [first] = posts.as_slice() else {
+        return Err("the completed preview did not reach the transport".into());
+    };
+    assert_eq!(first["status"], "succeeded");
+    assert!(first["dry_run_preview"].is_object());
+    assert_eq!(evidence(pool, &preview).await?, (0, 0, 0, 0));
+
+    agent.transport.reject_first_result = false;
+    sqlx::query("UPDATE admin_result_delivery SET retry_at=clock_timestamp()")
+        .execute(pool)
+        .await?;
+    agent.reconcile().await.map_err(code)?;
+    assert_eq!(
+        agent.transport.take_results().map_err(code)?.as_slice(),
+        std::slice::from_ref(first)
+    );
+    eprintln!("ADMIN_PG_EXECUTED: failed preview save, unacknowledged POST and exact recovery");
     Ok(())
 }

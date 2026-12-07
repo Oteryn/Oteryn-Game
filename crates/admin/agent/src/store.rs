@@ -74,6 +74,8 @@ pub enum DeliverySave {
     Absent,
     /// The slot belongs to another envelope or owner epoch.
     Occupied,
+    /// The exact delivery has already been closed.
+    Closed,
     /// The exact envelope has an attempt that cannot publish yet.
     Pending,
 }
@@ -138,6 +140,17 @@ pub trait IdempotencyStore {
         request: &Request,
         body: &serde_json::Value,
     ) -> impl Future<Output = Result<DeliverySave, E>> + Send;
+    /// Recheck a preview's exact, open journal binding after a failed save.
+    fn bound_preview_body(
+        &self,
+        _agent: &str,
+        _owner_epoch: u64,
+        _request: &Request,
+        _body: &serde_json::Value,
+    ) -> impl Future<Output = Result<Option<serde_json::Value>, E>> + Send {
+        std::future::ready(Ok(None))
+    }
+
     /// Close an acknowledged delivery or retire a definitively refused delivery.
     fn close_delivery(
         &mut self,
@@ -283,6 +296,28 @@ impl IdempotencyStore for PostgresStore {
         request: &Request,
     ) -> Result<(), E> {
         Self::close_delivery(self, agent, owner_epoch, request).await
+    }
+
+    async fn bound_preview_body(
+        &self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        body: &serde_json::Value,
+    ) -> Result<Option<serde_json::Value>, E> {
+        sqlx::query_scalar(
+            "SELECT COALESCE(body,$4) FROM admin_result_delivery
+             WHERE agent_id=$1 AND request_id=$2::uuid AND request=$3 AND owner_epoch=$5
+               AND retry_at <> 'infinity'",
+        )
+        .bind(agent)
+        .bind(&request.request_id)
+        .bind(sqlx::types::Json(request))
+        .bind(body)
+        .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(ack_error)
     }
 
     async fn node_receipt(

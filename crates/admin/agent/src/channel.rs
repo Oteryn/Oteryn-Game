@@ -807,11 +807,22 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .is_some_and(|sig| verify_signature(body, sig, &trust.public_key).is_ok())
     }
 
-    async fn publish(
-        &mut self,
-        request: &Request,
-        body: &Value,
-        publish_without_writer: bool,
+    async fn save_delivery(&mut self, request: &Request, body: &Value) -> Result<DeliverySave, E> {
+        tokio::time::timeout(
+            DATABASE_REPLY_BUDGET,
+            self.store.save_delivery(
+                &self.config.agent_id,
+                self.config.owner_epoch,
+                request,
+                body,
+            ),
+        )
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)?
+    }
+
+    pub(crate) async fn publish(
+        &mut self, request: &Request, body: &Value, publish_without_writer: bool,
     ) -> Result<(), E> {
         if self.config.environment_trust.is_some() && !delivery_ids_match(request, body) {
             return Ok(());
@@ -819,34 +830,41 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         // An invalid delivery id cannot address a journal or an attempt.
         // Its signed refusal still belongs in the result stream.
         let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
-        let (mut stored, journaled) = if has_delivery_id {
-            // A known conflict or pending attempt always suppresses the POST.
-            match tokio::time::timeout(
-                DATABASE_REPLY_BUDGET,
-                self.store.save_delivery(
-                    &self.config.agent_id,
-                    self.config.owner_epoch,
-                    request,
-                    body,
-                ),
-            )
-            .await
-            {
-                Ok(Ok(DeliverySave::Exact(stored))) => (stored, true),
-                Ok(Ok(DeliverySave::Absent)) => (body.clone(), false),
-                Err(_) | Ok(Err(E::AdmTargetUnavailable))
-                    if publish_without_writer
-                        && body["agent_id"] == self.config.agent_id
-                        && delivery_ids_match(request, body) =>
-                {
-                    (body.clone(), false)
+        let completed_preview =
+            request.kind == Kind::Command && request.dry_run && body["dry_run_preview"].is_object();
+        let (mut stored, journaled, retry_save) = if has_delivery_id {
+            // Only a confirmed absence permits sending an unjournaled result.
+            match self.save_delivery(request, body).await {
+                Ok(DeliverySave::Exact(stored)) => (stored, true, false),
+                Ok(DeliverySave::Absent) if !completed_preview => (body.clone(), false, false),
+                Err(_) if completed_preview => {
+                    // A completed legacy preview may have no receipt to recover.
+                    // Recheck its journal binding independently of the failed write.
+                    let Ok(Ok(Some(stored))) = tokio::time::timeout(
+                        DATABASE_REPLY_BUDGET,
+                        self.store.bound_preview_body(
+                            &self.config.agent_id,
+                            self.config.owner_epoch,
+                            request,
+                            body,
+                        ),
+                    )
+                    .await
+                    else {
+                        return Ok(());
+                    };
+                    (stored, true, true)
                 }
-                Ok(Ok(DeliverySave::Occupied | DeliverySave::Pending) | Err(_)) | Err(_) => {
+                Err(E::AdmTargetUnavailable) if publish_without_writer && !completed_preview
+                    && body["agent_id"] == self.config.agent_id && delivery_ids_match(request, body) =>
+                    (body.clone(), false, false),
+                Ok(DeliverySave::Absent | DeliverySave::Occupied | DeliverySave::Closed | DeliverySave::Pending)
+                | Err(_) => {
                     return Ok(());
                 }
             }
         } else {
-            (body.clone(), false)
+            (body.clone(), false, false)
         };
         if !self.result_can_be_published(request, &stored) {
             return Ok(());
@@ -882,6 +900,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 _ => return Ok(()),
             }
         }
+        let retry_body = retry_save.then(|| stored.clone());
         let outcome = self.transport.post("results", stored).await;
         let close = match outcome {
             Ok(ack) => ack == json!({"status":"recorded"}),
@@ -895,6 +914,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     .close_delivery(&self.config.agent_id, self.config.owner_epoch, request),
             )
             .await;
+        } else if let Some(body) = retry_body {
+            // Hand an unacknowledged preview to reconciliation with its original body.
+            let _ = self.save_delivery(request, &body).await;
         }
         Ok(())
     }
