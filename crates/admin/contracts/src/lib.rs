@@ -9,6 +9,7 @@ mod host_lifecycle;
 mod json;
 mod node_admin;
 mod schema;
+mod staff_rename;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 pub use catalog::*;
 pub use character_rescue::*;
@@ -24,6 +25,7 @@ pub use schema::schemas;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+pub use staff_rename::{NamelockRef, StaffRenameParams, StaffRenameResult, staff_rename_reference};
 
 pub const CONTRACT: &str = "oteryn.admin-control.v1";
 pub type WireError = Box<dyn std::error::Error + Send + Sync>;

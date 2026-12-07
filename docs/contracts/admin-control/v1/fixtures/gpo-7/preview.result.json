@@ -1,0 +1,26 @@
+{
+  "request_id": "019a5620-0000-7000-8000-000000000001",
+  "admin_operation_id": "019a5620-0000-7000-8000-000000000002",
+  "status": "succeeded",
+  "error": null,
+  "result": null,
+  "dry_run_preview": {
+    "effects": [
+      {
+        "aggregate": "character",
+        "id": "019a5620-0000-7000-8000-000000000004",
+        "before_revision": "1",
+        "after_revision": "2"
+      }
+    ],
+    "digest": "UumzYFBxIqMJhYW_lSasZamEN0duFp1_zTOVQcHmrVs"
+  },
+  "game_ledger_id": "019a5620-0000-7000-8000-00000000000a",
+  "audit_event_ids": [],
+  "effective_revision": null,
+  "progress": null,
+  "completed_at": "2026-11-05T12:00:00Z",
+  "agent_id": "test-agent",
+  "agent_build": "test-build",
+  "signature": "Do8HQtPXyaq2qR0qdZEjNB8bA_sIt44yuyqghoLBI86jLWjM0Srs0KaazCTSWE7_h6R1gh-I_XVRFQ-O_Cx_Dg"
+}

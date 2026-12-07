@@ -29,6 +29,8 @@ use tokio::{
     time::timeout,
 };
 
+pub(super) mod staff_rename;
+
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -37,6 +39,7 @@ pub(super) struct Scope {
     pub channel: String,
     pub registration: NodeRegistrationFact,
     pub generation: u64,
+    pub staff_rename_recovery: Option<staff_rename::StaffRenameRecovery>,
 }
 
 struct Socket {
@@ -203,8 +206,9 @@ impl Validated {
         if request.risk_class < op.minimum() {
             return Err(E::AdmPreconditionFailed);
         }
-        if request.target.account_ref.is_some()
-            || (op != Operation::PlayerKick && request.target.character_id.is_some())
+        if op != Operation::CharacterRenameStaff
+            && (request.target.account_ref.is_some()
+                || (op != Operation::PlayerKick && request.target.character_id.is_some()))
         {
             return Err(E::AdmInvalidParams);
         }
@@ -235,7 +239,13 @@ async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminReques
             });
         }
     };
-    match prepare(&mut holder, scope, input).await {
+    let prepared = match input.command {
+        NodeCommand::CharacterRenameStaff(ref params) => {
+            staff_rename::prepare(&mut holder, scope, &input, params).await
+        }
+        _ => prepare(&mut holder, scope, input).await,
+    };
+    match prepared {
         Ok(Prepared::Replied(reply)) => reply,
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
             Ok(()) => Reply::Completed { receipt },
@@ -1709,6 +1719,7 @@ mod tests {
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),
             generation: 1,
+            staff_rename_recovery: None,
         };
         let character = uuid_text(&id(CHARACTER));
         let logged_out = uuid_text(&id(SESSION));

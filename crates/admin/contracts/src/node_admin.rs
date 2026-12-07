@@ -15,6 +15,10 @@ pub struct NodeAdminRequest {
 
 /// Bind node receipts and agent preflight to the same signed request fields.
 pub fn node_command_binding(request: &Request) -> Result<String, WireError> {
+    if request.operation == Operation::CharacterRenameStaff.name() {
+        return serde_json::from_value::<StaffRenameParams>(request.params.clone())?
+            .binding(request);
+    }
     if request.operation == CHARACTER_RESCUE {
         return crate::character_rescue::receipt_binding(request);
     }
@@ -78,6 +82,7 @@ macro_rules! commands {
 }
 
 commands! {
+    CharacterRenameStaff("character.rename.staff"): StaffRenameParams => StaffRenameResult,
     CharacterRescueTeleport("character.rescue.teleport"): CharacterRescueParams => CharacterRescueResult,
     CharacterSessionDisconnect("character.session.disconnect"): CharacterDisconnectParams => CharacterDisconnectResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
@@ -125,6 +130,7 @@ pub enum NodeAdminReply {
 
 /// Operations with a runtime owner wired on this build.
 pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::CharacterRenameStaff,
     Operation::CharacterRescueTeleport,
     Operation::CharacterSessionDisconnect,
     Operation::PlayerKick,

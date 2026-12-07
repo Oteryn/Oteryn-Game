@@ -192,6 +192,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ),
         };
         let effective_revision = match &result {
+            Some(OperationResult::CharacterRenameStaff(rename)) => {
+                Some(rename.character_revision.clone())
+            }
             Some(OperationResult::WorldGet(world)) => world.admission_revision.clone(),
             _ => None,
         };

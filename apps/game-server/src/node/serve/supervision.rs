@@ -137,12 +137,15 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let mut admin = holder_family(Box::pin(admin_socket::serve(
         config.admin.as_ref(),
         root,
-        admin_socket::Scope {
-            world: config.scope.world_id.clone(),
-            channel: config.scope.channel_id.clone(),
-            registration: proof.fact(),
+        admin_socket::staff_rename::StaffRenameRoute::new(
+            root,
+            authority,
+            proof,
+            material.world,
+            material.channel,
             generation,
-        },
+        )
+        .into_scope(),
         rescue_map,
         &loops_stop,
     )));

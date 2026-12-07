@@ -12,6 +12,7 @@ mod scheduler_diagnostics;
 pub mod serve;
 pub(crate) mod world_admission;
 
+pub use admin_socket::staff_rename::StaffRenameRoute;
 pub use admin_socket::{RescuePlacementMap, execute_character_rescue};
 pub use admin_socket::gpo_3::execute_character_session_disconnect;
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};

@@ -1,4 +1,4 @@
-use crate::{CharacterDisconnectParams, CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult, RiskClass, WireError};
+use crate::{CharacterDisconnectParams, CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult, RiskClass, StaffRenameParams, StaffRenameResult, WireError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -161,6 +161,7 @@ operations! {
     AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
+    CharacterRenameStaff => ("character.rename.staff", 3, Command, R3, "game.player.rename.staff", StaffRenameParams, StaffRenameResult),
     CharacterRescueTeleport => ("character.rescue.teleport", 3, Command, R3, "game.player.rescue", CharacterRescueParams, CharacterRescueResult),
     CharacterSessionDisconnect => ("character.session.disconnect", 3, Command, R3, "game.player.session.disconnect", CharacterDisconnectParams, CharacterDisconnectResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
@@ -222,6 +223,9 @@ impl Operation {
     }
 
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
+        if self == Self::CharacterRenameStaff {
+            return crate::staff_rename::validate_staff_rename_target(target);
+        }
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
             Self::CharacterRescueTeleport => {
@@ -310,6 +314,9 @@ impl Operation {
     }
 
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {
+        if self == Self::CharacterRenameStaff {
+            return serde_json::from_value::<StaffRenameParams>(value.clone())?.validate();
+        }
         self.decode_params(value)?;
         let integer = |key| value.get(key).and_then(Value::as_u64);
         if integer("effective_at_ms")
