@@ -223,3 +223,50 @@ fn npc_shop_retains_twenty_fifth_container_source_only_when_negotiated()
 }
 
 include!("options.rs");
+
+#[test]
+fn packed_quotes_reach_the_live_shop() -> Result<(), String> {
+    use oteryn_protocol_oteryn::trade_details::{NpcPackedQuote, NpcQuoteDetails};
+    use oteryn_session::{AppliedDelta, npc_service as wire};
+    let (link, _, outbox) = play_channel();
+    crate::play::mailbox::lock(&outbox.0).npc_shop.live.options_selected = true;
+    let window = wire::NpcTradeWindow {
+        open: Some((offer().npc_actor, 7)),
+        offers: vec![wire::NpcOffer {
+            item_definition_ref: 42,
+            side: wire::NpcTradeSide::Buy,
+            count: 1,
+            unit_price: 3,
+        }],
+        details: vec![NpcQuoteDetails {
+            name: "meat".into(),
+            maximum_quantity: 2_000,
+            packed: Some(NpcPackedQuote {
+                maximum_quantity: 4_000,
+                stack_maximum: 100.try_into().map_err(|_| "stack size")?,
+            }),
+        }],
+    };
+    let payload = wire::encode_npc_trade_window_selected(&window, true, true)
+        .map_err(|error| format!("{error:?}"))?;
+    let value = wire::decode_npc_trade_window_selected(&payload, true, true)
+        .map_err(|error| format!("{error:?}"))?;
+    outbox.push(vec![SessionEvent::NpcTradeWindow(AppliedDelta {
+        server_sequence: 1,
+        base_revision: 0,
+        new_revision: 1,
+        value,
+    })]);
+    let mut shop = link.npc_shop_panel().live;
+    let quote = *shop.quotes().first().ok_or("packed quote")?;
+    assert_eq!(shop.maximum_amount(quote), 2_000);
+    assert!(shop.set_options(oteryn_client_ui::npc_shop::ShopOptions {
+        buy_in_backpacks: true,
+        ..Default::default()
+    }));
+    assert_eq!(shop.maximum_amount(quote), 4_000);
+    assert_eq!(shop.total(quote, 2_000), "2000 items; 6020 gold (bags: 1, fee: 20 gold)");
+    assert_eq!(shop.total(quote, 2_001), "2001 items; 6043 gold (bags: 2, fee: 40 gold)");
+    assert!(!shop.valid_amount(quote, 4_001));
+    Ok(())
+}

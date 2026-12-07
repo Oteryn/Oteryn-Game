@@ -696,7 +696,8 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
             details: vec![
                 NpcQuoteDetails {
                     name: "a".repeat(128),
-                    maximum_quantity
+                    maximum_quantity,
+                    packed: None,
                 };
                 200
             ],

@@ -2,7 +2,7 @@
 use super::*;
 use crate::gameplay_transport::house_podium::Approach;
 use crate::gameplay_transport::raid_notices::ServerMessageConnection;
-use oteryn_protocol_oteryn::house_podium::{COMMAND_QUERY, decode_item};
+use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
     COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
 };
@@ -507,27 +507,43 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let negotiated_house_move = is_item_move
                 && command_selected
                 && selected.contains(CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1);
-            let mut permit = if !limited && !receipt_result && command_selected {
-                crate::gameplay_transport::within_operation(
+            let is_forge = crate::gameplay_transport::item_forge::is_command(command.command_type);
+            let packed_trade = routing::npc_trade::packed_command(&selected, command);
+            let podium_query = command.command_type == COMMAND_QUERY;
+            let podium_read = podium_query || command.command_type == COMMAND_PROJECTION;
+            let (mut permit, mut guard) = if limited || receipt_result || !command_selected {
+                (None, GuardOutcome::Ready)
+            } else {
+                match crate::gameplay_transport::within_operation(
                     deadline,
                     Box::pin(authority.enter_input(admitted.game_session_id)),
                 )
                 .await
-                .ok()
-                .flatten()
-            } else {
-                None
+                {
+                    Ok(permit) => (permit, GuardOutcome::Ready),
+                    Err(_) if packed_trade || podium_read => (None, GuardOutcome::Deadline),
+                    Err(_) if negotiated_house_move || is_forge => (None, GuardOutcome::Ready),
+                    Err(_) => return Err(ServeEnd::Disconnected),
+                }
             };
-            let guard = if permit.is_some() {
-                crate::gameplay_transport::within_operation(
-                    deadline,
-                    Box::pin(super::command::guards(authority, &mut admitted, command)),
-                )
-                .await
-                .unwrap_or(GuardOutcome::Deadline)
-            } else {
-                GuardOutcome::Ready
-            };
+            if permit.is_some() {
+                let guards = Box::pin(super::command::guards(authority, &mut admitted, command));
+                let guarded = if packed_trade || is_forge {
+                    // Bound the holder wait but let issued SQL classify its own COMMIT.
+                    crate::durability::with_holder_deadline(deadline, guards).await
+                } else {
+                    match crate::gameplay_transport::within_operation(deadline, guards).await {
+                        Ok(guarded) => guarded,
+                        Err(_) if negotiated_house_move || podium_read => {
+                            Ok(GuardOutcome::Deadline)
+                        }
+                        Err(_) => return Err(ServeEnd::Disconnected),
+                    }
+                };
+                guard = guarded.map_err(|end| {
+                    super::command::retain_guard_refusal(&mut commands, &admitted, command, end)
+                })?;
+            }
             let ready = permit.is_some()
                 && guard == GuardOutcome::Ready
                 && crate::gameplay_transport::within_operation(
@@ -539,13 +555,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if !ready {
                 drop(permit.take());
             }
-            let podium_query = command.command_type == COMMAND_QUERY;
-            if command_selected
-                && matches!(guard, GuardOutcome::HolderBusy | GuardOutcome::Deadline)
-                && (podium_query
-                    || command.command_type
-                        == oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION)
-            {
+            if podium_read && matches!(guard, GuardOutcome::HolderBusy | GuardOutcome::Deadline) {
+                // No podium read was issued. Retain its cancellation for a successor.
                 commands
                     .cancel_undispatched(
                         command.command_id,
@@ -559,7 +570,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let move_guard_busy =
                 is_item_move && command_selected && guard == GuardOutcome::HolderBusy;
             if !receipt_result && !ready && !negotiated_house_move && !move_guard_busy {
-                let (status, payload) = if command.command_type
+                let (status, payload) = if packed_trade {
+                    packed_trade_rejection()
+                } else if command.command_type
                     == oteryn_protocol_oteryn::forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN
                 {
                     match routing::forge_world_open::refusal(admitted, command.payload) {
@@ -704,37 +717,41 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                         Approach::NoPath => refused(),
                         Approach::Unavailable => {
-                            drop(permit);
-                            super::outbound::reject_parked_or_unavailable(
-                                stream,
-                                &mut admitted,
-                                &mut commands,
-                                command.command_id,
-                                &[],
-                                CommandStatus::Rejected,
-                            )
-                            .await?;
-                            continue;
+                            commands
+                                .cancel_undispatched(
+                                    command.command_id,
+                                    generation,
+                                    admitted.continuity.server_sequence,
+                                    &[],
+                                )
+                                .ok_or(ServeEnd::Disconnected)?;
+                            return Err(ServeEnd::Disconnected);
                         }
                     }
                 } else {
-                    match crate::gameplay_transport::detect_parked_command(
-                        routing::receipt::after_probe(
-                            admitted.game_session_id,
-                            command,
-                            services.route(authority, &mut admitted, command),
-                        ),
-                    )
-                    .await
-                    {
-                        Ok(None) if super::stash_recovery::covers(command.command_type) => {
-                            super::stash_recovery::finish(
-                                authority, None, &admitted, &commands, command,
-                            )
-                            .await?
+                    if packed_trade {
+                        routing::npc_trade::retain_packed_trade(authority, &admitted, command)
+                            .ok_or(ServeEnd::Disconnected)?;
+                    }
+                    let route = routing::receipt::after_probe(
+                        admitted.game_session_id,
+                        command,
+                        services.route(authority, &mut admitted, command),
+                    );
+                    if packed_trade {
+                        // The owner completes its own holder wait and receipt read.
+                        route.await.ok_or(ServeEnd::Disconnected)?
+                    } else {
+                        match crate::gameplay_transport::detect_parked_command(route).await {
+                            Ok(None) if super::stash_recovery::covers(command.command_type) => {
+                                super::stash_recovery::finish(
+                                    authority, None, &admitted, &commands, command,
+                                )
+                                .await?
+                            }
+                            Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
+                            Err(busy) => Dispatch::Retry(busy),
                         }
-                        Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
-                        Err(busy) => Dispatch::Retry(busy),
                     }
                 };
                 if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {

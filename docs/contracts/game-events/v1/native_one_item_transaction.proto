@@ -695,7 +695,10 @@ message OneItemNpcTradeV1 {
   optional OneItemHouseFurnitureKitV1 house_furniture_kit = 18; // mutually exclusive with package
   optional uint32 fluid_subtype = 19; // NPC-TRADE-3: 0..20, Item fluid state, never quantity
   optional uint32 full_charges = 20; // NPC-TRADE-3: exact pinned native default charges
-  optional bytes shopping_bag = 21; // UUIDv7 of the 20-gold bag that holds all Item MINT lines
+  // UUIDv7 of the first 20-gold shopping bag. Item MINT lines are grouped into
+  // bags in placement order, up to 20 per bag. Additional bags are derived
+  // from transaction_id and their zero-based bag index.
+  optional bytes shopping_bag = 21;
   bool include_equipped = 22; // SELL_ALL explicitly included eligible equipment
 }
 

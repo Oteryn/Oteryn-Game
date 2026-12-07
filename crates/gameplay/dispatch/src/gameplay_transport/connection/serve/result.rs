@@ -63,6 +63,14 @@ pub(super) fn unavailable_payload(
         return Ok(Vec::new());
     }
     let payload = match command_type {
+        kind if crate::gameplay_transport::item_forge::is_command(kind)
+            && selected
+                .contains(oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1) =>
+        {
+            oteryn_protocol_oteryn::item_forge::RefusalReason::Busy
+                .encode()
+                .to_vec()
+        }
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
             let disposition = StepDisposition::Rejected;
             let mut payload = encode_step_outcome(selected.as_slice(), disposition, 0);

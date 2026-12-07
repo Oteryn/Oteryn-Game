@@ -1,10 +1,14 @@
 //! NBREL3: a refused guard consumes only its reserved command, never the session.
 use super::*;
 use crate::durability::DurabilityError;
+use crate::gameplay_transport::item_view::{InventoryItems, ViewItem};
 use crate::gameplay_transport::world_spatial::decode_step_result;
 use oteryn_protocol_oteryn::chat::{
     CAPABILITY_CHAT_V1, COMMAND_TYPE_CHAT_INTENT, ChatDisposition, ChatSpeechMode,
     decode_chat_intent_result, encode_chat_intent,
+};
+use oteryn_protocol_oteryn::refusal_detail::{
+    CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
 };
 
 struct GuardAuthority {
@@ -59,12 +63,7 @@ impl FreshAdmissionAuthority for GuardAuthority {
         &self,
         _: ExactActorRef,
         _: GameSessionId,
-    ) -> Option<
-        Vec<(
-            oteryn_protocol_oteryn::item_view::EquipmentSlot,
-            crate::gameplay_transport::item_view::ViewItem,
-        )>,
-    > {
+    ) -> Option<Vec<(oteryn_protocol_oteryn::item_view::EquipmentSlot, ViewItem)>> {
         Some(Vec::new())
     }
 
@@ -184,6 +183,7 @@ impl FreshAdmissionAuthority for GuardAuthority {
 
 fn guard_case(
     failure: fn() -> DurabilityError,
+    transient: bool,
     command_type: u32,
     capabilities: &'static [u32],
     house: bool,
@@ -192,8 +192,11 @@ fn guard_case(
         .stack_size(64 << 20)
         .spawn(move || {
             run(async {
+                let forge = crate::gameplay_transport::item_forge::is_command(command_type);
                 use oteryn_protocol_oteryn::forge_world_open as forge;
                 let forge_open = command_type == forge::COMMAND_TYPE_FORGE_WORLD_OPEN;
+                let achievement_filter = command_type
+                    == oteryn_protocol_oteryn::cyclopedia_character::achievements::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER;
                 let refused = if forge_open {
                     let payload = forge::Request {
                         x: 101,
@@ -234,20 +237,43 @@ fn guard_case(
                         1,
                         &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
                     )?
+                } else if forge || achievement_filter {
+                    use oteryn_protocol_oteryn::item_forge::{self as wire, Operation, Request};
+
+                    let payload = if command_type == wire::COMMAND_TYPE_ITEM_FORGE {
+                        Request {
+                            operation: Operation::DustLimit,
+                            occurrence: uuid_v7(0x66),
+                            first_item: None,
+                            second_item: None,
+                            boost: false,
+                            protect: false,
+                            history_limit: 0,
+                        }.encode().ok_or("valid Forge mutation")?.to_vec()
+                    } else if achievement_filter {
+                        vec![0, 0]
+                    } else {
+                        Vec::new()
+                    };
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
+                    )?
                 } else {
                     command(1, 1, u64::from(command_type), StepDirection::East)
                 };
                 let mut admitted = positioned()?;
                 let expert = command_type
                     == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
-                let offered = if expert || forge_open {
+                let requires_selected = expert || forge_open || forge || achievement_filter;
+                let offered = if requires_selected {
                     crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
                 } else {
                     crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES
                 };
                 admitted.continuity.selected_capabilities =
                     SelectedCapabilities::select(offered, capabilities).ok_or("capability selection")?;
-                if expert || forge_open {
+                if requires_selected {
                     assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
                 }
                 if house {
@@ -273,6 +299,9 @@ fn guard_case(
                 let step = u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
                 let selected = admitted.continuity.selected_capabilities.command_selected(command_type);
                 for (activity, training_unavailable) in [(false, false), (true, false), (false, true)] {
+                    if !transient && training_unavailable {
+                        continue;
+                    }
                     let authority = GuardAuthority {
                         movement: StepAuthority {
                             steps: RefCell::new(Vec::new()),
@@ -305,69 +334,111 @@ fn guard_case(
                         .collect::<Result<Vec<_>, _>>()?
                         .into_iter()
                         .filter(|envelope| envelope.message_type() == MessageType::CommandResult)
+                        .collect();
+                    if training_unavailable && !house {
+                        assert_eq!(results.len(), if selected { 0 } else { 2 });
+                        assert!(authority.movement.steps.borrow().is_empty());
+                        assert!(!authority.training_unavailable.get());
+                        let ordinal = if selected { 1 } else { 2 };
+                        let reference = crate::foundation::CommandRef::new(
+                            admitted.game_session_id, crate::foundation::CommandId::new(ordinal)?,
+                        );
+                        assert!(authority.commands.pending_reconciliation(reference));
+                        continue;
+                    }
+                    if forge && transient {
+                        let sequences: Vec<_> = results.iter().map(|envelope| envelope.server_sequence()).collect();
+                        assert!(sequences.windows(2).all(|pair| pair[1] == pair[0] + 1));
+                    }
+                    let results: Vec<_> = results
+                        .into_iter()
                         .map(|envelope| {
                             oteryn_protocol_oteryn::decode_command_result(envelope.payload())
                         })
                         .collect::<Result<Vec<_>, _>>()?;
-                    assert_eq!(
-                        results.len(),
-                        if selected { 3 } else { 4 },
-                        "unavailable guard must keep the command stream open"
-                    );
-                    assert_eq!(results[0].command_id, 1);
-                    assert_eq!(results[0].status, if forge_open { CommandStatus::Accepted } else { CommandStatus::Rejected });
-                    match command_type {
-                        forge::COMMAND_TYPE_FORGE_WORLD_OPEN => {
-                            assert_eq!(results[0].payload, &forge::Status::Busy.encode());
+                    if transient {
+                        assert_eq!(
+                            results.len(),
+                            if selected { 3 } else { 4 },
+                            "busy guard must keep the command stream open"
+                        );
+                        assert_eq!(results[0].command_id, 1);
+                        assert_eq!(results[0].status, if forge_open { CommandStatus::Accepted } else { CommandStatus::Rejected });
+                        match command_type {
+                            forge::COMMAND_TYPE_FORGE_WORLD_OPEN => {
+                                assert_eq!(results[0].payload, &forge::Status::Busy.encode());
+                            }
+                            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+                                assert_eq!(
+                                    decode_step_result(results[0].payload),
+                                    Ok(StepDisposition::Rejected)
+                                );
+                                assert_eq!(
+                                    results[0].payload,
+                                    &[0x08, 0x03],
+                                    "STEP refusal receipt in House={house}"
+                                );
+                            }
+                            COMMAND_TYPE_CHAT_INTENT
+                                if capabilities.contains(&CAPABILITY_CHAT_V1) =>
+                            {
+                                assert_eq!(
+                                    decode_chat_intent_result(results[0].payload),
+                                    Ok(ChatIntentResult {
+                                        disposition: ChatDisposition::Rejected,
+                                        wait_seconds: 0,
+                                    })
+                                );
+                            }
+                            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+                                assert_eq!(results[0].payload, &[0x08, 0x06]);
+                                assert_eq!(
+                                    oteryn_protocol_oteryn::attack::decode_attack_intent_result(results[0].payload),
+                                    Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
+                                );
+                            }
+                            oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY
+                            | oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_ITEM_FORGE
+                                if capabilities.contains(&CAPABILITY_REFUSAL_DETAIL_V1) => {
+                                assert_eq!(
+                                    results[0].payload,
+                                    oteryn_protocol_oteryn::item_forge::RefusalReason::Busy.encode(),
+                                );
+                            }
+                            _ => assert!(results[0].payload.is_empty()),
                         }
-                        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
-                            assert_eq!(
-                                decode_step_result(results[0].payload),
-                                Ok(StepDisposition::Rejected)
-                            );
-                            assert_eq!(
-                                results[0].payload,
-                                &[0x08, 0x03],
-                                "STEP refusal receipt in House={house}"
-                            );
+                        assert_eq!(results[1].command_id, 1);
+                        assert_eq!(results[1].status, CommandStatus::DuplicateReplay);
+                        assert_eq!(results[1].payload, results[0].payload);
+                        if !selected {
+                            // This is a fresh STEP. An unselected first command
+                            // leaves the injected guard failure for it to consume.
+                            assert_eq!(results[2].command_id, 2);
+                            assert_eq!(results[2].status, CommandStatus::Rejected);
+                            assert_eq!(decode_step_result(results[2].payload), Ok(StepDisposition::Rejected));
                         }
-                        COMMAND_TYPE_CHAT_INTENT
-                            if capabilities.contains(&CAPABILITY_CHAT_V1) =>
-                        {
-                            assert_eq!(
-                                decode_chat_intent_result(results[0].payload),
-                                Ok(ChatIntentResult {
-                                    disposition: ChatDisposition::Rejected,
-                                    wait_seconds: 0,
-                                })
-                            );
-                        }
-                        oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
-                            assert_eq!(results[0].payload, &[0x08, 0x06]);
-                            assert_eq!(
-                                oteryn_protocol_oteryn::attack::decode_attack_intent_result(results[0].payload),
-                                Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
-                            );
-                        }
-                        _ => assert!(results[0].payload.is_empty()),
+                        let next = &results[results.len() - 1];
+                        assert_eq!(next.command_id, if selected { 2 } else { 3 });
+                        assert_eq!(next.status, CommandStatus::Accepted);
+                        let (step_payload, detail) = split_refusal_detail(next.payload)
+                            .map_err(|error| format!("{error:?}"))?;
+                        assert_eq!(
+                            detail,
+                            capabilities
+                                .contains(&CAPABILITY_REFUSAL_DETAIL_V1)
+                                .then_some(RefusalDetail::NotPossible)
+                        );
+                        assert_eq!(decode_step_result(step_payload), Ok(StepDisposition::Blocked));
+                        assert_eq!(*authority.movement.steps.borrow(), [StepDirection::North]);
+                    } else {
+                        assert!(results.is_empty(), "a hard guard failure must leave the ordinal unanswered");
+                        assert!(authority.movement.steps.borrow().is_empty());
+                        assert!(authority.failure.get().is_none(), "guard must consume the injected failure");
+                        let reference = crate::foundation::CommandRef::new(
+                            admitted.game_session_id, crate::foundation::CommandId::new(1)?,
+                        );
+                        assert!(authority.commands.pending_reconciliation(reference));
                     }
-                    assert_eq!(results[1].command_id, 1);
-                    assert_eq!(results[1].status, CommandStatus::DuplicateReplay);
-                    assert_eq!(results[1].payload, results[0].payload);
-                    if !selected {
-                        assert_eq!(results[2].command_id, 2);
-                        assert_eq!(results[2].status, CommandStatus::Rejected);
-                        assert_eq!(decode_step_result(results[2].payload), Ok(StepDisposition::Rejected));
-                    }
-                    let next = &results[results.len() - 1];
-                    assert_eq!(next.command_id, if selected { 2 } else { 3 });
-                    assert_eq!(next.status, CommandStatus::Accepted);
-                    assert_eq!(
-                        decode_step_result(next.payload),
-                        Ok(StepDisposition::Blocked)
-                    );
-                    assert_eq!(*authority.movement.steps.borrow(), [StepDirection::North]);
-
                 }
                 Ok(())
             })
@@ -382,6 +453,7 @@ fn guard_case(
 fn house_transfer_guard_deadline_defers_and_replay_never_executes() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootPassDeadlineExceeded,
+        true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         false,
@@ -393,6 +465,7 @@ fn house_transfer_guard_unavailable_defers_and_replay_never_executes() -> Result
 {
     guard_case(
         || DurabilityError::RootUnavailable,
+        true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         false,
@@ -403,6 +476,7 @@ fn house_transfer_guard_unavailable_defers_and_replay_never_executes() -> Result
 fn house_transfer_guard_fence_mismatch_sequences_a_typed_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::Unavailable,
+        true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         false,
@@ -410,9 +484,45 @@ fn house_transfer_guard_fence_mismatch_sequences_a_typed_rejection() -> Result<(
 }
 
 #[test]
+fn achievement_filter_guard_unavailability_sequences_a_refusal() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::cyclopedia_character::{
+        CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+        achievements::{
+            CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
+            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
+        },
+    };
+    guard_case(
+        || DurabilityError::Unavailable,
+        true,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
+        &[
+            CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+            CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
+        ],
+        false,
+    )
+}
+
+#[test]
+fn hard_guard_failure_disconnects_with_the_ordinal_pending() -> Result<(), Box<dyn Error>> {
+    for house in [false, true] {
+        guard_case(
+            || DurabilityError::RootTaskFailed,
+            false,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            &[],
+            house,
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
 fn selected_chat_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootUnavailable,
+        true,
         COMMAND_TYPE_CHAT_INTENT,
         &[CAPABILITY_CHAT_V1],
         false,
@@ -423,12 +533,14 @@ fn selected_chat_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn 
 fn unselected_chat_and_unknown_command_keep_empty_guard_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootUnavailable,
+        true,
         COMMAND_TYPE_CHAT_INTENT,
         &[],
         false,
     )?;
     guard_case(
         || DurabilityError::RootUnavailable,
+        true,
         999,
         &[CAPABILITY_CHAT_V1],
         false,
@@ -439,12 +551,14 @@ fn unselected_chat_and_unknown_command_keep_empty_guard_rejection() -> Result<()
 fn house_scope_step_guard_defers_and_replay_never_executes() -> Result<(), Box<dyn Error>> {
     guard_case(
         || DurabilityError::RootPassDeadlineExceeded,
+        true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         true,
     )?;
     guard_case(
         || DurabilityError::RootUnavailable,
+        true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
         true,
@@ -557,6 +671,7 @@ fn selected_forge_guard_error_keeps_the_domain_reply_in_channel_and_house()
     for house in [false, true] {
         guard_case(
             || DurabilityError::Unavailable,
+            true,
             forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN,
             &[
                 4,
@@ -577,6 +692,7 @@ fn selected_expert_mode_guard_deferral_returns_retryable_refusal() -> Result<(),
     use oteryn_protocol_oteryn::{attack::CAPABILITY_ATTACK_V1, pvp_expert::*};
     guard_case(
         || DurabilityError::RootUnavailable,
+        true,
         COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
         &[
             CAPABILITY_WORLD_SPATIAL_ENTITIES,
@@ -673,6 +789,48 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
         .join()
         .map_err(|_| "Charm guard scenario thread panicked")?
         .map_err(Into::into)
+}
+
+#[test]
+fn forge_guard_contention_gets_a_typed_sequenced_refusal() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::item_forge::{
+        COMMAND_TYPE_FORGE_DUST_QUERY, COMMAND_TYPE_ITEM_FORGE,
+    };
+
+    for command in [COMMAND_TYPE_ITEM_FORGE, COMMAND_TYPE_FORGE_DUST_QUERY] {
+        for capabilities in [&[4, 6, 12, 14, 66, 152][..], &[4, 6, 12, 14, 152][..]] {
+            for house in [false, true] {
+                for failure in [
+                    (|| DurabilityError::RootUnavailable) as fn() -> DurabilityError,
+                    || DurabilityError::RootPassDeadlineExceeded,
+                    || DurabilityError::Unavailable,
+                ] {
+                    guard_case(failure, true, command, capabilities, house)?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn forge_guard_without_commit_evidence_keeps_the_ordinal_pending() -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::item_forge::{
+        COMMAND_TYPE_FORGE_DUST_QUERY, COMMAND_TYPE_ITEM_FORGE,
+    };
+
+    for command in [COMMAND_TYPE_ITEM_FORGE, COMMAND_TYPE_FORGE_DUST_QUERY] {
+        for house in [false, true] {
+            for outcome in [
+                (|| DurabilityError::CommitOutcomeUnknown) as fn() -> DurabilityError,
+                || DurabilityError::RootTaskFailed,
+                || DurabilityError::InvalidStoredState,
+            ] {
+                guard_case(outcome, false, command, &[4, 6, 12, 14, 66, 152], house)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 #[test]

@@ -2,15 +2,15 @@ use super::*;
 use crate::policy::OperationPolicy;
 use serde_json::Value;
 
-const WORLD: &str = "019a5620-0000-7000-8000-000000000011";
-const OTHER_WORLD: &str = "019a5620-0000-7000-8000-000000000012";
-const NODE: &str = "019a5620-0000-7000-8000-000000000021";
-const CHARACTER: &str = "019a5620-0000-7000-8000-000000000031";
-const ACCOUNT: &str = "019a5620-0000-7000-8000-000000000041";
-const CHANNEL: &str = "019a5620-0000-7000-8000-000000000051";
-const BAG: &str = "019a5620-0000-7000-8000-000000000061";
-const ITEM: &str = "019a5620-0000-7000-8000-000000000062";
-const SESSION: &str = "019a5620-0000-7000-8000-000000000071";
+pub(super) const WORLD: &str = "019a5620-0000-7000-8000-000000000011";
+pub(super) const OTHER_WORLD: &str = "019a5620-0000-7000-8000-000000000012";
+pub(super) const NODE: &str = "019a5620-0000-7000-8000-000000000021";
+pub(super) const CHARACTER: &str = "019a5620-0000-7000-8000-000000000031";
+pub(super) const ACCOUNT: &str = "019a5620-0000-7000-8000-000000000041";
+pub(super) const CHANNEL: &str = "019a5620-0000-7000-8000-000000000051";
+pub(super) const BAG: &str = "019a5620-0000-7000-8000-000000000061";
+pub(super) const ITEM: &str = "019a5620-0000-7000-8000-000000000062";
+pub(super) const SESSION: &str = "019a5620-0000-7000-8000-000000000071";
 
 #[test]
 fn postgres_phase_one_reads_validate_exported_schemas() -> Result<(), WireError> {
@@ -474,7 +474,7 @@ fn read_request(op: Operation, target: Value, params: Value) -> Result<Request, 
 }
 
 // The exported result schemas use only these validation keywords.
-fn validate_schema(root: &Value, schema: &Value, value: &Value) {
+pub(super) fn validate_schema(root: &Value, schema: &Value, value: &Value) {
     if let Some(reference) = schema["$ref"].as_str() {
         let target = root.pointer(reference.trim_start_matches('#'));
         assert!(target.is_some(), "unknown reference {reference}");
@@ -555,7 +555,7 @@ async fn start_session(pool: &sqlx::PgPool) -> Result<(), WireError> {
     Ok(())
 }
 
-async fn fixture(pool: &sqlx::PgPool) -> Result<(), WireError> {
+pub(super) async fn fixture(pool: &sqlx::PgPool) -> Result<(), WireError> {
     // Seed committed snapshots directly in the isolated test DB. The gameplay
     // writer/receipt paths have their own tests and are not part of ADM-G3.
     pool.execute(sqlx::raw_sql(sqlx::AssertSqlSafe(format!(r"

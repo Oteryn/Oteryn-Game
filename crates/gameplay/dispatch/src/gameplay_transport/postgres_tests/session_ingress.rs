@@ -84,13 +84,25 @@ fn session_ingress_postgres_real_dispatch_replay_and_recovery_requires_current_r
                 true,
             )
             .await?;
-            assert_eq!(replies.len(), 1);
-            assert_eq!(replies[0].0, CommandStatus::Accepted);
-            assert_eq!(
-                decode_use_result(&replies[0].1).map_err(debug)?,
-                UseDisposition::Exhausted
-            );
-            assert_eq!(ended.continuity.next_command_id, 2);
+            // exchange requires AdmittedThenDisconnected. The unreadable
+            // probe must leave the original ordinal available on that session.
+            assert!(replies.is_empty());
+            assert_eq!(ended.continuity.next_command_id, 1);
+
+            let (current, _) =
+                crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session_at(ended.game_session_id)
+                    .await?;
+            let mut readable = ended;
+            readable.item_fence = Some(item_fence_of(current).ok_or("readable item fence")?);
+            let (settled, replies) =
+                exchange(&owner, readable, &[(1, COMMAND_TYPE_USE_INTENT, &[])], true).await?;
+            let [(status, payload)] = replies.as_slice() else {
+                return Err(format!("expected one result after restoring the fence: {replies:?}").into());
+            };
+            assert_eq!(*status, CommandStatus::Rejected);
+            assert_eq!(decode_use_result(payload).map_err(debug)?, UseDisposition::Rejected);
+            assert_eq!(settled.continuity.next_command_id, 2);
             drop(owner);
             drop(authority);
             drop(seal);

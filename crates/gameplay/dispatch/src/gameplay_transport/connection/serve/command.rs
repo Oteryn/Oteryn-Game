@@ -1,6 +1,7 @@
 //! Decode, reserve and execute one command before producing its ordered output.
 
 use super::*;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::gameplay_transport::{
     forge_world_open::selected as forge_world_open_selected, hotkey_equip::RejectionStage,
 };
@@ -194,6 +195,7 @@ where
     };
     use crate::gameplay_transport::session_ingress::CommandAction;
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
+    let packed_trade = routing::npc_trade::packed_command(&session.selected_capabilities, command);
     let invalid_forge = forge_world_open
         && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
             || ForgeWorldOpenRequest::decode(command.payload).is_none());
@@ -226,6 +228,10 @@ where
             )
             .await;
         if bank.as_ref().is_some_and(|outcome| outcome.unknown) {
+            operator_event(&format!(
+                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+                command.command_type, command.command_id,
+            ));
             return Err(ServeEnd::Disconnected);
         }
         bank
@@ -401,11 +407,13 @@ where
         let guard = if input_unavailable || !command_selected {
             GuardOutcome::Unavailable
         } else {
-            guards(authority, &mut session.admitted, command).await
+            guards(authority, &mut session.admitted, command)
+                .await
+                .map_err(|end| {
+                    retain_guard_refusal(&mut session.commands, &session.admitted, command, end)
+                })?
         };
-        if guard != GuardOutcome::Ready
-            || !training_ready(authority, session.admitted, command).await
-        {
+        if guard != GuardOutcome::Ready {
             drop(input_permit);
             // The Forge client decodes Busy from an accepted domain reply.
             if forge_world_open {
@@ -414,8 +422,11 @@ where
             if selected_hotkey && input_unavailable {
                 RejectionStage::InputUnavailable.log(command.command_id);
             }
-            let payload =
-                result::unavailable_payload(command.command_type, session.selected_capabilities)?;
+            let payload = if packed_trade {
+                packed_trade_rejection().1
+            } else {
+                result::unavailable_payload(command.command_type, session.selected_capabilities)?
+            };
             return reject(stream, session, command.command_id, &payload).await;
         }
         if command.command_type
@@ -429,6 +440,9 @@ where
                 input_permit,
             )
             .await;
+        }
+        if !training_ready(authority, session.admitted, command).await {
+            return Err(ServeEnd::Disconnected);
         }
     }
     if command.command_type == COMMAND_TYPE_CHAT_INTENT && retained_bank.is_none() {
@@ -531,6 +545,11 @@ where
             }
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
+    } else if packed_trade {
+        routing::npc_trade::retain_packed_trade(authority, &session.admitted, command)
+            .ok_or(ServeEnd::Disconnected)?;
+        // Keep the owner's result across holder waits and receipt reconciliation.
+        start_route(stream, authority, session, command, &mut outcome).await?
     } else {
         match crate::gameplay_transport::detect_parked_command(start_route(
             stream,
@@ -826,12 +845,33 @@ pub(super) enum GuardOutcome {
     Unavailable,
 }
 
-/// Prove the input's current transfer ownership before dispatch.
+/// Make a known unissued packed buy replayable on the replacement stream.
+pub(super) fn retain_guard_refusal(
+    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    admitted: &AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    end: ServeEnd,
+) -> ServeEnd {
+    if matches!(end, ServeEnd::ControlLost(_))
+        && routing::npc_trade::packed_command(&admitted.continuity.selected_capabilities, command)
+    {
+        use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, encode_npc_intent_result};
+        let _ = commands.cancel_undispatched(
+            command.command_id,
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            &encode_npc_intent_result(NpcIntentDisposition::Rejected),
+        );
+    }
+    end
+}
+
+/// Keep holder contention distinct from lost authority in both command loops.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> GuardOutcome {
+) -> Result<GuardOutcome, ServeEnd> {
     use crate::gameplay_transport::charm_progression::observe_guard;
 
     let house_input = match admitted.continuity.house_input_pending {
@@ -861,7 +901,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         .map(|error| ("activity_transfer_input", error)),
     };
     let Some((guard, error)) = failure else {
-        return GuardOutcome::Ready;
+        return Ok(GuardOutcome::Ready);
     };
     let (kind, outcome) = match error {
         crate::durability::DurabilityError::RootUnavailable => {
@@ -870,19 +910,48 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         crate::durability::DurabilityError::RootPassDeadlineExceeded => {
             ("deadline", GuardOutcome::Deadline)
         }
+        crate::durability::DurabilityError::SessionUseAuthorization(
+            GameSessionUseAuthorizationErrorV1::StaleAuthority,
+        ) => {
+            return Err(ServeEnd::ControlLost(guard));
+        }
+        crate::durability::DurabilityError::Unavailable
+        | crate::durability::DurabilityError::Database(_)
+        | crate::durability::DurabilityError::CommitRejected
+        | crate::durability::DurabilityError::CommitTransactionTimeout
+            if crate::gameplay_transport::item_forge::is_command(command.command_type) =>
+        {
+            ("unavailable", GuardOutcome::Deadline)
+        }
+        _ if routing::npc_trade::packed_command(
+            &admitted.continuity.selected_capabilities,
+            command,
+        ) =>
+        {
+            // These are input guard failures. The purchase writer has not run.
+            ("storage_read_failed", GuardOutcome::Deadline)
+        }
+        crate::durability::DurabilityError::Unavailable => {
+            ("unavailable", GuardOutcome::Unavailable)
+        }
         _ => {
             operator_event(&format!(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return GuardOutcome::Unavailable;
+            return Err(ServeEnd::Disconnected);
         }
     };
+    let event = if outcome == GuardOutcome::Unavailable {
+        "command_guard_refused"
+    } else {
+        "command_guard_deferred"
+    };
     operator_event(&format!(
-        "event=command_guard_refused guard={guard} kind={kind} command_type={} command_id={}",
+        "event={event} guard={guard} kind={kind} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
-    outcome
+    Ok(outcome)
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

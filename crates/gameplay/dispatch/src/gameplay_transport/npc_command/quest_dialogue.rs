@@ -48,6 +48,7 @@ pub(super) struct State {
 struct RetainedReply {
     lines: Vec<String>,
     sent_at: Option<u64>,
+    render_player_name: bool,
 }
 
 impl NpcConversations {
@@ -106,10 +107,33 @@ impl NpcConversations {
         }
     }
 
-    pub(in crate::gameplay_transport) fn recovered_quest_lines(
+    pub(in crate::gameplay_transport) fn retain_recovered_bank_lines(
+        &self,
+        command: crate::foundation::CommandRef,
+        lines: Vec<String>,
+    ) -> Option<()> {
+        if !lines.is_empty() {
+            self.sessions
+                .lock()
+                .ok()?
+                .entry(command.game_session_id())
+                .or_default()
+                .quest_dialogue
+                .undelivered_replies
+                .entry(command.command_id().get())
+                .or_insert(RetainedReply {
+                    lines,
+                    sent_at: None,
+                    render_player_name: false,
+                });
+        }
+        Some(())
+    }
+
+    pub(in crate::gameplay_transport) fn recovered_reply_lines(
         &self,
         session: GameSessionId,
-    ) -> Option<(u64, Vec<String>)> {
+    ) -> Option<(u64, Vec<String>, bool)> {
         self.sessions.lock().ok().and_then(|sessions| {
             sessions
                 .get(&session)
@@ -119,7 +143,7 @@ impl NpcConversations {
                         .iter()
                         .find(|(_, reply)| reply.sent_at.is_none())
                 })
-                .map(|(&command, lines)| (command, lines.lines.clone()))
+                .map(|(&command, reply)| (command, reply.lines.clone(), reply.render_player_name))
         })
     }
 
@@ -565,6 +589,7 @@ fn finish(
                             RetainedReply {
                                 lines: pending.reply,
                                 sent_at: None,
+                                render_player_name: true,
                             },
                         );
                     }
@@ -1375,6 +1400,34 @@ mod tests {
             text: "mission".into(),
         };
         Ok((chat, session, context, intent))
+    }
+
+    #[test]
+    fn use_receipt_bank_reply_survives_reconnect_until_acknowledged() -> Result<(), String> {
+        use crate::foundation::{CommandId, CommandRef};
+
+        let (_, session, _, _) = source_reply_fixture()?;
+        let conversations = super::NpcConversations::default();
+        let command = CommandRef::new(session, CommandId::new(1).map_err(|e| format!("{e:?}"))?);
+        let lines = vec!["Here is your money.".to_owned()];
+        conversations
+            .retain_recovered_bank_lines(command, lines.clone())
+            .ok_or("retain Bank reply")?;
+        assert_eq!(
+            conversations.recovered_reply_lines(session),
+            Some((1, lines.clone(), false))
+        );
+        conversations.record_reply_sequence(session, 1, 10);
+        assert!(conversations.recovered_reply_lines(session).is_none());
+        conversations.acknowledge_replies(session, 9, true);
+        assert_eq!(
+            conversations.recovered_reply_lines(session),
+            Some((1, lines, false))
+        );
+        conversations.record_reply_sequence(session, 1, 11);
+        conversations.acknowledge_replies(session, 11, false);
+        assert!(conversations.recovered_reply_lines(session).is_none());
+        Ok(())
     }
 
     #[test]

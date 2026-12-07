@@ -418,19 +418,10 @@ fn resumed_forge_refusal(
                         .iter()
                         .filter_map(|frame| decode_wire_envelope(frame).ok())
                         .filter(|envelope| envelope.message_type() == MessageType::CommandResult);
-                    let (replay_status, replay_payload) = if admitted
-                        .continuity
-                        .selected_capabilities
-                        .command_selected(COMMAND_TYPE_FORGE_WORLD_OPEN)
-                    {
-                        (CommandStatus::DuplicateReplay, expected_payload)
-                    } else {
-                        (CommandStatus::Rejected, &[][..])
-                    };
-                    for (expected_status, expected_payload) in [
-                        (status, expected_payload),
-                        (replay_status, replay_payload),
-                        (replay_status, replay_payload),
+                    for expected_status in [
+                        status,
+                        CommandStatus::DuplicateReplay,
+                        CommandStatus::DuplicateReplay,
                     ] {
                         let result = decode_command_result(
                             results

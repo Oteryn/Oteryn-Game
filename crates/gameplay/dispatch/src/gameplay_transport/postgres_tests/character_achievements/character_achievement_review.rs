@@ -1,8 +1,11 @@
 use super::*;
+use crate::durability::DurabilityError;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::gameplay_transport::{
     ComposedFreshAdmission,
     connection::{
-        AdmissionRefusal, AdmittedSession, FreshAdmissionAttempt, IDLE_LIVENESS, serve_admitted,
+        AdmissionRefusal, AdmittedSession, ConnectionEnd, FreshAdmissionAttempt, IDLE_LIVENESS,
+        serve_admitted,
     },
     tcp_tls::{read_frame, write_frame},
 };
@@ -14,7 +17,6 @@ use oteryn_protocol_oteryn::{
     },
     decode_command_result, decode_wire_envelope, encode_client_command,
 };
-use tokio::io::AsyncWriteExt;
 
 #[test]
 fn retained_character_replies_check_current_consent() -> TestResult {
@@ -175,7 +177,7 @@ pub(super) async fn credit(
 }
 
 #[test]
-fn stale_activity_generation_rejects_without_disconnect() -> TestResult {
+fn stale_activity_generation_ends_superseded_control_without_a_result() -> TestResult {
     super::super::kill_reward_e2e_fixtures::scenario_thread::run("character-stale-activity", || {
         run(async |admin| {
             use super::super::{
@@ -257,9 +259,11 @@ fn stale_activity_generation_rejects_without_disconnect() -> TestResult {
             );
             assert!(matches!(
                 owner.activity_transfer_input(stale).await,
-                Err(crate::durability::DurabilityError::Unavailable)
+                Err(DurabilityError::SessionUseAuthorization(
+                    GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                ))
             ));
-            eprintln!("POSTGRES_STARTED stale_activity_generation_rejects_without_disconnect");
+            eprintln!("POSTGRES_STARTED stale_activity_generation_ends_superseded_control_without_a_result");
 
             let probe = StaleActivityGuard {
                 owner: &owner,
@@ -285,48 +289,46 @@ fn stale_activity_generation_rejects_without_disconnect() -> TestResult {
                 end
             };
             let driving = async {
-                let mut sequence = loop {
+                loop {
                     let frame = read_frame(&mut client).await?;
                     let envelope = decode_wire_envelope(&frame)?;
                     if envelope.message_type() == MessageType::SnapshotCommit {
-                        break envelope.server_sequence();
-                    }
-                };
-                for command_id in [1, 2] {
-                    let cmd = encode_client_command(
-                        1,
-                        &ClientCommandValue {
-                            command_id,
-                            command_type: FILTER,
-                            payload: &[0, 0],
-                        },
-                    )?;
-                    write_frame(&mut client, &cmd).await?;
-                    loop {
-                        let frame = read_frame(&mut client).await.map_err(|e| format!("expected sequenced rejection for stale activity input {command_id}: {e}"))?;
-                        let envelope = decode_wire_envelope(&frame)?;
-                        if envelope.message_type() == MessageType::CommandResult {
-                            let result = decode_command_result(envelope.payload())?;
-                            assert_eq!(
-                                (result.command_id, result.status, result.payload),
-                                (command_id, CommandStatus::Rejected, &[][..])
-                            );
-                            assert!(envelope.server_sequence() > sequence);
-                            sequence = envelope.server_sequence();
-                            break;
-                        }
+                        break;
                     }
                 }
-                client.shutdown().await?;
-                Ok::<_, Box<dyn std::error::Error>>(())
+                let cmd = encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: FILTER,
+                        payload: &[0, 0],
+                    },
+                )?;
+                write_frame(&mut client, &cmd).await?;
+                loop {
+                    match read_frame(&mut client).await {
+                        Ok(frame) => assert_ne!(
+                            decode_wire_envelope(&frame)?.message_type(),
+                            MessageType::CommandResult,
+                        ),
+                        Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                            return Ok::<_, Box<dyn std::error::Error>>(());
+                        }
+                        Err(error) => return Err(error.into()),
+                    }
+                }
             };
-            let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
+            let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(15), async {
                 tokio::join!(serving, driving)
             })
             .await?;
             result?;
-            assert_eq!(probe.guard_calls.get(), 2);
-            eprintln!("POSTGRES_EXECUTED stale_activity_generation_rejects_without_disconnect");
+            let ConnectionEnd::AdmittedThenControlLost(ended) = end else {
+                return Err(format!("expected loss of superseded control, got {end:?}").into());
+            };
+            assert_eq!(ended.continuity.next_command_id, 1);
+            assert_eq!(probe.guard_calls.get(), 1);
+            eprintln!("POSTGRES_EXECUTED stale_activity_generation_ends_superseded_control_without_a_result");
             drop(owner);
             drop(seal);
             h.cleanup().await
@@ -377,7 +379,9 @@ impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for StaleActivityGuard<
         let result = self.owner.activity_transfer_input(self.stale).await;
         assert!(matches!(
             result,
-            Err(crate::durability::DurabilityError::Unavailable)
+            Err(DurabilityError::SessionUseAuthorization(
+                GameSessionUseAuthorizationErrorV1::StaleAuthority,
+            ))
         ));
         eprintln!("POSTGRES_STALE_ACTIVITY_GUARD_RAN");
         result

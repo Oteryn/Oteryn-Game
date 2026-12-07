@@ -106,7 +106,7 @@ async fn sell(
             assert!(!expected, "completed journey must admit source sale");
             assert_eq!(refusal.disposition, NpcIntentDisposition::Rejected);
         }
-        NpcTradeStep::Unknown => return Err("SELL outcome must be retained".into()),
+        NpcTradeStep::Unknown | NpcTradeStep::Retryable => return Err("SELL outcome must be retained".into()),
     }
     Ok(())
 }

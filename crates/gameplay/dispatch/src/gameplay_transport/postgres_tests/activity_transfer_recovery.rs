@@ -226,7 +226,7 @@ async fn case(h: &Harness) -> TestResult {
     assert_eq!(attempt_count, 0, "ordinary loss-epoch budget is untouched");
 
     // The old transport/generation cannot even mark the new stream as started.
-    assert!(
+    assert!(matches!(
         owner
             .note_transfer_input(
                 &h.node,
@@ -235,9 +235,11 @@ async fn case(h: &Harness) -> TestResult {
                     .destination_transport
                     .ok_or("fixture transport")?
             )
-            .await
-            .is_err()
-    );
+            .await,
+        Err(crate::durability::DurabilityError::SessionUseAuthorization(
+            crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1::StaleAuthority,
+        ))
+    ));
     assert!(
         !owner
             .transfer_recovery(candidate.current_session)

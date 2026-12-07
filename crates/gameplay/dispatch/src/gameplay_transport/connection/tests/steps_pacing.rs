@@ -739,7 +739,7 @@ fn house_buffered_step_eof_retains_original_rejection_across_socket_replacement(
                     assert_eq!(replay.connection_generation(), 2);
                     assert_eq!(replay.server_sequence(), 6);
                     assert_eq!(result.command_id, 2);
-                    assert_eq!(result.status, CommandStatus::Rejected);
+                    assert_eq!(result.status, CommandStatus::DuplicateReplay);
                     assert_eq!(
                         result.payload,
                         encode_step_result(StepDisposition::Rejected)

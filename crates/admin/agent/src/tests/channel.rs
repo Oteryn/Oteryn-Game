@@ -2,20 +2,41 @@ use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},
     config::Config,
-    store::{IdempotencyStore, NonceStore},
+    store::{FinishError, IdempotencyStore, NonceStore},
 };
 use ErrorCode as E;
 use std::{
     collections::{BTreeMap, VecDeque},
     sync::{Arc, Mutex},
 };
+#[derive(Clone, Copy, Default)]
+enum CommitFault {
+    #[default]
+    None,
+    LostReply,
+    NotYetVisible,
+    ForeignBinding,
+    Unavailable,
+    LookupStalled,
+}
+
 #[derive(Default)]
 pub struct MemoryStore {
     nonces: BTreeMap<String, i64>,
     results: BTreeMap<String, (String, Response)>,
+    delay_ack_reply: bool,
+    commit_fault: CommitFault,
+    commit_attempted: bool,
+    recovery_reads: usize,
+    rejected_audits: usize,
+    stall_nonce: bool,
+    stall_audit: bool,
 }
 impl NonceStore for MemoryStore {
     async fn claim_nonce(&mut self, nonce: &str, now: i64) -> Result<bool, E> {
+        if self.stall_nonce {
+            return std::future::pending().await;
+        }
         if self.nonces.get(nonce).is_some_and(|expiry| *expiry > now) {
             return Ok(false);
         }
@@ -24,11 +45,45 @@ impl NonceStore for MemoryStore {
     }
 }
 impl IdempotencyStore for MemoryStore {
+    async fn finish_ack(
+        &mut self,
+        commit: crate::store::AlertAckCommit<'_>,
+    ) -> Result<Response, FinishError> {
+        if !self.delay_ack_reply && matches!(self.commit_fault, CommitFault::None) {
+            return Err(E::AdmTargetUnavailable.into());
+        }
+        let response = self
+            .finish(
+                commit.request,
+                commit.replay_digest,
+                commit.response,
+                commit.now,
+                commit.deadline,
+            )
+            .await;
+        if self.delay_ack_reply {
+            tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+        }
+        response
+    }
+
     async fn audit(&mut self, _: &Request, _: &str, _: &Response, _: i64) -> Result<(), E> {
+        self.rejected_audits += 1;
+        if self.stall_audit {
+            return std::future::pending().await;
+        }
         Ok(())
     }
 
     async fn lookup(&mut self, id: &str) -> Result<Option<(String, Response)>, E> {
+        if self.commit_attempted && !matches!(self.commit_fault, CommitFault::None) {
+            self.recovery_reads += 1;
+            match self.commit_fault {
+                CommitFault::Unavailable => return Err(E::AdmTargetUnavailable),
+                CommitFault::LookupStalled => return std::future::pending().await,
+                _ => {}
+            }
+        }
         Ok(self.results.get(id).cloned())
     }
     async fn finish(
@@ -37,17 +92,32 @@ impl IdempotencyStore for MemoryStore {
         d: &str,
         response: &Response,
         _: i64,
-    ) -> Result<Response, E> {
+        _: tokio::time::Instant,
+    ) -> Result<Response, FinishError> {
         if let Some((prior, value)) = self.results.get(&r.admin_operation_id) {
             return if prior == d {
                 Ok(value.clone())
             } else {
-                Err(E::AdmIdempotencyConflict)
+                Err(E::AdmIdempotencyConflict.into())
             };
         }
-        self.results
-            .insert(r.admin_operation_id.clone(), (d.into(), response.clone()));
-        Ok(response.clone())
+        self.commit_attempted = true;
+        if !matches!(self.commit_fault, CommitFault::NotYetVisible) {
+            let binding = if matches!(self.commit_fault, CommitFault::ForeignBinding) {
+                "other-operation-binding"
+            } else {
+                d
+            };
+            self.results.insert(
+                r.admin_operation_id.clone(),
+                (binding.into(), response.clone()),
+            );
+        }
+        if matches!(self.commit_fault, CommitFault::None) {
+            Ok(response.clone())
+        } else {
+            Err(FinishError::CommitUnknown)
+        }
     }
 }
 #[derive(Clone, Default)]
@@ -250,10 +320,15 @@ fn phase_one_reads_are_advertised() {
         [
             "admin.ledger.query",
             "admin.policy.get",
+            "analytics.query",
             "db.migrations.list",
             "db.status",
             "node.get",
             "node.list",
+            "ops.alerts.ack",
+            "ops.alerts.list",
+            "ops.logs.tail",
+            "ops.metrics.series",
             "ops.overview.get",
             "player.character.get",
             "player.inventory.get",
@@ -335,5 +410,209 @@ async fn retained_read_result_is_bound_to_operation_and_target() -> Result<(), W
         response.error.map(|e| e.code),
         Some(E::AdmIdempotencyConflict)
     );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn committed_alert_ack_reply_survives_request_deadline() -> Result<(), WireError> {
+    let mut a = agent()?;
+    a.store.delay_ack_reply = true;
+    let r = alert_ack_request(&mut a)?;
+    a.deliver(json!([r])).await.map_err(|e| format!("{e:?}"))?;
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    let delivered: Response =
+        serde_json::from_value(calls.first().ok_or("no delivery")?.1.clone())?;
+    assert_eq!(a.store.results.len(), 1);
+    assert_eq!(delivered.status, Status::Succeeded);
+    assert_eq!(a.store.rejected_audits, 0);
+    verify_signature(&delivered, &delivered.signature, &key().verifying_key())?;
+    Ok(())
+}
+
+fn alert_ack_request(
+    a: &mut Agent<FakeTransport, MemoryStore, FixedClock>,
+) -> Result<Request, WireError> {
+    let op = Operation::OpsAlertsAck;
+    a.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: ["w-antica".into()].into(),
+        },
+    );
+    let mut r = request()?;
+    r.kind = Kind::Command;
+    r.operation = op.name().into();
+    r.risk_class = RiskClass::R2;
+    r.actor.permission = op.permission().into();
+    r.reason = Some(serde_json::from_value(
+        json!({"code":"OPS","text":"ack","ticket_ref":null}),
+    )?);
+    r.expires_at = "2026-11-05T12:00:01Z".into();
+    r.target = serde_json::from_value(json!({"world_id":"w-antica","node_id":"node-1"}))?;
+    r.params = json!({"alert_id":uuid::Uuid::now_v7().to_string()});
+    resign(&mut r)?;
+    Ok(r)
+}
+
+#[tokio::test(start_paused = true)]
+async fn lost_commit_reply_delivers_retained_alert_ack() -> Result<(), WireError> {
+    let mut a = agent()?;
+    a.store.delay_ack_reply = true;
+    let request = alert_ack_request(&mut a)?;
+    assert_retained_result_after_lost_commit(a, request).await
+}
+
+#[tokio::test]
+async fn lost_commit_reply_delivers_retained_read_result() -> Result<(), WireError> {
+    assert_retained_result_after_lost_commit(agent()?, request()?).await
+}
+
+async fn assert_retained_result_after_lost_commit(
+    mut a: Agent<FakeTransport, MemoryStore, FixedClock>,
+    r: Request,
+) -> Result<(), WireError> {
+    a.store.commit_fault = CommitFault::LostReply;
+    a.deliver(json!([&r])).await.map_err(|e| format!("{e:?}"))?;
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    let (endpoint, delivered) = calls.first().ok_or("no delivery")?;
+    assert_eq!(endpoint, "results");
+    assert_eq!(delivered["status"], "succeeded");
+    let (_, retained) = a
+        .store
+        .results
+        .get(&r.admin_operation_id)
+        .ok_or("no retention")?;
+    assert_eq!(delivered, &serde_json::to_value(retained)?);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(a.store.recovery_reads, 1);
+    assert_eq!(a.store.rejected_audits, 0);
+    verify_signature(retained, &retained.signature, &key().verifying_key())?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn unresolved_commit_sends_no_result_and_appends_no_rejection() -> Result<(), WireError> {
+    for ack in [true, false] {
+        for fault in [
+            CommitFault::NotYetVisible,
+            CommitFault::ForeignBinding,
+            CommitFault::Unavailable,
+            CommitFault::LookupStalled,
+        ] {
+            let mut a = agent()?;
+            a.store.commit_fault = fault;
+            let r = if ack {
+                alert_ack_request(&mut a)?
+            } else {
+                request()?
+            };
+            assert_eq!(a.deliver(json!([r])).await, Err(E::AdmTargetUnavailable));
+            assert!(a.store.commit_attempted);
+            assert_eq!(a.store.recovery_reads, 1);
+            assert_eq!(a.store.rejected_audits, 0);
+            assert!(a.transport.calls.lock().map_err(|_| "poisoned")?.is_empty());
+        }
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn known_precommit_error_still_sends_one_rejection() -> Result<(), WireError> {
+    let mut a = agent()?;
+    let r = alert_ack_request(&mut a)?;
+    a.deliver(json!([r])).await.map_err(|e| format!("{e:?}"))?;
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].1["status"], "rejected");
+    assert_eq!(a.store.rejected_audits, 1);
+    assert!(!a.store.commit_attempted);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_commit_reply_is_bounded_and_indeterminate() {
+    let result = tokio::time::timeout(
+        std::time::Duration::from_secs(6),
+        crate::store::commit_retained_result(std::future::pending()),
+    )
+    .await;
+    assert!(matches!(result, Ok(Err(FinishError::CommitUnknown))));
+}
+
+#[tokio::test]
+async fn retained_wealth_with_public_identity_binding_is_refused() -> Result<(), WireError> {
+    let mut a = agent()?;
+    let op = Operation::AnalyticsQuery;
+    let worlds = ["w-antica".to_string()].into_iter().collect();
+    a.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds,
+        },
+    );
+    let mut r = request()?;
+    r.operation = op.name().into();
+    r.risk_class = RiskClass::R1;
+    r.target.world_id = Some("w-antica".into());
+    r.actor.permission = op.permission().into();
+    r.params = json!({"query_id":"top_wealth","params":{"limit":1},"grain":"hour",
+        "from":"2026-11-05T12:00:00Z","to":"2026-11-05T13:00:00Z"});
+    resign(&mut r)?;
+
+    let rules = &a.policy.operations[op.name()];
+    let binding = digest(&(
+        &r.operation,
+        r.operation_version,
+        &r.target,
+        &r.actor.admin_id,
+        &rules.worlds,
+        &a.config.worlds,
+        &a.config.nodes,
+        digest(&r.params)?,
+    ))?;
+    let mut retained = response(&r);
+    retained.result = Some(OperationResult::AnalyticsQuery(serde_json::from_value(
+        json!({
+            "query_id":"top_wealth","filters":r.params,"metric_revision":
+                "adm-c1-current-equipment-backpack-depot-inbox-trees-bank-min-character-sha256-v1",
+            "watermark":null,"completeness":"PARTIAL",
+            "context":{"world_id":"w-antica","world_age_days":1,"active_characters":null,
+                "ruleset_revision":"test","content_revision":"test"},
+            "rows":[{"rank":1,"analytics_actor_id":"public-hash","gold":"100"}]
+        }),
+    )?));
+    retained.signature = sign(&retained, &key())?;
+    a.store
+        .results
+        .insert(r.admin_operation_id.clone(), (binding, retained));
+
+    let result = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        result.error.map(|detail| detail.code),
+        Some(E::AdmIdempotencyConflict)
+    );
+    assert!(result.result.is_none());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_nonce_and_rejection_audit_cannot_hold_delivery() -> Result<(), WireError> {
+    let mut a = agent()?;
+    a.store.stall_nonce = true;
+    a.store.stall_audit = true;
+    let result = tokio::time::timeout(std::time::Duration::from_secs(11), a.process(&request()?))
+        .await?
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        result.error.map(|detail| detail.code),
+        Some(E::AdmTargetUnavailable)
+    );
+    assert!(result.game_ledger_id.is_none());
+    assert_eq!(a.store.rejected_audits, 1);
+    assert!(!a.store.commit_attempted);
     Ok(())
 }

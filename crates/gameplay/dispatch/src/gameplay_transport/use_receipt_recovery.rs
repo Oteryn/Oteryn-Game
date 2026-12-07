@@ -428,6 +428,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if outcome.unknown {
                 return None;
             }
+            if let Some(conversation) = outcome.conversation {
+                self.states
+                    .npc_conversations
+                    .retain_recovered_bank_lines(reference, conversation.lines)?;
+            }
             return ingress.complete_npc(reference, outcome.disposition);
         }
         if let UseReceipt::NpcTrade(intent, mode) = receipt {
@@ -501,7 +506,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             UseReceipt::ItemMutation(_)
             | UseReceipt::BankTalk
             | UseReceipt::NpcTrade(_, _)
-            | UseReceipt::Consumable(_) => return None,
+            | UseReceipt::Consumable(_)
+            | UseReceipt::Forge(_)
+            | UseReceipt::PackedNpcTrade => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &wire, &encoded)
                     .await?

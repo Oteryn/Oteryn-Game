@@ -767,13 +767,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Option<(u64, oteryn_protocol_oteryn::npc_service::NpcConversation)> {
-        let (command, mut lines) = self
+        let (command, mut lines, render_player_name) = self
             .states
             .npc_conversations
-            .recovered_quest_lines(session)?;
-        let name = self.states.chat.speaker_name(session)?;
-        for line in &mut lines {
-            *line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name);
+            .recovered_reply_lines(session)?;
+        if render_player_name {
+            let name = self.states.chat.speaker_name(session)?;
+            for line in &mut lines {
+                *line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name);
+            }
         }
         Some((
             command,
