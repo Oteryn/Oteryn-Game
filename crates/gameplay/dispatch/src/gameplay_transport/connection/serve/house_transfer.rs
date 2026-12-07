@@ -680,7 +680,16 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut replayed_stash = None;
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
-            if replayed.is_none() && permit.is_some() && !podium_query {
+            if replayed.is_none() && replay.is_none() && permit.is_some() && !podium_query {
+                // The wake probe is read-only. Retain the guard marker until a
+                // parked original can enter its route with a recovery binding.
+                if commands.has_buffered_guard(command.command_id, command.command_type)
+                    && (is_item_move || command.command_type == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP)
+                    && selected.command_selected(command.command_type)
+                    && !routing::item_move::bind_recovery(authority, &admitted, command)
+                {
+                    return Err(ServeEnd::Disconnected);
+                }
                 commands.mark_dispatch_entered(command.command_id);
             }
             let (next, payload, status) = if let Some(dispatch) = replayed {

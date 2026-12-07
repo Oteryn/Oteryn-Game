@@ -27,6 +27,18 @@ pub struct QuestTracker {
     needs_fresh_list: bool,
 }
 impl QuestTracker {
+    pub fn defer_list_poll(&mut self, now: Instant) {
+        self.next_poll = Some(now + Duration::from_secs(5));
+    }
+
+    fn poll_list(&mut self, needed: bool, now: Instant) -> Option<QuestLogQuery> {
+        if needed && self.next_poll.is_none_or(|at| now >= at) {
+            self.defer_list_poll(now);
+            return Some(QuestLogQuery::ListOnly);
+        }
+        None
+    }
+
     pub fn observed_list(&self) -> bool {
         self.seen.is_some()
     }
@@ -87,21 +99,29 @@ impl QuestPanel {
     }
 }
 
-/// Automation returns commands; the confirmed tracked lines are never edited locally.
+/// Requests tracker changes and refreshes the journal list when the server isn't pushing it.
 pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQuery> {
-    if !panel.tracker_automation_available() {
+    if !panel.state.selected {
         return None;
     }
+    // The server pushes its current view. The tracker opens the journal with ListOnly,
+    // which updates the list without establishing a view or replacing an open quest line.
+    let refresh_journal = panel.open
+        && match panel.state.log.view {
+            Some(QuestLogView::List(_)) => false,
+            Some(QuestLogView::Line(_)) => true,
+            None => panel.tracker_open || panel.tracker.observed_list(),
+        };
+    if !panel.tracker_automation_available() {
+        return panel.tracker.poll_list(refresh_journal, now);
+    }
     let t = &mut panel.tracker;
+    let refresh_list = refresh_journal || t.auto_add || t.auto_remove;
     if !t.auto_add {
         t.added.clear();
     }
     if t.needs_fresh_list {
-        if (t.auto_add || t.auto_remove) && t.next_poll.is_none_or(|at| now >= at) {
-            t.next_poll = Some(now + Duration::from_secs(5));
-            return Some(QuestLogQuery::ListOnly);
-        }
-        return None;
+        return t.poll_list(refresh_list, now);
     }
     t.confirm(&panel.state.log.tracked);
     let confirmed: Vec<_> = panel
@@ -145,11 +165,7 @@ pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQue
             quest_indexes: desired,
         });
     }
-    if (t.auto_add || t.auto_remove) && t.next_poll.is_none_or(|at| now >= at) {
-        t.next_poll = Some(now + Duration::from_secs(5));
-        return Some(QuestLogQuery::ListOnly);
-    }
-    None
+    t.poll_list(refresh_list, now)
 }
 pub fn tracker_lines(panel: &QuestPanel) -> Vec<&QuestLine> {
     let search = panel.tracker.search.trim().to_lowercase();

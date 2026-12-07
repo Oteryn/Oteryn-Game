@@ -733,7 +733,7 @@ fn atlas_paging(caption: &str, geometry_list: bool) -> Result<(), Error> {
             lock(&case.link.mailbox)
                 .properties
                 .cyclopedia_map
-                .speed_bonus = 10;
+                .speed_bonus = Some(10);
             press(&mut app, next, false);
             let request = case.outbox.scope_command(&case.receiver);
             if let Ok(PlayCommand::Feature(request)) = &request {
