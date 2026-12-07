@@ -327,14 +327,12 @@ fn each_stream_presents_its_own_identity_never_premium_or_the_other_streams() {
 
 #[test]
 fn security_revocation_fixtures_and_closed_decoder() -> Result<(), &'static str> {
-    const PAGE: &[u8] = include_bytes!(
-        "../../../../../docs/contracts/fixtures/security-revocation-stream-v1/page.json"
-    );
-    const EMPTY: &[u8] = include_bytes!(
-        "../../../../../docs/contracts/fixtures/security-revocation-stream-v1/empty.json"
-    );
+    const PAGE: &[u8] =
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/page.json");
+    const EMPTY: &[u8] =
+        include_bytes!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/empty.json");
     const REQUEST: &[u8] = include_bytes!(
-        "../../../../../docs/contracts/fixtures/security-revocation-stream-v1/request.json"
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/request.json"
     );
     let stream = PlatformStream::SecurityRevocations;
     assert_eq!(request_body(stream, None, 1).as_deref(), Some(REQUEST));
@@ -558,5 +556,96 @@ fn startup_keeps_required_pullers_when_optional_loyalty_is_unusable()
             Err(ClientConfigError::Invalid(key)) if key == required_key
         ));
     }
+    Ok(())
+}
+
+#[test]
+fn security_revocation_wire_refuses_out_of_range_and_empty_advancing_cursors() {
+    const PAGE: &str =
+        include_str!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/page.json");
+    const EMPTY: &str =
+        include_str!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/empty.json");
+    let stream = PlatformStream::SecurityRevocations;
+    for bad in ["v1:0", "v1:9223372036854775808"] {
+        assert!(
+            request_body(stream, Some(bad), 1).is_none(),
+            "accepted request cursor {bad}"
+        );
+        assert!(
+            decode_page(stream, PAGE.replace("v1:1", bad).as_bytes(), 1).is_none(),
+            "accepted response cursor {bad}",
+        );
+    }
+    assert!(
+        decode_page(stream, EMPTY.replace("null", "\"v1:1\"").as_bytes(), 1).is_none(),
+        "an empty page must preserve the committed cursor",
+    );
+}
+
+#[test]
+fn security_revocation_evidence_pins_committed_progress_and_refusal_classes()
+-> Result<(), serde_json::Error> {
+    use oteryn_error_codes::{FieldValue, Line};
+    use serde_json::{Map, Value};
+
+    fn fields(line: Line<'_>) -> Value {
+        let mut object: Map<String, Value> = line
+            .fields
+            .into_iter()
+            .map(|(key, value)| {
+                let value = match value {
+                    FieldValue::Token(value) => Value::from(value),
+                    FieldValue::Owned(value) => Value::from(value),
+                    FieldValue::U64(value) => Value::from(value),
+                };
+                (key.into(), value)
+            })
+            .collect();
+        object.insert("event".into(), line.event.into());
+        object.into()
+    }
+
+    let first = SecurityRevocationAck {
+        cursor: Some("v1:1".into()),
+        page: 1,
+        read_at_ms: 1_700_000_000_123,
+        applied: 1,
+        replayed: 0,
+        oldest_effective_at_ms: Some(1_700_000_000_000),
+    };
+    let replay = SecurityRevocationAck {
+        cursor: Some("v1:2".into()),
+        page: 2,
+        read_at_ms: 1_700_000_000_200,
+        applied: 0,
+        replayed: 1,
+        oldest_effective_at_ms: None,
+    };
+    let empty = SecurityRevocationAck {
+        page: 3,
+        read_at_ms: 1_700_000_000_300,
+        replayed: 0,
+        ..replay.clone()
+    };
+    let actual: Vec<_> = [&first, &replay, &empty]
+        .into_iter()
+        .map(|ack| fields(revocation_ack_line(ack)))
+        .chain(
+            [
+                classify_apply_failure(DurabilityError::RootUnavailable),
+                Failure::Pull(PullFailure::Timeout),
+                Failure::Malformed,
+                classify_apply_failure(DurabilityError::CommitRejected),
+                Failure::Conflict,
+                classify_apply_failure(DurabilityError::CommitOutcomeUnknown),
+            ]
+            .into_iter()
+            .map(|failure| fields(revocation_failure_line(failure))),
+        )
+        .collect();
+    let expected: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-4/consumer-results.json"
+    ))?;
+    assert_eq!(actual, expected);
     Ok(())
 }
