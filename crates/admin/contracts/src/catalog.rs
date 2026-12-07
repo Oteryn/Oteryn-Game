@@ -150,6 +150,7 @@ operations! {
     WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
     NodeList => ("node.list", 1, Query, R0, "game.node.read", Page, NodePage),
     NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
+    DbBackupList => ("db.backup.list", 2, Query, R0, "game.db.read", BackupListParams, BackupListResult),
     DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
     DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
     PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
@@ -203,7 +204,7 @@ impl Operation {
     pub fn is_global_read(self) -> bool {
         matches!(
             self,
-            Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus
+            Self::AdminPolicyGet | Self::DbBackupList | Self::DbMigrationsList | Self::DbStatus
         )
     }
 
@@ -248,7 +249,7 @@ impl Operation {
         }
         let incompatible = match self {
             op if op.is_sanction_write() => target.node_id.is_some(),
-            Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
+            op if op.is_global_read() => {
                 target.world_id.is_some()
                     || target.node_id.is_some()
                     || target.character_id.is_some()

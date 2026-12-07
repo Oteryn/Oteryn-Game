@@ -138,6 +138,26 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        operations
+            .extend(crate::read::backup::advertised(&self.config, &self.policy).map(String::from));
+        if let Some(route) = &self.config.node_admin {
+            operations.extend(
+                ACTIVE_NODE_OPERATIONS
+                    .iter()
+                    .filter(|op| {
+                        self.policy
+                            .operations
+                            .get(op.name())
+                            .is_some_and(|rule| rule.worlds.contains(&route.world_id))
+                    })
+                    .map(|op| op.name().into()),
+            );
+        }
+        operations
+    }
+
+    fn operations(&self) -> BTreeSet<String> {
+        let mut operations = advertised();
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS

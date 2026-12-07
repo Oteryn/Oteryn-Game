@@ -18,6 +18,7 @@ pub struct Config {
     pub owner_epoch: u64,
     pub worlds: Vec<String>,
     pub nodes: Vec<String>,
+    pub(crate) backup_inventory: Option<crate::read::backup::BackupInventoryConfig>,
     pub build_revision: String,
     pub node_admin: Option<NodeAdminConfig>,
     #[serde(default)]
@@ -43,6 +44,20 @@ impl Config {
             || config.owner_epoch > 9_007_199_254_740_991
         {
             return Err("invalid agent configuration".into());
+        }
+        if let Some(node) = &config.node_admin
+            && (!node.socket_path.is_absolute()
+                || node.node_uid == 0
+                || !config.worlds.contains(&node.world_id)
+                || !config.nodes.contains(&node.node_id)
+                || [&node.world_id, &node.node_id]
+                    .into_iter()
+                    .any(|id| uuid::Uuid::parse_str(id).is_err()))
+        {
+            return Err("invalid node_admin route".into());
+        }
+        if let Some(backup_inventory) = &config.backup_inventory {
+            backup_inventory.validate()?;
         }
         if let Some(node) = &config.node_admin
             && (!node.socket_path.is_absolute()

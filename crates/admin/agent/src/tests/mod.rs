@@ -1,4 +1,5 @@
 mod analytics;
+mod backup_list;
 mod channel;
 mod ops;
 mod postgres;

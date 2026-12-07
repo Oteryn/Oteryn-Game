@@ -80,6 +80,10 @@ bounded_text!(MessageText, 1, 255);
 bounded_text!(MotdText, 0, 255);
 bounded_text!(StaffNote, 1, 1024);
 
+#[path = "backup.rs"]
+mod backup;
+pub use backup::*;
+
 /// Exact nonnegative amount or count, including values outside JSON's safe integer range.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[schemars(!try_from)]
