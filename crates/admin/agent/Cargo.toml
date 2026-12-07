@@ -25,9 +25,9 @@ oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
 reqwest.workspace = true
 sqlx = { workspace = true, features = ["json"] }
 time = { version = "=0.3.55", features = ["parsing", "formatting"] }
-tokio = { workspace = true, features = ["macros", "test-util"] }
+tokio = { workspace = true, features = ["macros", "process", "test-util"] }
 toml.workspace = true
-uuid = { version = "=1.29.3", features = ["v7"] }
+uuid = { version = "=1.29.3", features = ["serde", "v7"] }
 
 [lints]
 workspace = true
