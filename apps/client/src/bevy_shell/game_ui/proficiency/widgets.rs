@@ -89,6 +89,7 @@ pub(super) fn render(
     key: Key,
     panel: &WeaponProficiencyPanel,
     filters: &filters::Filters,
+    recovery_notice: Option<&str>,
 ) {
     let previous = widgets.content;
     let window = commands
@@ -206,6 +207,11 @@ pub(super) fn render(
     if let Some(feedback) = panel.feedback {
         status.push(feedback);
     }
+    if let Some(notice) = recovery_notice
+        && panel.feedback != Some(notice)
+    {
+        status.push(notice);
+    }
     if let Some(result) = &panel.result {
         status.push(result);
     }
@@ -214,7 +220,10 @@ pub(super) fn render(
         .spawn(Node {
             width: percent(100.),
             display: Display::Grid,
-            grid_template_columns: vec![RepeatedGridTrack::flex(2, 1.)],
+            grid_template_columns: vec![RepeatedGridTrack::flex(
+                if recovery_notice.is_some() { 3 } else { 2 },
+                1.,
+            )],
             column_gap: px(8.),
             ..default()
         })
@@ -242,6 +251,19 @@ pub(super) fn render(
         "Close",
         true,
     );
+    if recovery_notice.is_some() {
+        button(
+            commands,
+            skin,
+            footer,
+            Control {
+                key,
+                kind: Kind::AcknowledgeNotice,
+            },
+            tr!("Dismiss"),
+            true,
+        );
+    }
     if let Some(previous) = previous {
         // Polls update text, progress and action fences without replacing pane/control identities.
         commands.queue(move |world: &mut World| {
@@ -514,6 +536,7 @@ fn control_identity(control: &Control) -> (u8, usize, usize) {
         Kind::Shape(intent) => (12, intent as usize, 0),
         Kind::ResetCommitted => (13, 0, 0),
         Kind::Filter(change) => (14, change as usize, 0),
+        Kind::AcknowledgeNotice => (15, 0, 0),
     }
 }
 fn same_role(world: &World, target: Entity, source: Entity) -> bool {

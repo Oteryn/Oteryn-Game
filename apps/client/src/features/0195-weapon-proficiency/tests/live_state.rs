@@ -146,6 +146,11 @@ impl Stepper for Peer {
                     None => return Err(SessionError::SessionUnusable),
                 }
             }
+            #[cfg(bevy_shell)]
+            (195, 378) if self.receipt.is_some() => {
+                assert_eq!(command.payload, [0, 0, 1, 2, 0, 0]);
+                return Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into());
+            }
             (195, 379) => {
                 let paid = ModificationRequest::decode(command.kind, &command.payload)
                     .ok_or(SessionError::SessionUnusable)?;
@@ -259,7 +264,7 @@ fn proficiency_session_routes_state_from_native_selection_into_exact_paid_revisi
         .map_err(|_| "proficiency session thread panicked")?
 }
 
-type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[test]
 fn proficiency_lost_reply_recovers_original_once() -> TestResult {
@@ -303,8 +308,8 @@ fn proficiency_receipt_reconnect(
                     retain_paid_submission(character, WORLD_A).await?;
                     let paid = Arc::new(Mutex::new(None));
                     let queries = Arc::new(Mutex::new(Vec::new()));
-                    let (link, commands, outbox) = play_channel();
-                    link.world_channels(character, "", &[]);
+                    let (link, commands, outbox) =
+                        crate::play::PlayLink::admitted_play_channel(WORLD_A, character);
                     link.house_world(WORLD_A);
                     let task = tokio::spawn(run_session(
                         Peer {
@@ -381,8 +386,8 @@ fn proficiency_receipt_reconnect(
                     task.await?;
 
                     if readmit {
-                        let (link, commands, outbox) = play_channel();
-                        link.world_channels(character, "", &[]);
+                        let (link, commands, outbox) =
+                            crate::play::PlayLink::admitted_play_channel(WORLD_A, character);
                         link.house_world(WORLD_A);
                         let task = tokio::spawn(run_session(
                             Peer {
@@ -432,8 +437,7 @@ fn proficiency_receipt_reconnect(
 
 async fn retain_paid_submission(character: &str, world: &str) -> TestResult {
     let paid = Arc::new(Mutex::new(None));
-    let (link, commands, outbox) = play_channel();
-    link.world_channels(character, "", &[]);
+    let (link, commands, outbox) = crate::play::PlayLink::admitted_play_channel(world, character);
     link.house_world(world);
     let task = tokio::spawn(run_session(
         Peer {
@@ -485,6 +489,45 @@ fn proficiency_recovery_thread(test: impl FnOnce() -> TestResult + Send + 'stati
         .map_err(|_| "proficiency recovery test thread panicked")?
 }
 
+#[cfg(bevy_shell)]
+impl crate::play::PlayLink {
+    pub(crate) fn proficiency_notice_test_channel(
+        character: &'static str,
+        exhausted: bool,
+    ) -> TestResult<(
+        Self,
+        tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+        crate::play::Outbox,
+    )> {
+        let (link, commands, outbox) = Self::admitted_play_channel(WORLD_A, character);
+        proficiency_recovery_thread(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    retain_paid_submission(character, WORLD_A).await?;
+                    if exhausted {
+                        for session in 2..=4 {
+                            proficiency_readmit(character, WORLD_A, session, LookupReply::Rejected)
+                                .await?;
+                        }
+                    } else {
+                        proficiency_readmit(
+                            character,
+                            WORLD_A,
+                            2,
+                            LookupReply::Decoded(Reply::NotFound),
+                        )
+                        .await?;
+                    }
+                    Ok(())
+                })
+        })?;
+        assert!(link.weapon_proficiency_recovery_notice_pending());
+        Ok((link, commands, outbox))
+    }
+}
+
 async fn proficiency_readmit(
     character: &str,
     world: &str,
@@ -517,8 +560,7 @@ async fn proficiency_readmit_with(
     let handoff = matches!(response, LookupReply::Handoff);
     let ends_session = matches!(response, LookupReply::Timeout);
     let queries = Arc::new(Mutex::new(Vec::new()));
-    let (link, commands, outbox) = play_channel();
-    link.world_channels(character, "", &[]);
+    let (link, commands, outbox) = crate::play::PlayLink::admitted_play_channel(world, character);
     link.house_world(world);
     let (ready, settled) = tokio::sync::oneshot::channel();
     let task = tokio::spawn(run_session(
@@ -693,7 +735,7 @@ impl crate::play::Outbox {
     pub(crate) fn test_proficiency_receipt_after_device_forget(
         character: &'static str,
         expect_lookup: bool,
-        forget: impl FnOnce() -> TestResult + Send + 'static,
+        forget: impl Fn() -> TestResult + Send + 'static,
     ) -> TestResult {
         use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
         proficiency_recovery_thread(move || {
@@ -703,17 +745,59 @@ impl crate::play::Outbox {
             runtime.block_on(retain_paid_submission(character, WORLD_A))?;
             let world = oteryn_platform_client::native_login::parse_uuid_v7(WORLD_A)
                 .ok_or("receipt fixture WorldId")?;
-            receipt::with_device_forget_fixture((world, character.into()), forget)?;
+            receipt::with_device_forget_fixture((world, character.into()), &forget)?;
             let (sent, _) = runtime.block_on(proficiency_readmit(
                 character,
                 WORLD_A,
                 2,
                 LookupReply::Decoded(Reply::NotFound),
             ))?;
-            assert_eq!(sent.len(), usize::from(expect_lookup));
+
+            runtime.block_on(retain_paid_submission(character, WORLD_A))?;
+            for session in 3..=5 {
+                let (sent, _) = runtime.block_on(proficiency_readmit(
+                    character,
+                    WORLD_A,
+                    session,
+                    LookupReply::Rejected,
+                ))?;
+                assert_eq!(sent.len(), 1);
+            }
+            let identity = (world, character.into());
+            assert!(receipt::notice_pending(&identity));
+            receipt::with_device_forget_fixture(identity, &forget)?;
+            let mut notice = None;
+            let (notice_lookups, _) = runtime.block_on(proficiency_readmit_with(
+                character,
+                WORLD_A,
+                6,
+                LookupReply::Decoded(Reply::NotFound),
+                false,
+                |link| {
+                    notice = link.take_weapon_proficiency_recovery_notice();
+                    Ok(())
+                },
+            ))?;
+            assert!(notice_lookups.is_empty());
+            assert_eq!(
+                (sent.len(), notice),
+                (
+                    usize::from(expect_lookup),
+                    expect_lookup.then_some("The server refused the proficiency action"),
+                ),
+                "receipt lookups and notice after same-character readmission",
+            );
             Ok(())
         })
     }
+}
+
+#[cfg(bevy_shell)]
+mod options_forget {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/features/0195-weapon-proficiency/tests/options_forget.rs"
+    ));
 }
 
 #[test]
@@ -795,4 +879,20 @@ fn proficiency_exhausted_notice_survives_poll_and_readmission() -> TestResult {
                 Ok(())
             })
     })
+}
+
+#[cfg(bevy_shell)]
+mod matched_outcome {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/features/0195-weapon-proficiency/tests/matched_outcome.rs"
+    ));
+}
+
+#[cfg(bevy_shell)]
+mod houses_world {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/features/0195-weapon-proficiency/tests/houses_world.rs"
+    ));
 }

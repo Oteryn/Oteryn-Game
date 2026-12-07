@@ -42,8 +42,9 @@ pub(super) fn perform(
     panel: &WeaponProficiencyPanel,
     kind: Kind,
 ) {
+    let acknowledge_notice = matches!(kind, Kind::AcknowledgeNotice);
     let d = &mut state.draft;
-    if d.applying {
+    if d.applying && !acknowledge_notice {
         if matches!(kind, Kind::Close) {
             d.close = true;
             d.feedback = tr!("Waiting for the server").into();
@@ -54,17 +55,19 @@ pub(super) fn perform(
     // Save and close records the intent against the displayed draft; advance rechecks
     // the catalogue before sending, even if the refresh reply has already arrived.
     let save_after_refresh = panel.pending && matches!(kind, Kind::SaveClose);
-    if (!save_after_refresh && link.weapon_proficiency_panel() != *panel)
-        || (panel.pending
-            && !matches!(
-                kind,
-                Kind::Close | Kind::SaveClose | Kind::DiscardClose | Kind::CancelClose
-            ))
+    if !acknowledge_notice
+        && ((!save_after_refresh && link.weapon_proficiency_panel() != *panel)
+            || (panel.pending
+                && !matches!(
+                    kind,
+                    Kind::Close | Kind::SaveClose | Kind::DiscardClose | Kind::CancelClose
+                )))
     {
         return;
     }
     state.dirty = true;
     match kind {
+        Kind::AcknowledgeNotice => state.recovery_notice = None,
         Kind::Filter(change) => state.filters.change(change),
         Kind::Perk(level, perk) => {
             let Some(entry) = panel.weapon_entry() else {

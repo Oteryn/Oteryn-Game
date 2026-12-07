@@ -17,6 +17,7 @@ use crate::play::feature_0195_weapon_proficiency::view::ProficiencyAction as Mod
 #[derive(Clone, Copy)]
 enum Kind {
     Close,
+    AcknowledgeNotice,
     Refresh,
     Filter(filters::Change),
     Weapon(usize),
@@ -55,6 +56,7 @@ struct Search;
 struct State {
     key: Key,
     snapshot: Option<WeaponProficiencyPanel>,
+    recovery_notice: Option<&'static str>,
     root: Option<widgets::Widgets>,
     draft: draft::Draft,
     dirty: bool,
@@ -80,13 +82,16 @@ fn project(
         .as_ref()
         .filter(|_| owner.phase == Phase::Playing)
         .and_then(|play| {
-            if play.link.weapon_proficiency_is_open() && !state.draft.applying {
+            if !play.link.weapon_proficiency_is_open() {
+                return None;
+            }
+            if !state.draft.applying {
                 play.link.weapon_proficiency_tick(std::time::Instant::now());
             }
-            let panel = play.link.weapon_proficiency_panel();
-            panel.open.then_some(panel)
+            play.link.weapon_proficiency_panel_for_presentation()
         });
     if state.key.generation != owner.generation() || panel.is_none() {
+        state.recovery_notice = None;
         state.search.clear();
         state.filters = default();
     } else if let Ok(field) = fields.single()
@@ -130,7 +135,7 @@ fn project(
         if let Some(play) = &owner.play
             && let Some(notice) = play.link.take_weapon_proficiency_recovery_notice()
         {
-            projected.feedback = Some(notice);
+            state.recovery_notice = Some(notice);
         }
         let state = &mut *state;
         let filters = &state.filters;
@@ -138,7 +143,15 @@ fn project(
         let widgets = state
             .root
             .get_or_insert_with(|| widgets::build(&mut commands, &skins));
-        widgets::render(&mut commands, &skins, widgets, key, &projected, filters);
+        widgets::render(
+            &mut commands,
+            &skins,
+            widgets,
+            key,
+            &projected,
+            filters,
+            state.recovery_notice,
+        );
         draft::render(&mut commands, &skins, widgets, key, draft_controls);
     }
     state.snapshot = panel;

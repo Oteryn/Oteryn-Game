@@ -110,6 +110,16 @@ pub struct PlayLink {
 }
 
 impl PlayLink {
+    pub(crate) fn admitted_play_channel(
+        world: &str,
+        character: &str,
+    ) -> (Self, UnboundedReceiver<PlayCommand>, Outbox) {
+        let character = oteryn_platform_client::native_login::parse_uuid_v7(world)
+            .filter(|_| !character.is_empty())
+            .map(|world| (world, character.to_owned()));
+        play_channel_with_proficiency_character(character)
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn market_finish_open_book(&self, present: bool) -> bool {
         let mut mailbox = lock(&self.mailbox);
@@ -233,8 +243,20 @@ impl PlayLink {
 
 /// The channel pair between the shell and `run_session`.
 pub fn play_channel() -> (PlayLink, UnboundedReceiver<PlayCommand>, Outbox) {
+    play_channel_with_proficiency_character(None)
+}
+
+fn play_channel_with_proficiency_character(
+    proficiency_character: Option<Character>,
+) -> (PlayLink, UnboundedReceiver<PlayCommand>, Outbox) {
     let (commands, command_rx) = tokio::sync::mpsc::unbounded_channel();
-    let mailbox = SharedMailbox::default();
+    let mailbox = Arc::new(Mutex::new(Mailbox {
+        connection: ConnectionInputs {
+            proficiency_character,
+            ..ConnectionInputs::default()
+        },
+        ..Mailbox::default()
+    }));
     lock(&mailbox).cyclopedia_commands = Some(commands.downgrade());
     let link = PlayLink {
         owns_session: true,

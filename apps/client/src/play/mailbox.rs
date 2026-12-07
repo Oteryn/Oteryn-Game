@@ -1,6 +1,8 @@
 //! Bounded, non-blocking mailbox between the session task and the shell.
 
-use super::{ServerMessageInbox, StepDir};
+use super::{
+    ServerMessageInbox, StepDir, feature_0195_weapon_proficiency::protocol::receipt::Character,
+};
 use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
 use oteryn_platform_client::native_login::PublicClass;
 use oteryn_session::{LogoutResult, SessionEvent, StepOutcome, WorldSpatialEntity};
@@ -43,6 +45,8 @@ pub(super) struct ConnectionInputs {
     #[cfg(bevy_shell)]
     pub(super) analyser_dismissals:
         Option<std::sync::Weak<dyn AsRef<std::sync::atomic::AtomicU64> + Send + Sync>>,
+    // Captured when the admitted play channel is created.
+    pub(super) proficiency_character: Option<Character>,
     pub(super) channel_character: String,
     pub(super) channel_current: Option<[u8; 16]>,
     pub(super) channel_rows: Vec<oteryn_client_ui::channel_switch::ChannelRow>,

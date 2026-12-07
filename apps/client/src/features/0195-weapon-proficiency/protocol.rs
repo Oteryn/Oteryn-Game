@@ -15,12 +15,13 @@ impl Outbox {
             };
     }
     pub(in crate::play) fn weapon_proficiency_result(&self, result: &GatedCommandResult) {
-        self.apply_weapon_proficiency_result(result);
+        self.apply_weapon_proficiency_result(result, |_| {});
     }
 
     pub(in crate::play) fn apply_weapon_proficiency_result(
         &self,
         result: &GatedCommandResult,
+        on_applied: impl FnOnce(&mut oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel),
     ) -> bool {
         let mut mailbox = lock(&self.0);
         let panel = &mut mailbox.weapon_proficiency;
@@ -37,6 +38,9 @@ impl Outbox {
             })
             .collect();
         let applied = oteryn_client_ui::weapon_proficiency::apply_result(panel, result);
+        if applied {
+            on_applied(panel);
+        }
         #[cfg(bevy_shell)]
         {
             let notices: Vec<_> = panel

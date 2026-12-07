@@ -136,6 +136,26 @@ fn texts(app: &mut App) -> Vec<String> {
         .map(|text| text.0.clone())
         .collect()
 }
+impl crate::play::PlayLink {
+    pub(crate) fn test_proficiency_open_text(self) -> std::result::Result<Vec<String>, String> {
+        let mut app = shell(self).map_err(|error| error.to_string())?;
+        app.update();
+        {
+            let owner = app.world().non_send::<HostOwner>();
+            let link = &owner.play.as_ref().ok_or("active play")?.link;
+            assert!(!link.weapon_proficiency_is_open());
+            open(link).map_err(|error| error.to_string())?;
+            assert!(link.weapon_proficiency_is_open());
+        }
+        app.update();
+        let owner = app.world().non_send::<HostOwner>();
+        let link = &owner.play.as_ref().ok_or("active play")?.link;
+        assert!(!link.weapon_proficiency_recovery_notice_pending());
+        app.world_mut().resource_mut::<State>().dirty = true;
+        app.update();
+        Ok(texts(&mut app))
+    }
+}
 #[test]
 fn proficiency_weapon_list() -> Result {
     let (mut app, mut commands, _) = app()?;
@@ -506,6 +526,107 @@ fn shaping_state(revision: u64) -> std::result::Result<Vec<u8>, Box<dyn std::err
     .ok_or("shaping state encoding")?)
 }
 #[test]
+fn proficiency_not_found_notice_survives_redraws() -> Result {
+    proficiency_recovery_notice_survives_redraws("bevy-receipt-not-found", false)
+}
+
+#[test]
+fn proficiency_exhausted_notice_survives_redraws() -> Result {
+    proficiency_recovery_notice_survives_redraws("bevy-receipt-exhausted", true)
+}
+
+fn proficiency_recovery_notice_survives_redraws(
+    character: &'static str,
+    exhausted: bool,
+) -> Result {
+    use oteryn_client_runtime::weapon_proficiency::ProficiencyPage;
+    let (link, mut commands, outbox) =
+        crate::play::PlayLink::proficiency_notice_test_channel(character, exhausted)
+            .map_err(|error| -> Box<dyn std::error::Error> { error })?;
+    link.use_shared_frontend();
+    outbox.bevy_proficiency_initialize();
+    outbox.bevy_proficiency_state_initialize();
+    open(&link)?;
+    assert_eq!(command(&mut commands)?.kind, 660);
+    let mut app = shell(link)?;
+    let notice = "The server refused the proficiency action";
+    let visible = |app: &mut App| {
+        texts(app)
+            .iter()
+            .any(|text| text.lines().any(|line| line == notice))
+    };
+    app.update();
+    assert!(visible(&mut app), "initial recovery notice");
+
+    publish(&outbox, &catalogue(150))?;
+    app.update();
+    assert!(visible(&mut app), "after the catalogue reply (660)");
+
+    click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
+    assert_eq!(command(&mut commands)?.kind, 732);
+    app.update();
+    reply(&outbox, 2, shaping_state(9)?);
+    app.update();
+    assert!(visible(&mut app), "after the shaping state reply (732)");
+
+    app.world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link
+        .weapon_proficiency_tick(std::time::Instant::now() + std::time::Duration::from_secs(6));
+    assert_eq!(command(&mut commands)?.kind, 641);
+    app.update();
+    let page = ProficiencyPage {
+        offset: 0,
+        total: 0,
+        rows: Vec::new(),
+    };
+    reply(&outbox, 3, page.encode().ok_or("progress encoding")?);
+    app.update();
+    assert!(visible(&mut app), "after the progress reply (641)");
+
+    let mut search = app
+        .world_mut()
+        .query_filtered::<&mut bevy::text::EditableText, With<Search>>();
+    *search.single_mut(app.world_mut())? = bevy::text::EditableText::new("sword");
+    app.update();
+    assert_eq!(app.world().resource::<State>().search, "sword");
+    assert!(visible(&mut app), "after editing search");
+
+    if exhausted {
+        let dismiss = app
+            .world_mut()
+            .query::<(&Text, &ChildOf)>()
+            .iter(app.world())
+            .find_map(|(text, parent)| (text.0 == "Dismiss").then_some(parent.parent()))
+            .ok_or("notice dismissal button")?;
+        app.world_mut().trigger(Activate { entity: dismiss });
+        app.update();
+        assert!(!visible(&mut app), "after acknowledging the notice");
+    }
+    click(&mut app, |kind| matches!(kind, Kind::Close))?;
+    app.update();
+    assert!(!visible(&mut app));
+    open(
+        &app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link,
+    )?;
+    assert_eq!(command(&mut commands)?.kind, 660);
+    app.update();
+    assert!(
+        !visible(&mut app),
+        "after deliberately closing and reopening"
+    );
+    Ok(())
+}
+
+#[test]
 fn proficiency_shapes_slot_through_modify_rank_reshape_and_confirmed_clear() -> Result {
     use oteryn_client_runtime::weapon_proficiency::{
         ModificationOperation, ModificationReply, ModificationRequest, ModificationResult,
@@ -828,3 +949,6 @@ fn close_feedback_is_localized(refresh: bool) -> Result {
 
 #[path = "parity_tests.rs"]
 mod parity_tests;
+
+#[path = "houses_world_tests.rs"]
+mod houses_world_tests;

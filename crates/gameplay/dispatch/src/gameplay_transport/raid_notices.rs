@@ -7,7 +7,9 @@ use super::{
 };
 use crate::durability::DurabilityError;
 use crate::durability::raid_runner::{CommittedRaidAction, CommittedRaidStep, RaidStepIdentity};
-use crate::foundation::GameSessionId;
+use crate::foundation::{
+    ChannelRuntimeV1, GameSessionId, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+};
 use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_encounter_rules::raid::{MAX_ANNOUNCEMENTS, MAX_CANDIDATES};
 use oteryn_protocol_oteryn::zones_nologout::{
@@ -413,6 +415,41 @@ impl ServerMessageHub {
     }
 }
 
+/// Local outcomes at the Channel notification boundary.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ChannelBroadcastRefusal {
+    Busy,
+    StaleScope,
+    PublicationRefused,
+}
+
+fn enqueue_channel_broadcast(
+    runtime: &ChannelRuntimeV1,
+    hub: &ServerMessageHub,
+    scope: RuntimeScopeRefV1,
+    generation: ScopeOwnershipGeneration,
+    publication_id: [u8; 16],
+    text: &str,
+) -> Result<(), ChannelBroadcastRefusal> {
+    let binding = runtime.binding();
+    if scope.channel_id().is_none()
+        || binding.runtime_scope() != scope
+        || binding.scope_generation() != generation
+        || runtime.owner_fence().is_err()
+    {
+        return Err(ChannelBroadcastRefusal::StaleScope);
+    }
+
+    // Both ADM wrappers share this publication namespace. In-game staff
+    // operation IDs retain their existing namespace and receipt lifecycle.
+    let key = format!(
+        "node-broadcast:{:032x}",
+        u128::from_be_bytes(publication_id)
+    );
+    hub.staff_publish(&key, None, text)
+        .map_err(|()| ChannelBroadcastRefusal::PublicationRefused)
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn acknowledge_raid_notice(&self, identity: RaidStepIdentity) -> Result<(), ()> {
         if identity.channel != self.channel_id {
@@ -426,6 +463,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(());
         }
         self.states.server_messages.acknowledge_end(identity)
+    }
+
+    /// Enqueue to this live Channel while the caller holds its durable effect
+    /// fence. Never wait for the runtime under the caller's transaction.
+    pub fn enqueue_channel_broadcast(
+        &self,
+        scope: RuntimeScopeRefV1,
+        generation: ScopeOwnershipGeneration,
+        publication_id: [u8; 16],
+        text: &str,
+    ) -> Result<(), ChannelBroadcastRefusal> {
+        let runtime = self
+            .runtime
+            .try_lock()
+            .map_err(|_| ChannelBroadcastRefusal::Busy)?;
+        enqueue_channel_broadcast(
+            &runtime,
+            &self.states.server_messages,
+            scope,
+            generation,
+            publication_id,
+            text,
+        )
     }
 
     pub(super) async fn broadcast_raid_notice(&self, step: &CommittedRaidStep) -> Result<(), ()> {

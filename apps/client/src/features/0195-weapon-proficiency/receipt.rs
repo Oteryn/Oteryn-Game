@@ -33,6 +33,7 @@ struct Retained {
     device_generation: u64,
     keys: BTreeMap<Character, Outstanding>,
     notices: BTreeSet<Character>,
+    outcomes: BTreeMap<Character, String>,
 }
 
 // New admissions create fresh mailboxes. Retain receipts only for this device login.
@@ -40,6 +41,20 @@ static OUTSTANDING: LazyLock<Mutex<Retained>> = LazyLock::new(|| Mutex::new(Reta
 
 fn pending() -> MutexGuard<'static, Retained> {
     OUTSTANDING.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn device_generation(retained: &Retained) -> u64 {
+    #[cfg(all(test, bevy_shell))]
+    {
+        let generation = FORGET_GENERATION.with(|counter| {
+            counter.load(std::sync::atomic::Ordering::Relaxed)
+        });
+        retained.device_generation.wrapping_add(generation)
+    }
+    #[cfg(not(all(test, bevy_shell)))]
+    {
+        retained.device_generation
+    }
 }
 
 fn clear_outstanding(character: &Character, outstanding: Outstanding) -> bool {
@@ -56,6 +71,8 @@ fn clear_outstanding(character: &Character, outstanding: Outstanding) -> bool {
 
 #[cfg(all(test, bevy_shell))]
 thread_local! {
+    // Share the test thread's fence with its device worker, isolated from other fixtures.
+    static FORGET_GENERATION: std::sync::Arc<std::sync::atomic::AtomicU64> = std::sync::Arc::default();
     static FORGET_FIXTURE: std::cell::RefCell<Option<Character>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -75,35 +92,39 @@ pub(in crate::play) fn with_device_forget_fixture<R>(
 }
 
 #[cfg(bevy_shell)]
-pub(crate) fn retire_device_receipts() {
-    let mut retained = pending();
-    #[cfg(not(test))]
-    {
-        retained.keys.clear();
-        retained.notices.clear();
-        // A former play task can still be unwinding a pending placement probe.
-        retained.device_generation = retained.device_generation.wrapping_add(1);
-    }
+pub(crate) fn device_receipt_retirement() -> impl FnOnce() + Send {
     #[cfg(test)]
-    // Other fixtures can be playing concurrently in this process.
-    FORGET_FIXTURE.with_borrow(|fixture| {
-        if let Some(character) = fixture {
-            retained.keys.remove(character);
-            retained.notices.remove(character);
+    let fixture = FORGET_FIXTURE.with_borrow(Clone::clone);
+    #[cfg(test)]
+    let generation = FORGET_GENERATION.with(Clone::clone);
+    move || {
+        let mut retained = pending();
+        #[cfg(not(test))]
+        {
+            retained.keys.clear();
+            retained.notices.clear();
+            retained.outcomes.clear();
+            // Fence placement probes that started before the device was forgotten.
+            retained.device_generation = retained.device_generation.wrapping_add(1);
         }
-    });
+        #[cfg(test)]
+        if let Some(character) = fixture {
+            generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            retained.keys.remove(&character);
+            retained.notices.remove(&character);
+            retained.outcomes.remove(&character);
+        }
+    }
 }
 
 pub(in crate::play) fn character(mailbox: &Mailbox) -> Option<Character> {
-    // start_play seeds this field with the admitted World, independently of Channel.
-    oteryn_platform_client::native_login::parse_uuid_v7(&mailbox.properties.house.fields[0])
-        .filter(|_| !mailbox.connection.channel_character.is_empty())
-        .map(|world| (world, mailbox.connection.channel_character.clone()))
+    mailbox.connection.proficiency_character.clone()
 }
 
 #[cfg(any(test, bevy_shell))]
 pub(in crate::play) fn notice_pending(character: &Character) -> bool {
-    pending().notices.contains(character)
+    let retained = pending();
+    retained.notices.contains(character) || retained.outcomes.contains_key(character)
 }
 
 #[cfg(bevy_shell)]
@@ -114,6 +135,26 @@ pub(in crate::play) fn take_notice(character: &Character) -> Option<&'static str
         .then_some(oteryn_client_ui::tr!(
             "The server refused the proficiency action"
         ))
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::PlayLink {
+    pub(crate) fn weapon_proficiency_panel_for_presentation(
+        &self,
+    ) -> Option<oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel> {
+        let mut retained = pending();
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.weapon_proficiency.open {
+            return None;
+        }
+        if !retained.outcomes.is_empty()
+            && let Some(character) = character(&mailbox)
+            && let Some(outcome) = retained.outcomes.remove(&character)
+        {
+            mailbox.weapon_proficiency.result = Some(outcome);
+        }
+        Some(mailbox.weapon_proficiency.clone())
+    }
 }
 
 pub(in crate::play) struct Admission {
@@ -127,7 +168,7 @@ impl Admission {
         let character = character(&lock(&outbox.0));
         Self {
             character,
-            device_generation: pending().device_generation,
+            device_generation: device_generation(&pending()),
             lookup_sent: false,
         }
     }
@@ -177,6 +218,8 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             .try_into()
             .map_err(|_| SessionError::SessionUnusable)?,
     );
+    // Snapshot before probing so a forget fences this submission even if play survives.
+    let submission_generation = device_generation(&pending());
     // Observe the placement immediately before the mutation, including selections that
     // never opened shaping. A scope barrier here cancels the mutation before it is sent.
     // Session consumes consecutive IDs. This task owns the exchange, and the next
@@ -214,7 +257,7 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             attempts: 0,
         };
         let mut retained = pending();
-        if admission.device_generation != retained.device_generation {
+        if submission_generation != device_generation(&retained) {
             return None;
         }
         // Preserve an unresolved submission even if the destination panel was reset.
@@ -260,7 +303,7 @@ pub(in crate::play) async fn recover<T: Stepper>(
 
     let outstanding = {
         let retained = pending();
-        if admission.device_generation != retained.device_generation {
+        if admission.device_generation != device_generation(&retained) {
             return Ok(true);
         }
         let Some(outstanding) = retained.keys.get(character).copied() else {
@@ -298,7 +341,7 @@ pub(in crate::play) async fn recover<T: Stepper>(
 
     lock(&outbox.0).weapon_proficiency.pending = false;
     let mut retained = pending();
-    if admission.device_generation == retained.device_generation
+    if admission.device_generation == device_generation(&retained)
         && let Entry::Occupied(mut entry) = retained.keys.entry(character.clone())
         && entry.get().key == outstanding.key
     {
@@ -345,11 +388,19 @@ fn complete(
     let submission = result
         .clone()
         .into_proficiency_submission_result(&outstanding.key);
-    if !accepted(&submission) || !outbox.apply_weapon_proficiency_result(&submission) {
+    let mut outcome = None;
+    if !accepted(&submission)
+        || !outbox.apply_weapon_proficiency_result(&submission, |panel| {
+            panel.mutation_uncertain = false;
+            outcome.clone_from(&panel.result);
+        })
+    {
         return false;
     }
     entry.remove();
-    lock(&outbox.0).weapon_proficiency.mutation_uncertain = false;
+    if let Some(outcome) = outcome {
+        retained.outcomes.insert(character.clone(), outcome);
+    }
     true
 }
 
