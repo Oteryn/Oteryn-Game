@@ -268,68 +268,6 @@ fn container_windows_minimize_and_resize_independently_without_closing() -> Resu
 }
 
 #[test]
-fn browse_pagination_uses_server_indexes_and_rejects_stale_page_buttons() -> Result {
-    use oteryn_session::browse_field::{
-        BrowseFieldIntent, BrowseFieldPage, decode_browse_field_intent,
-    };
-    let (mut app, mut commands, outbox) = app()?;
-    let mut page_views = views()?;
-    page_views.views.truncate(1);
-    let view = &mut page_views.views[0];
-    view.capacity = 30;
-    view.entries = (0..30)
-        .map(|id| tests::entry(100 + id, 1))
-        .collect::<std::result::Result<Vec<_>, _>>()?;
-    view.browse = Some(BrowseFieldPage {
-        position: oteryn_session::item_view::WorldTilePosition {
-            x: 100,
-            y: 100,
-            floor: -7,
-        },
-        index: 30,
-        total: 61,
-    });
-    replace_views(&outbox, page_views.clone());
-    app.update();
-    assert!(has_text(&mut app, "Browse Field (30/61)"));
-    assert!(has_text(&mut app, "Page 2 of 3"));
-    // Change the authoritative page while its old Previous control still exists.
-    page_views.views[0].browse.as_mut().ok_or("browse")?.index = 0;
-    replace_views(&outbox, page_views.clone());
-    click(&mut app, "inventory.container.0.previous")?;
-    assert!(commands.try_recv().is_err(), "stale page seek");
-    app.update();
-    assert!(click(&mut app, "inventory.container.0.previous").is_err());
-    page_views.views[0].browse.as_mut().ok_or("browse")?.index = 30;
-    replace_views(&outbox, page_views.clone());
-    app.update();
-    click(&mut app, "inventory.container.0.next")?;
-    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
-        return Err("page command".into());
-    };
-    assert_eq!((command.capability, command.command_type), (230, 440));
-    assert_eq!(
-        decode_browse_field_intent(&command.payload).map_err(|e| format!("{e:?}"))?,
-        BrowseFieldIntent::Seek {
-            view_id: 0,
-            index: 60
-        }
-    );
-    click(&mut app, "inventory.container.0.next")?;
-    assert!(commands.try_recv().is_err(), "duplicate pending seek");
-    // The server returns the final partial page; navigation reflects that page only.
-    page_views.views[0].browse.as_mut().ok_or("browse")?.index = 60;
-    page_views.views[0].entries.truncate(1);
-    replace_views(&outbox, page_views);
-    app.update();
-    assert!(
-        click(&mut app, "inventory.container.0.next").is_err(),
-        "last page has no next control"
-    );
-    Ok(())
-}
-
-#[test]
 fn container_geometry_rejects_recycled_views_and_bounds_row_controls() -> Result {
     let (mut app, mut commands, outbox) = app()?;
     let original = app
@@ -515,10 +453,7 @@ fn ground_container_up_opens_its_browse_field_and_shows_the_server_view() -> Res
     let owner = app.world().non_send::<HostOwner>();
     let panel = owner.play.as_ref().ok_or("play")?.link.browse_field_panel();
     assert!(!panel.pending);
-    assert_eq!(
-        panel.feedback.as_deref(),
-        Some("Field contents updated by the server")
-    );
+    assert_eq!(panel.feedback.as_deref(), Some("Opened"));
     Ok(())
 }
 
@@ -976,6 +911,8 @@ fn item_context_menu_near_the_bottom_keeps_every_row_inside_the_viewport() -> Re
     assert!(bottom <= height, "menu ends at {bottom}, viewport {height}");
     Ok(())
 }
+
+mod browse;
 
 #[path = "bulk_tests/classification.rs"]
 mod classification;

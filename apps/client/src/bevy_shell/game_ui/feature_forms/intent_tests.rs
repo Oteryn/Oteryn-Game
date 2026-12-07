@@ -2,6 +2,9 @@
 //! the open key goes through the shell router, the fields are typed into the form's widgets
 //! and a button is activated, so the submit path the player triggers decides every intent.
 use super::*;
+
+#[path = "intent_tests/hotkey_reply.rs"]
+mod hotkey_reply;
 use oteryn_session::{CommandStatus, GatedCommandResult};
 
 #[path = "boss_difficulty_tests.rs"]

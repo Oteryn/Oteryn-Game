@@ -338,7 +338,9 @@ pub(super) fn render(
         "Get potions",
         110.,
     );
-    if let Some((carried, bank)) = panel.funds {
+    if let Some(feedback) = panel.funds_feedback {
+        label(commands, skin, root, feedback);
+    } else if let Some((carried, bank)) = panel.funds {
         label(
             commands,
             skin,

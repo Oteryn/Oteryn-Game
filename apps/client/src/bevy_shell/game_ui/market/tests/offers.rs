@@ -876,6 +876,53 @@ fn funds_button_requests_and_displays_bank_and_carried_gold() -> TestResult {
 }
 
 #[test]
+fn funds_button_displays_refused_expired_and_invalid_replies() -> TestResult {
+    use oteryn_client_runtime::npc_shop::resources;
+    let (mut app, mut commands, outbox, _) = setup()?;
+    outbox.bevy_market_resources_selected();
+    for (index, (status, message)) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the balance request.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "The balance result expired. Check funds again.",
+        ),
+        (
+            CommandStatus::Accepted,
+            "The server returned an invalid balance result.",
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        click(&mut app, "market.funds")?;
+        let request = feature(&mut commands)?;
+        assert_eq!(
+            request.kind,
+            resources::COMMAND_TYPE_ATELIER_RESOURCES_QUERY
+        );
+        let command_id = index as u64 + 1;
+        outbox.market_funds_result(&GatedCommandResult {
+            command_id,
+            server_sequence: command_id,
+            status,
+            payload: Vec::new(),
+        });
+        app.update();
+        assert!(
+            app.world_mut()
+                .query::<&Text>()
+                .iter(app.world())
+                .any(|text| text.0 == message),
+            "{status:?}: {message}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn hand_buttons_filter_catalogue_rows_by_inspected_body_position() -> TestResult {
     use oteryn_client_ui::inspection::{self, InspectedItem, Reply};
     let (mut app, mut commands, outbox, _) = setup()?;
