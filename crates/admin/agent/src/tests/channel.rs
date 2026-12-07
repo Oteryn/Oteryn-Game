@@ -1,3 +1,6 @@
+#[path = "adm_g4r.rs"]
+mod adm_g4r;
+
 use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},
