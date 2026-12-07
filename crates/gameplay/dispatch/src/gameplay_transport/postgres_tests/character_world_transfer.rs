@@ -162,7 +162,12 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
             .recovery
             .begin_recovery(predecessor, id(181), issued_at)
             .map_err(debug)?;
-        h.root.reconcile_character_recovery(&transition).await.map_err(debug)?;
+        // Recovery admission is provisioned by Game operations. Keep the
+        // original holder under the runtime role for the receipt checks.
+        let recovery_writer = h.independent_root()?;
+        assert!(recovery_writer.maintain_ready_once().await?);
+        recovery_writer.reconcile_character_recovery(&transition).await.map_err(debug)?;
+        drop(recovery_writer);
         drop(transition);
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
@@ -178,8 +183,14 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         assert_eq!(recovered.reconcile(7, &lost).await, Evidence::IssuedUnknown);
         let before_close = recovered.snapshot().await?;
         let closed = recovered.reconcile_with_recovery(7, &lost, true).await;
-        assert!(matches!(&closed, Evidence::Rejected { result_code, .. } if result_code == "CHAR_CMD_INTENT_EXPIRED"), "{closed:?}");
+        let Evidence::Rejected { receipt, result_code } = &closed else {
+            return Err(format!("expected an expired recovery receipt, got {closed:?}").into());
+        };
+        assert_eq!(result_code, "CHAR_CMD_INTENT_EXPIRED");
+        let receipt: Value = serde_json::from_slice(receipt)?;
+        assert_eq!(receipt["recovery_generation"], seal.record().recovery_generation.to_string());
         assert_eq!(recovered.reconcile(7, &lost).await, closed);
+        assert_eq!(recovered.send(7, binding).await?, Decision::Conflict);
         assert_eq!(recovered.snapshot().await?, before_close);
         eprintln!("PG_EXECUTED paid_world_transfer_receipt_reconciliation_fences_conflicts_expiry_and_restore");
         return Ok(());
