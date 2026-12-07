@@ -3,6 +3,8 @@
 //! delays, creatures and end policy are the unmodified source selection.
 #[path = "raid_live/cake.rs"]
 mod cake;
+#[path = "raid_live/salgadora.rs"]
+mod salgadora;
 
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -29,6 +31,11 @@ fn world_src_postgres_flower_month_places_canonical_dryads_and_replays_once() ->
 #[test]
 fn raids_global_postgres_badger_map_runtime_e2e() -> TestResult {
     run_case("raids_global_badger_e2e", "raid:badger", 100, false)
+}
+
+#[test]
+fn salgadora_spawns_a_juggernaut_during_the_second_native_defence_wave() -> TestResult {
+    run_case("salgadora_scheduled_defence", salgadora::KEY, 5, false)
 }
 
 #[test]
@@ -66,8 +73,9 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
         eprintln!("RAIDS_GLOBAL POSTGRES_CASE_COMPLETED {name} route_less=true");
         return Ok(());
     };
+    let stack = if key == salgadora::KEY { 256 } else { 64 } << 20;
     let result = std::thread::Builder::new()
-        .stack_size(64 << 20)
+        .stack_size(stack)
         .spawn(move || {
             let run = || -> TestResult {
                 crate::bestiary_postgres_harness::runtime()?.block_on(async {
@@ -155,6 +163,7 @@ async fn scenario(
     let digest = active.identity().server_artifact_digest();
     let firing = id(91);
     let key = ProductionKey::new(key).map_err(debug)?;
+    let salgadora = key.as_str() == salgadora::KEY;
     let phased_boss = key.as_str() == "raid:venore.dracola";
     let token_raid = key.as_str() == "raid:svargrond.zushuka";
     let flower = key.as_str() == "oteryn:raid.raid.dryad_invasion";
@@ -176,6 +185,8 @@ async fn scenario(
         selected.areas.len(),
         if flower {
             4
+        } else if salgadora {
+            3
         } else if phased_boss {
             2
         } else {
@@ -192,6 +203,9 @@ async fn scenario(
     }
     assert_eq!(area.from.floor, area.to.floor);
     if flower { assert_eq!(selected.definition.announcements.len(), 4); }
+    else if salgadora {
+        assert_eq!(selected.definition.announcements.len(), 1);
+    }
     else if key.as_str() == "raid:porthope.stampede" {
         assert_eq!(selected.definition.announcements.len(), 1);
         assert_eq!(selected.definition.announcements[0].delay_ms, 1_000);
@@ -201,10 +215,23 @@ async fn scenario(
         assert!(selected.definition.announcements.is_empty());
     }
     let margin = i32::from(token_raid);
-    let from = (u16::try_from(area.from.x - margin)?, u16::try_from(area.from.y - margin)?);
+    let from = if salgadora {
+        (34094, 32521)
+    } else {
+        (u16::try_from(area.from.x - margin)?, u16::try_from(area.from.y - margin)?)
+    };
     let to = (u16::try_from(area.to.x + margin)?, u16::try_from(area.to.y + margin)?);
     let native_floor = i8::try_from(area.from.floor.checked_neg().ok_or("native floor")?)?;
-    let world = crate::map::spell_tiles::tests::movement_arena::rectangle(from, to, native_floor);
+    let world = if salgadora {
+        use oteryn_gameplay_quests::quest::world_callbacks::Position;
+        super::qc_pinned_world::crop(
+            native,
+            Position { x: from.0, y: from.1, floor: native_floor },
+            &[Position { x: to.0, y: to.1, floor: native_floor }],
+        )?
+    } else {
+        crate::map::spell_tiles::tests::movement_arena::rectangle(from, to, native_floor)
+    };
     deps.room = activated.qualified_room().clone();
     let cells = world
         .movement_cells(deps.room.movement_cells())
@@ -277,6 +304,9 @@ async fn scenario(
         super::questpc7_tokens_fixtures::prepare_earned_journey(&owner, harness).await?;
     }
     owner.reset_epoch = 1;
+    if salgadora {
+        return salgadora::exercise(harness, &owner, &catalogue, bundle_digest).await;
+    }
     seed(harness, &owner, &key, &selected, firing, bundle_digest).await?;
     if contention {
         use crate::durability::DurabilityRoot;

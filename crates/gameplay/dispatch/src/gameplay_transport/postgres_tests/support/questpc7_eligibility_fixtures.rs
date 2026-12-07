@@ -7,6 +7,7 @@ use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 pub(super) const MAKE_BELIEVE_CASE: &str = "questpc7-eligibility-make-believe-high";
+pub(super) const OUTFIT_JOURNAL_CASE: &str = "questpc7-eligibility-journal-high";
 pub(super) const WAYLAND: Position = Position { x: 32960, y: 32075, floor: -6 };
 // Centre the existing Thalassara map crop between the dock and Pocaro.
 pub(super) const POCARO: Position = Position {
@@ -299,6 +300,9 @@ pub(super) async fn exercise(
             .fetch_one(&h.pool)
             .await?;
             assert!(!parent_exists, "Wayland leaves Make Believe untouched");
+            if name == OUTFIT_JOURNAL_CASE {
+                assert_completed_commission_journal(owner, admitted).await?;
+            }
         } else {
             assert_eq!(
                 intro,
@@ -314,6 +318,28 @@ pub(super) async fn exercise(
             "denied eligibility creates no quest receipt or progress"
         );
     }
+    Ok(())
+}
+
+async fn assert_completed_commission_journal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1;
+
+    let mut capabilities = admitted.continuity.selected_capabilities.as_slice().to_vec();
+    capabilities.push(CAPABILITY_QUEST_LOG_V1);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
+            .ok_or("Wayland journal capability")?;
+    let journal = super::quest_world_callbacks_fixtures::native_journal_description(
+        owner, *admitted, "Illuminated Warrior Outfits Quest", "Wayland’s commission", true,
+    ).await?;
+    assert!(journal.contains("completed the commission") && journal.contains("halo"), "{journal}");
     Ok(())
 }
 

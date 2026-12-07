@@ -10683,6 +10683,178 @@
       ]
     },
     {
+      "active": true,
+      "boss_names": [],
+      "end": {
+        "despawn_after_ms": 360000,
+        "kind": "despawn_after"
+      },
+      "inactive_reasons": [],
+      "key": "oteryn:raid.salgadora_moonspawn_invasion",
+      "kind": "calendar",
+      "name": "Salgadora Moonspawn Invasion",
+      "schedule": {
+        "interval_ms": 1800000,
+        "kind": "calendar",
+        "repeat": true,
+        "source": {
+          "source": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735"
+        },
+        "window": {
+          "end_day": 31,
+          "end_month": 12,
+          "start_day": 1,
+          "start_month": 1
+        }
+      },
+      "sources": [
+        {
+          "evidence": "The city is invaded every thirty minutes; the Juggernaut appears in a later wave.",
+          "source": "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735"
+        },
+        {
+          "evidence": "Two waves on the east approach: four moonspawn followed by a single Juggernaut.",
+          "source": "oteryn-authored:salgadora-invasion/quest-r1"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [
+            {
+              "delay_ms": 0,
+              "kind": "warning",
+              "text": "Moonspawn are approaching Salgadora from the east!"
+            }
+          ],
+          "key": "oteryn:raid-variant.salgadora_moonspawn_invasion",
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 2,
+                    "min": 2
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 34093,
+                      "y": 32519
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x133-y127.b3",
+                        "sha256": "2c3a22f98324cfc675d1d23d02d3d87e205a0e8e68d8a5a431492c336106d971"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 34097,
+                      "y": 32523
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.salgadora_moonspawn_invasion.east_defences.moonspawn_blightspitter",
+                  "boss": false,
+                  "creature": "oteryn:creature.moonspawn_blightspitter",
+                  "source": {
+                    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/moonspawn_blightspitter.lua"
+                  },
+                  "source_name": "Moonspawn Blightspitter",
+                  "spawn_mode": "area"
+                },
+                {
+                  "amount": {
+                    "max": 2,
+                    "min": 2
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 34098,
+                      "y": 32521
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x133-y127.b3",
+                        "sha256": "2c3a22f98324cfc675d1d23d02d3d87e205a0e8e68d8a5a431492c336106d971"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 34102,
+                      "y": 32525
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.salgadora_moonspawn_invasion.east_defences.moonspawn_oozecrown",
+                  "boss": false,
+                  "creature": "oteryn:creature.moonspawn_oozecrown",
+                  "source": {
+                    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/moonspawn_oozecrown.lua"
+                  },
+                  "source_name": "Moonspawn Oozecrown",
+                  "spawn_mode": "area"
+                }
+              ]
+            },
+            {
+              "delay_ms": 25000,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 7,
+                      "x": 34096,
+                      "y": 32521
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z07-x133-y127.b3",
+                        "sha256": "2c3a22f98324cfc675d1d23d02d3d87e205a0e8e68d8a5a431492c336106d971"
+                      }
+                    ],
+                    "to": {
+                      "floor": 7,
+                      "x": 34098,
+                      "y": 32523
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "oteryn:raid-area.salgadora_moonspawn_invasion.east_defences.moonspawn_juggernaut",
+                  "boss": false,
+                  "creature": "oteryn:creature.moonspawn_juggernaut",
+                  "source": {
+                    "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/moonspawn_juggernaut.lua"
+                  },
+                  "source_name": "Moonspawn Juggernaut",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "wiki_area": "Salgadora",
+      "wiki_records": [],
+      "wiki_sources": [
+        "wiki:67437:440735"
+      ]
+    },
+    {
       "active": false,
       "boss_names": [],
       "end": {
@@ -50876,8 +51048,8 @@
       "total": 88
     },
     "calendar": {
-      "active": 2,
-      "total": 6
+      "active": 3,
+      "total": 7
     },
     "city": {
       "active": 2,

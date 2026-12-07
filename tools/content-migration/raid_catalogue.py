@@ -24,6 +24,7 @@ if sys.flags.isolated:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import feroxa_raid
+import salgadora_raid
 import seasonal_raids
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1089,6 +1090,9 @@ def build_records(
     sugar["sources"].append(citation(sources["data/libs/systems/raids.lua"], 90))
     qualify(sugar, creatures, placements)
     records.append(sugar)
+    salgadora = salgadora_raid.record()
+    qualify(salgadora, creatures, placements)
+    records.append(salgadora)
     records.sort(key=lambda r: r["key"])
     if len({r["key"] for r in records}) != len(records):
         raise ValueError("RAID_DUPLICATE_KEY")

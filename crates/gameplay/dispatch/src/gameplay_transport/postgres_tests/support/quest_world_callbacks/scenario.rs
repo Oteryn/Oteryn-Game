@@ -1954,7 +1954,8 @@ fn scenario_case(
             "regional-hunt-dialogue-daniel" => Some(29),
             _ if regional_hunt_dialogue => Some(60),
             "catalogue-npc-calendar" | "catalogue-npc-scoped" => Some(35),
-            "questpc7-eligibility-high" | "questpc7-eligibility-outfit-high" => Some(1000),
+            "questpc7-eligibility-high" | "questpc7-eligibility-outfit-high"
+            | super::super::questpc7_eligibility_fixtures::OUTFIT_JOURNAL_CASE => Some(1000),
             MAKE_BELIEVE_CASE => Some(300),
             "qengine-rewards-feaster-prefix" | "qengine-rewards-feaster-thaian" => Some(250),
             "questpc7-ferumbras" | "qengine-rewards-heart-story" => Some(150),
@@ -2407,6 +2408,7 @@ fn scenario_case(
             || alawars_vault
             || (frontier && !recover_bait)
             || make_believe
+            || name == super::super::questpc7_eligibility_fixtures::OUTFIT_JOURNAL_CASE
             || lantern_standard
             || full_asura
             || full_bewitched
