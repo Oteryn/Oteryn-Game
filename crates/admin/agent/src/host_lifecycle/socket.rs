@@ -93,14 +93,36 @@ pub async fn serve_once<'a>(
         .await
         .map_err(|_| SocketError::ReadFailed)??;
     let authority = authority(&bytes).map_err(SocketError::Refused)?;
-    let receipt = executor
-        .execute(&bytes, authority)
-        .await
-        .map_err(SocketError::Refused)?;
-    let response = serde_json::to_vec(&receipt).map_err(|_| SocketError::WriteFailed)?;
-    timeout(FRAME_TIMEOUT, write_frame(&mut connection, &response))
-        .await
-        .map_err(|_| SocketError::WriteFailed)?
+    publish_receipts(connection, async |sender| {
+        executor
+            .execute_emitting(&bytes, authority, |receipt| {
+                // A command has at most three durable receipts. A closed receiver
+                // means the relay disconnected, so execution continues.
+                let _ = sender.try_send(receipt.clone());
+            })
+            .await
+            .map(|_| ())
+    })
+    .await
+}
+
+pub(super) async fn publish_receipts(
+    mut connection: UnixStream,
+    execute: impl AsyncFnOnce(tokio::sync::mpsc::Sender<HostReceipt>) -> Result<(), Refusal>,
+) -> Result<(), SocketError> {
+    let (sender, mut receiver) = tokio::sync::mpsc::channel(3);
+    let publish = async {
+        while let Some(receipt) = receiver.recv().await {
+            let response = serde_json::to_vec(&receipt).map_err(|_| SocketError::WriteFailed)?;
+            timeout(FRAME_TIMEOUT, write_frame(&mut connection, &response))
+                .await
+                .map_err(|_| SocketError::WriteFailed)??;
+        }
+        Ok(())
+    };
+    let (outcome, written) = tokio::join!(execute(sender), publish);
+    outcome.map_err(SocketError::Refused)?;
+    written
 }
 
 /// Relay one command over an already connected, root-owned supervisor
@@ -203,7 +225,7 @@ pub fn verify_receipt(
     Ok(receipt)
 }
 
-async fn read_frame(stream: &mut UnixStream) -> Result<Vec<u8>, SocketError> {
+pub(super) async fn read_frame(stream: &mut UnixStream) -> Result<Vec<u8>, SocketError> {
     let size = stream
         .read_u32()
         .await

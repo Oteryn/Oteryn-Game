@@ -10,14 +10,12 @@ use oteryn_admin_agent::{
     channel::{Agent, SystemClock, Transport},
     config::{Config, NodeAdminConfig},
     policy::{OperationPolicy, Policy},
-    store::{PostgresStore, signed_effect_ledger},
+    store::PostgresStore,
 };
 use oteryn_admin_contracts::{
-    EffectLedgerReceipt, EffectLedgerStatus, ErrorCode, Operation, Request, Response,
-    SignedEffectLedger, Target, digest, effect_command_digest, schemas, sign, signed_bytes,
+    ErrorCode, Operation, Request, Response, Target, schemas, sign, signed_bytes,
     verify_signature,
 };
-use oteryn_gameplay_durability::admin_effects::EffectLedgerRead;
 use serde_json::{Value, json};
 use std::{
     os::unix::fs::DirBuilderExt,
@@ -89,11 +87,6 @@ async fn kick(h: &Harness) -> TestResult {
     let mut stale = console.request(KICK).await?;
     stale.target.character_id = Some(character.clone());
     stale.params = params("2");
-    let mut target = serde_json::to_value(&stale.target)?;
-    let node = uuid_text(h.node.fact().node_id().as_bytes());
-    target["node_id"] = json!(node);
-    target["channel_id"] = json!(uuid(CHANNEL));
-    console.install_grant(&stale, 1, &target).await?;
     let rejected = console.deliver(stale).await?;
     assert_eq!(rejected["status"], "rejected");
     assert_eq!(rejected["error"]["code"], "ADM_PRECONDITION_FAILED");
@@ -113,15 +106,8 @@ async fn kick(h: &Harness) -> TestResult {
         preview["dry_run_preview"]["effects"][0]["before_revision"],
         "1"
     );
-    check_preview(
-        h,
-        &preview,
-        json!({
-            "kind":"player_kick","node_id":node,"channel_id":uuid(CHANNEL),
-            "session":{"game_session_id":session,"generation":"1"}
-        }),
-    )
-    .await?;
+    assert!(preview["game_ledger_id"].is_null());
+    assert_eq!(h.count("admin_node_receipts").await?, 0);
     assert!(!revoked(h, &session).await?);
     probe_transport_replacement(h, None).await?;
 
@@ -140,7 +126,7 @@ async fn kick(h: &Harness) -> TestResult {
     .await?;
     assert_eq!(result, &json!({"fenced_session_generation":"1"}));
     assert!(revoked(h, &session).await?);
-    assert_eq!(h.count("admin_node_receipts").await?, 2);
+    assert_eq!(h.count("admin_node_receipts").await?, 1);
     probe_transport_replacement(h, Some(("P0001", "security revoked reconnect"))).await?;
     Ok(())
 }
@@ -155,54 +141,17 @@ async fn maintenance(h: &Harness) -> TestResult {
     let mut preview = console.request(MAINTENANCE).await?;
     preview.dry_run = true;
     preview.params["expected_revision"] = json!("0");
-    let target = serde_json::to_value(&preview.target)?;
-    console.install_grant(&preview, 1, &target).await?;
     let preview = console.deliver(preview).await?;
     assert_eq!(preview["status"], "succeeded");
     assert!(preview["result"].is_null());
     assert_eq!(preview["dry_run_preview"]["effects"][0]["id"], uuid(WORLD));
-    check_preview(
-        h,
-        &preview,
-        json!({
-            "kind":"world_state","world_id":uuid(WORLD),"previous_revision":null,
-            "previous_state":"open","state":"maintenance","sessions":[]
-        }),
-    )
-    .await?;
     assert_eq!(h.count("admin_world_admission").await?, 0);
     probe_transport_replacement(h, None).await?;
 
-    console.install_authority(2, json!([])).await?;
-    let mut denied = console.request(MAINTENANCE).await?;
-    denied.params["expected_revision"] = json!("0");
-    denied.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
-    let denial = console.deliver(denied.clone()).await?;
-    let proof = console.ledger_proof(&denied).await?;
-    assert_eq!(proof.evidence.status, EffectLedgerStatus::NoEffect);
-    let Some(EffectLedgerReceipt::NoEffect(receipt)) = proof.evidence.receipt else {
-        return Err("missing durable no-effect receipt".into());
-    };
-    assert_eq!(receipt.reason, ErrorCode::AdmForbidden);
-    assert_eq!(denial["game_ledger_id"], receipt.ledger_id);
-    assert_eq!(denial["status"], "rejected");
-    assert_eq!(denial["error"]["code"], "ADM_FORBIDDEN");
-    assert!(denial["result"].is_null());
-    assert_eq!(h.count("admin_world_admission").await?, 0);
-    assert_eq!(h.count("admin_node_receipts").await?, 1);
-    assert_eq!(h.count("admin_effect_authorization_audit").await?, 1);
-
     let mut command = console.request(MAINTENANCE).await?;
-    console.install_grant(&command, 3, &target).await?;
     command.params["expected_revision"] = json!("0");
     command.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
     let wire = console.deliver(command.clone()).await?;
-    let proof = console.ledger_proof(&command).await?;
-    assert_eq!(proof.evidence.status, EffectLedgerStatus::Committed);
-    let Some(EffectLedgerReceipt::Node(receipt)) = proof.evidence.receipt else {
-        return Err("missing committed node receipt".into());
-    };
-    assert_eq!(wire["game_ledger_id"], receipt.ledger_id);
     let result = check_receipt(
         h,
         &wire,
@@ -220,15 +169,8 @@ async fn maintenance(h: &Harness) -> TestResult {
     stale.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
     let refusal = console.deliver(stale.clone()).await?;
     assert_eq!(refusal["status"], "rejected");
-    assert_eq!(refusal["error"]["code"], "ADM_PREVIEW_STALE");
+    assert_eq!(refusal["error"]["code"], "ADM_PRECONDITION_FAILED");
     assert!(refusal["result"].is_null());
-    let proof = console.ledger_proof(&stale).await?;
-    assert_eq!(proof.evidence.status, EffectLedgerStatus::NoEffect);
-    let Some(EffectLedgerReceipt::NoEffect(receipt)) = proof.evidence.receipt else {
-        return Err("missing stale-preview no-effect receipt".into());
-    };
-    assert_eq!(receipt.reason, ErrorCode::AdmPreviewStale);
-    assert_eq!(refusal["game_ledger_id"], receipt.ledger_id);
     assert_eq!(h.count("admin_node_receipts").await?, 2);
 
     let (state, revision): (String, String) = sqlx::query_as(
@@ -238,13 +180,8 @@ async fn maintenance(h: &Harness) -> TestResult {
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(state, "maintenance");
-    let checked_revision: i64 = sqlx::query_scalar(
-        "SELECT authority_revision FROM admin_effect_authorization_audit WHERE operation_id=$1::text::uuid",
-    )
-    .bind(&revision)
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(checked_revision, 3);
+    assert_eq!(h.count("admin_effect_authorization_audit").await?, 0);
+    assert_eq!(h.count("admin_effect_attempts").await?, 0);
     assert_eq!(wire["effective_revision"], revision);
     assert_eq!(wire["admin_operation_id"], revision);
     assert!(!revoked(h, &uuid(SESSION)).await?);
@@ -280,31 +217,6 @@ async fn probe_transport_replacement(
     Ok(())
 }
 
-async fn check_preview(h: &Harness, wire: &Value, impact: Value) -> TestResult {
-    let preview_hash = wire["dry_run_preview"]["digest"]
-        .as_str()
-        .ok_or("missing preview digest")?;
-    let artifact: Value = sqlx::query_scalar(
-        "SELECT p.preview FROM admin_effect_previews p
-         JOIN admin_effect_attempts a USING(request_id)
-         JOIN admin_effect_authorization_audit audit USING(request_id)
-         WHERE p.preview_digest=$1 AND p.request_id=$2::text::uuid
-           AND a.state='committed' AND audit.authority_revision=1",
-    )
-    .bind(preview_hash)
-    .bind(
-        wire["request_id"]
-            .as_str()
-            .ok_or("missing preview request ID")?,
-    )
-    .fetch_one(&h.pool)
-    .await?;
-    assert_eq!(artifact["contract"], "oteryn.admin-effect-preview.v1");
-    assert_eq!(artifact["impact"], impact);
-    assert_eq!(digest(&artifact).map_err(display)?, preview_hash);
-    Ok(())
-}
-
 async fn check_receipt<'a>(
     h: &Harness,
     wire: &'a Value,
@@ -326,11 +238,7 @@ async fn check_receipt<'a>(
     let (receipt, ledger_id): (Value, String) = sqlx::query_as(
         "SELECT r.receipt,l.ledger_id::text FROM admin_node_receipts r
          JOIN admin_command_ledger l USING (request_id)
-         JOIN admin_effect_attempts a USING (request_id)
-         JOIN admin_effect_authorization_audit audit USING (request_id)
-         WHERE r.operation_id=$1::text::uuid AND l.status='succeeded'
-           AND a.operation_id=r.operation_id AND a.state='committed' AND a.receipt=r.receipt
-           AND audit.operation_id=r.operation_id",
+         WHERE r.operation_id=$1::text::uuid AND l.status='succeeded'",
     )
     .bind(
         wire["admin_operation_id"]
@@ -435,44 +343,12 @@ not_after = "2100-01-01T00:00:00Z"
             node_id: node,
             node_uid: effective_uid(),
         });
-        let installed: bool = sqlx::query_scalar("SELECT game_admin_set_effect_owner($1,$2,$3)")
-            .bind(format!("world/{}", uuid(WORLD)))
-            .bind(&agent.config.agent_id)
-            .bind(i64::try_from(agent.config.owner_epoch)?)
-            .fetch_one(&h.pool)
-            .await?;
-        assert!(installed);
         Ok(Self {
             harness: h,
             agent,
             _socket: socket,
             listener,
         })
-    }
-
-    async fn install_authority(&self, revision: i64, grants: Value) -> TestResult {
-        let installed: bool =
-            sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',$1,$2)")
-                .bind(revision)
-                .bind(sqlx::types::Json(grants))
-                .fetch_one(&self.harness.pool)
-                .await?;
-        assert!(installed);
-        Ok(())
-    }
-
-    async fn install_grant(&self, request: &Request, revision: i64, target: &Value) -> TestResult {
-        self.install_authority(
-            revision,
-            json!([{
-                "admin_id":request.actor.admin_id,
-                "operation":request.operation,
-                "version":request.operation_version,
-                "permission":request.actor.permission,
-                "target":target
-            }]),
-        )
-        .await
     }
 
     async fn request(&self, source: &str) -> TestResult<Request> {
@@ -524,35 +400,6 @@ not_after = "2100-01-01T00:00:00Z"
             account_ref: None,
         };
         Ok(envelope)
-    }
-
-    async fn ledger_proof(&self, request: &Request) -> TestResult<SignedEffectLedger> {
-        let epoch = self.agent.config.owner_epoch;
-        let read = EffectLedgerRead {
-            issuer: "platform/test",
-            operation_id: &request.admin_operation_id,
-            intent_digest: &effect_command_digest(request).map_err(display)?,
-            previous_request_id: &request.request_id,
-            agent_id: &self.agent.config.agent_id,
-            owner_epoch: i64::try_from(epoch)?,
-        };
-        let proof = signed_effect_ledger(&self.harness.pool, &read, None, &self.agent.signing_key)
-            .await
-            .map_err(|code| format!("{code:?}"))?
-            .ok_or("missing signed effect ledger evidence")?;
-        proof
-            .verify(&self.agent.signing_key.verifying_key())
-            .map_err(display)?;
-        let evidence = &proof.evidence;
-        assert_eq!(evidence.issuer, read.issuer);
-        assert_eq!(evidence.request_id, request.request_id);
-        assert_eq!(evidence.admin_operation_id, request.admin_operation_id);
-        assert_eq!(evidence.intent_digest, read.intent_digest);
-        assert_eq!(evidence.original_agent_id, read.agent_id);
-        assert_eq!(evidence.current_agent_id, read.agent_id);
-        assert_eq!(evidence.original_owner_epoch, epoch);
-        assert_eq!(evidence.current_owner_epoch, epoch);
-        Ok(proof)
     }
 
     async fn deliver(&mut self, mut request: Request) -> TestResult<Value> {

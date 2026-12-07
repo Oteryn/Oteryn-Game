@@ -162,6 +162,12 @@ pub(super) async fn submit(
         first
     };
     result.map_err(|failure| match failure {
+        offline_admin::Failure::Checkout(
+            oteryn_game_server::durability::DurabilityError::HolderBusy(_),
+        ) => Failure::Rejected("NotIssued: Busy".into()),
+        offline_admin::Failure::Checkout(error) => {
+            Failure::Unavailable(format!("ReadFailed: durability checkout ({error})"))
+        }
         offline_admin::Failure::NotIssued(reason) => {
             Failure::Rejected(format!("NotIssued: {reason:?}"))
         }

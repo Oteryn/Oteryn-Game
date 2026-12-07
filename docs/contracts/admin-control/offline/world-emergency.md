@@ -24,7 +24,9 @@ The same `offline` command accepts these actions. Each invocation also takes
   terminally releases the specified session after verifying its revocation
   marker. `character force-logout` takes the same selectors and can release
   a stranded session without a prior kick. Both write the ordinary admission
-  lifecycle receipt and an ADM audit row in the deciding transaction.
+  lifecycle receipt and an ADM audit row in the deciding transaction. Activity
+  Instance sessions must first return through the activity recovery owner so their
+  exit position and pending item obligations can be settled.
 - `character relocate-temple --character <id> --channel <id> --character-revision <n>
   --lease-generation <n> --write-sequence <n> --node-config <path> --bundle-digest <hex>
   --recovery-event <hex>`

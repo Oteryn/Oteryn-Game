@@ -17,15 +17,20 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn offline_kick_releases_exact_session_and_temple_reset_preserves_saved_vitals() -> TestResult {
-    run(true)
+    run(true, false)
 }
 
 #[test]
 fn offline_forced_logout_and_sanction_apply_revoke_use_shared_receipts() -> TestResult {
-    run(false)
+    run(false, false)
 }
 
-fn run(kick: bool) -> TestResult {
+#[test]
+fn offline_control_login_cannot_bypass_effect_procedures() -> TestResult {
+    run(false, true)
+}
+
+fn run(kick: bool, check_privileges: bool) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -44,7 +49,7 @@ fn run(kick: bool) -> TestResult {
                     .await?;
                     let suffix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
                     let login = format!("off_char_{suffix}");
-                    let result = exercise(&h, &login, kick).await;
+                    let result = exercise(&h, &login, kick, check_privileges).await;
                     h.cleanup().await?;
                     let mut admin = PgConnection::connect(&admin).await?;
                     sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE IF EXISTS {login}")))
@@ -61,7 +66,7 @@ fn run(kick: bool) -> TestResult {
     Ok(())
 }
 
-async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
+async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) -> TestResult {
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -110,6 +115,10 @@ async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
         .ok_or("test database address")?;
     let offline_url = format!("postgresql://{login}:{password}@{address}");
     let mut connection = PgConnection::connect(&offline_url).await?;
+    if check_privileges {
+        assert_offline_login_cannot_write(&mut connection).await?;
+    }
+
     let world = uuid_text(&id(WORLD));
     let character = uuid_text(&id(CHARACTER));
     let session = uuid_text(&id(SESSION));
@@ -270,6 +279,79 @@ async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
     Ok(())
 }
 
+async fn assert_offline_login_cannot_write(connection: &mut PgConnection) -> TestResult {
+    const TABLES: &[&str] = &[
+        "admin_command_claims",
+        "admin_command_ledger",
+        "admin_node_receipts",
+        "admin_world_admission",
+        "game_character_last_positions",
+        "game_character_recovery_admissions",
+        "game_character_roots",
+        "game_durability_admission_account_guards",
+        "game_durability_admission_character_guards",
+        "game_durability_admission_lifecycle_receipts",
+        "game_durability_reconnect_attempts",
+        "game_durability_reconnect_sessions",
+        "game_parties",
+        "game_party_members",
+        "game_party_membership_notices",
+        "game_platform_enforcement_conflicts",
+        "game_platform_enforcement_receipts",
+        "game_platform_enforcement_result_outbox",
+        "game_platform_enforcement_streams",
+        "game_svargrond_pit_leases",
+    ];
+    let exposed: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM unnest($1::text[]) name
+         WHERE has_any_column_privilege(name, 'INSERT,UPDATE')
+            OR has_table_privilege(name, 'DELETE,TRUNCATE')
+         ORDER BY name",
+    )
+    .bind(TABLES)
+    .fetch_all(&mut *connection)
+    .await?;
+
+    // These statements touch no data regardless of the login's ACLs. They
+    // exercise both the table and column privilege paths in PostgreSQL.
+    let mut allowed = Vec::new();
+    for probe in [
+        "INSERT INTO admin_command_claims (operation_id) SELECT NULL::uuid WHERE false",
+        "INSERT INTO admin_command_ledger (ledger_id) SELECT NULL::uuid WHERE false",
+        "INSERT INTO admin_node_receipts (operation_id) SELECT NULL::uuid WHERE false",
+        "UPDATE admin_world_admission SET state = DEFAULT WHERE false",
+        "UPDATE game_character_last_positions SET tile_x = DEFAULT WHERE false",
+        "UPDATE game_character_recovery_admissions SET reconciled_at = DEFAULT WHERE false",
+        "UPDATE game_character_roots SET character_id = DEFAULT WHERE false",
+        "UPDATE game_durability_admission_account_guards SET holder_game_session_id = DEFAULT WHERE false",
+        "UPDATE game_durability_admission_character_guards SET holder_game_session_id = DEFAULT WHERE false",
+        "INSERT INTO game_durability_admission_lifecycle_receipts (operation_key) SELECT NULL::bytea WHERE false",
+        "UPDATE game_durability_reconnect_attempts SET state = DEFAULT WHERE false",
+        "UPDATE game_durability_reconnect_sessions SET session_state = DEFAULT WHERE false",
+        "DELETE FROM game_parties WHERE false",
+        "DELETE FROM game_party_members WHERE false",
+        "UPDATE game_party_membership_notices SET events = DEFAULT WHERE false",
+        "INSERT INTO game_platform_enforcement_conflicts (operation_id) SELECT NULL::uuid WHERE false",
+        "UPDATE game_platform_enforcement_receipts SET result_bytes = DEFAULT WHERE false",
+        "INSERT INTO game_platform_enforcement_result_outbox (operation_id) SELECT NULL::uuid WHERE false",
+        "UPDATE game_platform_enforcement_streams SET decision_revision = DEFAULT WHERE false",
+        "DELETE FROM game_svargrond_pit_leases WHERE false",
+    ] {
+        match sqlx::query(sqlx::AssertSqlSafe(probe)).execute(&mut *connection).await {
+            Err(error) if error.as_database_error().and_then(|error| error.code()).as_deref() == Some("42501") => {}
+            Ok(_) => allowed.push(probe),
+            Err(error) => return Err(error.into()),
+        }
+    }
+    if !exposed.is_empty() || !allowed.is_empty() {
+        return Err(format!(
+            "offline login has direct writes on {exposed:?}, successful no-op probes {allowed:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn relocate(
     h: &Harness,
     connection: &mut PgConnection,
@@ -295,11 +377,18 @@ async fn relocate(
     .bind(frame.as_slice())
     .execute(&h.pool)
     .await?;
+    let lease_generation: String = sqlx::query_scalar(
+        "SELECT lease_generation::text FROM game_durability_admission_character_guards
+         WHERE character_id=$1::text::uuid AND holder_game_session_id IS NULL",
+    )
+    .bind(&character)
+    .fetch_one(&h.pool)
+    .await?;
     sqlx::query("INSERT INTO game_character_last_positions(character_id,world_id,tile_x,tile_y,tile_floor,
         coordinate_frame_digest,map_revision_digest,server_artifact_digest,character_lease_generation,
-        write_sequence,health,mana) VALUES($1::text::uuid,$2::text::uuid,1,1,7,$3,$4,$5,1,1,42,17)")
+        write_sequence,health,mana) VALUES($1::text::uuid,$2::text::uuid,1,1,7,$3,$4,$5,$6::text::numeric,1,42,17)")
         .bind(&character).bind(world).bind(frame.as_slice()).bind(map_digest.as_slice())
-        .bind(artifact.as_slice()).execute(&h.pool).await?;
+        .bind(artifact.as_slice()).bind(&lease_generation).execute(&h.pool).await?;
     let cell = LastPositionCell {
         x: 100,
         y: 201,
@@ -319,7 +408,7 @@ async fn relocate(
                 character: character.clone(),
                 channel,
                 character_revision: h.root_revision().await?.parse()?,
-                lease_generation: 1,
+                lease_generation: lease_generation.parse()?,
                 write_sequence: 1,
                 bundle_digest: digest,
                 node_config: "/etc/game-node.toml".into(),

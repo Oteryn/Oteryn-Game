@@ -9,7 +9,9 @@ pub use sanction::{SanctionProfile, SanctionRequest};
 use super::{uuid_bytes, uuid_text};
 use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::durability::platform_streams::enforcement_wire::{Code, EnforcementResult};
-use crate::durability::{CheckoutOutcome, DurabilityRoot, offline_character::lock_offline_world};
+use crate::durability::{
+    CheckoutOutcome, DurabilityError, DurabilityRoot, offline_character::lock_offline_world,
+};
 use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     NodeReceipt, NodeResult, Operation, WorldState, WorldStateResult, canonical, digest,
@@ -147,8 +149,9 @@ pub enum Refusal {
     PreparationTimedOut,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum Failure {
+    Checkout(DurabilityError),
     NotIssued(Refusal),
     ReadFailed,
     IssuedUnknown,
@@ -166,8 +169,10 @@ pub async fn submit(
 ) -> Result<Committed, Failure> {
     let mut connection = match root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(connection) => connection,
-        CheckoutOutcome::Busy(_) => return Err(Failure::NotIssued(Refusal::Busy)),
-        CheckoutOutcome::Failed(_) => return Err(Failure::ReadFailed),
+        CheckoutOutcome::Busy(busy) => {
+            return Err(Failure::Checkout(DurabilityError::HolderBusy(busy)));
+        }
+        CheckoutOutcome::Failed(error) => return Err(Failure::Checkout(error)),
     };
     let result = submit_with_context(&mut connection, request, Some(root), context.as_ref()).await;
     if matches!(result, Err(Failure::NotIssued(Refusal::MissingTemple))) {
@@ -204,38 +209,52 @@ pub(crate) async fn submit_with_context(
         .world()
         .filter(|_| request.is_valid())
         .ok_or(Failure::NotIssued(Refusal::InvalidRequest))?;
-    let prepared = tokio::time::timeout(BUDGET, prepare(connection, request, world, root, context))
+    let deadline = tokio::time::Instant::now() + BUDGET;
+    let mut tx = tokio::time::timeout_at(deadline, connection.begin())
         .await
-        .map_err(|_| Failure::NotIssued(Refusal::PreparationTimedOut))??;
-    let (tx, receipt) = match prepared {
-        Prepared::Recorded(receipt) => return Ok(receipt),
-        Prepared::Commit(tx, receipt) => (tx, receipt),
+        .map_err(|_| Failure::NotIssued(Refusal::PreparationTimedOut))?
+        .map_err(read_failed)?;
+    let prepared =
+        tokio::time::timeout_at(deadline, prepare(&mut tx, request, world, root, context))
+            .await
+            .unwrap_or(Err(Failure::NotIssued(Refusal::PreparationTimedOut)));
+    let result = match prepared {
+        Ok(Prepared::Commit(receipt)) => {
+            return match tokio::time::timeout(BUDGET, tx.commit()).await {
+                Ok(Ok(())) => Ok(receipt),
+                _ => Err(Failure::IssuedUnknown),
+            };
+        }
+        Ok(Prepared::Recorded(receipt)) => Ok(receipt),
+        Err(error) => Err(error),
     };
-    match tokio::time::timeout(BUDGET, tx.commit()).await {
-        Ok(Ok(())) => Ok(receipt),
-        _ => Err(Failure::IssuedUnknown),
-    }
+    // Release the World custody and admission locks before returning a
+    // refusal or a retained receipt to a caller reusing this connection.
+    tokio::time::timeout(BUDGET, tx.rollback())
+        .await
+        .map_err(|_| Failure::ReadFailed)?
+        .map_err(read_failed)?;
+    result
 }
 
-enum Prepared<'a> {
+enum Prepared {
     Recorded(Committed),
-    Commit(PgTransaction<'a>, Committed),
+    Commit(Committed),
 }
 
-async fn prepare<'a>(
-    connection: &'a mut PgConnection,
+async fn prepare(
+    tx: &mut PgTransaction<'_>,
     request: &WorldRequest,
     world: WorldId,
     root: Option<&DurabilityRoot>,
     context: Option<&CharacterContext<'_, '_>>,
-) -> Result<Prepared<'a>, Failure> {
-    let mut tx = connection.begin().await.map_err(read_failed)?;
+) -> Result<Prepared, Failure> {
     let world_id = uuid_text(world.as_bytes());
     let authorized: bool = sqlx::query_scalar(
         "SELECT $1 = session_user AND pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE')",
     )
     .bind(&request.operator)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(read_failed)?;
     require(authorized, Refusal::Forbidden)?;
@@ -244,13 +263,13 @@ async fn prepare<'a>(
     let locked: bool =
         sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(format!("admin-world:{world_id}"))
-            .fetch_one(&mut *tx)
+            .fetch_one(&mut **tx)
             .await
             .map_err(read_failed)?;
     require(locked, Refusal::Busy)?;
     let bytes = canonical(request).map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
     let binding = digest(request).map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
-    if let Some(receipt) = retained(&mut tx, request, &bytes, &binding).await? {
+    if let Some(receipt) = retained(tx, request, &bytes, &binding).await? {
         return Ok(Prepared::Recorded(receipt));
     }
 
@@ -263,7 +282,7 @@ async fn prepare<'a>(
     let (operation, risk, status, effects, receipt) = match &request.action {
         WorldAction::Logout { request: logout } => {
             let root = root.ok_or(Failure::ReadFailed)?;
-            let effect = character::logout(&mut tx, root, world, logout).await?;
+            let effect = character::logout(tx, root, world, logout).await?;
             let receipt = character_receipt(&logout.character, effect);
             let operation = if logout.require_kick {
                 RELEASE_KICK
@@ -283,7 +302,7 @@ async fn prepare<'a>(
         } => {
             let context = context.ok_or(Failure::NotIssued(Refusal::MissingTemple))?;
             let effect =
-                character::relocate(&mut tx, context.seal, context.map, world, relocation).await?;
+                character::relocate(tx, context.seal, context.map, world, relocation).await?;
             let receipt = character_receipt(&relocation.character, effect);
             (
                 RELOCATE,
@@ -294,10 +313,10 @@ async fn prepare<'a>(
             )
         }
         WorldAction::Sanction { decision } => {
-            lock_offline_world(&mut tx, world)
+            lock_offline_world(tx, world)
                 .await
                 .map_err(character::owner_failed)?;
-            let receipt = sanction::decide(&mut tx, request, decision, &binding).await?;
+            let receipt = sanction::decide(tx, request, decision, &binding).await?;
             let op = decision.operation();
             let risk = if decision.profile == SanctionProfile::Mute {
                 "R2"
@@ -318,11 +337,10 @@ async fn prepare<'a>(
             )
         }
         action @ (WorldAction::Status | WorldAction::Maintenance { .. }) => {
-            lock_offline_world(&mut tx, world)
+            lock_offline_world(tx, world)
                 .await
                 .map_err(character::owner_failed)?;
-            let (op, risk, effects, receipt) =
-                world_effect(&mut tx, request, &world_id, action).await?;
+            let (op, risk, effects, receipt) = world_effect(tx, request, &world_id, action).await?;
             (op, risk, "succeeded", effects, receipt)
         }
     };
@@ -354,7 +372,7 @@ async fn prepare<'a>(
     )
     .bind(effects)
     .bind(status)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(write_failed)?;
     if let Committed::Maintenance(receipt) = &receipt {
@@ -365,7 +383,7 @@ async fn prepare<'a>(
         .bind(&request.operation_id)
         .bind(&binding)
         .bind(sqlx::types::Json(receipt))
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(write_failed)?;
     }
@@ -376,11 +394,11 @@ async fn prepare<'a>(
         )
         .bind(&request.operation_id)
         .bind(binding)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(write_failed)?;
     }
-    Ok(Prepared::Commit(tx, receipt))
+    Ok(Prepared::Commit(receipt))
 }
 
 async fn world_effect(

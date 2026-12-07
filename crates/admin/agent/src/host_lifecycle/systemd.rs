@@ -29,8 +29,15 @@ const QUERY_BUDGET: Duration = Duration::from_secs(3);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum UnitState {
     Stopped,
+    Failed,
     Running(String),
     Unknown,
+}
+
+impl UnitState {
+    pub(super) fn is_quiescent(&self) -> bool {
+        matches!(self, Self::Stopped | Self::Failed)
+    }
 }
 
 pub(super) enum UnitCall {
@@ -89,8 +96,14 @@ fn parse_observation(properties: &str) -> Result<UnitState, ()> {
     }
     let invocation = property("InvocationID")?;
     match property("ActiveState")? {
-        "inactive" if property("MainPID")? == "0" && property("ControlPID")? == "0" => {
-            Ok(UnitState::Stopped)
+        state @ ("inactive" | "failed")
+            if property("MainPID")? == "0" && property("ControlPID")? == "0" =>
+        {
+            Ok(if state == "failed" {
+                UnitState::Failed
+            } else {
+                UnitState::Stopped
+            })
         }
         "active"
             if property("SubState")? == "running"
@@ -138,6 +151,14 @@ pub(super) async fn invoke(verb: UnitVerb, deadline: Instant, use_sudo: bool) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn quiescent_failed_unit_is_recognized_for_start() {
+        let failed = "LoadState=loaded\nKillMode=control-group\nRestart=no\nActiveState=failed\nMainPID=0\nControlPID=0\nInvocationID=\n";
+        assert!(matches!(parse_observation(failed), Ok(state) if state != UnitState::Unknown));
+        let busy = failed.replace("ControlPID=0", "ControlPID=17");
+        assert_eq!(parse_observation(&busy), Ok(UnitState::Unknown));
+    }
 
     #[test]
     fn deployed_privilege_matches_only_fixed_start_command() {

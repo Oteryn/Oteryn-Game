@@ -177,7 +177,8 @@ $$;
 
 CREATE OR REPLACE FUNCTION game_admin_can_publish_attempt(p_request jsonb, p_agent text, p_epoch bigint)
 RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-    SELECT (
+    SELECT NOT EXISTS (SELECT FROM public.admin_effect_authority WHERE singleton AND revision > 0)
+    OR (
         NOT EXISTS (
             SELECT FROM public.admin_effect_attempts a
             WHERE a.request_id = (p_request->>'request_id')::uuid
@@ -209,3 +210,7 @@ UPDATE public.admin_result_delivery d SET body = NULL
 FROM public.admin_effect_attempts a
 WHERE a.request_id = d.request_id AND a.agent_id = d.agent_id
   AND a.state = 'pending' AND d.body IS NOT NULL;
+
+-- The legacy sanction writer invokes this pure predicate through the
+-- enforcement tables' UUID CHECK constraints.
+GRANT EXECUTE ON FUNCTION game_character_is_uuid_v7(uuid) TO oteryn_game_admin_agent;

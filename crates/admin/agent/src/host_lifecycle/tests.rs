@@ -93,6 +93,8 @@ struct FakeMachine {
     reads: Cell<u32>,
     starts: Cell<u32>,
     fail_read: bool,
+    fail_launch: bool,
+    initial_failed: bool,
     authorization_missing: bool,
     switch_invocation: bool,
     ready: Option<serde_json::Value>,
@@ -105,7 +107,11 @@ impl Machine for FakeMachine {
             return Err(());
         }
         if self.starts.get() == 0 {
-            return Ok(UnitState::Stopped);
+            return Ok(if self.initial_failed {
+                UnitState::Failed
+            } else {
+                UnitState::Stopped
+            });
         }
         let invocation = if self.switch_invocation && self.reads.get() > 3 {
             "new-invocation"
@@ -116,6 +122,9 @@ impl Machine for FakeMachine {
     }
 
     async fn launch(&self, _: Instant) -> Result<Launch, ()> {
+        if self.fail_launch {
+            return Err(());
+        }
         if self.starts.get() == 0 {
             return if self.authorization_missing {
                 Ok(Launch::Unavailable)
@@ -456,5 +465,143 @@ async fn relay_checks_supervisor_signature_original_command_and_preview_binding(
         super::socket::verify_receipt(&reply, &command, receipt_id, &foreign),
         Err(HostError::BadSignature)
     ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn failed_unit_starts_with_fresh_launch_authority() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine {
+        initial_failed: true,
+        ready: Some(ready()),
+        ..Default::default()
+    };
+    let wire = authority.start(1, false)?;
+    let receipt = result(executor.execute(&wire, authority.context(), &machine).await)?;
+    assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
+    assert_eq!(receipt.state, HostState::Running);
+    assert_eq!(machine.starts.get(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn status_observes_stopped_unit_during_database_outage() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine {
+        fail_launch: true,
+        ..Default::default()
+    };
+    let mut command: serde_json::Value = serde_json::from_slice(&authority.start(1, false)?)?;
+    command["action"] = json!({"verb":"status","arguments":{}});
+    command["signature"] = sign(&command, &authority.signer)?.into();
+    let wire = serde_json::to_vec(&command)?;
+    let receipt = result(executor.execute(&wire, authority.context(), &machine).await)?;
+    assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
+    assert_eq!(receipt.state, HostState::Stopped);
+    assert_eq!(machine.starts.get(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn supervisor_streams_durable_receipts_and_replays_them() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine {
+        ready: Some(ready()),
+        ..Default::default()
+    };
+    let wire = authority.start(1, false)?;
+    let mut original = serde_json::Value::Null;
+    for retry in [false, true] {
+        let (server, mut relay) = tokio::net::UnixStream::pair()?;
+        let execution = socket::publish_receipts(server, async |sender| {
+            executor
+                .execute_emitting(&wire, authority.context(), &machine, |receipt| {
+                    let recorded: Vec<Entry> = serde_json::from_slice(
+                        &fs::read(directory.0.join("journal.json")).unwrap_or_default(),
+                    )
+                    .unwrap_or_default();
+                    assert!(recorded.iter().any(|entry| {
+                        entry.accepted.signature == receipt.signature
+                            || entry
+                                .in_progress
+                                .as_ref()
+                                .is_some_and(|value| value.signature == receipt.signature)
+                            || entry
+                                .final_receipt
+                                .as_ref()
+                                .is_some_and(|value| value.signature == receipt.signature)
+                    }));
+                    assert!(sender.try_send(receipt.clone()).is_ok());
+                })
+                .await
+                .map(|_| ())
+        });
+        let read = async {
+            let mut frames = Vec::new();
+            for _ in 0..3 {
+                let frame = socket::read_frame(&mut relay)
+                    .await
+                    .map_err(|error| format!("{error:?}"))?;
+                frames.push(serde_json::from_slice::<HostReceipt>(&frame)?);
+            }
+            Ok::<_, WireError>(frames)
+        };
+        let (outcome, frames) = tokio::join!(execution, read);
+        outcome.map_err(|error| format!("{error:?}"))?;
+        let frames = frames?;
+        assert_eq!(
+            frames
+                .iter()
+                .map(|receipt| receipt.status)
+                .collect::<Vec<_>>(),
+            [
+                HostReceiptStatus::Accepted,
+                HostReceiptStatus::InProgress,
+                HostReceiptStatus::Succeeded,
+            ]
+        );
+        let frames = serde_json::to_value(frames)?;
+        if retry {
+            assert_eq!(frames, original);
+        } else {
+            original = frames;
+        }
+    }
+    assert_eq!(machine.starts.get(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn supervisor_disconnect_does_not_cancel_durably_accepted_start() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine {
+        ready: Some(ready()),
+        ..Default::default()
+    };
+    let wire = authority.start(1, false)?;
+    let (server, relay) = tokio::net::UnixStream::pair()?;
+    drop(relay);
+    let outcome = socket::publish_receipts(server, async |sender| {
+        executor
+            .execute_emitting(&wire, authority.context(), &machine, |receipt| {
+                let _ = sender.try_send(receipt.clone());
+            })
+            .await
+            .map(|_| ())
+    })
+    .await;
+    assert!(matches!(outcome, Err(socket::SocketError::WriteFailed)));
+    assert_eq!(machine.starts.get(), 1);
+    let receipt = result(executor.execute(&wire, authority.context(), &machine).await)?;
+    assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
+    assert_eq!(machine.starts.get(), 1);
     Ok(())
 }

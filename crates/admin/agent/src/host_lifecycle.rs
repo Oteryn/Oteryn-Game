@@ -148,14 +148,35 @@ impl HostExecutor {
     ) -> Result<HostReceipt, Refusal> {
         self.state.execute(wire, context, &self.machine).await
     }
+
+    async fn execute_emitting(
+        &mut self,
+        wire: &[u8],
+        context: HostVerification<'_>,
+        emit: impl FnMut(&HostReceipt),
+    ) -> Result<HostReceipt, Refusal> {
+        self.state
+            .execute_emitting(wire, context, &self.machine, emit)
+            .await
+    }
 }
 
 impl ExecutorState {
     async fn execute(
         &mut self,
         wire: &[u8],
+        context: HostVerification<'_>,
+        machine: &impl Machine,
+    ) -> Result<HostReceipt, Refusal> {
+        self.execute_emitting(wire, context, machine, |_| {}).await
+    }
+
+    async fn execute_emitting(
+        &mut self,
+        wire: &[u8],
         mut context: HostVerification<'_>,
         machine: &impl Machine,
+        mut emit: impl FnMut(&HostReceipt),
     ) -> Result<HostReceipt, Refusal> {
         if wire.is_empty() || wire.len() > HOST_MAX_FRAME {
             return Err(Refusal::Host(HostError::InvalidFrame));
@@ -219,10 +240,16 @@ impl ExecutorState {
             if previous.accepted.request_digest != digest {
                 return Err(Refusal::Host(HostError::IdempotencyConflict));
             }
-            return previous
+            let receipt = previous
                 .final_receipt
-                .clone()
-                .ok_or(Refusal::Host(HostError::Internal));
+                .as_ref()
+                .ok_or(Refusal::Host(HostError::Internal))?;
+            emit(&previous.accepted);
+            if let Some(progress) = &previous.in_progress {
+                emit(progress);
+            }
+            emit(receipt);
+            return Ok(receipt.clone());
         }
 
         context.last_seq = self.journal.entries.len() as u64;
@@ -244,23 +271,27 @@ impl ExecutorState {
         )?;
         self.journal.entries.push(Entry {
             command,
-            accepted,
+            accepted: accepted.clone(),
             admitted_at: now,
             final_receipt: None,
             in_progress: None,
             effect: None,
         });
         self.journal.persist(&self.path)?;
+        emit(&accepted);
 
         let deadline = Instant::now() + READ_BUDGET;
-        let (effect, impact) = self.run(machine, deadline).await?;
-        self.finish(effect, impact)
+        let (effect, impact) = self.run(machine, deadline, &mut emit).await?;
+        let receipt = self.finish(effect, impact)?;
+        emit(&receipt);
+        Ok(receipt)
     }
 
     async fn run(
         &mut self,
         machine: &impl Machine,
         deadline: Instant,
+        emit: &mut impl FnMut(&HostReceipt),
     ) -> Result<(Effect, Option<HostImpact>), Refusal> {
         let Ok(unit) = machine.unit(deadline).await else {
             return Ok((Effect::ReadFailed, None));
@@ -270,6 +301,18 @@ impl ExecutorState {
             .entries
             .last()
             .ok_or(Refusal::Host(HostError::Internal))?;
+        if matches!(&entry.command.action, HostAction::Status(_))
+            && !entry.command.dry_run
+            && unit.is_quiescent()
+        {
+            if machine.unit(deadline).await != Ok(unit.clone()) {
+                return Ok((Effect::ReadFailed, None));
+            }
+            return Ok((
+                observed(unit, Launch::Unavailable, self.reconciliation_required()),
+                None,
+            ));
+        }
         let Ok(launch) = machine.launch(deadline).await else {
             return Ok((Effect::ReadFailed, None));
         };
@@ -297,7 +340,7 @@ impl ExecutorState {
         {
             return Ok((observed(unit, launch, self.reconciliation_required()), None));
         }
-        if unit != UnitState::Stopped || !matches!(launch, Launch::Available) {
+        if !unit.is_quiescent() || !matches!(launch, Launch::Available) {
             return Ok((Effect::NotIssued(HostError::PreconditionFailed), None));
         }
 
@@ -315,8 +358,9 @@ impl ExecutorState {
             .entries
             .last_mut()
             .ok_or(Refusal::Host(HostError::Internal))?
-            .in_progress = Some(in_progress);
+            .in_progress = Some(in_progress.clone());
         self.journal.persist(&self.path)?;
+        emit(&in_progress);
         let deadline = Instant::now() + START_BUDGET;
         let effect = match machine.start(deadline).await {
             UnitCall::NotIssued => Effect::NotIssued(HostError::TargetUnavailable),
@@ -389,7 +433,7 @@ fn observed(unit: UnitState, launch: Launch, reconciling: bool) -> Effect {
                 readiness,
             }),
         ),
-        (UnitState::Stopped, _) => (HostState::Stopped, None),
+        (UnitState::Stopped | UnitState::Failed, _) => (HostState::Stopped, None),
         _ => (HostState::Unknown, None),
     };
     let state = if reconciling {

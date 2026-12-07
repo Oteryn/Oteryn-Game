@@ -2,8 +2,12 @@
 
 ## Commit-time authority
 
-ACCEPTED for test, pre-production and staging. A deployment starts at revision
-zero. New mutation owners use the strict API with an authenticated ADM command
+The ADM4 deployment holds the authority revision at zero. The snapshot
+installation API and its operator grant are deferred together with GPO-0
+activation.
+
+The following describes the deferred test, pre-production and staging
+design. New mutation owners use the strict API with an authenticated ADM command
 and the exact targets they resolved under their domain locks. Each target
 contains the signed selectors, with additional resolved scope fields where
 applicable. World and Channel are separate fields. Legacy ADM-01 executors
