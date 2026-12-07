@@ -9,6 +9,11 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 const RUST_REMOVER: &str = "oteryn:item.tibia.i9016";
 const LOTTERY_TICKET: &str = "oteryn:item.tibia.i5957";
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static CONSUME_TRANSFORM_LOST_ACK: ();
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_consume_transform(
         &self,
@@ -28,6 +33,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).ok()?,
         };
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::ConsumeTransform(
+                request.intent.clone(),
+            )),
+        );
         let outcome = |disposition| UseOutcome {
             disposition,
             ..UseOutcome::rejected()
@@ -174,6 +185,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: [b"oteryn:lottery-ticket-use:v1".as_slice(), id.as_slice()].concat(),
         };
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::ConsumeTransform(
+                request.intent.clone(),
+            )),
+        );
         let content = NativeItemWeights(native).for_admission(self);
         match self
             .root
@@ -224,6 +241,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(result)) => {
+                #[cfg(test)]
+                if result.fresh && CONSUME_TRANSFORM_LOST_ACK.try_with(|()| ()).is_ok() {
+                    return Some(None);
+                }
                 if result.fresh
                     && result.recipe.as_deref() == Some("oteryn:potion.demonic-blood.v1")
                 {

@@ -8,6 +8,7 @@ use crate::foundation::{CommandRef, GameSessionId};
 pub(in crate::gameplay_transport) enum UseReceipt {
     Coin,
     Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
+    ConsumeTransform(Vec<u8>),
     Craft,
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),

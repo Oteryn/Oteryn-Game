@@ -1,5 +1,5 @@
 //! W19E: real use/use-with routes, seeded rust and lottery outcomes, custody and replay.
-use super::rust_lottery_fixtures::{exchange};
+use super::rust_lottery_fixtures::{exchange, exchange_lost_ack};
 
 use super::fixture::{Harness, debug, id, run};
 
@@ -45,12 +45,16 @@ fn run_scenario(key: &'static str, rust: bool, success: bool) -> TestResult {
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(key, rust, success).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(key, rust, success, false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "rust lottery e2e panic")??;
     Ok(())
 }
-fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
+pub(super) fn consume_transform_lost_ack_scenario() -> TestResult {
+    scenario("oteryn:item.tibia.i5957", false, false, true)
+}
+
+fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult {
     run(async |admin| {
         let started = std::time::Instant::now();
         let harness =
@@ -242,6 +246,102 @@ fn scenario(key: &str, rust: bool, success: bool) -> TestResult {
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        if lost_ack {
+            use crate::foundation::{CommandId, CommandRef};
+            use crate::gameplay_transport::session_ingress::UseReceipt;
+
+            let last_sequence = admitted.continuity.server_sequence;
+            let (lost, actual) = exchange_lost_ack(
+                &owner,
+                admitted,
+                command_id,
+                &payload,
+                reference(key),
+            )
+            .await?;
+            let reference = CommandRef::new(
+                lost.game_session_id,
+                CommandId::new(command_id).map_err(debug)?,
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2"
+                )
+                .bind(lost.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?,
+                1
+            );
+            let ingress = &owner.states.command_ingress;
+            assert!(ingress.pending_reconciliation(reference));
+            let (pending, original, receipt) = ingress
+                .pending_use_receipt(lost.game_session_id, lost.item_fence)
+                .flatten()
+                .ok_or("one outstanding consume-transform receipt")?;
+            assert_eq!(pending, reference);
+            assert_eq!(original, actual);
+            let retained_intent = [
+                b"oteryn:lottery-ticket-use:v1".as_slice(),
+                source.as_slice(),
+            ]
+            .concat();
+            assert!(matches!(receipt, UseReceipt::ConsumeTransform(ref intent) if intent == &retained_intent));
+            let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+                &owner,
+                lost,
+                reference,
+                oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                &actual,
+                last_sequence,
+            )
+            .await?;
+            assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+            assert!(!ingress.pending_reconciliation(reference));
+            assert_eq!(
+                oteryn_protocol_oteryn::world_object::decode_use_result(&replay)
+                    .map_err(debug)?,
+                UseDisposition::Committed
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2"
+                )
+                .bind(resumed.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?,
+                1
+            );
+            assert_eq!(
+                sqlx::query_as::<_, (i64, i16)>(
+                    "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid"
+                )
+                .bind(source.as_slice())
+                .fetch_one(&harness.pool)
+                .await?,
+                (0, 2)
+            );
+            let issued_key = expected
+                .outputs
+                .first()
+                .ok_or("lottery lost-ack fixture must issue one item")?
+                .0
+                .production_key
+                .as_str();
+            let issued: i64 = sqlx::query_scalar(
+                "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1"
+            )
+            .bind(issued_key)
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(issued, 1);
+            eprintln!("CONSUME_TRANSFORM_LOST_ACK_OK");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let (end, result, actual) = exchange(
             &owner,
             admitted,

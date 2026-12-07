@@ -482,6 +482,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let fence = lost.item_fence?;
+        if let UseReceipt::ConsumeTransform(intent) = receipt {
+            let disposition = self
+                .root
+                .read_consume_transform_receipt(self.character, fence, reference, intent)
+                .await
+                .ok()?
+                .map_or(UseDisposition::Rejected, |result| result.disposition);
+            return ingress.complete_item_use(reference, disposition);
+        }
         if let UseReceipt::Dispenser(intent) = receipt {
             let result = self
                 .root
@@ -782,6 +791,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let disposition = match receipt {
             UseReceipt::ItemMutation(_)
+            | UseReceipt::ConsumeTransform(_)
             | UseReceipt::Dispenser(_)
             | UseReceipt::MiningPick { .. }
             | UseReceipt::HouseTransfer { .. }
