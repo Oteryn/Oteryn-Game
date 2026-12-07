@@ -44,6 +44,10 @@ pub struct PreviewSession {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PreviewImpact {
+    GuildDisband {
+        plan: crate::GuildDisbandImpact,
+    },
+    GuildMemberRemove(crate::GuildMemberRemoveResult),
     GuildRename(crate::GuildRenameResult),
     MarketOfferCancel {
         plan: crate::MarketCancelImpact,
@@ -70,6 +74,8 @@ pub trait EffectPreviewImpact: serde::Serialize {
 impl EffectPreviewImpact for PreviewImpact {
     fn operation(&self) -> &str {
         match self {
+            Self::GuildDisband { .. } => crate::Operation::GuildDisband.name(),
+            Self::GuildMemberRemove(_) => crate::Operation::GuildMemberRemove.name(),
             Self::GuildRename(_) => crate::Operation::GuildRename.name(),
             Self::MarketOfferCancel { .. } => crate::Operation::MarketOfferCancel.name(),
             Self::PlayerKick { .. } => crate::Operation::PlayerKick.name(),

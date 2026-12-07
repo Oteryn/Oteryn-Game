@@ -7,7 +7,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | Path | SHA-256 |
 |---|---|
 | `README.md` | `b795b75a42d127344019bee4ff53d63315135a4a4f10a188747b94003e30c824` |
-| `adm-g12.md` | `f1bda01bf904f166e6ecab2c17cf9f1c37962f1d757011adc15e52492ce10cef` |
+| `adm-g12.md` | `74ef93eca2a9f1032a43843a149bff5bd31f008cea29f6ba61f5ff941494c97a` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -37,17 +37,26 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
+| `fixtures/adm-g12/guild.disband.plan.json` | `83c08aa8a9d7fd6532927820df9bfa6a0738693dea014999e6fedcc68a639ed6` |
+| `fixtures/adm-g12/guild.disband.request.json` | `d3a2601cd6ee86bf9639d8378fd9d5396c87e4642dee4e76b556bbc57dd83376` |
+| `fixtures/adm-g12/guild.disband.result.json` | `e2e999113eb5ed87c1f808213e3c04cb2805e4d8ab3c1c683281d3555e3d0c54` |
+| `fixtures/adm-g12/guild.member.remove.request.json` | `23a19fc127a8d981c37898113ddb9d3cd2a0fbedad5e71c2e6414b07acadb6eb` |
+| `fixtures/adm-g12/guild.member.remove.result.json` | `e1d0e0d5b31bd8258c5bd1ca580f5463a5e94069cd10cc530284208201995536` |
 | `fixtures/adm-g12/guild.rename.request.json` | `0cb5d0118e24a32277db59d5b97b4c2724aa6ff58670626924f3cc52d0367529` |
 | `fixtures/adm-g12/guild.rename.result.json` | `0ab98e361ae115608c019f13919e7f44492c65431df8ae1342f5dc473b207011` |
 | `fixtures/adm-g12/market.offer.cancel.request.json` | `f03f63c89f091302cde547f0bb987df3f5b6269983a84e9982f48e345d9750d7` |
 | `fixtures/adm-g12/market.offer.cancel.results.json` | `8943564706e22f826d630820694c5b3156220b742974f4333d439b3c6eed6f70` |
 | `gpo-0.md` | `c4fb34baba56bd9ca2918d8bf8282f311a988e07be13a8e10f1d005cec1c27f1` |
+| `guild.disband.params.schema.json` | `0c4bee60f25bbb78186c4c8cc326df01d81843d497c9b3ec0ba946918572599a` |
+| `guild.disband.result.schema.json` | `fae1f6eadf6dc38f4953047d36b2bdd30037ab7783ac251d94311dd6e6e6c7cb` |
+| `guild.member.remove.params.schema.json` | `c2221af75ab384d44a2f18105820c61fc8f4044f22beb2588bc822bfc357c42f` |
+| `guild.member.remove.result.schema.json` | `eb53f2b125c425a0da9a33c0892b35ec40ee6ffa37a803a50287d75295947965` |
 | `guild.rename.params.schema.json` | `511e5b4860666a83663c37800760e0d4a2c37f3caabb30257178d601ccb8208e` |
 | `guild.rename.result.schema.json` | `27e15c2e69fd58eecb94ee617bbce931f6039659c00d9e9cb02f4a5332fc251c` |
 | `market.offer.cancel.params.schema.json` | `5c7b709d55e5164115c15dbe3bbe08740b96a57ec710fae3ad19426069c64f61` |
 | `market.offer.cancel.result.schema.json` | `186e9f3fb8ef13bd47aac74d24f5fdbedf0b10a5719e66578eb9617809f5396a` |
-| `node-admin.command.schema.json` | `f858883f1f31df0af15904ad4766e0bbd96c25d6fbbe9241ff71297ce7910a45` |
-| `node-admin.reply.schema.json` | `fcabddbce8dcd467af227a078d8ba7ba5cc0a300543b00dd99db5768a3103484` |
+| `node-admin.command.schema.json` | `d9f0ff6bb9faaa1bb0651df4dcb1df7e5c7a52f1ba62739d407a57dff157ccd3` |
+| `node-admin.reply.schema.json` | `b7c4052428b09a51dc2b65d7d3bddd82126e1d536cd13c66f37af613ade698a2` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
 | `node.drain.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `node.drain.result.schema.json` | `444dae05a11d19e8f1aaeeb12dcfbbd4c0be7e96049ece1d52d5fb6acb5270b9` |
@@ -81,7 +90,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.teleport.result.schema.json` | `253fa30f73c8664b4c6af6ce26c1811885b5ab9fb36bba8061ae14c654925dc3` |
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
-| `result.schema.json` | `648b3f8453ac93ede86703c9c23d64f4f1af7d9effad58fb4e43a5d7ab0c7173` |
+| `result.schema.json` | `f4fd3c4501070e3ead37fc6f01c0f6fc6a1369c915736c3bfb447ccacd445ca0` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |

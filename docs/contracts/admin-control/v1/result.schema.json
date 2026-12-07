@@ -957,6 +957,64 @@
         "day"
       ]
     },
+    "GuildDisbandResult": {
+      "type": "object",
+      "properties": {
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "job_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "pending_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "stages": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "job_id",
+        "pending_revision",
+        "stages"
+      ]
+    },
+    "GuildMemberRemoveResult": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "previous_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "removed_rank": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 20,
+          "minimum": 2
+        },
+        "revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "character_id",
+        "removed_rank",
+        "previous_revision",
+        "revision"
+      ]
+    },
     "GuildRenameResult": {
       "type": "object",
       "properties": {
@@ -2015,6 +2073,12 @@
         },
         {
           "$ref": "#/$defs/WorldStateResult"
+        },
+        {
+          "$ref": "#/$defs/GuildDisbandResult"
+        },
+        {
+          "$ref": "#/$defs/GuildMemberRemoveResult"
         },
         {
           "$ref": "#/$defs/GuildRenameResult"

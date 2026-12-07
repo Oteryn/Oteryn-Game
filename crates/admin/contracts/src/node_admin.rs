@@ -72,6 +72,8 @@ macro_rules! commands {
 }
 
 commands! {
+    GuildDisband("guild.disband"): GuildDisbandParams => GuildDisbandResult,
+    GuildMemberRemove("guild.member.remove"): GuildMemberRemoveParams => GuildMemberRemoveResult,
     GuildRename("guild.rename"): GuildRenameParams => GuildRenameResult,
     MarketOfferCancel("market.offer.cancel"): MarketCancelParams => MarketCancelResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
@@ -118,6 +120,8 @@ pub enum NodeAdminReply {
 
 /// Operations with a runtime owner wired on this build.
 pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::GuildDisband,
+    Operation::GuildMemberRemove,
     Operation::GuildRename,
     Operation::MarketOfferCancel,
     Operation::PlayerKick,

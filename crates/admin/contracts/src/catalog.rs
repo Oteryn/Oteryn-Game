@@ -180,6 +180,8 @@ operations! {
     WorldRestart => ("world.restart", 2, Command, R3, "game.world.ops", RestartParams, RestartResult),
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
     WorldStateSet => ("world.state.set", 2, Command, R3, "game.world.config", WorldStateParams, WorldStateResult),
+    GuildDisband => ("guild.disband", 3, Command, R3, "game.player.manage", crate::GuildDisbandParams, crate::GuildDisbandResult),
+    GuildMemberRemove => ("guild.member.remove", 3, Command, R3, "game.player.manage", crate::GuildMemberRemoveParams, crate::GuildMemberRemoveResult),
     GuildRename => ("guild.rename", 3, Command, R3, "game.player.manage", crate::GuildRenameParams, crate::GuildRenameResult),
     MarketOfferCancel => ("market.offer.cancel", 3, Command, R2, "game.economy.moderate", crate::MarketCancelParams, crate::MarketCancelResult),
 }
@@ -230,9 +232,10 @@ impl Operation {
             | Self::WorldRestart
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
-            Self::GuildRename | Self::MarketOfferCancel => {
-                crate::market_moderation::valid_target(target)
-            }
+            Self::GuildDisband
+            | Self::GuildMemberRemove
+            | Self::GuildRename
+            | Self::MarketOfferCancel => crate::market_moderation::valid_target(target),
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::PlayerCharacterGet
             | Self::PlayerInventoryGet

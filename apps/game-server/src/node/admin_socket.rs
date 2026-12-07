@@ -36,7 +36,8 @@ use tokio::{
 mod adm_g12_test;
 #[cfg(test)]
 pub(crate) use adm_g12_test::execute_adm_g12_case;
-mod guild_rename;
+mod guild_disband;
+mod guild_moderation;
 mod market_cancel;
 
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
@@ -361,7 +362,10 @@ async fn prepare<'a>(
         target["channel_id"] = json!(scope.channel);
     }
     match input.command {
-        NodeCommand::GuildRename(_) | NodeCommand::MarketOfferCancel(_) => {}
+        NodeCommand::GuildDisband(_)
+        | NodeCommand::GuildMemberRemove(_)
+        | NodeCommand::GuildRename(_)
+        | NodeCommand::MarketOfferCancel(_) => {}
         _ => authorize_legacy_effect(&mut tx, &request_json, &[target])
             .await
             .map_err(|error| match error {
@@ -372,7 +376,13 @@ async fn prepare<'a>(
     }
     let canonical_preview = attempt != Attempt::Legacy;
     let (result, preview) = match input.command {
-        NodeCommand::GuildRename(_) => guild_rename::handle(&mut tx, &input.envelope).await?,
+        NodeCommand::GuildDisband(params) => {
+            guild_disband::handle(&mut tx, &input.envelope, &params).await?
+        }
+        NodeCommand::GuildMemberRemove(_) => {
+            guild_moderation::remove_member(&mut tx, &input.envelope).await?
+        }
+        NodeCommand::GuildRename(_) => guild_moderation::rename(&mut tx, &input.envelope).await?,
         NodeCommand::MarketOfferCancel(_) => {
             match market_cancel::handle(&mut tx, &input.envelope).await? {
                 market_cancel::MarketDispatch::Effect(result) => {

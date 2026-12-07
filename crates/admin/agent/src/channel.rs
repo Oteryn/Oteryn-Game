@@ -168,8 +168,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 ACTIVE_NODE_OPERATIONS
                     .iter()
                     .filter(|op| {
-                        (!matches!(op, Operation::GuildRename | Operation::MarketOfferCancel)
-                            || self.config.environment_trust.is_some())
+                        (!matches!(
+                            op,
+                            Operation::GuildDisband
+                                | Operation::GuildMemberRemove
+                                | Operation::GuildRename
+                                | Operation::MarketOfferCancel
+                        ) || self.config.environment_trust.is_some())
                             && self
                                 .policy
                                 .operations

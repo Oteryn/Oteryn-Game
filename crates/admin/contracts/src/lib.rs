@@ -2,6 +2,7 @@
 mod catalog;
 mod effect;
 mod envelope;
+mod guild_disband;
 mod guild_moderation;
 mod host_lifecycle;
 mod json;
@@ -13,6 +14,7 @@ pub use catalog::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use effect::*;
 pub use envelope::*;
+pub use guild_disband::*;
 pub use guild_moderation::*;
 pub use host_lifecycle::*;
 pub use json::parse_json;

@@ -1,0 +1,62 @@
+{
+  "impact": {
+    "guild_gold": 0,
+    "guild_id": "01909b22-2b1a-78e1-8409-09538a52e151",
+    "invitations": 0,
+    "members": 2,
+    "pending_revision": "2",
+    "previous_revision": "1"
+  },
+  "plan": {
+    "contract": "oteryn.admin-effect-job.v1",
+    "expires_at": "2026-11-05T12:20:00Z",
+    "job_id": "019a5620-0000-7000-8001-000000000353",
+    "stages": [
+      {
+        "deadline": "2026-11-05T12:20:00Z",
+        "expected_revision_digest": "c1zfUR71cfyk-NCdxWSQMm7ag-ZzKAKyv0_0Eo5Rvxg",
+        "operation": "guild.disband.payout",
+        "params": {
+          "expected_revision": "2"
+        },
+        "stage_id": "019a5620-0000-7000-8002-000000000354",
+        "targets": [
+          {
+            "guild_id": "01909b22-2b1a-78e1-8409-09538a52e151",
+            "world_id": "01909b22-2b1a-78e1-8409-09538a52e146"
+          }
+        ]
+      },
+      {
+        "deadline": "2026-11-05T12:20:00Z",
+        "expected_revision_digest": "p0mi3tJe5ysIpgo7YgP2swE4zeU-9Rznz6EXSyUi9KI",
+        "operation": "guild.disband.members",
+        "params": {
+          "expected_revision": "2"
+        },
+        "stage_id": "019a5620-0000-7000-8002-000000000355",
+        "targets": [
+          {
+            "guild_id": "01909b22-2b1a-78e1-8409-09538a52e151",
+            "world_id": "01909b22-2b1a-78e1-8409-09538a52e146"
+          }
+        ]
+      },
+      {
+        "deadline": "2026-11-05T12:20:00Z",
+        "expected_revision_digest": "AN3b9oMUwrp2qhYMSiQvhYcZ2oGGE2pByx2lyzZ7N7s",
+        "operation": "guild.disband.finalize",
+        "params": {
+          "expected_revision": "3"
+        },
+        "stage_id": "019a5620-0000-7000-8002-000000000356",
+        "targets": [
+          {
+            "guild_id": "01909b22-2b1a-78e1-8409-09538a52e151",
+            "world_id": "01909b22-2b1a-78e1-8409-09538a52e146"
+          }
+        ]
+      }
+    ]
+  }
+}

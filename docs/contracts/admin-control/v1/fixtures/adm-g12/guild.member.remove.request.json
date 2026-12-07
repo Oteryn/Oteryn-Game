@@ -1,0 +1,55 @@
+{
+  "canonical_signed_utf8": "{\"actor\":{\"admin_id\":\"a-17\",\"ip_hash\":\"test-hash\",\"mfa_at\":\"2026-11-05T11:59:00Z\",\"permission\":\"game.player.manage\",\"roles\":[\"fixture\"],\"session_ref\":\"test-session\",\"step_up_at\":\"2026-11-05T11:59:00Z\"},\"admin_operation_id\":\"019a5620-0000-7000-8001-000000000352\",\"approvals\":[],\"contract\":\"oteryn.admin-control.v1\",\"dry_run\":false,\"expires_at\":\"2026-11-05T12:01:00Z\",\"issued_at\":\"2026-11-05T12:00:00Z\",\"kind\":\"command\",\"nonce\":\"EhISEhISEhISEhISEhISEg\",\"operation\":\"guild.member.remove\",\"operation_version\":1,\"params\":{\"character_id\":\"01909b22-2b1a-78e1-8409-09538a52e153\",\"expected_revision\":\"1\",\"guild_id\":\"01909b22-2b1a-78e1-8409-09538a52e151\"},\"reason\":{\"code\":\"GUILD_MEMBER_MODERATION\",\"text\":\"Remove the specified member following case review.\",\"ticket_ref\":\"CASE-352\"},\"request_id\":\"019a5620-0000-7000-8000-000000000352\",\"risk_class\":\"R3\",\"signer_key_id\":\"platform-admin-signer-1\",\"target\":{\"account_ref\":null,\"character_id\":null,\"node_id\":null,\"world_id\":\"01909b22-2b1a-78e1-8409-09538a52e146\"}}",
+  "clock": 1793880000,
+  "request": {
+    "actor": {
+      "admin_id": "a-17",
+      "ip_hash": "test-hash",
+      "mfa_at": "2026-11-05T11:59:00Z",
+      "permission": "game.player.manage",
+      "roles": [
+        "fixture"
+      ],
+      "session_ref": "test-session",
+      "step_up_at": "2026-11-05T11:59:00Z"
+    },
+    "admin_operation_id": "019a5620-0000-7000-8001-000000000352",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2026-11-05T12:01:00Z",
+    "issued_at": "2026-11-05T12:00:00Z",
+    "kind": "command",
+    "nonce": "EhISEhISEhISEhISEhISEg",
+    "operation": "guild.member.remove",
+    "operation_version": 1,
+    "params": {
+      "character_id": "01909b22-2b1a-78e1-8409-09538a52e153",
+      "expected_revision": "1",
+      "guild_id": "01909b22-2b1a-78e1-8409-09538a52e151"
+    },
+    "reason": {
+      "code": "GUILD_MEMBER_MODERATION",
+      "text": "Remove the specified member following case review.",
+      "ticket_ref": "CASE-352"
+    },
+    "request_id": "019a5620-0000-7000-8000-000000000352",
+    "risk_class": "R3",
+    "signature": "I2xdJtH62MmK0YHbVYmOA52JaxqDH-L7d6IT3DozOrQNV7nx9XW2BWOuXuOkGt8Zy96DJiibhbcLVrE3qOGNDw",
+    "signer_key_id": "platform-admin-signer-1",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "01909b22-2b1a-78e1-8409-09538a52e146"
+    }
+  },
+  "trusted_signers": [
+    {
+      "key_id": "platform-admin-signer-1",
+      "not_after": "2027-01-01T00:00:00Z",
+      "not_before": "2026-01-01T00:00:00Z",
+      "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 # ADM-G12 moderation profiles
 
-This branch defines the `market.offer.cancel` and `guild.rename` v1 wire
-profiles and their GPO-0 fenced node executors.
+This branch defines the v1 wire profiles and GPO-0 fenced node executors
+for `market.offer.cancel`, `guild.disband`, `guild.member.remove` and `guild.rename`.
 The ADM-01 catalog and ADR-0023 govern the profile. Cancellation uses the
 Game effect authorization boundary. ADM-03 governs host lifecycle commands.
 
@@ -140,11 +140,91 @@ The native executor uses the existing name index, revision and Guild outbox.
 It binds the exact transition to an immutable staff receipt and one
 `ADMIN` event. Exact historical replay returns the recorded transition.
 
-For both operations, a committed preview has its own operation ID and typed
+For each operation, a committed preview has its own operation ID and typed
 Game artifact. The Market preview uses a dedicated internal receipt with
 no settlement identifier. The outer ADM v1 dry-run response has a null
 result. Effect reconciliation recovers the original preview or settlement
 receipt through the GPO-0 ledger.
+
+## guild.member.remove v1
+
+The minimum tier is R3 and the permission is `game.player.manage`. The
+World-only envelope target and shared reason and step-up controls also apply
+here. The Game grant binds the exact World, Guild and Character from the
+request.
+
+| Member | Type | Required |
+|---|---|---|
+| `guild_id` | Canonical lowercase Guild UUIDv7 | Yes |
+| `character_id` | Canonical lowercase Character UUIDv7 | Yes |
+| `expected_revision` | Positive decimal Guild revision encoded as a string | Yes |
+| `preview_digest` | Unpadded base64url SHA-256 digest or null | No. Required for R4 execution |
+
+The closed execution result contains `guild_id`, `character_id`,
+`removed_rank` (integer 2–20), `previous_revision` and `revision`. A dry run
+binds those predicted fields in the Game preview and returns `result: null`.
+The revision advances once. Removing a vice leader also releases the
+Character's leadership slot and preserves or starts the native active Guild
+vice-deficit clock. The current Guild leader is ineligible for this operation.
+
+An absent Character or Guild in the selected World yields
+`ADM_TARGET_NOT_FOUND`. A changed Guild revision or preview yields
+`ADM_PREVIEW_STALE`. A missing member, current Guild leader, or Guild outside
+formation or active state yields `ADM_PRECONDITION_FAILED`. These refusals
+are terminal. The shared refusals and reconciliation rules apply.
+
+The native transaction locks the Character root before the Guild, then the
+current membership and affected leadership slot. Guild rows, the immutable
+staff receipt, the native outbox and the ADM ledger commit together. A
+historical replay returns the committed transition.
+
+## guild.disband v1
+
+The minimum tier is R3. The permission is `game.player.manage`, scoped to
+one World and the exact Guild. The shared reasons and controls apply.
+
+| Member | Type | Required |
+|---|---|---|
+| `guild_id` | Canonical lowercase Guild UUIDv7 | Yes |
+| `expected_revision` | Positive decimal Guild revision as a string | Yes |
+| `job_id` | Canonical lowercase UUIDv7 reserved for the apply operation ID | Yes |
+| `plan_expires_at` | UTC RFC 3339 timestamp to the second, at most 30 minutes ahead | Yes |
+| `stage_ids` | Ordered 2–27 distinct canonical UUIDv7 identifiers, each distinct from `job_id` | Yes |
+| `plan_digest` | Unpadded base64url SHA-256 of the canonical GPO-0 job plan | Yes |
+| `preview_digest` | Unpadded base64url SHA-256 digest or null | No. Required for R4 execution |
+
+The closed apply result contains `guild_id`, `job_id`, `pending_revision`
+and integer `stages`. The result acknowledges a durable transition to
+pending disband. The GPO-0 stage receipts identify the terminal outcome.
+The dry run returns `result: null`. Its typed impact binds the revisions,
+roster size, invitation count and Guild Bank balance. The dry-run operation
+ID differs from the reserved apply ID. The signed parameters stay the same
+except for `preview_digest` on apply.
+
+The plan binds the exact World and Guild, with all stages using the plan
+expiry as their deadline. It orders `guild.disband.payout`, one
+`guild.disband.members` stage per 100 non-leader members rounded up, one
+`guild.disband.invitations` stage per 100 invitations rounded up, and
+`guild.disband.finalize`. Each stage has the closed `expected_revision`
+decimal string. The stage digest hashes the canonical JSON string array
+`[world_id, guild_id, expected_revision, operation]`. Payout keeps the
+pending revision, and each cleanup batch advances it once. The pinned plan
+fixture illustrates a Guild with a leader and a vice leader.
+
+The parent seals the plan, creates the native pending checkpoint and Guild
+`ADMIN` event, and commits the ADM receipt with those changes. The existing
+World worker calls the native Bank payout and bounded Guild cleanup. Game
+control provisions each stage for the current route-owner epoch. The worker
+rechecks the grant and locked Guild revision and commits the native change
+and stage receipt together. It records a current-authority refusal with no
+native change. The final stage removes the last leader and releases ranks.
+
+An absent Guild returns `ADM_TARGET_NOT_FOUND`. A changed revision, plan
+or preview yields `ADM_PREVIEW_STALE`. Active Hall ownership, a live Hall
+bid, active war escrow or a non-active and non-forming Guild yields
+`ADM_PRECONDITION_FAILED`. An elapsed parent window or plan deadline yields
+`ADM_EXPIRED`. The shared refusal retryability above applies. Banks keep the
+native current leader payout and held-claim rules.
 
 ### House disposition read
 
@@ -155,9 +235,8 @@ rules. It returns the item count and a fingerprint of the exact custody
 inputs. The read creates no disposition job.
 
 House eviction, reset and transfer still require effect admission under the
-House Ownership and Contents Disposition owners. Guild disband and membership
-still require their own Guild effect entry points. Deferred House and Guild
-steps need separately authorized Game stages.
+House Ownership and Contents Disposition owners. Deferred steps use the
+separately authorized Game stages from GPO-0.
 
 Platform main's Panels Capability Matrix and Proposed Game Operations
 describe Bazaar moderation separately. The Market profile here addresses
