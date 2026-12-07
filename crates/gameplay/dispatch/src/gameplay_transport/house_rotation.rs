@@ -305,7 +305,7 @@ async fn query(
                     continue;
                 };
                 let definition = super::item_look::typed_definition(index, reference)?;
-                if !rotatable(&definition.production_key) {
+                if !super::house_base_decorations::is_static_rotatable(&definition.production_key) {
                     continue;
                 }
                 entries.push(wire::Entry {

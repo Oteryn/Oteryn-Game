@@ -49,6 +49,17 @@ fn catalogue() -> Option<&'static Catalogue> {
 }
 fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
     let catalogue = catalogue()?;
+    // Crystal 201189f8 items.xml:35424-35427. Static placement rotation
+    // changes the map definition without converting a live container graph.
+    static DRAWER_ROTATION: Pair = Pair {
+        item_id: 17358,
+        target: 17356,
+        kind: None,
+        noop: false,
+    };
+    if rotate && id == DRAWER_ROTATION.item_id {
+        return Some((&DRAWER_ROTATION, false));
+    }
     if !rotate && let Some(pair) = catalogue.windows.iter().find(|pair| pair.item_id == id) {
         return Some((pair, true));
     }
@@ -118,6 +129,9 @@ fn qualified_timed_chain(
 }
 fn item_id(key: &str) -> Option<u32> {
     key.strip_prefix("oteryn:item.tibia.i")?.parse().ok()
+}
+pub(super) fn is_static_rotatable(key: &str) -> bool {
+    item_id(key).is_some_and(|id| source_rule(id, true).is_some())
 }
 fn outcome(disposition: UseDisposition) -> Option<UseOutcome> {
     Some(UseOutcome {
