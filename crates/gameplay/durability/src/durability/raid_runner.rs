@@ -177,6 +177,20 @@ pub(super) async fn reconcile_deadlines(
     Ok(())
 }
 
+// Call after locking the firing. A read started before the lock wait could
+// miss the cancellation receipt that committed with the terminal firing.
+async fn reservation_withdrawn(
+    tx: &mut sqlx::PgConnection,
+    firing: [u8; 16],
+) -> Result<bool, DurabilityError> {
+    Ok(
+        sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_raid_withdrawn_reservations WHERE firing_id=encode($1,'hex')::uuid)")
+            .bind(firing.as_slice())
+            .fetch_one(tx)
+            .await?,
+    )
+}
+
 impl DurabilityRoot {
     /// An obsolete firing can be retired without reconstructing a removed or
     /// now-inactive catalogue definition. A current same-generation run is
@@ -202,6 +216,10 @@ impl DurabilityRoot {
             }
             let firing_state: i16 = sqlx::query_scalar("SELECT state FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid FOR UPDATE")
                 .bind(firing_id.as_slice()).fetch_one(&mut *tx).await?;
+            if firing_state == 3 && reservation_withdrawn(&mut tx, firing_id).await? {
+                commit_semantic_transaction(tx, deadline).await?;
+                return Ok(None);
+            }
             let owner: Option<String> = sqlx::query_scalar("SELECT owner_generation::text FROM game_world_raid_targets WHERE firing_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid")
                 .bind(firing_id.as_slice()).bind(channel.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let Some(owner) = owner else {
@@ -234,11 +252,11 @@ impl DurabilityRoot {
     ) -> Result<oteryn_protocol_oteryn::raid_schedule::RaidScheduleState, DurabilityError> {
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            let row = sqlx::query("SELECT f.raid_key,r.state,r.committed_steps,(SELECT count(*) FROM game_world_raid_creatures c JOIN game_world_raid_creature_placements p USING(firing_id,channel_id,wave,entry,creature_index) WHERE c.firing_id=r.firing_id AND c.channel_id=r.channel_id AND c.state=1 AND p.placed)::text FROM game_world_raid_channel_runs r JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=r.channel_id AND a.scope_kind=1 AND a.state=1 WHERE r.channel_id=encode($1,'hex')::uuid ORDER BY f.fired_at_ms DESC,f.firing_id DESC LIMIT 1")
+            let row = sqlx::query("SELECT f.raid_key,r.state=1 AND NOT EXISTS(SELECT 1 FROM game_raid_withdrawn_reservations w WHERE w.firing_id=r.firing_id),r.committed_steps,(SELECT count(*) FROM game_world_raid_creatures c JOIN game_world_raid_creature_placements p USING(firing_id,channel_id,wave,entry,creature_index) WHERE c.firing_id=r.firing_id AND c.channel_id=r.channel_id AND c.state=1 AND p.placed)::text FROM game_world_raid_channel_runs r JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=r.channel_id AND a.scope_kind=1 AND a.state=1 WHERE r.channel_id=encode($1,'hex')::uuid ORDER BY f.fired_at_ms DESC,f.firing_id DESC LIMIT 1")
                 .bind(channel.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let state = if let Some(row) = row {
                 oteryn_protocol_oteryn::raid_schedule::RaidScheduleState {
-                    raid_key: row.try_get(0)?, running: row.try_get::<i16, _>(1)? == 1,
+                    raid_key: row.try_get(0)?, running: row.try_get(1)?,
                     committed_steps: u32::try_from(row.try_get::<i32, _>(2)?)
                         .map_err(|_| DurabilityError::InvalidStoredState)?,
                     active_creatures: row.try_get::<String, _>(3)?.parse()
@@ -282,6 +300,11 @@ impl DurabilityRoot {
             }
             let firing = sqlx::query("SELECT fired_at_ms,deadline_ms,state,raid_key FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid FOR UPDATE")
                 .bind(firing_id.as_slice()).fetch_one(&mut *tx).await?;
+            let firing_state: i16 = firing.try_get("state")?;
+            if firing_state == 3 && reservation_withdrawn(&mut tx, firing_id).await? {
+                commit_semantic_transaction(tx, deadline).await?;
+                return Ok(None);
+            }
             let target: Option<String> = sqlx::query_scalar("SELECT owner_generation::text FROM game_world_raid_targets WHERE firing_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid")
                 .bind(firing_id.as_slice()).bind(channel.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let Some(target_generation) = target else {
@@ -307,14 +330,14 @@ impl DurabilityRoot {
             let missed_claim = claim.rows_affected() != 0
                 && now_ms >= claim_deadline_ms(fired_at_ms, firing.try_get("deadline_ms")?)
                     .map_err(|_| DurabilityError::InvalidStoredState)?;
-            if missed_claim || !world_current || owner != generation.get().to_string() || firing.try_get::<i16, _>("state")? == 3 || state == 3 {
+            if missed_claim || !world_current || owner != generation.get().to_string() || firing_state == 3 || state == 3 {
                 let effect = effects::lose(&mut tx, identity, state, &owner, now_ms).await?;
                 commit_semantic_transaction(tx, deadline).await?;
                 return Ok(effect);
             }
             // Source timers continue independently of announcement delivery.
             // The current World/reset, node and target generation were proved above.
-            if state == 1 && firing.try_get::<i16, _>("state")? == 1
+            if state == 1 && firing_state == 1
                 && firing.try_get::<String, _>("raid_key")? == super::raid_schedule::FEROXA_KEY
             {
                 feroxa::advance_active_in_transaction(&mut tx, firing_id, now_ms).await?;
@@ -323,7 +346,7 @@ impl DurabilityRoot {
                 commit_semantic_transaction(tx, deadline).await?;
                 return Ok(Some(pending));
             }
-            if state != 1 || firing.try_get::<i16, _>("state")? != 1 {
+            if state != 1 || firing_state != 1 {
                 commit_semantic_transaction(tx, deadline).await?;
                 return Ok(None);
             }
@@ -544,7 +567,7 @@ impl DurabilityRoot {
         });
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            let mut rows = sqlx::query("SELECT uuid_send(f.firing_id),f.raid_key,f.fired_at_ms FROM game_world_raid_targets t JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=t.channel_id AND a.scope_kind=1 AND a.state=1 WHERE t.channel_id=encode($1,'hex')::uuid AND (f.fired_at_ms,f.firing_id)>($2,encode($3,'hex')::uuid) AND (f.state=1 OR (f.raid_key='raid:edron.feroxa' AND f.state=2 AND EXISTS(SELECT 1 FROM game_world_reset_active active WHERE active.world_id=f.world_id AND active.reset_epoch=f.reset_epoch)) OR EXISTS(SELECT 1 FROM game_world_raid_channel_runs r WHERE r.firing_id=f.firing_id AND r.channel_id=t.channel_id AND r.state=1 AND (f.state=3 OR r.owner_generation<>a.ownership_generation)) OR EXISTS(SELECT 1 FROM game_world_raid_effects e WHERE e.firing_id=f.firing_id AND e.channel_id=t.channel_id AND e.state=1) OR EXISTS(SELECT 1 FROM game_world_raid_creatures c WHERE c.firing_id=f.firing_id AND c.channel_id=t.channel_id AND c.state=1)) ORDER BY f.fired_at_ms,f.firing_id LIMIT $4")
+            let mut rows = sqlx::query("SELECT uuid_send(f.firing_id),f.raid_key,f.fired_at_ms FROM game_world_raid_targets t JOIN game_world_raid_firings f USING(firing_id) JOIN game_runtime_scope_assignments a ON a.world_id=f.world_id AND a.channel_id=t.channel_id AND a.scope_kind=1 AND a.state=1 WHERE t.channel_id=encode($1,'hex')::uuid AND NOT EXISTS(SELECT 1 FROM game_raid_withdrawn_reservations w WHERE w.firing_id=f.firing_id) AND (f.fired_at_ms,f.firing_id)>($2,encode($3,'hex')::uuid) AND (f.state=1 OR (f.raid_key='raid:edron.feroxa' AND f.state=2 AND EXISTS(SELECT 1 FROM game_world_reset_active active WHERE active.world_id=f.world_id AND active.reset_epoch=f.reset_epoch)) OR EXISTS(SELECT 1 FROM game_world_raid_channel_runs r WHERE r.firing_id=f.firing_id AND r.channel_id=t.channel_id AND r.state=1 AND (f.state=3 OR r.owner_generation<>a.ownership_generation)) OR EXISTS(SELECT 1 FROM game_world_raid_effects e WHERE e.firing_id=f.firing_id AND e.channel_id=t.channel_id AND e.state=1) OR EXISTS(SELECT 1 FROM game_world_raid_creatures c WHERE c.firing_id=f.firing_id AND c.channel_id=t.channel_id AND c.state=1)) ORDER BY f.fired_at_ms,f.firing_id LIMIT $4")
                 .bind(channel.as_bytes().as_slice()).bind(after.fired_at_ms).bind(after.firing_id.as_slice())
                 .bind(i64::try_from(MAX_CANDIDATES + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
                 .fetch_all(&mut *tx).await?;

@@ -2,7 +2,12 @@
 //! are consumed by the existing dispatch/monster owner after durable admission.
 pub(super) mod bank_robbery;
 pub(super) mod world_changes;
-use super::serve::{PROCESS, emit};
+use super::{
+    boot_report::{self, Step},
+    runtime_status::workers::{self, Worker},
+    scheduler_diagnostics::pass,
+    serve::{BootErrorKind, PROCESS, emit},
+};
 use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::raid_schedule::{
@@ -192,16 +197,23 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
     let Some(bundle_digest) = scheduler.bundle_digest else {
         return;
     };
+    boot_report::start(Step::Raids);
     let Ok(generation) = ScopeOwnershipGeneration::new(scheduler.generation) else {
+        boot_report::failed(Step::Raids, BootErrorKind::ReadinessFailed.code());
         return;
     };
     let catalogue = match RaidCatalogue::embedded() {
         Ok(catalogue) => catalogue,
-        Err(error) => {
-            eprintln!("event=raid_catalogue state=refused error={error}");
+        Err(_) => {
+            boot_report::failed(Step::Raids, BootErrorKind::ContentActivationRefused.code());
             return;
         }
     };
+    boot_report::loaded(Step::Raids, catalogue.records().len());
+    workers::started(Worker::Raid);
+    if scheduler.reset_epoch != 0 {
+        workers::started(Worker::WorldChanges);
+    }
     let robbery_sites = match oteryn_gameplay_world::bank_robbery::loaded(scheduler.movement_cells)
     {
         Ok(sites) => Some(sites),
@@ -209,6 +221,7 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
             emit(
                 PROCESS,
                 &Line::new(Level::Warn, "node", "bank_robbery_config")
+                    .code(BootErrorKind::ContentActivationRefused.code())
                     .field("state", FieldValue::Token("refused"))
                     .field("error", FieldValue::Owned(error.to_string())),
             );
@@ -222,7 +235,12 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
             bank_robbery::observe(&scheduler, generation, sites).await;
         }
         if scheduler.reset_epoch != 0 {
-            world_changes::observe(&scheduler, generation).await;
+            let pass = pass(
+                Worker::WorldChanges,
+                "world_changes_pass",
+                Some(Duration::from_secs(1)),
+            );
+            pass.finish(world_changes::observe(&scheduler, generation).await.is_ok());
         }
         if scheduler.reset_epoch != 0 && now_ms >= next_check {
             {
@@ -233,8 +251,9 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                     return;
                 }
             };
-            match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
-                Err(error) => eprintln!("event=raid_catalogue state=refused error={error}"),
+            let pass = pass(Worker::Raid, "raid_schedule_pass", None);
+            let succeeded = match candidates(&catalogue, &scheduler, now_ms, bundle_digest) {
+                Err(_) => false,
                 Ok(candidates) => {
                     let request = RaidSchedulerCheck {
                         world: scheduler.world,
@@ -259,11 +278,20 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                             for (_, key) in outcome.firings {
                                 eprintln!("event=raid_firing key={} state=admitted", key.as_str());
                             }
+                            true
                         }
-                        Err(error) => eprintln!("event=raid_schedule state=retry error={error}"),
+                        Err(_) => false,
                     }
                 }
-            }
+            };
+            pass.finish_after(
+                succeeded,
+                Duration::from_millis(
+                    u64::try_from(next_check.saturating_sub(now_ms))
+                        .unwrap_or(0)
+                        .max(1_000),
+                ),
+            );
         }
         if super::cancellation::first(tokio::time::sleep(Duration::from_secs(1)), stop.cancelled())
             .await
