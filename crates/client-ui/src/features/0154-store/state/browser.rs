@@ -35,15 +35,6 @@ impl Browser {
             (self.recent, &self.category, &self.search, self.sort)
         }
     }
-
-    fn show_requested_filter(&mut self) {
-        if let Some(pending) = &self.pending {
-            self.recent = pending.recent;
-            self.category.clone_from(&pending.query.category);
-            self.search.clone_from(&pending.query.search);
-            self.sort = pending.query.sort;
-        }
-    }
 }
 
 impl Default for Browser {
@@ -76,7 +67,7 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     }
     panel.category = BLESSINGS_CATEGORY.into();
     panel.catalogue = None;
-    let command = if panel.browser.page.is_none() || panel.browser.recent {
+    let command = if panel.browser.page.is_none() || panel.browser.page_filter().0 {
         browse_products(panel, BLESSINGS_CATEGORY, "", 0)?
     } else {
         super::protocol::catalogue(panel)?
@@ -141,30 +132,29 @@ pub fn browse_products(
     search: &str,
     sort: u8,
 ) -> Option<ServerMechanicCommand> {
-    let command = browse(panel, category, search, sort, 0)?;
-    switch_view(panel, false);
-    Some(command)
+    browse(panel, category, search, sort, 0)
 }
 
-/// Shortcuts update the editor immediately while the current page remains pageable.
+/// Open the first Products page for a shortcut's filter.
 pub fn browse_shortcut(
     panel: &mut StorePanel,
     category: &str,
     search: &str,
 ) -> Option<ServerMechanicCommand> {
     let command = browse(panel, category, search, 0, 0)?;
-    panel.browser.show_requested_filter();
+    panel.browser.category = category.into();
+    panel.browser.search = search.into();
+    panel.browser.sort = 0;
     Some(command)
 }
 
-pub(super) fn switch_view(panel: &mut StorePanel, recent: bool) {
+fn switch_view(panel: &mut StorePanel, recent: bool) {
     let browser = &mut panel.browser;
-    if browser.recent != recent {
+    if browser.page_filter().0 != recent {
         browser.page = None;
         browser.page_query = None;
         browser.selected = 0;
         browser.cursors = vec![String::new()];
-        browser.show_requested_filter();
         panel.catalogue = None;
     }
 }
@@ -240,6 +230,16 @@ fn browse_page(
             payload,
         },
     )?;
+    if reset {
+        let view_changed = panel.browser.page_filter().0 != recent;
+        switch_view(panel, recent);
+        panel.browser.recent = recent;
+        if view_changed {
+            panel.browser.category = category.into();
+            panel.browser.search = search.into();
+            panel.browser.sort = sort;
+        }
+    }
     panel.browser.pending = Some(PendingBrowse {
         recent,
         query,

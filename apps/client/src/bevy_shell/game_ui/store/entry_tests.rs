@@ -87,6 +87,17 @@ fn store_reopens_during_checkout_refresh_without_extra_load_or_clearing_products
 }
 
 pub(super) fn start_checkout_refresh(link: &PlayLink, rx: &mut Receiver) -> ResultTest {
+    assert_eq!(
+        checkout_refresh(link, rx)?.command_type,
+        browse::COMMAND_TYPE
+    );
+    Ok(())
+}
+
+fn checkout_refresh(
+    link: &PlayLink,
+    rx: &mut Receiver,
+) -> Result<ServerMechanicCommand, Box<dyn std::error::Error>> {
     use std::time::{Duration, Instant};
 
     let mut config = crate::NativeLoginConfig::from_env(|name| match name {
@@ -105,10 +116,7 @@ pub(super) fn start_checkout_refresh(link: &PlayLink, rx: &mut Receiver) -> Resu
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
         match rx.try_recv() {
-            Ok(PlayCommand::ServerMechanic(command)) => {
-                assert_eq!(command.command_type, browse::COMMAND_TYPE);
-                return Ok(());
-            }
+            Ok(PlayCommand::ServerMechanic(command)) => return Ok(command),
             Err(tokio::sync::mpsc::error::TryRecvError::Empty) if Instant::now() < deadline => {
                 std::thread::yield_now();
             }
@@ -205,12 +213,8 @@ fn store_refused_shortcut_preserves_active_tab_filter_quote_and_cursor_chain() -
     ] {
         let (mut app, mut rx, outbox) = fixture(250)?;
         outbox.bevy_quick_loot_selected(true);
-        shortcut.open(link(&app)?);
+        link(&app)?.store_browse("cosmetics", "outfit", 2, 0);
         let initial = query(&mut rx)?;
-        assert_eq!(
-            (initial.category.as_str(), initial.search.as_str()),
-            (category, search)
-        );
         let mut offers = page(250);
         offers.next = "shortcut-second".into();
         accept(&outbox, &offers)?;
@@ -224,7 +228,13 @@ fn store_refused_shortcut_preserves_active_tab_filter_quote_and_cursor_chain() -
         let displayed = link(&app)?.store_panel();
         show_tab(&mut app, Page::Ledger);
         shortcut.open(link(&app)?);
-        assert_eq!(query(&mut rx)?, initial);
+        let proposed = query(&mut rx)?;
+        assert_eq!(
+            (proposed.category.as_str(), proposed.search.as_str()),
+            (category, search)
+        );
+        assert!(proposed.cursor.is_empty());
+        assert_ne!(proposed, initial);
         reply(&outbox, Vec::new(), CommandStatus::Rejected);
         app.update();
         let refused = link(&app)?.store_panel();
@@ -253,27 +263,94 @@ fn store_refused_shortcut_preserves_active_tab_filter_quote_and_cursor_chain() -
     Ok(())
 }
 
-#[test]
-fn store_search_after_refused_cyclopedia_xp_boost_from_recent_uses_browse() -> ResultTest {
+fn recent_fixture() -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
     let (play, mut rx, outbox) = play_channel();
     outbox.bevy_store_home_initialize();
     play.store_set_open(true);
     assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE_RECENT);
     assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE_BANNERS);
-    accept(&outbox, &page(250))?;
+    let mut first = page(250);
+    first.next = "recent-second".into();
+    accept(&outbox, &first)?;
     reply(&outbox, Vec::new(), CommandStatus::Rejected);
     let mut app = store_app(App::new(), play)?;
-    let displayed = link(&app)?.store_panel();
+    click(&mut app, Kind::Page(1))?;
+    assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE_RECENT);
+    first.next = "recent-third".into();
+    accept(&outbox, &first)?;
+    app.update();
+    Ok((app, rx, outbox))
+}
+
+fn refuse(app: &mut App, outbox: &Outbox) {
+    reply(outbox, Vec::new(), CommandStatus::Rejected);
+    app.update();
+}
+
+#[test]
+fn store_refused_shortcut_from_recent_then_products_clears_recent_rows() -> ResultTest {
+    for shortcut in [
+        Shortcut::Market,
+        Shortcut::Reward,
+        Shortcut::Task,
+        Shortcut::Cyclopedia,
+        Shortcut::Hud,
+        Shortcut::QuickLoot,
+    ] {
+        let (mut app, mut rx, outbox) = recent_fixture()?;
+        outbox.bevy_quick_loot_selected(true);
+        shortcut.open(link(&app)?);
+        query(&mut rx)?;
+        refuse(&mut app, &outbox);
+        click(&mut app, Kind::Products)?;
+        query(&mut rx)?;
+        refuse(&mut app, &outbox);
+        let panel = link(&app)?.store_panel();
+        assert!(panel.browser.page.is_none(), "{shortcut:?}");
+        assert!(panel.catalogue.is_none(), "{shortcut:?}");
+        assert_eq!(panel.browser.cursors, vec![String::new()]);
+        assert!(!link(&app)?.store_browse_page(&panel, 1));
+        assert!(!link(&app)?.store_browse_page(&panel, -1));
+        assert!(rx.try_recv().is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn store_refused_shortcut_from_recent_then_blessings_sends_browse_6118() -> ResultTest {
+    let (mut app, mut rx, outbox) = recent_fixture()?;
+    Shortcut::Cyclopedia.open(link(&app)?);
+    query(&mut rx)?;
+    refuse(&mut app, &outbox);
+    link(&app)?.store_open_blessings();
+    assert_eq!(query(&mut rx)?.category, "consumables.blessings");
+    Ok(())
+}
+
+#[test]
+fn store_search_after_refused_cyclopedia_xp_boost_from_recent_uses_browse() -> ResultTest {
+    let (mut app, mut rx, outbox) = recent_fixture()?;
     Shortcut::Cyclopedia.open(link(&app)?);
     assert_eq!(query(&mut rx)?.search, "XP Boost");
-    reply(&outbox, Vec::new(), CommandStatus::Rejected);
-    app.update();
-    assert_eq!(
-        link(&app)?.store_panel().browser.page,
-        displayed.browser.page
-    );
-    assert_eq!(link(&app)?.store_panel().catalogue, displayed.catalogue);
+    refuse(&mut app, &outbox);
+    let panel = link(&app)?.store_panel();
+    assert!(panel.browser.page.is_none());
+    assert!(panel.catalogue.is_none());
+    assert!(!link(&app)?.store_browse_page(&panel, 1));
+    assert!(!link(&app)?.store_browse_page(&panel, -1));
+    assert!(rx.try_recv().is_err());
     click(&mut app, Kind::Search)?;
     query(&mut rx)?;
+    Ok(())
+}
+
+#[test]
+fn store_refused_category_from_recent_then_search_sends_browse_6118() -> ResultTest {
+    let (mut app, mut rx, outbox) = recent_fixture()?;
+    click(&mut app, Kind::Category(2))?;
+    assert_eq!(query(&mut rx)?.category, "cosmetics.outfits");
+    refuse(&mut app, &outbox);
+    click(&mut app, Kind::Search)?;
+    assert_eq!(query(&mut rx)?.category, "cosmetics.outfits");
     Ok(())
 }
