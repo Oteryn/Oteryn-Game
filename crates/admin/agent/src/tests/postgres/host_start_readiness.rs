@@ -2,7 +2,7 @@ use super::*;
 use uuid::Uuid;
 
 #[test]
-fn postgres_host_lifecycle_requires_an_unused_launch_or_a_current_attested_holder()
+fn postgres_host_lifecycle_distinguishes_unused_launch_and_unready_registration()
 -> Result<(), WireError> {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -56,6 +56,28 @@ async fn host_readiness(pool: &sqlx::PgPool) -> Result<(), WireError> {
     assert_eq!(
         lookup(launch.as_str()).fetch_optional(&mut *tx).await?,
         Some((false, Some(node), None))
+    );
+    tx.execute("RESET ROLE").await?;
+    let revoked_secret = [31u8; 32];
+    let revoked_launch = format!("revoked-{node}");
+    sqlx::query(
+        "INSERT INTO public.game_node_bootstrap_authorizations(authorization_digest, launch_binding, issued_at)
+         VALUES (sha256($1), $2, 0)",
+    )
+    .bind(revoked_secret.as_slice())
+    .bind(&revoked_launch)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("SELECT public.game_node_revoke_bootstrap_authorization($1)")
+        .bind(revoked_secret.as_slice())
+        .execute(&mut *tx)
+        .await?;
+    tx.execute("SET LOCAL ROLE oteryn_game_admin_read").await?;
+    assert_eq!(
+        lookup(revoked_launch.as_str())
+            .fetch_optional(&mut *tx)
+            .await?,
+        Some((false, None, None))
     );
     tx.rollback().await?;
     Ok(())

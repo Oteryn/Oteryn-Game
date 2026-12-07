@@ -42,12 +42,13 @@ retains up to 1,024 command records and refuses fresh admission at capacity.
   before enabling or advertising it.
 - ADM-G4R at `0ec9c91d46cdfb87b8881492ee904810b899fba4` owns the fenced World
   admission effect. The fetched head has no drain effect or save receipt issuer.
-- GPO-1 at `8bcd1d8f48caaff8e06ee7f9183f7ce18ee7465a` provides a read-only
-  Channel impact function and records the dependency on ADM-G4R for effects.
+- GPO-1 at `d9cf99bceafd9b0a83289315b4b060276e81ea84` provides a read-only
+  Channel impact function and fenced maintenance windows. Its effects still
+  depend on ADM-G4R.
   Stop, restart and deploy need the current fenced drain and save receipts
   before a unit stop. Deploy also needs release and staged directory
   verification plus an atomic build switch. This slice refuses all three.
-- GPO-0 at `93af12f7eb64e447d3363afd650d732a1935e59b` owns the shared ADM
+- GPO-0 at `30c36bfd9f0740c61d6abbc753fbf697d6fff9d3` owns the shared ADM
   trust, effect authorization, preview digests and ledger integration.
   Delegated host operations, reconciliation clearance, host audit export
   and the other closed verbs remain unavailable. Real provisioning is out

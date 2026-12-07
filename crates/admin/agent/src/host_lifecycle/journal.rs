@@ -3,11 +3,13 @@ use ed25519_dalek::SigningKey;
 use oteryn_admin_contracts::{
     HostEnvelope, HostError, HostHash, HostId, HostImpact, HostNumber, HostReceipt,
     HostReceiptStatus, HostSafePoint, HostState, WireError, canonical, parse_json, sign,
+    signed_bytes,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeSet,
     fmt::Write as _,
     fs::{self, File, OpenOptions},
     io::{Read, Write},
@@ -52,7 +54,7 @@ impl Journal {
             .truncate(false)
             .open(path.join("lock"))?;
         lock.try_lock()?;
-        let journal = match File::open(path.join("journal.json")) {
+        let journal: Vec<Entry> = match File::open(path.join("journal.json")) {
             Ok(file) => {
                 let mut bytes = Vec::new();
                 file.take(MAX_BYTES + 1).read_to_end(&mut bytes)?;
@@ -64,6 +66,7 @@ impl Journal {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
             Err(e) => return Err(e.into()),
         };
+        validate(&journal)?;
         Ok(Self {
             entries: journal,
             directory: File::open(path)?,
@@ -104,6 +107,56 @@ impl Journal {
         self.healthy = true;
         Ok(())
     }
+}
+
+fn validate(entries: &[Entry]) -> Result<(), WireError> {
+    if entries.len() > MAX_RECORDS {
+        return Err("host lifecycle journal exceeds record capacity".into());
+    }
+    let mut ids = BTreeSet::new();
+    let mut previous_time = 0;
+    for (index, entry) in entries.iter().enumerate() {
+        let command = &entry.command;
+        let accepted = &entry.accepted;
+        if command.seq != HostNumber::try_from(index as u64 + 1)?
+            || !ids.insert(canonical(&command.command_id)?)
+            || entry.admitted_at < previous_time
+            || accepted.recorded_at != HostNumber::try_from(entry.admitted_at)?
+            || accepted.status != HostReceiptStatus::Accepted
+            || accepted.command_id != command.command_id
+            || accepted.host_id != command.host_id
+            || accepted.node_id != command.node_id
+            || accepted.seq != command.seq
+            || accepted.request_digest != hash(&signed_bytes(command)?)?
+            || entry.effect.is_some() != entry.final_receipt.is_some()
+            || (index + 1 < entries.len() && entry.final_receipt.is_none())
+        {
+            return Err("host lifecycle journal has an inconsistent admission".into());
+        }
+        let linked = |receipt: &HostReceipt| {
+            receipt.audit_id == accepted.audit_id
+                && receipt.command_id == command.command_id
+                && receipt.seq == command.seq
+                && receipt.host_id == command.host_id
+                && receipt.node_id == command.node_id
+                && receipt.request_digest == accepted.request_digest
+        };
+        if entry.in_progress.as_ref().is_some_and(|receipt| {
+            receipt.status != HostReceiptStatus::InProgress || !linked(receipt)
+        }) || entry
+            .final_receipt
+            .as_ref()
+            .zip(entry.effect.as_ref())
+            .is_some_and(|(receipt, effect)| {
+                !linked(receipt)
+                    || (receipt.status, receipt.state, receipt.error) != effect.receipt()
+            })
+        {
+            return Err("host lifecycle journal has an inconsistent stage receipt".into());
+        }
+        previous_time = entry.admitted_at;
+    }
+    Ok(())
 }
 
 pub(super) struct ReceiptSigner {

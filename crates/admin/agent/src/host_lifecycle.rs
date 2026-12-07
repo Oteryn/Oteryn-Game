@@ -46,18 +46,22 @@ impl From<WireError> for Refusal {
 }
 
 #[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct RunningEvidence {
+    invocation_id: String,
+    readiness: Readiness,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
 enum Effect {
     NotIssued(HostError),
     ReadFailed,
     IssuedUnknown,
     Observed {
         state: HostState,
-        readiness: Option<Readiness>,
+        running: Option<RunningEvidence>,
     },
-    Committed {
-        state: HostState,
-        readiness: Option<Readiness>,
-    },
+    Committed(RunningEvidence),
 }
 
 impl Effect {
@@ -75,9 +79,8 @@ impl Effect {
                 HostState::Reconciling,
                 Some(HostError::PreconditionFailed),
             ),
-            Self::Observed { state, .. } | Self::Committed { state, .. } => {
-                (HostReceiptStatus::Succeeded, *state, None)
-            }
+            Self::Observed { state, .. } => (HostReceiptStatus::Succeeded, *state, None),
+            Self::Committed(_) => (HostReceiptStatus::Succeeded, HostState::Running, None),
         }
     }
 }
@@ -274,8 +277,8 @@ impl ExecutorState {
             let Ok(active_sessions) = machine.active_sessions(deadline).await else {
                 return Ok((Effect::ReadFailed, None));
             };
-            let (effect, revision) = observed(unit, launch);
-            let revision = journal::hash(&oteryn_admin_contracts::canonical(&revision)?)?;
+            let effect = observed(unit, launch);
+            let revision = journal::hash(&oteryn_admin_contracts::canonical(&effect)?)?;
             let preview = journal::impact(
                 &entry.command,
                 revision,
@@ -288,8 +291,7 @@ impl ExecutorState {
         if !is_start(&entry.command)
             || matches!((&unit, &launch), (UnitState::Running(_), Launch::Ready(_)))
         {
-            let (effect, _) = observed(unit, launch);
-            return Ok((effect, None));
+            return Ok((observed(unit, launch), None));
         }
         if unit != UnitState::Stopped || !matches!(launch, Launch::Available) {
             return Ok((Effect::NotIssued(HostError::PreconditionFailed), None));
@@ -367,16 +369,19 @@ fn is_start(command: &HostEnvelope) -> bool {
     matches!(command.action, HostAction::Start(_)) && !command.dry_run
 }
 
-fn observed(unit: UnitState, launch: Launch) -> (Effect, serde_json::Value) {
-    let (state, invocation, readiness) = match (unit, launch) {
-        (UnitState::Running(invocation), Launch::Ready(ready)) => {
-            (HostState::Running, Some(invocation), Some(ready))
-        }
-        (UnitState::Stopped, _) => (HostState::Stopped, None, None),
-        _ => (HostState::Unknown, None, None),
+fn observed(unit: UnitState, launch: Launch) -> Effect {
+    let (state, running) = match (unit, launch) {
+        (UnitState::Running(invocation_id), Launch::Ready(readiness)) => (
+            HostState::Running,
+            Some(RunningEvidence {
+                invocation_id,
+                readiness,
+            }),
+        ),
+        (UnitState::Stopped, _) => (HostState::Stopped, None),
+        _ => (HostState::Unknown, None),
     };
-    let revision = serde_json::json!({"state":state,"invocation":invocation,"readiness":readiness});
-    (Effect::Observed { state, readiness }, revision)
+    Effect::Observed { state, running }
 }
 
 async fn wait_for_readiness(machine: &impl Machine, deadline: Instant) -> Effect {
@@ -397,10 +402,10 @@ async fn wait_for_readiness(machine: &impl Machine, deadline: Instant) -> Effect
         }
         match readiness {
             Ok(Launch::Ready(readiness)) => {
-                return Effect::Committed {
-                    state: HostState::Running,
-                    readiness: Some(readiness),
-                };
+                return Effect::Committed(RunningEvidence {
+                    invocation_id: invocation,
+                    readiness,
+                });
             }
             Ok(Launch::Available | Launch::Registered) => {}
             Ok(Launch::Unavailable) => return Effect::IssuedUnknown,

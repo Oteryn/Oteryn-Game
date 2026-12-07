@@ -93,6 +93,7 @@ struct FakeMachine {
     reads: Cell<u32>,
     starts: Cell<u32>,
     fail_read: bool,
+    authorization_missing: bool,
     switch_invocation: bool,
     ready: Option<serde_json::Value>,
 }
@@ -116,7 +117,11 @@ impl Machine for FakeMachine {
 
     async fn launch(&self, _: Instant) -> Result<Launch, ()> {
         if self.starts.get() == 0 {
-            return Ok(Launch::Available);
+            return if self.authorization_missing {
+                Ok(Launch::Unavailable)
+            } else {
+                Ok(Launch::Available)
+            };
         }
         match &self.ready {
             Some(ready) => serde_json::from_value(ready.clone())
@@ -212,7 +217,7 @@ async fn dry_run_retains_preview_and_start_commits_only_after_readiness() -> Res
     assert_eq!(receipt.state, HostState::Running);
     assert!(matches!(
         executor.journal.entries[1].effect,
-        Some(Effect::Committed { .. })
+        Some(Effect::Committed(_))
     ));
     let stage = executor.journal.entries[1]
         .in_progress
@@ -329,5 +334,75 @@ async fn read_failure_and_recovered_issuance_stay_distinct() -> Result<(), WireE
         Some(Effect::IssuedUnknown)
     ));
     assert_eq!(machine.starts.get(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn start_without_unused_launch_authority_is_not_issued() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine {
+        authorization_missing: true,
+        ..Default::default()
+    };
+    let receipt = result(
+        executor
+            .execute(&authority.start(1, false)?, authority.context(), &machine)
+            .await,
+    )?;
+    assert_eq!(receipt.error, Some(HostError::PreconditionFailed));
+    assert!(matches!(
+        executor.journal.entries[0].effect,
+        Some(Effect::NotIssued(HostError::PreconditionFailed))
+    ));
+    assert!(executor.journal.entries[0].in_progress.is_none());
+    assert_eq!(machine.starts.get(), 0);
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn systemd_completion_without_readiness_remains_uncertain() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine::default();
+    let receipt = result(
+        executor
+            .execute(&authority.start(1, false)?, authority.context(), &machine)
+            .await,
+    )?;
+    assert_eq!(receipt.status, HostReceiptStatus::Failed);
+    assert_eq!(receipt.state, HostState::Reconciling);
+    assert!(matches!(
+        executor.journal.entries[0].effect,
+        Some(Effect::IssuedUnknown)
+    ));
+    assert_eq!(machine.starts.get(), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn journal_reopen_rejects_a_gap_before_a_retained_command() -> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine::default();
+    result(
+        executor
+            .execute(&authority.start(1, true)?, authority.context(), &machine)
+            .await,
+    )?;
+    result(
+        executor
+            .execute(&authority.start(2, true)?, authority.context(), &machine)
+            .await,
+    )?;
+    drop(executor);
+    let path = directory.0.join("journal.json");
+    let mut entries: Vec<serde_json::Value> = serde_json::from_slice(&fs::read(&path)?)?;
+    entries.remove(0);
+    fs::write(path, serde_json::to_vec(&entries)?)?;
+    assert!(state(&directory.0, HostEnvironment::Test).is_err());
     Ok(())
 }
