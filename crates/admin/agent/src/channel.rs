@@ -424,8 +424,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let receipt =
             match crate::node_admin::execute(route, &self.config.agent_id, request, deadline).await
             {
+                Outcome::CharacterDisconnectPending => {
+                    return Err(FinishError::CharacterDisconnectPending);
+                }
                 Outcome::Completed(receipt) => receipt,
-                Outcome::KickPreview { preview } => {
+                Outcome::CharacterDisconnectPreview { preview }
+                | Outcome::KickPreview { preview } => {
                     let mut response = self.response(request, Ok(None))?;
                     response.game_ledger_id = None;
                     response.dry_run_preview = Some(preview);
@@ -465,7 +469,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             Ok(response) => Ok(response),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
             Err(
-                FinishError::CommitUnknown | FinishError::IssuedUnknown | FinishError::ReadFailed,
+                FinishError::CharacterDisconnectPending
+                | FinishError::CommitUnknown
+                | FinishError::IssuedUnknown
+                | FinishError::ReadFailed,
             ) => Err(E::AdmTargetUnavailable),
             Err(FinishError::Rejected(error)) => {
                 let mut response = self.response(request, Err(error))?;

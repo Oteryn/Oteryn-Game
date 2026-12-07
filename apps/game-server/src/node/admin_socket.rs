@@ -919,6 +919,8 @@ use tokio::{
     time::timeout,
 };
 
+pub(super) mod gpo_3;
+
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -1093,7 +1095,9 @@ impl Validated {
         if request.risk_class < op.minimum() {
             return Err(E::AdmPreconditionFailed);
         }
-        if request.target.account_ref.is_some()
+        if let NodeCommand::CharacterSessionDisconnect(params) = &command {
+            gpo_3::validate(scope, request, params)?;
+        } else if request.target.account_ref.is_some()
             || (op != Operation::PlayerKick && request.target.character_id.is_some())
         {
             return Err(E::AdmInvalidParams);
@@ -1111,6 +1115,9 @@ impl Validated {
 }
 
 async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminRequest) -> Reply {
+    if envelope.request.operation == Operation::CharacterSessionDisconnect.name() {
+        return gpo_3::execute_on_route(root, scope, envelope).await;
+    }
     let input = match Validated::new(scope, envelope) {
         Ok(input) => input,
         Err(code) => return Reply::NotIssued { code },

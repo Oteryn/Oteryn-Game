@@ -30,6 +30,8 @@ pub struct CommandCommit<'a> {
 /// Whether finalization failed before COMMIT or lost proof of the outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FinishError {
+    /// The disconnect fence committed and the native terminal receipt is pending.
+    CharacterDisconnectPending,
     /// Finalization stopped before submitting COMMIT.
     Rejected(E),
     /// COMMIT was attempted by the store and the durable outcome needs confirmation.

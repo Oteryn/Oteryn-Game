@@ -106,12 +106,19 @@ pub enum ErrorCode {
     AdmAgentSuperseded,
     AdmLimitExceeded,
     AdmInternal,
+    SessionGenerationMismatch,
+    SessionNotActive,
+    SessionOwnerSuperseded,
+    SessionTerminationUnconfirmed,
 }
 impl ErrorCode {
     pub fn retryable(self) -> bool {
         matches!(
             self,
-            Self::AdmTargetUnavailable | Self::AdmBusy | Self::AdmInternal
+            Self::AdmTargetUnavailable
+                | Self::AdmBusy
+                | Self::AdmInternal
+                | Self::SessionTerminationUnconfirmed
         )
     }
 }
