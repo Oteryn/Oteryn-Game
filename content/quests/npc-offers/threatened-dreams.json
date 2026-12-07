@@ -22,6 +22,37 @@
       ]
     },
     {
+      "npc": "oteryn:npc.aurita",
+      "keywords": [
+        "starlight vial"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 0,
+      "preserve_topic": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/empty_starlight_vial",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "msg_contains": true,
+      "reward_order": "before",
+      "reply": [
+        "I already gave you the empty starlight vial."
+      ]
+    },
+    {
       "npc": "oteryn:npc.ikassis",
       "keywords": [
         "mission"
@@ -90,6 +121,80 @@
       "reply": [
         "All right."
       ]
+    },
+    {
+      "npc": "oteryn:npc.taegen",
+      "keywords": [
+        "sun catcher"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "Have you found some raven herb?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.taegen",
+      "keywords": [
+        "sun catcher"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "Thank you again, mortal being. A sun catcher is similar to a dream catcher but other than the latter it can preserve sunlight rather than bad dreams. I can craft one out of enchanted branches of a fairy tree as well as several enchanted gems. ...",
+        "The branches are no problem, I will find some in the forest. But I don't have any gems. If you bring me some, I can craft a sun catcher for you. Do you have gems?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.taegen",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/dark_sun_catcher",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "I already crafted one sun catcher for you."
+      ],
+      "reward_order": "before"
     },
     {
       "npc": "oteryn:npc.tired_tree",

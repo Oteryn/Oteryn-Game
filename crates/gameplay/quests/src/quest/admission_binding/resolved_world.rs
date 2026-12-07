@@ -145,12 +145,16 @@ mod tests {
     }
 
     #[test]
-    fn threatened_dreams_preserves_the_exact_treasure_openings() -> Result<(), String> {
+    fn threatened_dreams_preserves_the_exact_couple_and_treasure_openings() -> Result<(), String> {
         let source = crate::quest::loader::load_embedded_quest_state("content-1")
             .map_err(|error| format!("{error:?}"))?;
         let catalogue = source.catalogue();
         let callbacks = world_callbacks::load_for(catalogue)?;
         for key in [
+            "oteryn:quest-transition/threatened-dreams/aurita-start",
+            "oteryn:quest-transition/threatened-dreams/cloak-offer",
+            "oteryn:quest-transition/threatened-dreams/fairy-spell",
+            "oteryn:quest-transition/threatened-dreams/taegen-start",
             "oteryn:quest-transition/threatened-dreams/tree-start",
             "oteryn:quest-transition/threatened-dreams/stone-start",
         ] {
@@ -222,11 +226,11 @@ mod tests {
         ] {
             assert!(base.iter().any(|callback| callback.key == key));
         }
-        // The authored bindings include all three present deliveries, the five
-        // sentient stones, and the fly agaric.
-        assert_eq!(bindings.world_callbacks().count(), 146);
+        // The authored bindings include the lake panpipes, three present
+        // deliveries, five sentient stones, and the fly agaric.
+        assert_eq!(bindings.world_callbacks().count(), 147);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_854);
+        assert_eq!(callbacks.len(), 1_855);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

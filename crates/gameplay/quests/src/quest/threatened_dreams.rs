@@ -44,6 +44,23 @@ const SOURCE_UNSET_TRACKS: &[&str] = &[
     "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/stone5",
 ];
 
+/// Crystal music.lua:50–61 retains the played panpipes while awarding the notes.
+pub(super) fn retains_panpipes(callback: &super::world_callbacks::Callback) -> bool {
+    callback.key == "oteryn:quest-callback/authored-threatened-dreams/play-lake-panpipes"
+        && callback.quest == "oteryn:quest.threatened_dreams_quest"
+        && callback.item_on_target.as_ref().is_some_and(|tool| {
+            tool.item == "oteryn:item.tibia.i2953"
+                && tool.count == 1
+                && tool.reusable
+                && tool.selected_instance
+                && tool.replacement.is_none()
+                && tool.target_replacement.is_none()
+                && !tool.target_remove
+                && tool.alternatives.is_empty()
+                && tool.ingredients.is_empty()
+        })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Topic {
     pub npc: &'static str,
@@ -616,6 +633,10 @@ pub(super) fn shared_transitions() -> Result<Vec<super::QuestTransition>, String
                     "oteryn:quest-transition/threatened-dreams/tree-start"
                         | "oteryn:quest-transition/threatened-dreams/stone-start"
                         | "oteryn:quest-transition/threatened-dreams/tooth-collection-offer"
+                        | "oteryn:quest-transition/threatened-dreams/aurita-start"
+                        | "oteryn:quest-transition/threatened-dreams/taegen-start"
+                        | "oteryn:quest-transition/threatened-dreams/fairy-spell"
+                        | "oteryn:quest-transition/threatened-dreams/cloak-offer"
                 )
         })
         .cloned()

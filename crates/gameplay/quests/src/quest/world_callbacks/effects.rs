@@ -541,7 +541,9 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || callback.is_read_only()
             || (!callback.offerings.is_empty() && !paid_craft)
             || callback.item_on_target.as_ref().is_some_and(|input| {
-                input.reusable || input.replacement.is_some() || input.target_replacement.is_some()
+                (input.reusable && !super::super::threatened_dreams::retains_panpipes(callback))
+                    || input.replacement.is_some()
+                    || input.target_replacement.is_some()
             })
             || !callback.has_state()
             || (!callback.has_repeating_clock()

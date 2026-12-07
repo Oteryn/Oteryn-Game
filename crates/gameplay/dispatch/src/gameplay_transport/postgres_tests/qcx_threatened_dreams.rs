@@ -35,6 +35,8 @@ const MAP_PARTS: [&str; 4] = [
 ];
 const COMPLETE_MAP: &str = "oteryn:item.tibia.i24947";
 const RAKE: &str = "oteryn:item.tibia.i3452";
+const PANPIPES: &str = "oteryn:item.tibia.i2953";
+const PANPIPE_SITE: Position = ground(33541, 32245);
 const AGARIC: Position = ground(32319, 31701);
 const FAIRY_PRESENT: &str = "oteryn:item.tibia.i25302";
 const MILK_TOOTH: &str = "oteryn:item.tibia.i25303";
@@ -96,11 +98,22 @@ fn tooth_fairy_trades_the_complete_collection_without_taking_partial_hand_ins() 
     })
 }
 
+#[test]
+fn unlikely_couple_plays_panpipes_and_trades_notes_herb_and_gems_for_light_vessels() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("unlikely-couple-vessels", || {
+        scenario(Journey::UnlikelyCouple)
+    })
+}
+
 #[derive(PartialEq, Eq)]
 enum Journey {
     Assemble,
     EarnFragments,
     CollectTeeth,
+    UnlikelyCouple,
 }
 
 fn scenario(journey: Journey) -> TestResult {
@@ -125,7 +138,7 @@ fn scenario(journey: Journey) -> TestResult {
         .into_iter()
         .chain(BEDS)
         .map(|(site, _)| west(site))
-        .chain([west(AGARIC)])
+        .chain([west(AGARIC), PANPIPE_SITE])
         .collect();
     let world = world_cells(&callback, trigger, 25380, 1, &objects, &[], None, &cells)?;
     let local = super::quest_world_callbacks_fixtures::local;
@@ -184,7 +197,7 @@ fn scenario(journey: Journey) -> TestResult {
             1,
             1,
             "runtime-scope-assignment:1",
-            8,
+            16,
             pin,
         )
         .map_err(debug)?;
@@ -272,7 +285,7 @@ fn scenario(journey: Journey) -> TestResult {
         let fairy_key = "oteryn:npc.dancing_fairy";
         let wolf_key = "oteryn:npc.ghostly_wolf";
         let tree_key = "oteryn:npc.tired_tree";
-        let [alkestios, aurita, fairy, wolf, tree, stone, tooth_fairy] = install_with_offsets(
+        let [alkestios, aurita, fairy, wolf, tree, stone, tooth_fairy, taegen] = install_with_offsets(
             &owner,
             &admitted,
             [
@@ -283,8 +296,9 @@ fn scenario(journey: Journey) -> TestResult {
                 tree_key,
                 "oteryn:npc.grumpy_stone",
                 "oteryn:npc.tooth_fairy",
+                "oteryn:npc.taegen",
             ],
-            Some([(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (1, -1), (2, -1)]),
+            Some([(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (1, -1), (2, -1), (3, -1)]),
         )
         .await?;
 
@@ -301,6 +315,10 @@ fn scenario(journey: Journey) -> TestResult {
         let instructions = talk(&mut owner, &admitted, fairy, 2207, "fishtail").await?;
         let couple = progress(&owner, &admitted, &authority,
             "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple").await?;
+
+        if journey == Journey::UnlikelyCouple {
+            return help_the_unlikely_couple(&mut owner, &mut admitted, &h, &authority, [aurita, taegen]).await;
+        }
 
         // Resume at the item-dependent prerequisites so only the NPC
         // commands below can commit the transitions under test.
@@ -472,6 +490,94 @@ fn scenario(journey: Journey) -> TestResult {
         );
         Ok(())
     })
+}
+
+async fn help_the_unlikely_couple(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    [aurita, taegen]: [oteryn_protocol_oteryn::world_spatial_entities::EntityRef; 2],
+) -> TestResult {
+    const COUPLE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1";
+    const NOTES: &str = "oteryn:item.tibia.i25782";
+    const HERB: &str = "oteryn:item.tibia.i5953";
+    const VIAL: &str = "oteryn:item.tibia.i25731";
+    const CATCHER: &str = "oteryn:item.tibia.i25733";
+    const GEMS: [&str; 4] = ["oteryn:item.tibia.i675", "oteryn:item.tibia.i676", "oteryn:item.tibia.i677", "oteryn:item.tibia.i678"];
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    let position = west(MOSAIC);
+    input_item(owner, fence, &Offering { position, item: PANPIPES.into(), count: 1 }, 2500, true).await?;
+    let panpipes = owner.active_generation.and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", PANPIPES, "definition-r1"))
+        .ok_or("panpipes definition")?;
+    let intent = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(panpipes),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }).map_err(debug)?;
+    let command = admitted.continuity.next_command_id;
+    wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, intent.clone()).await?;
+    assert_eq!(quantity(h, NOTES).await?, 0, "playing away from the island produces no notes");
+
+    relocate(owner, actor, admitted.game_session_id, PANPIPE_SITE).await?;
+    owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2)).ok_or("clock")?;
+    let command = admitted.continuity.next_command_id;
+    let result = wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, intent.clone()).await?;
+    assert_eq!(decode_use_result(&result).map_err(debug)?, UseDisposition::Committed);
+    assert_eq!(quantity(h, NOTES).await?, 1, "the island's panpipes create the music notes after the fairy's instructions");
+    assert_eq!(quantity(h, PANPIPES).await?, 1);
+    assert_eq!(progress(owner, admitted, authority, COUPLE).await?, 2);
+    owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2)).ok_or("clock")?;
+    let command = admitted.continuity.next_command_id;
+    wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, intent).await?;
+    assert_eq!(quantity(h, NOTES).await?, 1, "a fresh command inside the cooldown awards no second notes");
+
+    relocate(owner, actor, admitted.game_session_id, position).await?;
+    talk(owner, admitted, taegen, 2501, "hi").await?;
+    talk(owner, admitted, taegen, 2502, "mission").await?;
+    assert_eq!(quantity(h, NOTES).await?, 0);
+    assert_eq!(progress(owner, admitted, authority, COUPLE).await?, 3);
+    talk(owner, admitted, taegen, 2503, "sun catcher").await?;
+    talk_expecting(owner, admitted, taegen, 2504, "yes", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(progress(owner, admitted, authority, COUPLE).await?, 3);
+
+    input_item(owner, fence, &Offering { position, item: HERB.into(), count: 1 }, 2505, true).await?;
+    talk(owner, admitted, taegen, 2506, "sun catcher").await?;
+    talk(owner, admitted, taegen, 2507, "yes").await?;
+    assert_eq!(quantity(h, HERB).await?, 0);
+    assert_eq!(progress(owner, admitted, authority, COUPLE).await?, 4);
+    for (index, gem) in GEMS.into_iter().enumerate() {
+        input_item(owner, fence, &Offering { position, item: gem.into(), count: if index == 3 { 1 } else { 2 } }, 2510 + u64::try_from(index)?, true).await?;
+    }
+    talk_expecting(owner, admitted, taegen, 2514, "yes", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(quantity(h, GEMS[0]).await?, 2, "a short gem set consumes nothing");
+    assert_eq!(quantity(h, CATCHER).await?, 0);
+    input_item(owner, fence, &Offering { position, item: GEMS[3].into(), count: 1 }, 2515, true).await?;
+    talk(owner, admitted, taegen, 2516, "sun catcher").await?;
+    talk(owner, admitted, taegen, 2517, "yes").await?;
+    for gem in GEMS {
+        assert_eq!(quantity(h, gem).await?, 0);
+    }
+    assert_eq!(quantity(h, CATCHER).await?, 1);
+    talk(owner, admitted, taegen, 2518, "sun catcher").await?;
+    assert_eq!(
+        talk(owner, admitted, taegen, 2519, "yes").await?,
+        ["I already crafted one sun catcher for you."]
+    );
+    assert_eq!(quantity(h, CATCHER).await?, 1);
+    talk(owner, admitted, aurita, 2520, "hi").await?;
+    talk(owner, admitted, aurita, 2521, "starlight vial").await?;
+    assert_eq!(quantity(h, VIAL).await?, 1);
+    assert_eq!(
+        talk(owner, admitted, aurita, 2522, "starlight vial").await?,
+        ["I already gave you the empty starlight vial."]
+    );
+    assert_eq!(quantity(h, VIAL).await?, 1, "Aurita gives the vial exactly once");
+    Ok(())
 }
 
 async fn earn_map_fragments(

@@ -60,6 +60,36 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/dark_sun_catcher",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/empty_starlight_vial",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/panpipes_timer",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 4
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 4
+        },
+        {
           "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/bed_carlin",
           "initial": -1,
           "minimum": -1,
@@ -1166,6 +1196,305 @@
                 "count": 1,
                 "selected_instance": true
               }
+            }
+          }
+        },
+        {
+          "key": "play-lake-panpipes",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/play-lake-panpipes",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33541,
+                  "y": 32245,
+                  "floor": -7
+                },
+                "ordinal": 0
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "set": 2
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 2,
+                  "maximum": 4,
+                  "set": 3,
+                  "at_least": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/panpipes_timer",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72001
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i2953",
+                "count": 1,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "failure_message": null,
+              "success_message": "Mysteriously some colourful music notes fall off the panpipes. - Hurry, they will fade away quickly.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/other/music.lua:50-66",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#An_Unlikely_Couple"
+              ],
+              "effects": {
+                "direct_use_area": [
+                  {
+                    "x": 33540,
+                    "y": 32245,
+                    "floor": -7
+                  },
+                  {
+                    "x": 33542,
+                    "y": 32247,
+                    "floor": -7
+                  }
+                ],
+                "magic": {
+                  "effect": 24
+                },
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i25782",
+                  "count": 1
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/panpipes_timer"
+              }
+            }
+          }
+        },
+        {
+          "key": "taegen-notes",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/taegen-notes",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.taegen",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 3,
+                  "maximum": 4,
+                  "set": 4
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i25782",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "We are so happy. Now Aurita can take a walk on the beach. But I still can't visit her secret underwater grotto. To achieve this, we need something else: a very rare plant called raven herb. ...",
+                "If eaten it allows an air breathing creature to breathe underwater for a while. Please find this plant for me. But know that you'll only find it at night. It resembles a common fern but its leaves are of a lighter green."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/taegen.lua:121-129",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#An_Unlikely_Couple"
+              ],
+              "msg_contains": true
+            }
+          }
+        },
+        {
+          "key": "taegen-raven-herb",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/taegen-raven-herb",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.taegen",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 2,
+              "next_topic": 3,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i5953",
+                  "count": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Thank you, friend! Now I can visit Aurita in her underwater grotto!"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/taegen.lua:158-170",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#An_Unlikely_Couple"
+              ],
+              "msg_contains": true,
+              "failure_reply": [
+                "Please find this plant for me. But know that you'll only find it at night. It resembles a common fern but its leaves are of a lighter green."
+              ],
+              "failure_topic": 0
+            }
+          }
+        },
+        {
+          "key": "taegen-sun-catcher",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/taegen-sun-catcher",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.taegen",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 3,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/dark_sun_catcher",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i675",
+                  "count": 2
+                },
+                {
+                  "item": "oteryn:item.tibia.i676",
+                  "count": 2
+                },
+                {
+                  "item": "oteryn:item.tibia.i677",
+                  "count": 2
+                },
+                {
+                  "item": "oteryn:item.tibia.i678",
+                  "count": 2
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i25733",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Alright, I will craft a sun catcher for you."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/taegen.lua:172-193",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#An_Unlikely_Couple"
+              ],
+              "msg_contains": true,
+              "failure_reply": [
+                "I don't have any gems. If you bring me some, I can craft a sun catcher for you. Do you have gems?"
+              ],
+              "failure_topic": 0
+            }
+          }
+        },
+        {
+          "key": "aurita-starlight-vial",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/aurita-starlight-vial",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.aurita",
+              "keywords": [
+                "starlight vial"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/empty_starlight_vial",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i25731",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Thank you, friend! Please take the starlight vial. It is made of a very rare kind of enchanted glass and magical metals, so it is able to preserve starlight. ...",
+                "A long time ago a pixie knight of Maelyrra carried it with her. But when she was flying above the waves she accidentally dropped it and it sunk. I found it but now you may take it and use it to help Feyrist."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/aurita.lua:80-94",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#An_Unlikely_Couple"
+              ],
+              "msg_contains": true
             }
           }
         },
