@@ -1,7 +1,7 @@
 //! Shared owner assembly for MINING-1 real-wire PostgreSQL cases.
 use super::*;
 
-pub(super) async fn scenario(admin: String) -> TestResult {
+pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
     let harness = Harness::create(admin, "mining_wire", true).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
@@ -157,7 +157,7 @@ pub(super) async fn scenario(admin: String) -> TestResult {
         );
     }
     super::restart::runtime_role(&harness.root).await?;
-    run(&owner, &harness, actor, session, index).await?;
+    run(&owner, &harness, actor, session, index, lost_ack).await?;
     drop(owner);
     drop(authority);
     drop(seal);

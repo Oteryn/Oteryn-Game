@@ -31,6 +31,7 @@ fn run_fault(fault: Fault) -> TestResult {
             BootstrapCase::Standard,
             Some(BoardUpdateCase::ReadFailure(fault)),
             false,
+            false,
         )
     })
 }

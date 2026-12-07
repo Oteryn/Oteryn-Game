@@ -15,6 +15,11 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction;
 use oteryn_protocol_oteryn::task_board as wire;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TASK_BOARD_LOST_ACK: ();
+}
+
 #[path = "bounty_talisman.rs"]
 pub(super) mod bounty_talisman;
 #[path = "task_board_projection.rs"]
@@ -322,6 +327,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return TaskBoardReply::Unavailable,
         };
+        #[cfg(test)]
+        if TASK_BOARD_LOST_ACK.try_with(|()| ()).is_ok() {
+            return TaskBoardReply::Unavailable;
+        }
         drop(permit);
         super::without_command_parking(async {
             self.refresh_quest_session(admitted.game_session_id, false)
