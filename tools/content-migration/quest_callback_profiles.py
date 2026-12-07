@@ -509,13 +509,13 @@ def _requested_inputs(root, extra_keys=()):
             items.discard("oteryn:item.tibia.i637")
             authored_keys.update(items)
             keys.update(items)
-    # The four carried Fairy Treasure exchanges use the same Item custody owner.
+    # The Fairy Treasure beds and carried map assembly use the canonical Item custody owner.
     journey = root / "content/quests/authored-bindings/threatened_dreams_journey.json"
     if journey.is_file():
         for quest in json.loads(journey.read_bytes())["quests"]:
             for stage in quest["stages"]:
                 trigger = stage["trigger"]
-                if trigger["kind"] == "carried_use":
+                if trigger["kind"] == "carried_use" or stage["key"].startswith("deliver-present-"):
                     callback = trigger["callback"]
                     authored_callbacks.append(callback)
                     items = set(callback_items(callback))

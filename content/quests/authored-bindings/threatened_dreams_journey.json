@@ -60,6 +60,24 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/bed_carlin",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/bed_thais",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/bed_venore",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/grumpy_stone",
           "initial": 0,
           "minimum": 0,
@@ -96,7 +114,19 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
           "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tired_tree",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
           "initial": 0,
           "minimum": 0,
           "maximum": 2
@@ -1136,6 +1166,407 @@
                 "count": 1,
                 "selected_instance": true
               }
+            }
+          }
+        },
+        {
+          "key": "tooth-fairy-start",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/tooth-fairy-start",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.tooth_fairy",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i25302",
+                "count": 3
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Take these three presents to Quero’s daughter in Thais, Allen’s son in Venore and Rowenna’s daughter in Carlin. Bring me back the milk teeth."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:69-105",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+              ],
+              "minimum_level": 30,
+              "msg_contains": true
+            }
+          }
+        },
+        {
+          "key": "deliver-present-thais",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/deliver-present-thais",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32391,
+                  "y": 32220,
+                  "floor": -6
+                },
+                "appearance": 2487,
+                "ordinal": 1
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/bed_thais",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_present.lua:3-31",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25302",
+                "count": 1,
+                "selected_instance": true
+              },
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i25303",
+                  "count": 1
+                }
+              },
+              "success_message": "You leave a present on the pillow and take the milk tooth."
+            }
+          }
+        },
+        {
+          "key": "deliver-present-venore",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/deliver-present-venore",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33001,
+                  "y": 32060,
+                  "floor": -5
+                },
+                "appearance": 2487,
+                "ordinal": 2
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/bed_venore",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_present.lua:3-31",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25302",
+                "count": 1,
+                "selected_instance": true
+              },
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i25303",
+                  "count": 1
+                }
+              },
+              "success_message": "You leave a present on the pillow and take the milk tooth."
+            }
+          }
+        },
+        {
+          "key": "deliver-present-carlin",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/deliver-present-carlin",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32328,
+                  "y": 31794,
+                  "floor": -6
+                },
+                "appearance": 2487,
+                "ordinal": 1
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "requires_world_admission": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/bed_carlin",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "failure_message": null,
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_present.lua:3-31",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25302",
+                "count": 1,
+                "selected_instance": true
+              },
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i25303",
+                  "count": 1
+                }
+              },
+              "success_message": "You leave a present on the pillow and take the milk tooth."
+            }
+          }
+        },
+        {
+          "key": "tooth-fairy-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/tooth-fairy-report",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.tooth_fairy",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i25303",
+                  "count": 3
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i24943",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Thank you for bringing me the milk teeth. Take my piece of the treasure map."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:69-105",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+              ],
+              "minimum_level": 30,
+              "msg_contains": true,
+              "failure_reply": [
+                "You need to bring me three milk teeth."
+              ]
+            }
+          }
+        },
+        {
+          "key": "tooth-collection-start",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/tooth-collection-start",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.tooth_fairy",
+              "keywords": [
+                "cause",
+                "tooth",
+                "teeth",
+                "fang"
+              ],
+              "topic": 0,
+              "next_topic": 2,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "As I am the tooth fairy, it should not surprise you to hear that I have a tooth collection. But I am still lacking some special specimens.",
+                "I would give you a little reward if you bring me an orc tooth, shark teeth, vampire teeth, a perfect behemoth fang, a carrion worm fang and werewolf fangs.",
+                "Have you brought all the teeth for my collection?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:107-118",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+              ],
+              "exclude_keywords": [
+                "mission",
+                "milk teeth",
+                "tooth fairy"
+              ],
+              "msg_contains": true,
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                  "minimum": 2,
+                  "maximum": 2
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "tooth-collection-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/tooth-collection-report",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.tooth_fairy",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 2,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i10196",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i22649",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i9685",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i5893",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i10275",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i22052",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i3026",
+                "count": 6
+              },
+              "outfit": null,
+              "achievement": "oteryn:achievement/toothfairy_assistant",
+              "reply": [
+                "You found all six specimens. These pearls are for you."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tooth_fairy.lua:119-130",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Tooth_Fairy"
+              ],
+              "requires": [
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+                  "minimum": 2,
+                  "maximum": 2
+                }
+              ],
+              "msg_contains": true,
+              "failure_reply": [
+                "I still need all six specimens."
+              ],
+              "failure_topic": 0,
+              "clear_topic_on_refusal": true
             }
           }
         },

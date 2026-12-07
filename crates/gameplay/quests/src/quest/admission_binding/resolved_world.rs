@@ -222,10 +222,11 @@ mod tests {
         ] {
             assert!(base.iter().any(|callback| callback.key == key));
         }
-        // The authored bindings now include the five sentient stones and fly agaric.
-        assert_eq!(bindings.world_callbacks().count(), 143);
+        // The authored bindings include all three present deliveries, the five
+        // sentient stones, and the fly agaric.
+        assert_eq!(bindings.world_callbacks().count(), 146);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_851);
+        assert_eq!(callbacks.len(), 1_854);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

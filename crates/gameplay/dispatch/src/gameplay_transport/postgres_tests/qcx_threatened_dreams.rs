@@ -36,6 +36,15 @@ const MAP_PARTS: [&str; 4] = [
 const COMPLETE_MAP: &str = "oteryn:item.tibia.i24947";
 const RAKE: &str = "oteryn:item.tibia.i3452";
 const AGARIC: Position = ground(32319, 31701);
+const FAIRY_PRESENT: &str = "oteryn:item.tibia.i25302";
+const MILK_TOOTH: &str = "oteryn:item.tibia.i25303";
+const TOOTH: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy";
+const BEDS: [(Position, &[u16]); 3] = [
+    (Position { x: 32391, y: 32220, floor: -6 }, &[2487]),
+    (Position { x: 33001, y: 32060, floor: -5 }, &[17533, 2487]),
+    (Position { x: 32328, y: 31794, floor: -6 }, &[2487]),
+];
+
 // Depth-zero props above the ground in the published World stacks.
 const STONES: [(Position, &[u16]); 5] = [
     (ground(32617, 31863), &[25448]),
@@ -60,7 +69,7 @@ fn threatened_dreams_assembles_four_map_parts_and_claims_fairy_treasure_once() -
         return Ok(());
     }
     let started = std::time::Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run("qcx-threatened-dreams", || scenario(false));
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run("qcx-threatened-dreams", || scenario(Journey::Assemble));
     eprintln!(
         "PG qcx_threatened_dreams {:?}, passed={}",
         started.elapsed(),
@@ -70,14 +79,32 @@ fn threatened_dreams_assembles_four_map_parts_and_claims_fairy_treasure_once() -
 }
 
 #[test]
-fn threatened_dreams_earns_remaining_fragments_from_tree_stones_and_agaric() -> TestResult {
+fn threatened_dreams_delivers_the_presents_and_earns_each_fragment_before_claiming_the_treasure() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("fairy-treasure-fragments", || scenario(true))
+    super::kill_reward_e2e_fixtures::scenario_thread::run("fairy-treasure-fragments", || scenario(Journey::EarnFragments))
 }
 
-fn scenario(earn_fragments: bool) -> TestResult {
+#[test]
+fn tooth_fairy_trades_the_complete_collection_without_taking_partial_hand_ins() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("tooth-fairy-collection", || {
+        scenario(Journey::CollectTeeth)
+    })
+}
+
+#[derive(PartialEq, Eq)]
+enum Journey {
+    Assemble,
+    EarnFragments,
+    CollectTeeth,
+}
+
+fn scenario(journey: Journey) -> TestResult {
+    let earn_fragments = journey == Journey::EarnFragments;
     let trigger = MOSAIC;
     // Use the exact source target independently of whether the quest registers it.
     let mut callback = oteryn_gameplay_quests::quest::world_callbacks::load()?
@@ -90,11 +117,13 @@ fn scenario(earn_fragments: bool) -> TestResult {
     callback.selector.action = None;
     let objects: Vec<_> = STONES
         .into_iter()
+        .chain(BEDS)
         .flat_map(|(site, props)| props.iter().map(move |&appearance| (site, appearance)))
         .chain([(AGARIC, 25385)])
         .collect();
     let cells: Vec<_> = STONES
         .into_iter()
+        .chain(BEDS)
         .map(|(site, _)| west(site))
         .chain([west(AGARIC)])
         .collect();
@@ -243,7 +272,7 @@ fn scenario(earn_fragments: bool) -> TestResult {
         let fairy_key = "oteryn:npc.dancing_fairy";
         let wolf_key = "oteryn:npc.ghostly_wolf";
         let tree_key = "oteryn:npc.tired_tree";
-        let [alkestios, aurita, fairy, wolf, tree, stone] = install_with_offsets(
+        let [alkestios, aurita, fairy, wolf, tree, stone, tooth_fairy] = install_with_offsets(
             &owner,
             &admitted,
             [
@@ -253,8 +282,9 @@ fn scenario(earn_fragments: bool) -> TestResult {
                 wolf_key,
                 tree_key,
                 "oteryn:npc.grumpy_stone",
+                "oteryn:npc.tooth_fairy",
             ],
-            Some([(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (1, -1)]),
+            Some([(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (1, -1), (2, -1)]),
         )
         .await?;
 
@@ -280,13 +310,9 @@ fn scenario(earn_fragments: bool) -> TestResult {
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
             .await?;
-        for (track, value) in [
-            (quest::ANIMALS, 9_i64),
-            (
-                "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
-                2,
-            ),
-        ] {
+        for (track, value) in [(quest::ANIMALS, 9_i64), (TOOTH, 2)]
+            .into_iter().filter(|(track, _)| !earn_fragments || *track != TOOTH)
+        {
             sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid ON CONFLICT(character_id,track_key) DO UPDATE SET value=EXCLUDED.value,committed_character_revision=EXCLUDED.committed_character_revision")
                 .bind(id(41).as_slice())
                 .bind(track)
@@ -299,9 +325,17 @@ fn scenario(earn_fragments: bool) -> TestResult {
             .refresh_quest_session(admitted.game_session_id, false)
             .await;
 
+        if journey == Journey::CollectTeeth {
+            return trade_collected_teeth(&mut owner, &admitted, &h, tooth_fairy).await;
+        }
+
         talk(&mut owner, &admitted, wolf, 2208, "hi").await?;
         let peace = talk(&mut owner, &admitted, wolf, 2209, "whelp").await?;
         let wolf_stage = progress(&owner, &admitted, &authority, quest::ANIMALS).await?;
+
+        if earn_fragments {
+            deliver_tooth_fairy_presents(&mut owner, &mut admitted, &h, tooth_fairy).await?;
+        }
 
         talk(&mut owner, &admitted, tree, 2210, "hi").await?;
         let map = talk(&mut owner, &admitted, tree, 2211, "map").await?;
@@ -340,14 +374,6 @@ fn scenario(earn_fragments: bool) -> TestResult {
         .map_err(debug)?;
         let part_position = Position { x: MOSAIC.x - 1, ..MOSAIC };
         if earn_fragments {
-            input_item(
-                &owner,
-                fence.item_fence(),
-                &Offering { position: part_position, item: MAP_PARTS[0].into(), count: 1 },
-                1,
-                true,
-            )
-            .await?;
             input_item(
                 &owner,
                 fence.item_fence(),
@@ -526,6 +552,151 @@ async fn earn_map_fragments(
     assert_eq!(quantity(h, MAP_PARTS[3]).await?, 1);
     relocate(owner, actor, session, west(MOSAIC)).await
 }
+
+const COLLECTION_TEETH: [&str; 6] = [
+    "oteryn:item.tibia.i10196",
+    "oteryn:item.tibia.i22649",
+    "oteryn:item.tibia.i9685",
+    "oteryn:item.tibia.i5893",
+    "oteryn:item.tibia.i10275",
+    "oteryn:item.tibia.i22052",
+];
+const WHITE_PEARL: &str = "oteryn:item.tibia.i3026";
+const TOOTHFAIRY_ASSISTANT: &str = "oteryn:achievement/toothfairy_assistant";
+
+async fn trade_collected_teeth(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    tooth_fairy: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "tooth collection fence")?
+        .ok_or("tooth collection fence")?;
+    talk(owner, admitted, tooth_fairy, 2400, "hi").await?;
+    talk(owner, admitted, tooth_fairy, 2401, "cause").await?;
+    for (index, tooth) in COLLECTION_TEETH[..5].iter().enumerate() {
+        input_item(
+            owner,
+            fence.item_fence(),
+            &Offering { position: west(MOSAIC), item: (*tooth).into(), count: 1 },
+            2410 + u64::try_from(index)?,
+            true,
+        )
+        .await?;
+    }
+    talk_expecting(
+        owner,
+        admitted,
+        tooth_fairy,
+        2420,
+        "yes",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
+    for tooth in &COLLECTION_TEETH[..5] {
+        assert_eq!(quantity(h, tooth).await?, 1, "a short collection consumes nothing");
+    }
+    assert_eq!(quantity(h, WHITE_PEARL).await?, 0);
+
+    input_item(
+        owner,
+        fence.item_fence(),
+        &Offering { position: west(MOSAIC), item: COLLECTION_TEETH[5].into(), count: 1 },
+        2421,
+        true,
+    )
+    .await?;
+    talk(owner, admitted, tooth_fairy, 2422, "yes").await?;
+    assert_eq!(quantity(h, WHITE_PEARL).await?, 0, "the refused hand-in closes its topic");
+    talk(owner, admitted, tooth_fairy, 2423, "cause").await?;
+    talk(owner, admitted, tooth_fairy, 2424, "yes").await?;
+    talk(owner, admitted, tooth_fairy, 2425, "yes").await?;
+    assert_eq!(quantity(h, WHITE_PEARL).await?, 6, "the complete collection earns six pearls");
+    for tooth in COLLECTION_TEETH {
+        assert_eq!(quantity(h, tooth).await?, 0);
+    }
+    let achievements: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+    )
+    .bind(TOOTHFAIRY_ASSISTANT)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(achievements, 1);
+    let collection = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection";
+    let collected: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+        .bind(collection)
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(collected, 2);
+    Ok(())
+}
+
+async fn deliver_tooth_fairy_presents(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    tooth_fairy: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    talk(owner, admitted, tooth_fairy, 2270, "hi").await?;
+    talk_expecting(owner, admitted, tooth_fairy, 2271, "mission", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(quantity(h, FAIRY_PRESENT).await?, 0);
+    // Level is a character prerequisite, independent of the quest's own state.
+    super::classic_quest_parity_fixtures::set_test_level(h, 30, 368_300).await?;
+    talk(owner, admitted, tooth_fairy, 2272, "mission").await?;
+    talk(owner, admitted, tooth_fairy, 2273, "yes").await?;
+    assert_eq!(quantity(h, FAIRY_PRESENT).await?, 3, "the fairy gives three presents");
+    talk_expecting(owner, admitted, tooth_fairy, 2274, "mission", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(quantity(h, MAP_PARTS[0]).await?, 0);
+
+    let present = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", FAIRY_PRESENT, "definition-r1"))
+        .ok_or("present definition")?;
+    // Test a duplicate immediately, while the actor still has other presents.
+    for (index, (site, stack)) in [BEDS[0], BEDS[0], BEDS[1], BEDS[2]].into_iter().enumerate() {
+        relocate(owner, actor, session, west(site)).await?;
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("clock")?;
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::ItemByDefinition(present),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Object(object_target(owner, site, u8::try_from(stack.len())?)?)),
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        let command_id = admitted.continuity.next_command_id;
+        let output = wire(owner, admitted, command_id, COMMAND_TYPE_USE_INTENT, payload).await?;
+        let disposition = decode_use_result(&output).map_err(debug)?;
+        if index == 1 {
+            assert_eq!(disposition, UseDisposition::Rejected);
+            assert_eq!(quantity(h, FAIRY_PRESENT).await?, 2);
+            assert_eq!(quantity(h, MILK_TOOTH).await?, 1);
+        } else {
+            assert_eq!(disposition, UseDisposition::Committed);
+        }
+    }
+    assert_eq!(quantity(h, FAIRY_PRESENT).await?, 0);
+    assert_eq!(quantity(h, MILK_TOOTH).await?, 3);
+
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    talk(owner, admitted, tooth_fairy, 2280, "hi").await?;
+    talk(owner, admitted, tooth_fairy, 2281, "mission").await?;
+    assert_eq!(quantity(h, MILK_TOOTH).await?, 0);
+    assert_eq!(quantity(h, MAP_PARTS[0]).await?, 1);
+    talk_expecting(owner, admitted, tooth_fairy, 2282, "mission", NpcIntentDisposition::Rejected).await?;
+    assert_eq!(quantity(h, MAP_PARTS[0]).await?, 1);
+    Ok(())
+}
+
 
 async fn quantity(h: &Harness, item: &str) -> TestResult<i64> {
     Ok(sqlx::query_scalar(

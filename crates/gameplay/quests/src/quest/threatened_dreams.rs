@@ -432,8 +432,8 @@ pub fn choose(
             }
         }
         "oteryn:npc.tooth_fairy" => {
-            // npc/tooth_fairy.lua:69-130. The earlier mission block has a level
-            // guard and inventory effects. Keep the whole combined input held.
+            // The fenced reward owner handles the item exchanges from
+            // npc/tooth_fairy.lua:69-130. The older dialogue can still resume an offer.
             if contains(text, "mission") {
                 return None;
             }
@@ -458,7 +458,7 @@ pub fn choose(
                     return Some(answer(116, 2, None));
                 }
             }
-            // yes/topic2 consumes six species and mints a reward; never split.
+            // The six-item hand-in belongs to the fenced reward owner.
         }
         _ => return None,
     }
@@ -615,6 +615,7 @@ pub(super) fn shared_transitions() -> Result<Vec<super::QuestTransition>, String
                     transition.key.as_str(),
                     "oteryn:quest-transition/threatened-dreams/tree-start"
                         | "oteryn:quest-transition/threatened-dreams/stone-start"
+                        | "oteryn:quest-transition/threatened-dreams/tooth-collection-offer"
                 )
         })
         .cloned()

@@ -130,6 +130,67 @@
       "reply": [
         "I am listening."
       ]
+    },
+    {
+      "npc": "oteryn:npc.tooth_fairy",
+      "keywords": [
+        "cause",
+        "tooth",
+        "teeth",
+        "fang"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/teeth_collection",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+          "minimum": 2,
+          "maximum": 2
+        }
+      ],
+      "exclude_keywords": [
+        "mission",
+        "milk teeth",
+        "tooth fairy"
+      ],
+      "msg_contains": true,
+      "reply": [
+        "Have you brought all six specimens for my collection?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.tooth_fairy",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "msg_contains": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission04/tooth_fairy",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "minimum_level": 30,
+      "failure_reply": [
+        "Come back when you reach level 30."
+      ],
+      "reply": [
+        "Three children have lost a milk tooth. Could you deliver a present to each child for me?"
+      ]
     }
   ]
 }

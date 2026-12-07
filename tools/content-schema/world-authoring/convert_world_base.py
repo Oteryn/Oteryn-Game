@@ -1275,6 +1275,9 @@ def build(
         authored_teleport_placements.overlay_outputs(out, ROOT)
         banner_survey_room.overlay_outputs(out, ROOT)
         drift_watch_quarry.overlay_outputs(out, ROOT)
+        import threatened_dreams_venore_bed
+
+        threatened_dreams_venore_bed.overlay_outputs(out)
     return out
 
 
@@ -1361,6 +1364,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - cistern["items"]
         - jimmy_stub["items"]
         - count(summary.get("source", {}).get("spirit_will_pickups", {}), "items_added")
+        - count(summary.get("source", {}).get("threatened_dreams_venore_bed", {}), "items_added")
         - count(summary.get("source", {}).get("quest_chests", {}), "wiki_items_added")
         - count(fathers_burden, "items_added")
         - count(survey_room, "items_added")
