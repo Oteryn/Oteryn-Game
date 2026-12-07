@@ -74,10 +74,10 @@
     "audit_event_ids": [],
     "effective_revision": null,
     "progress": null,
-    "completed_at": "2026-11-05T12:00:01Z",
+    "completed_at": "2026-11-05T12:01:01Z",
     "agent_id": "agent-staging-01",
     "agent_build": "0.1.0",
-    "signature": "fW2ToDTjGNCY-wVP46Nz9yZNHFyIpCVwkxjseVABTQaymcLVOz3U5CazbUewGPIc1AVilwug1NPWn7SpfIKwDA"
+    "signature": "KTCVk67-B5L-9-A42spxXpZACr9IpVBufMtYhY6Jh85UXu9yGq6va-Toytj9Hy0rK5ksqLUAiNBKkbi-LE1mCw"
   },
   "ADM_REPLAY": {
     "request_id": "019a5620-0000-7000-8000-000000000035",
