@@ -26,14 +26,6 @@ SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_TABLE_NAME = 'incident_evidence_assignments' THEN
         NEW.grant_revision := gen_random_uuid();
-    ELSIF TG_OP = 'INSERT' THEN
-        -- A new scope is invisible until commit. Fence its identity before
-        -- creating the row, so projectors can order against it even then.
-        PERFORM pg_advisory_xact_lock(hashtextextended(
-            format('incident-scope:%s:%s:%s', NEW.case_id, NEW.world_id, NEW.character_id), 0));
-        IF NEW.enabled THEN
-            NEW.covered_from := clock_timestamp();
-        END IF;
     ELSIF NEW.enabled IS DISTINCT FROM OLD.enabled THEN
         NEW.policy_revision := gen_random_uuid();
         IF NEW.enabled THEN
@@ -46,7 +38,7 @@ END
 $$;
 CREATE TRIGGER incident_evidence_assignment_revision BEFORE INSERT OR UPDATE
 ON incident_evidence_assignments FOR EACH ROW EXECUTE FUNCTION incident_evidence_rotate_policy();
-CREATE TRIGGER incident_evidence_scope_revision BEFORE INSERT OR UPDATE OF enabled
+CREATE TRIGGER incident_evidence_scope_revision BEFORE UPDATE OF enabled
 ON incident_evidence_scopes FOR EACH ROW EXECUTE FUNCTION incident_evidence_rotate_policy();
 
 CREATE TABLE incident_evidence_events (
@@ -71,7 +63,6 @@ SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_case text;
     v_scope uuid;
-    v_enabled boolean;
     v_revision bigint;
     v_epoch uuid;
     v_occurrence timestamptz;
@@ -84,34 +75,23 @@ BEGIN
         RETURN NEW;
     END IF;
 
-    -- Take the creation fence before the row lock. Find the row by identity
-    -- before checking enabled, so a concurrent enable cannot hide the row
-    -- behind a stale disabled version.
-    PERFORM pg_advisory_xact_lock(hashtextextended(
-        format('incident-scope:%s:%s:%s', v_case::uuid,
-               (NEW.target->>'world_id')::uuid, (NEW.target->>'character_id')::uuid), 0));
-    SELECT s.scope_ref, s.enabled INTO v_scope, v_enabled
-      FROM public.incident_evidence_scopes s
-     WHERE s.case_id = v_case::uuid
-       AND s.world_id = (NEW.target->>'world_id')::uuid
-       AND s.character_id = (NEW.target->>'character_id')::uuid
-     ORDER BY s.scope_ref
-     FOR UPDATE;
-    IF NOT FOUND OR NOT v_enabled THEN
-        RETURN NEW;
-    END IF;
-
-    -- Keep the scope lock through the projection and ledger commit.
+    -- Serialize the sequence with snapshot readers and with other journal writers for this scope.
+    -- Source occurrence uses the Game database clock after acquiring that fence.
     UPDATE public.incident_evidence_scopes
        SET source_revision = source_revision + 1
-     WHERE scope_ref = v_scope
-     RETURNING source_revision, evidence_epoch INTO v_revision, v_epoch;
-    v_occurrence := clock_timestamp();
-    INSERT INTO public.incident_evidence_events
-        (scope_ref, source_revision, evidence_epoch, occurred_at, source_operation_id,
-         source_ledger_id, source_digest)
-    VALUES (v_scope, v_revision, v_epoch, v_occurrence, NEW.admin_operation_id, NEW.ledger_id,
-            sha256(NEW.canonical_request));
+     WHERE case_id = v_case::uuid
+       AND world_id = (NEW.target->>'world_id')::uuid
+       AND character_id = (NEW.target->>'character_id')::uuid
+       AND enabled
+     RETURNING scope_ref, source_revision, evidence_epoch INTO v_scope, v_revision, v_epoch;
+    IF FOUND THEN
+        v_occurrence := clock_timestamp();
+        INSERT INTO public.incident_evidence_events
+            (scope_ref, source_revision, evidence_epoch, occurred_at, source_operation_id,
+             source_ledger_id, source_digest)
+        VALUES (v_scope, v_revision, v_epoch, v_occurrence, NEW.admin_operation_id, NEW.ledger_id,
+                sha256(NEW.canonical_request));
+    END IF;
     RETURN NEW;
 END
 $$;
