@@ -43,6 +43,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?,
         };
+        self.mark_use_receipt(
+            command,
+            Some(super::super::session_ingress::UseReceipt::Dispenser(
+                request.intent.clone(),
+            )),
+        );
         let outcome = |disposition| {
             Some(UseOutcome {
                 disposition,
@@ -86,6 +92,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if receipt.recipe.as_deref() == Some("oteryn:dispenser.fill") {
                         outcome(receipt.disposition)
                     } else {
+                        self.mark_use_receipt(command, None);
                         None
                     },
                 );
@@ -161,6 +168,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.finish_dispenser(command.game_session_id, Some(receipt))
                     .await
             } else {
+                self.mark_use_receipt(command, None);
                 Ok(None)
             };
         }

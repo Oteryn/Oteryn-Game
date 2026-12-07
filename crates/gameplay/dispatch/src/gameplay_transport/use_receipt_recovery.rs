@@ -482,6 +482,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let fence = lost.item_fence?;
+        if let UseReceipt::Dispenser(intent) = receipt {
+            let result = self
+                .root
+                .read_consume_transform_receipt(self.character, fence, reference, intent)
+                .await
+                .ok()?;
+            let disposition = match result {
+                Some(result) if result.recipe.as_deref() == Some("oteryn:dispenser.fill") => {
+                    result.disposition
+                }
+                Some(_) | None => UseDisposition::Rejected,
+            };
+            return ingress.complete_item_use(reference, disposition);
+        }
         if let UseReceipt::HouseTransfer {
             fence: original,
             transition,
@@ -768,6 +782,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let disposition = match receipt {
             UseReceipt::ItemMutation(_)
+            | UseReceipt::Dispenser(_)
             | UseReceipt::MiningPick { .. }
             | UseReceipt::HouseTransfer { .. }
             | UseReceipt::HousePodiumSet(_)

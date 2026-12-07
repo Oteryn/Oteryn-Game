@@ -11,6 +11,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Craft,
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
+    Dispenser(Vec<u8>),
     Drome,
     Forge(CurrentCharacterItemFence),
     Harvest,
