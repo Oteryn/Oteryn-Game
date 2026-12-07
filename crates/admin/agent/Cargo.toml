@@ -32,6 +32,7 @@ toml.workspace = true
 uuid = { version = "=1.29.3", features = ["serde", "v7"] }
 
 [dev-dependencies]
+httparse = "=1.10.1"
 tempfile = "=3.27.0"
 
 [lints]

@@ -368,9 +368,8 @@ fn activate(
             state.wildcard = None;
         }
         Kind::Store => {
-            play.link.prey_set_open(false);
             state.confirmation = None;
-            play.link.store_set_open(true);
+            play.link.store_open_from_prey();
         }
         Kind::Select(slot, index) => {
             if action
