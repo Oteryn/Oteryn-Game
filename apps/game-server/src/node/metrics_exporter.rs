@@ -59,7 +59,7 @@ impl ExporterTask {
             async move {
                 let world_id = super::uuid_text(world.as_bytes());
                 let channel_id = super::uuid_text(channel.as_bytes());
-                let render = || {
+                let render = move || {
                     let players_online = runtime
                         .try_lock()
                         .ok()
