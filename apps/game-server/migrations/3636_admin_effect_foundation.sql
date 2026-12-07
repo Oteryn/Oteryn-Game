@@ -1,0 +1,300 @@
+-- Game control provisions the authority snapshot. Runtime and the outbound agent
+-- can check it only while holding the same fence that serializes replacements.
+CREATE TABLE admin_effect_authority (
+    singleton boolean PRIMARY KEY CHECK (singleton),
+    revision bigint NOT NULL CHECK (revision >= 0),
+    environment text CHECK (environment IN ('test', 'pre-production', 'staging')),
+    grants jsonb NOT NULL CHECK (jsonb_typeof(grants) = 'array'),
+    CHECK ((revision = 0) = (environment IS NULL))
+);
+INSERT INTO admin_effect_authority VALUES (true, 0, NULL, '[]');
+
+CREATE TABLE admin_effect_authorization_audit (
+    request_id uuid PRIMARY KEY,
+    operation_id uuid NOT NULL,
+    authority_revision bigint NOT NULL CHECK (authority_revision > 0),
+    requester text NOT NULL,
+    approver text,
+    permission text NOT NULL,
+    targets jsonb NOT NULL,
+    checked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    expires_at timestamptz NOT NULL
+);
+
+CREATE FUNCTION game_admin_replace_effect_authority(
+    p_environment text, p_revision bigint, p_grants jsonb
+) RETURNS boolean
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF p_environment IS NULL OR p_revision IS NULL OR p_revision <= 0
+        OR jsonb_typeof(p_grants) IS DISTINCT FROM 'array'
+        OR jsonb_array_length(p_grants) > 4096 OR octet_length(p_grants::text) > 2097152 THEN
+        RETURN false;
+    END IF;
+    UPDATE public.admin_effect_authority
+    SET environment = p_environment, revision = p_revision, grants = p_grants
+    WHERE singleton AND revision < p_revision
+      AND (environment IS NULL OR environment = p_environment);
+    RETURN FOUND;
+END;
+$$;
+
+CREATE FUNCTION game_admin_authorize_effect(
+    p_request jsonb, p_targets jsonb, p_required boolean
+) RETURNS text
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    snapshot public.admin_effect_authority;
+    requester text := p_request #>> '{actor,admin_id}';
+    approver text;
+    permission text := p_request #>> '{actor,permission}';
+    binding jsonb;
+    target jsonb;
+    expires timestamptz;
+BEGIN
+    SELECT * INTO STRICT snapshot FROM public.admin_effect_authority
+    WHERE singleton FOR SHARE;
+    IF snapshot.revision = 0 THEN
+        RETURN CASE WHEN p_required IS FALSE THEN 'disabled' ELSE 'forbidden' END;
+    END IF;
+    IF p_request->>'kind' IS DISTINCT FROM 'command'
+        OR requester IS NULL OR requester = '' OR permission IS NULL OR permission = ''
+        OR jsonb_typeof(p_request->'target') IS DISTINCT FROM 'object'
+        OR jsonb_typeof(p_targets) IS DISTINCT FROM 'array'
+        OR jsonb_array_length(p_targets) NOT BETWEEN 1 AND 64 THEN
+        RETURN 'forbidden';
+    END IF;
+    expires := (p_request->>'expires_at')::timestamptz;
+    IF expires IS NULL OR clock_timestamp() >= expires
+        OR clock_timestamp() < (p_request->>'issued_at')::timestamptz THEN
+        RETURN 'expired';
+    END IF;
+    IF p_request->>'risk_class' = 'R4' AND p_request->>'dry_run' = 'false' THEN
+        IF jsonb_array_length(p_request->'approvals') IS DISTINCT FROM 1 THEN
+            RETURN 'forbidden';
+        END IF;
+        approver := p_request #>> '{approvals,0,admin_id}';
+        IF approver IS NULL OR approver = '' OR approver = requester THEN
+            RETURN 'forbidden';
+        END IF;
+    END IF;
+    FOR target IN SELECT value FROM jsonb_array_elements(p_targets) LOOP
+        IF jsonb_typeof(target) IS DISTINCT FROM 'object'
+            OR NOT target @> jsonb_strip_nulls(p_request->'target') THEN
+            RETURN 'forbidden';
+        END IF;
+        binding := jsonb_build_object(
+            'operation', p_request->'operation', 'version', p_request->'operation_version',
+            'permission', permission, 'target', target
+        );
+        IF NOT EXISTS (SELECT FROM jsonb_array_elements(snapshot.grants) g(value)
+            WHERE g.value = binding || jsonb_build_object('admin_id', requester))
+            OR (approver IS NOT NULL AND NOT EXISTS (
+                SELECT FROM jsonb_array_elements(snapshot.grants) g(value)
+                WHERE g.value = binding || jsonb_build_object('admin_id', approver))) THEN
+            RETURN 'forbidden';
+        END IF;
+    END LOOP;
+    INSERT INTO public.admin_effect_authorization_audit
+        (request_id, operation_id, authority_revision, requester, approver, permission, targets, expires_at)
+    VALUES
+        ((p_request->>'request_id')::uuid, (p_request->>'admin_operation_id')::uuid,
+         snapshot.revision, requester, approver, permission, p_targets, expires);
+    RETURN 'authorized';
+END;
+$$;
+
+CREATE FUNCTION game_admin_effect_deadline() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF clock_timestamp() >= NEW.expires_at THEN
+        RAISE EXCEPTION USING ERRCODE = 'AD001', MESSAGE = 'ADM effect deadline elapsed';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER admin_effect_authorization_deadline
+AFTER INSERT ON admin_effect_authorization_audit DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION game_admin_effect_deadline();
+
+REVOKE ALL ON admin_effect_authority, admin_effect_authorization_audit FROM PUBLIC;
+REVOKE ALL ON FUNCTION game_admin_replace_effect_authority(text, bigint, jsonb),
+    game_admin_authorize_effect(jsonb, jsonb, boolean), game_admin_effect_deadline() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_replace_effect_authority(text, bigint, jsonb) TO oteryn_game_control;
+GRANT SELECT ON admin_effect_authority, admin_effect_authorization_audit TO oteryn_game_control;
+GRANT EXECUTE ON FUNCTION game_admin_authorize_effect(jsonb, jsonb, boolean)
+    TO oteryn_game_admin_agent, oteryn_game_runtime;
+
+-- The enforcement decision holds the account and admission locks while its
+-- caller resolves this portfolio. An over-size portfolio fails authorization.
+CREATE FUNCTION game_admin_sanction_effect_targets(p_account uuid, p_character uuid)
+RETURNS jsonb LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    WITH subject AS (
+        SELECT COALESCE(p_account, (SELECT account_id FROM public.game_character_roots
+                                    WHERE character_id = p_character)) AS account_id
+    ), worlds AS (
+        SELECT world_id FROM public.game_character_roots c, subject s
+        WHERE c.account_id = s.account_id AND c.lifecycle = 1
+          AND (p_character IS NULL OR c.character_id = p_character)
+        UNION
+        SELECT world_id FROM public.game_durability_reconnect_sessions r, subject s
+        WHERE r.account_id = s.account_id AND r.session_state IN (1, 2)
+          AND (p_character IS NULL OR r.character_id = p_character)
+        LIMIT 65
+    )
+    SELECT COALESCE(jsonb_agg(jsonb_build_object(
+        'world_id', w.world_id, 'node_id', NULL,
+        'character_id', p_character, 'account_ref', s.account_id
+    ) ORDER BY w.world_id), '[]'::jsonb) FROM worlds w CROSS JOIN subject s
+$$;
+REVOKE ALL ON FUNCTION game_admin_sanction_effect_targets(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_sanction_effect_targets(uuid, uuid) TO oteryn_game_admin_agent;
+
+-- The deployment controller advances the epoch in Game. The owner row is
+-- shared-locked for every effect, including the final receipt write.
+CREATE TABLE admin_effect_owners (
+    route text PRIMARY KEY,
+    agent_id text NOT NULL CHECK (agent_id <> ''),
+    owner_epoch bigint NOT NULL CHECK (owner_epoch > 0)
+);
+CREATE TABLE admin_effect_commands (
+    operation_id uuid PRIMARY KEY,
+    issuer text NOT NULL,
+    route text NOT NULL REFERENCES admin_effect_owners(route),
+    intent_digest text NOT NULL
+);
+CREATE INDEX admin_effect_commands_route ON admin_effect_commands(route);
+CREATE TABLE admin_effect_attempts (
+    request_id uuid PRIMARY KEY,
+    operation_id uuid NOT NULL REFERENCES admin_effect_commands(operation_id),
+    agent_id text NOT NULL,
+    owner_epoch bigint NOT NULL,
+    envelope jsonb NOT NULL,
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','committed','no_effect')),
+    receipt jsonb,
+    CHECK ((state = 'pending') = (receipt IS NULL))
+);
+CREATE INDEX admin_effect_attempts_command ON admin_effect_attempts(operation_id);
+CREATE UNIQUE INDEX admin_effect_attempts_open ON admin_effect_attempts(operation_id)
+    WHERE state IN ('pending', 'committed');
+
+CREATE FUNCTION game_admin_set_effect_owner(p_route text, p_agent text, p_epoch bigint)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    INSERT INTO public.admin_effect_owners AS owner(route, agent_id, owner_epoch)
+    VALUES (p_route, p_agent, p_epoch)
+    ON CONFLICT (route) DO UPDATE SET agent_id = excluded.agent_id, owner_epoch = excluded.owner_epoch
+    WHERE owner.owner_epoch < excluded.owner_epoch;
+    RETURN FOUND;
+END;
+$$;
+
+CREATE FUNCTION game_admin_register_effect_attempt(
+    p_request jsonb, p_digest text, p_agent text, p_epoch bigint
+) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    environment text;
+    route_key text := COALESCE('world/' || (p_request #>> '{target,world_id}'), 'global');
+    logical_id uuid := (p_request->>'admin_operation_id')::uuid;
+    delivery_id uuid := (p_request->>'request_id')::uuid;
+    holder public.admin_effect_owners;
+    command public.admin_effect_commands;
+    attempt public.admin_effect_attempts;
+BEGIN
+    SELECT a.environment INTO environment FROM public.admin_effect_authority a WHERE singleton FOR SHARE;
+    IF environment IS NULL THEN RETURN 'disabled'; END IF;
+    IF p_request->>'kind' IS DISTINCT FROM 'command'
+        OR p_digest IS NULL OR p_digest !~ '^[A-Za-z0-9_-]{43}$' THEN
+        RETURN 'conflict';
+    END IF;
+    SELECT * INTO holder FROM public.admin_effect_owners WHERE route = route_key FOR SHARE;
+    IF NOT FOUND OR holder.agent_id IS DISTINCT FROM p_agent OR holder.owner_epoch IS DISTINCT FROM p_epoch THEN
+        RETURN 'superseded';
+    END IF;
+    INSERT INTO public.admin_effect_commands VALUES (logical_id, 'platform/' || environment, route_key, p_digest)
+    ON CONFLICT DO NOTHING;
+    SELECT * INTO STRICT command FROM public.admin_effect_commands WHERE operation_id = logical_id FOR UPDATE;
+    IF command.issuer <> 'platform/' || environment OR command.route <> route_key OR command.intent_digest <> p_digest THEN
+        RETURN 'conflict';
+    END IF;
+    SELECT * INTO attempt FROM public.admin_effect_attempts WHERE request_id = delivery_id;
+    IF FOUND THEN
+        RETURN CASE WHEN attempt.envelope = p_request AND attempt.agent_id = p_agent
+            AND attempt.owner_epoch = p_epoch AND attempt.state <> 'no_effect'
+            THEN 'registered' ELSE 'conflict' END;
+    END IF;
+    INSERT INTO public.admin_effect_attempts(request_id, operation_id, agent_id, owner_epoch, envelope)
+    VALUES (delivery_id, logical_id, p_agent, p_epoch, p_request)
+    ON CONFLICT DO NOTHING;
+    RETURN CASE WHEN FOUND THEN 'registered' ELSE 'conflict' END;
+END;
+$$;
+
+CREATE FUNCTION game_admin_lock_effect_attempt(p_request jsonb, p_agent text)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    delivery_id uuid := (p_request->>'request_id')::uuid;
+    route_key text := COALESCE('world/' || (p_request #>> '{target,world_id}'), 'global');
+    holder public.admin_effect_owners;
+    attempt public.admin_effect_attempts;
+BEGIN
+    IF (SELECT revision FROM public.admin_effect_authority WHERE singleton FOR SHARE) = 0 THEN
+        RETURN 'disabled';
+    END IF;
+    SELECT * INTO holder FROM public.admin_effect_owners WHERE route = route_key FOR SHARE;
+    IF NOT FOUND OR holder.agent_id IS DISTINCT FROM p_agent THEN RETURN 'superseded'; END IF;
+    SELECT * INTO attempt FROM public.admin_effect_attempts WHERE request_id = delivery_id FOR UPDATE;
+    IF NOT FOUND OR attempt.envelope IS DISTINCT FROM p_request OR attempt.agent_id <> p_agent THEN
+        RETURN 'conflict';
+    END IF;
+    IF attempt.owner_epoch <> holder.owner_epoch THEN RETURN 'superseded'; END IF;
+    RETURN CASE attempt.state WHEN 'pending' THEN 'registered' WHEN 'committed' THEN 'recorded' ELSE 'conflict' END;
+END;
+$$;
+
+CREATE FUNCTION game_admin_record_effect_attempt(
+    p_request jsonb, p_agent text, p_receipt jsonb
+) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    decision text := public.game_admin_lock_effect_attempt(p_request, p_agent);
+BEGIN
+    IF decision <> 'registered' THEN RETURN decision; END IF;
+    IF jsonb_typeof(p_receipt) IS DISTINCT FROM 'object'
+        OR p_receipt->>'request_id' IS DISTINCT FROM p_request->>'request_id'
+        OR COALESCE(p_receipt->>'admin_operation_id', p_receipt->>'operation_id')
+            IS DISTINCT FROM p_request->>'admin_operation_id' THEN
+        RETURN 'conflict';
+    END IF;
+    UPDATE public.admin_effect_attempts SET state = 'committed', receipt = p_receipt
+    WHERE request_id = (p_request->>'request_id')::uuid;
+    RETURN decision;
+END;
+$$;
+
+REVOKE ALL ON admin_effect_owners, admin_effect_commands, admin_effect_attempts FROM PUBLIC;
+REVOKE ALL ON FUNCTION game_admin_set_effect_owner(text, text, bigint),
+    game_admin_register_effect_attempt(jsonb, text, text, bigint),
+    game_admin_lock_effect_attempt(jsonb, text), game_admin_record_effect_attempt(jsonb, text, jsonb)
+    FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_set_effect_owner(text, text, bigint) TO oteryn_game_control;
+GRANT SELECT ON admin_effect_owners, admin_effect_commands, admin_effect_attempts TO oteryn_game_control;
+GRANT EXECUTE ON FUNCTION game_admin_register_effect_attempt(jsonb, text, text, bigint) TO oteryn_game_admin_agent;
+GRANT EXECUTE ON FUNCTION game_admin_lock_effect_attempt(jsonb, text),
+    game_admin_record_effect_attempt(jsonb, text, jsonb)
+    TO oteryn_game_admin_agent, oteryn_game_runtime;
+
+CREATE FUNCTION game_admin_can_publish_attempt(p_request jsonb, p_agent text, p_epoch bigint)
+RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT NOT EXISTS (SELECT FROM public.admin_effect_authority WHERE singleton AND revision > 0)
+        OR EXISTS (
+            SELECT FROM public.admin_effect_attempts a
+            JOIN public.admin_effect_commands c USING (operation_id)
+            JOIN public.admin_effect_owners o USING (route)
+            WHERE a.request_id = (p_request->>'request_id')::uuid AND a.envelope = p_request
+              AND a.agent_id = p_agent AND a.owner_epoch = p_epoch
+              AND o.agent_id = p_agent AND o.owner_epoch = p_epoch
+        )
+$$;
+REVOKE ALL ON FUNCTION game_admin_can_publish_attempt(jsonb, text, bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_can_publish_attempt(jsonb, text, bigint) TO oteryn_game_admin_agent;
