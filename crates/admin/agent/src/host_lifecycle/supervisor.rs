@@ -13,15 +13,29 @@ use oteryn_admin_contracts::{
     HostAction, HostEnvelope, HostEnvironment, HostError, HostId, HostVerification, WireError,
     parse_json,
 };
-use serde::Deserialize;
+use serde::{Deserialize, de::DeserializeOwned};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
-use std::{collections::BTreeSet, io::Read, os::fd::AsFd, path::PathBuf, time::Duration};
+use std::{
+    collections::BTreeSet,
+    io::Read,
+    os::fd::AsFd,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 use tokio::net::UnixStream;
 
-use super::socket::{RelayPeer, SocketError, serve_once};
+use super::journal::Journal;
+use super::socket::{RelayPeer, SocketError, read_request, serve_request};
 
 const STATE_DIRECTORY: &str = "/var/lib/oteryn-host-supervisor";
 const MAX_CONFIG: u64 = 32 * 1024;
+
+#[derive(Deserialize)]
+struct RelayConfig {
+    relay_uid: u32,
+    relay_gid: u32,
+    relay_cgroup: String,
+}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -137,7 +151,7 @@ fn pins(
         .collect()
 }
 
-fn load_config() -> Result<SupervisorConfig, WireError> {
+fn load_config<T: DeserializeOwned>() -> Result<T, WireError> {
     let etc = Dir::open_ambient_dir("/etc", ambient_authority())?;
     let config = etc.open_dir_nofollow("oteryn")?;
     for metadata in [etc.dir_metadata()?, config.dir_metadata()?] {
@@ -189,14 +203,31 @@ fn receipt_key() -> Result<SigningKey, WireError> {
 /// Handle exactly one connected AF_UNIX stream passed by the root-owned
 /// systemd socket service. Bind solely to a Unix PostgreSQL socket for reads.
 pub async fn run_systemd_connection() -> Result<(), WireError> {
-    let config = load_config()?;
+    let config: RelayConfig = load_config()?;
     let peer = RelayPeer::new(config.relay_uid, config.relay_gid, config.relay_cgroup)
         .map_err(|_| "invalid installed relay identity")?;
     let connection =
         std::os::unix::net::UnixStream::from(std::io::stdin().as_fd().try_clone_to_owned()?);
     connection.set_nonblocking(true)?;
     let connection = UnixStream::from_std(connection)?;
+    serve_connection(connection, &peer, Path::new(STATE_DIRECTORY), load_config).await
+}
+
+async fn serve_connection(
+    mut connection: UnixStream,
+    peer: &RelayPeer,
+    state_directory: &Path,
+    load_config: impl FnOnce() -> Result<SupervisorConfig, WireError>,
+) -> Result<(), WireError> {
     peer.verify(&connection)
+        .map_err(|_| "host socket peer denied")?;
+    let bytes = read_request(&mut connection).await.map_err(socket_error)?;
+    // Owner updates take the same lock before replacing the trust file.
+    // Keep the lock through durable admission or sending the replay.
+    let journal = Journal::open(state_directory)?;
+    let config = load_config()?;
+    RelayPeer::new(config.relay_uid, config.relay_gid, config.relay_cgroup)
+        .and_then(|peer| peer.verify(&connection))
         .map_err(|_| "host socket peer denied")?;
     if !config.postgres_socket.is_absolute()
         || config.postgres_user.is_empty()
@@ -230,22 +261,28 @@ pub async fn run_systemd_connection() -> Result<(), WireError> {
         revocations_valid_until: timestamp(&config.revocations_valid_until)
             .ok_or("invalid host revocation freshness")?,
     };
-    let mut executor = HostExecutor::open(
+    config.runtime_target.validate()?;
+    let mut executor = HostExecutor::from_journal(
         config.environment,
-        STATE_DIRECTORY.into(),
+        state_directory.into(),
         config.receipt_key_id,
         receipt,
         config.runtime_target,
         read_pool,
+        journal,
     )?;
     // This process is the fixed root supervisor from the unit file. The
     // unprivileged relay has only access to the peer-checked socket.
     executor.machine.use_sudo = false;
-    serve_once(connection, &peer, &mut executor, |wire| {
+    serve_request(connection, &mut executor, &bytes, |wire| {
         authority.verification(wire)
     })
     .await
-    .map_err(|error| match error {
+    .map_err(socket_error)
+}
+
+fn socket_error(error: SocketError) -> WireError {
+    match error {
         SocketError::Refused(Refusal::Policy(code)) => {
             format!("host policy refused: {code:?}").into()
         }
@@ -254,5 +291,54 @@ pub async fn run_systemd_connection() -> Result<(), WireError> {
         }
         SocketError::Refused(Refusal::Local(_)) => "local host executor unavailable".into(),
         _ => format!("host socket refused: {error:?}").into(),
-    })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{cell::Cell, fs::TryLockError, future::Future, task::Poll};
+    use tokio::io::AsyncWriteExt;
+
+    #[test]
+    fn host_trust_load_follows_complete_frame_under_journal_lock() -> Result<(), WireError> {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(async {
+                        let (mut client, connection) = UnixStream::pair()?;
+                        let peer = RelayPeer::for_test(&connection)?;
+                        let state = tempfile::tempdir()?;
+                        let trust_lock_held = Cell::new(false);
+                        let mut request =
+                            std::pin::pin!(serve_connection(connection, &peer, state.path(), || {
+                                trust_lock_held.set(matches!(
+                                    Journal::open(state.path()),
+                                    Err(error)
+                                        if matches!(error.downcast_ref::<TryLockError>(), Some(TryLockError::WouldBlock))
+                                ));
+                                Err("test trust loader reached".into())
+                            }));
+                        client.write_u32(1).await?;
+                        std::future::poll_fn(|cx| {
+                            assert!(request.as_mut().poll(cx).is_pending(),
+                                "trust load ran before the frame body arrived");
+                            Poll::Ready(())
+                        })
+                        .await;
+                        // The owner can acquire the update lock despite the pending frame.
+                        drop(Journal::open(state.path())?);
+                        client.write_all(b"x").await?;
+                        assert!(matches!(request.await, Err(error) if error.to_string() == "test trust loader reached"));
+                        assert!(trust_lock_held.get(), "trust loaded outside the journal lock");
+                        assert!(!state.path().join("journal.json").exists());
+                        Ok(())
+                    })
+            })?
+            .join()
+            .map_err(|_| "host supervisor test thread failed")?
+    }
 }

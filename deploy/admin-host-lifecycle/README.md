@@ -56,8 +56,21 @@ The root-owned `/etc/oteryn/host-lifecycle.toml` names the local `environment`,
 tables use the existing Game signer fields `key_id`, `public_key`,
 `not_before`, and `not_after`. Deploy the current `revoked_keys` array and
 `revocations_valid_until` with that trust configuration. Ops, release and
-receipt keys must have distinct IDs and key material. Replace the trust
-configuration atomically when updating the pins or revocations.
+receipt keys must have distinct IDs and key material.
+
+Hold the exclusive journal lock at `/var/lib/oteryn-host-supervisor/lock`
+when atomically replacing the trust configuration. With the private state
+directory provisioned, prepare the root-owned replacement in `/etc/oteryn`
+and run the following command to install it.
+
+```sh
+flock -x /var/lib/oteryn-host-supervisor/lock \
+  mv -T /etc/oteryn/host-lifecycle.toml.new /etc/oteryn/host-lifecycle.toml
+```
+
+Keep the lock file in place across updates. The supervisor reads trust under
+this lock after receiving the complete frame and holds it through the request,
+including journal admission and receipt replay.
 
 The socket/service templates establish the root supervisor path. The
 existing sudoers fragment authorizes only the fixed command for callers

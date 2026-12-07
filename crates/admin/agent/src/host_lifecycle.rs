@@ -118,6 +118,26 @@ impl HostExecutor {
     ) -> Result<Self, WireError> {
         target.validate()?;
         let journal = Journal::open(&path)?;
+        Self::from_journal(
+            installed,
+            path,
+            receipt_key_id,
+            receipt_key,
+            target,
+            read_pool,
+            journal,
+        )
+    }
+
+    fn from_journal(
+        installed: HostEnvironment,
+        path: PathBuf,
+        receipt_key_id: HostId,
+        receipt_key: SigningKey,
+        target: RuntimeTarget,
+        read_pool: PgPool,
+        journal: Journal,
+    ) -> Result<Self, WireError> {
         Ok(Self {
             state: ExecutorState {
                 installed,
