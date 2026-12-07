@@ -99,7 +99,8 @@ async fn deletion_status_rejects_bad_input_wrong_permission_and_expired_window()
     );
 
     r = deletion_request()?;
-    r.expires_at = r.issued_at.clone();
+    r.issued_at = "2026-11-05T11:59:59Z".into();
+    r.expires_at = "2026-11-05T12:00:00Z".into();
     resign(&mut r)?;
     assert_eq!(
         a.process(&r)

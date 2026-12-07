@@ -5,7 +5,10 @@
 **ACCEPTED** for test, pre-prod and staging under the 2026-11-28 decision.
 Production activation requires a separate owner decision. This is the Game
 contract for Platform's *Panel Proposed Game Operations* §2 and the deletion
-rows of its *Panels Capability Matrix*.
+rows of its *Panels Capability Matrix* at commit
+`ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7`.
+[Panel operation §2](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#2-character-deletion-finalization-and-status)
+· [Capability matrix](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/architecture/PANELS_CAPABILITY_MATRIX.md)
 
 `character.deletion.status.get` version **1** is a synchronous R1 query over
 `oteryn.admin-control.v1`. A case-scoped GM needs
@@ -20,7 +23,7 @@ for a world the agent serves. Deploy the migration and configure the existing
 ### Request
 
 The closed `target` carries `world_id`, `account_ref` (the Game AccountId)
-and `character_id` as canonical, non-nil UUIDs. `node_id` is null or absent.
+and `character_id` as canonical, non-nil UUIDs. Set `node_id` to null in the signed envelope.
 WorldId is a placement scope. A ChannelId is outside this contract.
 The closed `params` has exactly two required members:
 

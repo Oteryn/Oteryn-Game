@@ -58,7 +58,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-6/scope-denied.json` | `339494604f89db88146413878f482f8f6cc901e7e65cad2c25f6564ac979e4a8` |
 | `fixtures/gpo-6/succeeded-deleted.json` | `ac1ce717c9f930e91bc5629c6a93b0e761068f8fa10d581aa3a25c8296487702` |
 | `fixtures/gpo-6/succeeded-pending.json` | `971164b25b074d3551b40c31c64eb0fa909335b4daf75db0c568c20ace4d17e1` |
-| `gpo-6.md` | `671f3bc15446107d9474673c249ad9aa4a652302e3913417a1d8f4c38d258e81` |
+| `gpo-6.md` | `992dde5799a15701a0acc5d67699dc60b639bfca785c98ab15c0be147d072913` |
 | `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
 | `node-admin.reply.schema.json` | `579252c1f166cd4a72e45931cabe303d2fdbc72dc108374e91bd9f160046dcd8` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
