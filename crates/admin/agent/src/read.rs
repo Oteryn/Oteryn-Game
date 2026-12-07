@@ -2,9 +2,9 @@
 pub(crate) mod adm_g14;
 mod adm_g14_house;
 pub(crate) mod analytics;
-pub(crate) mod character_deletion_status;
-pub(crate) mod bazaar_custody;
 pub(crate) mod backup;
+pub(crate) mod bazaar_custody;
+pub(crate) mod character_deletion_status;
 pub(crate) mod database;
 pub(crate) mod ops;
 mod players;

@@ -2487,55 +2487,13 @@
     "OperationResult": {
       "anyOf": [
         {
-          "$ref": "#/$defs/CharacterDeletionStatus"
-        },
-        {
-          "$ref": "#/$defs/Overview"
-        },
-        {
-          "$ref": "#/$defs/WorldPage"
-        },
-        {
-          "$ref": "#/$defs/World"
-        },
-        {
-          "$ref": "#/$defs/NodePage"
-        },
-        {
-          "$ref": "#/$defs/Node"
-        },
-        {
-          "$ref": "#/$defs/BackupListResult"
-        },
-        {
-          "$ref": "#/$defs/DatabaseStatus"
-        },
-        {
-          "$ref": "#/$defs/MigrationPage"
-        },
-        {
-          "$ref": "#/$defs/DbQueryReadResult"
-        },
-        {
-          "$ref": "#/$defs/PlayerPage"
-        },
-        {
-          "$ref": "#/$defs/Character"
-        },
-        {
-          "$ref": "#/$defs/Inventory"
-        },
-        {
-          "$ref": "#/$defs/SanctionPage"
+          "$ref": "#/$defs/AgentPage"
         },
         {
           "$ref": "#/$defs/LedgerPage"
         },
         {
           "$ref": "#/$defs/PolicyView"
-        },
-        {
-          "$ref": "#/$defs/AgentPage"
         },
         {
           "$ref": "#/$defs/AnalyticsCatalog"
@@ -2547,10 +2505,31 @@
           "$ref": "#/$defs/BazaarCustodyStatus"
         },
         {
+          "$ref": "#/$defs/CharacterDeletionStatus"
+        },
+        {
+          "$ref": "#/$defs/BackupListResult"
+        },
+        {
+          "$ref": "#/$defs/MigrationPage"
+        },
+        {
+          "$ref": "#/$defs/DbQueryReadResult"
+        },
+        {
+          "$ref": "#/$defs/DatabaseStatus"
+        },
+        {
           "$ref": "#/$defs/DrainResult"
         },
         {
           "$ref": "#/$defs/NodeEnrollResult"
+        },
+        {
+          "$ref": "#/$defs/Node"
+        },
+        {
+          "$ref": "#/$defs/NodePage"
         },
         {
           "$ref": "#/$defs/NodeRemoveResult"
@@ -2568,10 +2547,22 @@
           "$ref": "#/$defs/MetricsResult"
         },
         {
+          "$ref": "#/$defs/Overview"
+        },
+        {
+          "$ref": "#/$defs/Character"
+        },
+        {
+          "$ref": "#/$defs/Inventory"
+        },
+        {
           "$ref": "#/$defs/KickResult"
         },
         {
           "$ref": "#/$defs/MessageResult"
+        },
+        {
+          "$ref": "#/$defs/PlayerPage"
         },
         {
           "$ref": "#/$defs/TeleportResult"
@@ -2581,6 +2572,9 @@
         },
         {
           "$ref": "#/$defs/SanctionDecisionResult2"
+        },
+        {
+          "$ref": "#/$defs/SanctionPage"
         },
         {
           "$ref": "#/$defs/SanctionDecisionResult3"
@@ -2596,6 +2590,12 @@
         },
         {
           "$ref": "#/$defs/BroadcastResult"
+        },
+        {
+          "$ref": "#/$defs/World"
+        },
+        {
+          "$ref": "#/$defs/WorldPage"
         },
         {
           "$ref": "#/$defs/MotdResult"

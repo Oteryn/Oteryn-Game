@@ -63,17 +63,6 @@ impl Config {
         if let Some(backup_inventory) = &config.backup_inventory {
             backup_inventory.validate()?;
         }
-        if let Some(node) = &config.node_admin
-            && (!node.socket_path.is_absolute()
-                || node.node_uid == 0
-                || !config.worlds.contains(&node.world_id)
-                || !config.nodes.contains(&node.node_id)
-                || [&node.world_id, &node.node_id]
-                    .into_iter()
-                    .any(|id| uuid::Uuid::parse_str(id).is_err()))
-        {
-            return Err("invalid node_admin route".into());
-        }
         config.diagnostics.validate()?;
         if config.analytics_worlds.len() > 64 {
             return Err("too many analytics worlds".into());

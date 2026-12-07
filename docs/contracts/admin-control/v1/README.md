@@ -22,7 +22,7 @@ UPDATE_ADMIN_GOLDENS=1 cargo test -p oteryn-admin-contracts -p oteryn-admin-agen
 cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 ```
 
-The 93 schema goldens cover two envelopes, 36 operation pairs, seven
+The 107 schema goldens cover two envelopes, 41 operation pairs, nine
 named-query pairs, three local node socket schemas, and the kick v2 pair. Phase-1 envelope vectors live directly under `vectors/`.
 The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
