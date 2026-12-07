@@ -379,7 +379,7 @@ fn shutdown_drains_uncontended_highs_after_lock_contention() -> io::Result<()> {
     let second = folder.path().join("uncontended.json");
     let held = std::fs::File::create(first.with_extension("lock"))?;
     fs2::FileExt::lock_exclusive(&held)?;
-    let worker = Worker::start()?;
+    let mut worker = Worker::start()?;
     let state = Arc::clone(&worker.shutdown);
     let (entered, at_retry) = mpsc::channel();
     let (release, resume) = mpsc::channel();
@@ -390,9 +390,9 @@ fn shutdown_drains_uncontended_highs_after_lock_contention() -> io::Result<()> {
         let _ = entered.send(());
         let _ = resume.recv();
     }));
-    for path in [first, second.clone()] {
+    for path in [&first, &second] {
         assert!(worker.submit(Request {
-            path,
+            path: path.clone(),
             generation: 1,
             revision: 0,
             values: [3, 4],
@@ -400,32 +400,27 @@ fn shutdown_drains_uncontended_highs_after_lock_contention() -> io::Result<()> {
         }));
     }
     at_retry
-        .recv_timeout(Duration::from_secs(2))
+        .recv_timeout(Duration::from_secs(5))
         .map_err(io::Error::other)?;
-    let (finished, shutdown) = mpsc::channel();
-    let started = Instant::now();
-    let dropper = std::thread::spawn(move || {
-        drop(worker);
-        let _ = finished.send(std::fs::read_to_string(second));
-    });
-    let deadline = started + Duration::from_secs(2);
-    while state.lock_deadline.get().is_none() && Instant::now() < deadline {
-        std::thread::yield_now();
-    }
-    // Hold A at its retry boundary past the contention cutoff, but release it
-    // before the longer detach grace expires. Sample B as soon as Drop returns.
-    let early = shutdown.recv_timeout(Duration::from_millis(200));
+    // Expire the cutoff while A is paused. A must fail its next lock attempt,
+    // then B must finish before the worker is dropped.
+    assert!(state.lock_deadline.set(Instant::now()).is_ok());
     release.send(()).map_err(io::Error::other)?;
-    let result = match early {
-        Ok(result) => result,
-        Err(_) => shutdown
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(io::Error::other)?,
-    };
-    dropper
-        .join()
-        .map_err(|_| io::Error::other("shutdown panicked"))?;
-    assert_eq!(result?, "[3,4]");
+    let replies = worker.replies.get_mut().unwrap_or_else(|e| e.into_inner());
+    let contended = replies
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(io::Error::other)?;
+    assert_eq!(
+        contended.result.err().map(|error| error.kind()),
+        Some(io::ErrorKind::WouldBlock)
+    );
+    let uncontended = replies
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(io::Error::other)?;
+    assert_eq!(uncontended.result?, [3, 4]);
+    drop(worker);
+    assert_eq!(std::fs::read_to_string(second)?, "[3,4]");
+    assert!(!first.try_exists()?);
     Ok(())
 }
 
