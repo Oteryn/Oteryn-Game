@@ -10,6 +10,7 @@ use oteryn_protocol_oteryn::{
     item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
     logout::COMMAND_TYPE_LOGOUT_INTENT,
     pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+    weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
 };
 
 pub(crate) enum ParkedCommandExit {
@@ -114,7 +115,7 @@ fn unissued_refusal(
             .encode()
             .to_vec(),
         ),
-        COMMAND_QUERY | COMMAND_PROJECTION => {
+        COMMAND_QUERY | COMMAND_PROJECTION | COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
         command_type

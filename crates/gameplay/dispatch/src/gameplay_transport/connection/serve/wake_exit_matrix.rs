@@ -513,7 +513,7 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
                         ids.insert(u32::try_from(data["id"].as_u64().ok_or("command id")?)?);
                     }
                 }
-                assert_eq!(ids.len(), 243);
+                assert_eq!(ids.len(), 244);
                 assert!(selected.command_selected(
                     oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                 ));
