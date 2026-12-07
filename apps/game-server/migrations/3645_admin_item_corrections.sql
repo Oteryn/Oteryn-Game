@@ -478,3 +478,195 @@ REVOKE ALL ON FUNCTION game_admin_compensation_definition_current(UUID,BYTEA),
     game_admin_compensation_inbox_revision(UUID,UUID,UUID,NUMERIC,NUMERIC,BIGINT,NUMERIC) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_admin_compensation_definition_current(UUID,BYTEA),
     game_admin_compensation_inbox_revision(UUID,UUID,UUID,NUMERIC,NUMERIC,BIGINT,NUMERIC) TO oteryn_game_runtime;
+
+-- Runtime may use only the signed delivery recorded by the Game agent. Reuse
+-- the shared owner-epoch and staff-grant fence inside the privileged call.
+CREATE FUNCTION game_admin_item_delivery_context(
+    p_request JSONB,p_agent TEXT,p_operation TEXT,p_permission TEXT
+) RETURNS TABLE (status TEXT,issuer TEXT,intent_digest TEXT)
+LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE
+    verdict TEXT;
+BEGIN
+    IF p_request->>'operation'<>p_operation OR p_request->>'operation_version'<>'1'
+       OR p_request->>'dry_run' IS DISTINCT FROM 'false'
+       OR p_request #>> '{actor,permission}' IS DISTINCT FROM p_permission
+       OR (p_operation='character.item.confiscate' AND p_request->>'risk_class' IS DISTINCT FROM 'R4')
+       OR nullif(btrim(p_request #>> '{reason,ticket_ref}'),'') IS NULL
+       OR (p_request #>> '{actor,step_up_at}')::timestamptz IS NULL
+       OR (p_request #>> '{actor,step_up_at}')::timestamptz < clock_timestamp()-interval '5 minutes'
+       OR (p_request #>> '{actor,step_up_at}')::timestamptz > (p_request->>'issued_at')::timestamptz
+    THEN RETURN QUERY SELECT 'ADM_FORBIDDEN',NULL::TEXT,NULL::TEXT; RETURN; END IF;
+    verdict:=game_admin_lock_effect_attempt(p_request,p_agent);
+    IF verdict<>'registered' THEN
+        RETURN QUERY SELECT CASE verdict WHEN 'superseded' THEN 'ADM_AGENT_SUPERSEDED'
+                            WHEN 'disabled' THEN 'ADM_FORBIDDEN' ELSE 'ADM_IDEMPOTENCY_CONFLICT' END,
+                            NULL::TEXT,NULL::TEXT;
+        RETURN;
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM admin_effect_previews p JOIN admin_effect_attempts a USING(request_id)
+          WHERE p.preview_digest=p_request #>> '{params,preview_digest}'
+            AND p.valid_until>clock_timestamp() AND a.state='committed'
+    ) THEN RETURN QUERY SELECT 'ADM_PREVIEW_STALE',NULL::TEXT,NULL::TEXT; RETURN; END IF;
+    verdict:=game_admin_authorize_effect(p_request,jsonb_build_array(p_request->'target'),true);
+    IF verdict<>'authorized' THEN
+        RETURN QUERY SELECT CASE verdict WHEN 'expired' THEN 'ADM_EXPIRED' ELSE 'ADM_FORBIDDEN' END,
+                            NULL::TEXT,NULL::TEXT;
+        RETURN;
+    END IF;
+    RETURN QUERY SELECT 'authorized',c.issuer,c.intent_digest
+      FROM admin_effect_commands c WHERE c.operation_id=(p_request->>'admin_operation_id')::uuid;
+END $$;
+REVOKE ALL ON FUNCTION game_admin_item_delivery_context(JSONB,TEXT,TEXT,TEXT) FROM PUBLIC;
+
+CREATE FUNCTION game_admin_dispatch_confiscation(
+    p_request JSONB,p_agent TEXT,p_parent UUID,p_placement UUID,p_lease NUMERIC
+) RETURNS TEXT LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE
+    context RECORD;
+    p JSONB:=p_request->'params';
+    t JSONB:=p_request->'target';
+BEGIN
+    SELECT * INTO STRICT context FROM game_admin_item_delivery_context(
+        p_request,p_agent,'character.item.confiscate','game.player.item.confiscate');
+    IF context.status<>'authorized' THEN RETURN context.status; END IF;
+    RETURN game_admin_item_confiscate_effect(
+        context.issuer,(p_request->>'admin_operation_id')::uuid,context.intent_digest,
+        (p->>'line_id')::uuid,(t->>'account_ref')::uuid,(t->>'character_id')::uuid,(t->>'world_id')::uuid,
+        p_lease,(p->>'item_instance_id')::uuid,p_parent,p_placement,(p->>'expected_custody_revision')::numeric,
+        (p->>'quantity')::bigint,p->>'item_definition_key',p->>'definition_revision',
+        (p->>'provenance_ref')::uuid,(p_request->>'expires_at')::timestamptz);
+END $$;
+
+CREATE FUNCTION game_admin_dispatch_compensation(p_request JSONB,p_agent TEXT,p_lease NUMERIC)
+RETURNS JSONB LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE
+    context RECORD;
+    p JSONB:=p_request->'params';
+    t JSONB:=p_request->'target';
+BEGIN
+    SELECT * INTO STRICT context FROM game_admin_item_delivery_context(
+        p_request,p_agent,'character.item.compensate','game.player.item.compensate');
+    IF context.status<>'authorized' THEN RETURN jsonb_build_object('error',context.status); END IF;
+    RETURN game_admin_item_compensate_effect(
+        context.issuer,(p_request->>'admin_operation_id')::uuid,context.intent_digest,
+        (p->>'line_id')::uuid,(t->>'account_ref')::uuid,(t->>'character_id')::uuid,(t->>'world_id')::uuid,
+        p_lease,(p->>'loss_id')::uuid,(p->>'expected_loss_revision')::bigint,p->>'expected_inventory_revision',
+        (p->>'quantity')::bigint,p_request->>'risk_class',p->>'item_definition_key',p->>'definition_revision',
+        (p->>'provenance_ref')::uuid,(p_request->>'expires_at')::timestamptz);
+END $$;
+REVOKE ALL ON FUNCTION game_admin_dispatch_confiscation(JSONB,TEXT,UUID,UUID,NUMERIC),
+    game_admin_dispatch_compensation(JSONB,TEXT,NUMERIC) FROM PUBLIC,oteryn_game_control;
+GRANT EXECUTE ON FUNCTION game_admin_dispatch_confiscation(JSONB,TEXT,UUID,UUID,NUMERIC),
+    game_admin_dispatch_compensation(JSONB,TEXT,NUMERIC) TO oteryn_game_runtime;
+
+-- Register the item owners' terminal domain refusals in the shared close
+-- policy. All other operations retain their original close rules.
+DO $migration$
+DECLARE
+    body TEXT := pg_get_functiondef('game_admin_reconcile_effect_ledger(text,uuid,text,uuid,text,bigint,text)'::regprocedure);
+    anchor TEXT := $old$ELSIF attempt.agent_id IS DISTINCT FROM p_agent OR p_close_reason NOT IN (
+            'ADM_EXPIRED','ADM_FORBIDDEN','ADM_PRECONDITION_FAILED','ADM_CONTROL_MISSING',
+            'ADM_PREVIEW_STALE','ADM_INVALID_PARAMS','ADM_TARGET_NOT_FOUND','ADM_RISK_CLASS_MISMATCH'
+        ) THEN$old$;
+BEGIN
+    IF length(body)-length(replace(body,anchor,''))<>length(anchor) THEN
+        RAISE EXCEPTION 'GPO-9 terminal refusal registration anchor changed';
+    END IF;
+    EXECUTE replace(body,anchor,$new$ELSIF attempt.agent_id IS DISTINCT FROM p_agent OR (
+            p_close_reason NOT IN (
+                'ADM_EXPIRED','ADM_FORBIDDEN','ADM_PRECONDITION_FAILED','ADM_CONTROL_MISSING',
+                'ADM_PREVIEW_STALE','ADM_INVALID_PARAMS','ADM_TARGET_NOT_FOUND','ADM_RISK_CLASS_MISMATCH'
+            ) AND NOT (
+                attempt.envelope->>'operation' IN ('character.item.compensate','character.item.confiscate')
+                AND p_close_reason IN (
+                    'ADM_LIMIT_EXCEEDED','CORRECTION_ALREADY_APPLIED','INVALID_ITEM_DEFINITION',
+                    'INVENTORY_CAPACITY','ITEM_CUSTODY_MISMATCH','ITEM_HELD_IN_ESCROW',
+                    'LOSS_ALLOWANCE_EXCEEDED','PROVENANCE_UNVERIFIED','QUANTITY_LIMIT'
+                )
+            )
+        ) THEN$new$);
+END $migration$;
+
+-- The ADM read role can resolve one exact offline candidate under the signed
+-- account, character and World. The internal revision input never returns
+-- from the agent to the panel.
+CREATE FUNCTION game_admin_read_item_candidate(p_target JSONB,p_kind TEXT,p_id UUID)
+RETURNS JSONB LANGUAGE plpgsql STABLE STRICT SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE
+    account UUID:=(p_target->>'account_ref')::uuid;
+    target_character UUID:=(p_target->>'character_id')::uuid;
+    world UUID:=(p_target->>'world_id')::uuid;
+    root game_character_roots%ROWTYPE;
+    inbox game_character_inbox_counters%ROWTYPE;
+    loss game_admin_item_losses%ROWTYPE;
+    bag RECORD;
+    inventory JSONB;
+    entry JSONB;
+BEGIN
+    SELECT * INTO root FROM game_character_roots r
+      WHERE r.character_id=target_character AND r.account_id=account AND r.world_id=world AND r.lifecycle=1;
+    IF NOT FOUND THEN RETURN jsonb_build_object('error','ADM_TARGET_NOT_FOUND'); END IF;
+    IF NOT EXISTS(
+        SELECT 1 FROM game_durability_admission_character_guards g
+          WHERE g.character_id=target_character AND g.account_id=account AND g.world_id=world
+            AND g.holder_game_session_id IS NULL
+    ) OR EXISTS(
+        SELECT 1 FROM game_durability_reconnect_sessions s WHERE s.character_id=target_character AND s.session_state IN (1,2)
+    ) THEN RETURN jsonb_build_object('error','ADM_PRECONDITION_FAILED'); END IF;
+
+    IF p_kind='compensation' THEN
+        SELECT * INTO loss FROM game_admin_item_losses l
+          WHERE l.loss_id=p_id AND l.account_id=account AND l.character_id=target_character AND l.world_id=world;
+        IF NOT FOUND THEN RETURN jsonb_build_object('error','PROVENANCE_UNVERIFIED'); END IF;
+        SELECT * INTO inbox FROM game_character_inbox_counters c WHERE c.character_id=target_character;
+        RETURN jsonb_build_object('kind','compensation','candidate',jsonb_build_object(
+            'loss_id',p_id,'item_definition_key',loss.definition_key,'definition_revision',loss.definition_revision,
+            'remaining_quantity',loss.remaining,'provenance_ref',loss.source_item_id,
+            'expected_loss_revision',loss.revision::text,
+            'expected_inventory_revision',game_admin_compensation_inbox_revision(account,target_character,world,root.character_revision,
+                coalesce(inbox.committed,0),coalesce(inbox.market_reserved,0),coalesce(inbox.next_ordinal,1))));
+    END IF;
+    IF p_kind<>'confiscation' THEN RETURN jsonb_build_object('error','ADM_INVALID_PARAMS'); END IF;
+    IF EXISTS(
+        SELECT 1 FROM game_bazaar_item_locations l JOIN game_bazaar_escrows e USING(escrow_id)
+          WHERE l.item_instance_id=p_id AND e.seller_character_id=target_character
+            AND e.seller_account_id=account AND e.world_id=world
+    ) THEN RETURN jsonb_build_object('error','ITEM_HELD_IN_ESCROW'); END IF;
+    SELECT i.item_instance_id::text AS item,b.placed_transaction_id::text AS placement,
+           i.state_revision::text AS revision INTO bag
+      FROM game_item_container_slots b JOIN game_item_instances i USING(item_instance_id,world_id)
+      WHERE b.character_id=target_character AND b.world_id=world AND i.lifecycle=1;
+    IF NOT FOUND THEN RETURN jsonb_build_object('error','ITEM_CUSTODY_MISMATCH'); END IF;
+    SELECT coalesce(jsonb_agg(c.entry ORDER BY c.ordinal),'[]'::JSONB) INTO inventory FROM (
+        SELECT e.placement_ordinal AS ordinal, jsonb_build_object(
+            'item',i.item_instance_id,'parent',e.parent_item_instance_id,'ordinal',e.placement_ordinal::text,
+            'placement_transaction',e.placed_transaction_id,'definition_family',i.definition_family,
+            'definition_key',i.definition_production_key,'definition_revision',i.definition_revision_ref,
+            'provenance',i.minted_transaction_id,'quantity',i.quantity,'revision',i.state_revision::text,
+            'lifecycle',i.lifecycle,
+            'has_children',EXISTS(SELECT 1 FROM game_item_nested_entries WHERE parent_item_instance_id=i.item_instance_id)
+                OR EXISTS(SELECT 1 FROM game_item_container_entries WHERE parent_item_instance_id=i.item_instance_id)
+                OR EXISTS(SELECT 1 FROM game_item_corpse_container_entries WHERE parent_item_instance_id=i.item_instance_id)
+        ) AS entry
+          FROM game_item_container_entries e JOIN game_item_instances i USING(item_instance_id,world_id)
+         WHERE e.character_id=target_character AND e.world_id=world AND e.parent_item_instance_id=bag.item::uuid
+         ORDER BY e.placement_ordinal LIMIT 257
+    ) c;
+    IF jsonb_array_length(inventory)>256 THEN RETURN jsonb_build_object('error','ADM_LIMIT_EXCEEDED'); END IF;
+    SELECT value INTO entry FROM jsonb_array_elements(inventory)
+      WHERE value->>'item'=p_id::text AND value->>'lifecycle'='1' AND value->>'has_children'='false';
+    IF NOT FOUND THEN RETURN jsonb_build_object('error','ITEM_CUSTODY_MISMATCH'); END IF;
+    IF (entry->>'quantity')::BIGINT NOT BETWEEN 1 AND 100
+    THEN RETURN jsonb_build_object('error','ADM_LIMIT_EXCEEDED'); END IF;
+    RETURN jsonb_build_object('kind','confiscation','candidate',jsonb_build_object(
+        'item_instance_id',p_id,'custody_location','character_backpack','item_definition_key',entry->'definition_key',
+        'definition_revision',entry->'definition_revision','quantity',entry->'quantity','provenance_ref',entry->'provenance',
+        'expected_custody_revision',entry->'revision'),
+        'inventory_revision_input',jsonb_build_array('character.item.backpack.revision.v1',p_target,
+            root.character_revision::text,bag.item,bag.placement,bag.revision,inventory));
+END $$;
+REVOKE ALL ON FUNCTION game_admin_read_item_candidate(JSONB,TEXT,UUID)
+    FROM PUBLIC, oteryn_game_runtime, oteryn_game_admin_agent;
+GRANT EXECUTE ON FUNCTION game_admin_read_item_candidate(JSONB,TEXT,UUID) TO oteryn_game_admin_read;

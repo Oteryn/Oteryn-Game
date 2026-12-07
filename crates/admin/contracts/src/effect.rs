@@ -44,6 +44,12 @@ pub struct PreviewSession {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PreviewImpact {
+    CharacterItemCompensate {
+        projection: Box<crate::CompensationPreview>,
+    },
+    CharacterItemConfiscate {
+        projection: Box<crate::ConfiscationPreview>,
+    },
     PlayerKick {
         node_id: String,
         channel_id: String,
@@ -74,6 +80,12 @@ pub struct EffectPreview {
 impl EffectPreview {
     pub fn new(request: &Request, impact: PreviewImpact) -> Result<Self, WireError> {
         let operation = match &impact {
+            PreviewImpact::CharacterItemCompensate { .. } => {
+                crate::Operation::CharacterItemCompensate
+            }
+            PreviewImpact::CharacterItemConfiscate { .. } => {
+                crate::Operation::CharacterItemConfiscate
+            }
             PreviewImpact::PlayerKick { .. } => crate::Operation::PlayerKick,
             PreviewImpact::WorldState { .. } => crate::Operation::WorldStateSet,
         };

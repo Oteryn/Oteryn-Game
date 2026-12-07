@@ -1,4 +1,7 @@
-use crate::{RiskClass, WireError};
+use crate::{
+    CompensationParams, CompensationResult, ConfiscationParams, ConfiscationResult, RiskClass,
+    WireError,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -139,7 +142,8 @@ macro_rules! operations {
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
         #[serde(untagged)]
         pub enum OperationResult {
-            $($variant($result)),+
+            $($variant($result)),+,
+            PlayerInventoryV2(crate::ItemCorrectionCandidate),
         }
     };
 }
@@ -161,6 +165,8 @@ operations! {
     AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
+    CharacterItemCompensate => ("character.item.compensate", 3, Command, R3, "game.player.item.compensate", CompensationParams, CompensationResult),
+    CharacterItemConfiscate => ("character.item.confiscate", 3, Command, R4, "game.player.item.confiscate", ConfiscationParams, ConfiscationResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
     OpsAlertsAck => ("ops.alerts.ack", 2, Command, R2, "game.ops.write", AlertAckParams, AlertAckResult),
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
@@ -197,6 +203,11 @@ impl Operation {
         if self == Self::AnalyticsQuery {
             return Ok(serde_json::from_value::<AnalyticsQueryParams>(params.clone())?.minimum());
         }
+        if self == Self::CharacterItemCompensate {
+            return Ok(
+                serde_json::from_value::<CompensationParams>(params.clone())?.minimum_risk(),
+            );
+        }
         Ok(self.minimum())
     }
 
@@ -204,6 +215,13 @@ impl Operation {
         matches!(
             self,
             Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus
+        )
+    }
+
+    pub fn is_item_correction(self) -> bool {
+        matches!(
+            self,
+            Self::CharacterItemCompensate | Self::CharacterItemConfiscate
         )
     }
 
@@ -228,6 +246,11 @@ impl Operation {
             | Self::WorldRestart
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
+            op if op.is_item_correction() => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::PlayerCharacterGet
             | Self::PlayerInventoryGet
@@ -247,7 +270,7 @@ impl Operation {
             return Err("required operation target missing".into());
         }
         let incompatible = match self {
-            op if op.is_sanction_write() => target.node_id.is_some(),
+            op if op.is_sanction_write() || op.is_item_correction() => target.node_id.is_some(),
             Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
                 target.world_id.is_some()
                     || target.node_id.is_some()
@@ -277,12 +300,16 @@ impl Operation {
     }
 
     pub fn supports_version(self, version: u32) -> bool {
-        version == 1 || (self == Self::PlayerKick && version == 2)
+        version == 1
+            || (matches!(self, Self::PlayerInventoryGet | Self::PlayerKick) && version == 2)
     }
 
     pub fn validate_versioned_params(self, version: u32, value: &Value) -> Result<(), WireError> {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
+        }
+        if self == Self::PlayerInventoryGet && version == 2 {
+            return decode::<crate::ItemCorrectionLookup>(value);
         }
         if self == Self::PlayerKick && version == 2 {
             return decode::<KickV2Params>(value);

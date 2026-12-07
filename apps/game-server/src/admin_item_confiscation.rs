@@ -11,7 +11,7 @@ use std::time::Duration;
 
 #[path = "admin_item_confiscation_effect.rs"]
 mod effect;
-pub use effect::{ConfiscationEffect, stage_confiscation};
+pub use effect::{ConfiscationEffect, dispatch_confiscation};
 
 const MAX_DIRECT_ENTRIES: i64 = 256;
 
@@ -114,6 +114,38 @@ pub async fn preview_confiscation<'a>(
     )
     .await
     .map_err(|_| PreviewFailure::ReadFailed)?
+}
+
+pub(crate) async fn preview_node_confiscation(
+    tx: &mut PgConnection,
+    request: &Request,
+) -> Result<ConfiscationPreview, PreviewFailure> {
+    let params = ConfiscationParams::decode(&request.params).map_err(PreviewFailure::NotIssued)?;
+    if !request.dry_run
+        || params.preview_digest.is_some()
+        || request.actor.permission != CONFISCATE_PERMISSION
+        || request.risk_class != RiskClass::R4
+        || request.reason.as_ref().is_none_or(|reason| {
+            reason
+                .ticket_ref
+                .as_deref()
+                .is_none_or(|ticket| ticket.trim().is_empty())
+        })
+    {
+        return Err(PreviewFailure::NotIssued(E::AdmControlMissing));
+    }
+    let target = (
+        required_uuid(request.target.account_ref.as_deref())?,
+        required_uuid(request.target.character_id.as_deref())?,
+        required_uuid(request.target.world_id.as_deref())?,
+    );
+    let item = required_uuid(Some(&params.item_instance_id))?;
+    required_uuid(Some(&params.provenance_ref))?;
+    required_uuid(Some(&params.line_id))?;
+    check_window(tx, request).await?;
+    let preview = inspect_backpack(tx, request, target, params, item).await?;
+    authorize_item_effect(tx, request).await?;
+    Ok(preview)
 }
 
 /// Returns the current typed input revisions for the dispatcher's scoped

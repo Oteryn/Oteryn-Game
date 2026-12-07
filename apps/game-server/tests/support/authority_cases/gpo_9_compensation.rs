@@ -1,14 +1,18 @@
-use super::gpo_9_confiscation::{REQUEST, item_grant, refresh_window, replace_item_grants};
+use super::gpo_9_confiscation::{
+    AGENT, REQUEST, assert_exact_replay, item_grant, record_item_preview, record_item_receipt,
+    refresh_window, register_item_execution, replace_item_grants,
+};
 use crate::item_transfer_postgres_cases as native;
 use native::TestResult;
 use oteryn_admin_contracts::{
-    COMPENSATE_OPERATION, COMPENSATE_PERMISSION, CompensationRefusal, Request, RiskClass, digest,
+    COMPENSATE_OPERATION, COMPENSATE_PERMISSION, CompensationRefusal, CompensationResult,
+    NodeResult, PreviewImpact, Request, RiskClass,
 };
 use production_server::admin_item_compensation::{
-    CompensationFailure, CompensationPreviewPolicy, preview_compensation,
-    read_compensation_candidate, stage_compensation,
+    CompensationFailure, CompensationPreviewPolicy, dispatch_compensation, preview_compensation,
+    read_compensation_candidate,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 
 pub(super) async fn compensation_debits_one_native_loss_across_cases(
@@ -66,6 +70,18 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
     let candidate = read_compensation_candidate(pool, &policy, &request.target, &loss.to_string())
         .await
         .map_err(native::debug)?;
+    let mut reader = pool.begin().await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_admin_read")
+        .execute(&mut *reader)
+        .await?;
+    let read_api: Value =
+        sqlx::query_scalar("SELECT game_admin_read_item_candidate($1,'compensation',$2)")
+            .bind(sqlx::types::Json(&request.target))
+            .bind(loss)
+            .fetch_one(&mut *reader)
+            .await?;
+    assert_eq!(read_api["candidate"], serde_json::to_value(&candidate)?);
+    reader.rollback().await?;
     assert_eq!(candidate.remaining_quantity, 1);
     assert_eq!(
         (
@@ -93,17 +109,28 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
         .map_err(native::debug)?;
     assert_eq!(preview.remaining_quantity, 0);
 
-    request.dry_run = false;
-    request.params["preview_digest"] = json!(preview.preview.digest);
     replace_item_grants(
         pool,
         1,
         json!([item_grant(&request, &request.actor.admin_id)]),
     )
     .await?;
-    let intent = digest(&request.params).map_err(native::debug)?;
+    let preview_digest = record_item_preview(
+        pool,
+        &request,
+        PreviewImpact::CharacterItemCompensate {
+            projection: Box::new(preview.clone()),
+        },
+        NodeResult::CharacterItemCompensate(CompensationResult::Preview(preview)),
+    )
+    .await?;
+    request.dry_run = false;
+    request.request_id = native::uuid_text(native::id(91));
+    request.admin_operation_id = native::uuid_text(native::id(92));
+    request.params["preview_digest"] = json!(preview_digest);
+    register_item_execution(pool, &request).await?;
     let mut tx = pool.begin().await?;
-    let staged = stage_compensation(&mut tx, &request, "game-qualification", &intent)
+    let staged = dispatch_compensation(&mut tx, &request, AGENT)
         .await
         .map_err(native::debug)?;
     assert_eq!(staged.quantity, 1);
@@ -116,10 +143,18 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
     assert_eq!(after_rollback, 1);
 
     let mut tx = pool.begin().await?;
-    let granted = stage_compensation(&mut tx, &request, "game-qualification", &intent)
+    let granted = dispatch_compensation(&mut tx, &request, AGENT)
         .await
         .map_err(native::debug)?;
+    let receipt = record_item_receipt(
+        &mut tx,
+        &request,
+        NodeResult::CharacterItemCompensate(CompensationResult::Committed(granted.clone())),
+        None,
+    )
+    .await?;
     tx.commit().await?;
+    assert_exact_replay(pool, &request, &receipt).await?;
     let item = Uuid::parse_str(&granted.item_instance_id)?;
     let (quantity, remaining): (i64, i64) = sqlx::query_as(
         "SELECT i.quantity,l.remaining FROM game_admin_item_losses l

@@ -6,7 +6,7 @@ use crate::admin_item_confiscation::{
 use oteryn_admin_contracts::{
     COMPENSATE_MAX_QUANTITY, COMPENSATE_OPERATION, COMPENSATE_PERMISSION, COMPENSATE_VERSION,
     CONTRACT, CompensationCandidate, CompensationEffect, CompensationParams, CompensationPreview,
-    CompensationRefusal, Effect, ErrorCode, Kind, Preview, Request, RiskClass, Target, digest,
+    CompensationRefusal, Effect, ErrorCode, Kind, Preview, Request, Target, digest,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{Acquire, PgConnection, PgTransaction, Postgres, types::Uuid};
@@ -335,6 +335,21 @@ pub async fn preview_compensation<'a>(
     .map_err(|_| CompensationFailure::ReadFailed)?
 }
 
+pub(crate) async fn preview_node_compensation(
+    tx: &mut PgConnection,
+    request: &Request,
+) -> Result<CompensationPreview, CompensationFailure> {
+    let selection = Selection::decode(request)?;
+    if !request.dry_run || selection.params.preview_digest.is_some() {
+        return Err(CompensationFailure::NotIssued(ErrorCode::AdmInvalidParams));
+    }
+    check_window(tx, request).await?;
+    let snapshot = read_snapshot(tx, &selection.subject).await?;
+    let preview = project(request, &selection, &snapshot)?;
+    authorize_item_effect(tx, request).await?;
+    Ok(preview)
+}
+
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum EffectReply {
@@ -349,13 +364,11 @@ enum EffectRefusal {
     Loss(CompensationRefusal),
 }
 
-/// Stages the grant in the dispatcher's authorized ledger transaction. The
-/// operation still depends on the GPO-0 commit fence and shared receipt writer.
-pub async fn stage_compensation(
+/// Applies the previously registered delivery in the node's transaction.
+pub async fn dispatch_compensation(
     tx: &mut PgTransaction<'_>,
     request: &Request,
-    issuer: &str,
-    intent_digest: &str,
+    agent: &str,
 ) -> Result<CompensationEffect, CompensationFailure> {
     let selection = Selection::decode(request)?;
     let Some(approved_digest) = selection.approved_digest.as_deref() else {
@@ -371,39 +384,24 @@ pub async fn stage_compensation(
     check_window(&mut effect, request).await?;
     let snapshot = read_snapshot(&mut effect, &selection.subject).await?;
     let preview = project(request, &selection, &snapshot)?;
-    if preview.preview.digest != approved_digest {
+    let digest = oteryn_admin_contracts::EffectPreview::new(
+        request,
+        oteryn_admin_contracts::PreviewImpact::CharacterItemCompensate {
+            projection: Box::new(preview),
+        },
+    )
+    .and_then(|preview| preview.digest())
+    .map_err(|_| CompensationFailure::ReadFailed)?;
+    if digest != approved_digest {
         return Err(CompensationFailure::NotIssued(ErrorCode::AdmPreviewStale));
     }
-    authorize_item_effect(&mut effect, request).await?;
-    let params = &selection.params;
-    let risk = match request.risk_class {
-        RiskClass::R4 => "R4",
-        _ => "R3",
-    };
-    let sqlx::types::Json(reply): sqlx::types::Json<EffectReply> = sqlx::query_scalar(
-        "SELECT game_admin_item_compensate_effect(
-           $1,$2,$3,$4,$5,$6,$7,$8::text::numeric,$9,$10::text::bigint,$11,$12,$13,$14,$15,$16,$17::text::timestamptz
-         )",
-    )
-    .bind(issuer)
-    .bind(required_uuid(Some(&request.admin_operation_id))?)
-    .bind(intent_digest)
-    .bind(required_uuid(Some(&params.line_id))?)
-    .bind(selection.subject.account)
-    .bind(selection.subject.character)
-    .bind(selection.subject.world)
-    .bind(&snapshot.lease_generation)
-    .bind(selection.subject.loss)
-    .bind(&params.expected_loss_revision)
-    .bind(&params.expected_inventory_revision)
-    .bind(i64::from(params.quantity))
-    .bind(risk)
-    .bind(&params.item_definition_key)
-    .bind(&params.definition_revision)
-    .bind(selection.subject.source)
-    .bind(&request.expires_at)
-    .fetch_one(&mut *effect)
-    .await?;
+    let sqlx::types::Json(reply): sqlx::types::Json<EffectReply> =
+        sqlx::query_scalar("SELECT game_admin_dispatch_compensation($1,$2,$3::text::numeric)")
+            .bind(sqlx::types::Json(request))
+            .bind(agent)
+            .bind(&snapshot.lease_generation)
+            .fetch_one(&mut *effect)
+            .await?;
     let result = match reply {
         EffectReply::Succeeded(result) => result,
         EffectReply::Refused {
@@ -421,6 +419,7 @@ pub async fn stage_compensation(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oteryn_admin_contracts::RiskClass;
     use serde_json::json;
 
     #[tokio::test]

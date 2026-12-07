@@ -2,30 +2,15 @@
 //! and the outer transaction containing the shared ledger and receipt.
 
 use super::*;
-use serde::{Deserialize, Serialize};
 use sqlx::PgTransaction;
 
-#[derive(Debug, Deserialize, PartialEq, Eq, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct ConfiscationEffect {
-    pub item_instance_id: String,
-    pub quantity: u32,
-    pub inventory_revision: String,
-    pub custody_revision: String,
-}
+pub use oteryn_admin_contracts::ConfiscationEffect;
 
-/// Stages the move in the dispatcher's already-authorized transaction.
-/// Schema-owner execution is available for owner qualification. The ordinary
-/// runtime role receives mutation privilege only through the GPO-0 fence.
-///
-/// The caller supplies the canonical issuer and effect intent identity from
-/// its validated shared authorization. It commits the ledger and receipt in
-/// the same outer transaction, before acknowledging a committed result.
-pub async fn stage_confiscation(
+/// Applies the previously registered delivery in the node's transaction.
+pub async fn dispatch_confiscation(
     tx: &mut PgTransaction<'_>,
     request: &Request,
-    issuer: &str,
-    intent_digest: &str,
+    agent: &str,
 ) -> Result<ConfiscationEffect, PreviewFailure> {
     if request.contract != CONTRACT
         || request.operation != CONFISCATE_OPERATION
@@ -51,9 +36,9 @@ pub async fn stage_confiscation(
         required_uuid(request.target.character_id.as_deref())?,
         required_uuid(request.target.world_id.as_deref())?,
     );
-    let operation = required_uuid(Some(&request.admin_operation_id))?;
+    required_uuid(Some(&request.admin_operation_id))?;
     let item = required_uuid(Some(&params.item_instance_id))?;
-    let line = required_uuid(Some(&params.line_id))?;
+    required_uuid(Some(&params.line_id))?;
 
     // Keep the write and all its checks inside a savepoint in the enclosing
     // ledger transaction. A refusal never leaves a pending domain write.
@@ -94,7 +79,15 @@ pub async fn stage_confiscation(
     let (owner, mut entries) =
         load_backpack(&mut effect, (account, character, world), item).await?;
     let preview = plan_confiscation(request, character, params, &owner, &entries)?;
-    if preview_digest.as_str() != Some(&preview.preview.digest) {
+    let digest = oteryn_admin_contracts::EffectPreview::new(
+        request,
+        oteryn_admin_contracts::PreviewImpact::CharacterItemConfiscate {
+            projection: Box::new(preview.clone()),
+        },
+    )
+    .and_then(|preview| preview.digest())
+    .map_err(|_| PreviewFailure::ReadFailed)?;
+    if preview_digest.as_str() != Some(digest.as_str()) {
         return Err(PreviewFailure::NotIssued(E::AdmPreviewStale));
     }
     let Some(index) = entries
@@ -106,33 +99,20 @@ pub async fn stage_confiscation(
     let entry = entries.remove(index);
     let inventory_revision = inventory_revision(&request.target, &owner, &entries)?;
 
-    authorize_item_effect(&mut effect, request).await?;
     let returned: String = sqlx::query_scalar(
-        "SELECT game_admin_item_confiscate_effect(
-            $1,$2,$3,$4,$5,$6,$7,$8::text::numeric,$9,$10,$11,$12::text::numeric,$13,$14,$15,$16,
-            $17::text::timestamptz
-         )",
+        "SELECT game_admin_dispatch_confiscation($1,$2,$3,$4,$5::text::numeric)",
     )
-    .bind(issuer)
-    .bind(operation)
-    .bind(intent_digest)
-    .bind(line)
-    .bind(account)
-    .bind(character)
-    .bind(world)
-    .bind(&owner.lease_generation)
-    .bind(item)
+    .bind(sqlx::types::Json(request))
+    .bind(agent)
     .bind(required_uuid(Some(&entry.parent))?)
     .bind(required_uuid(Some(&entry.placement_transaction))?)
-    .bind(&entry.revision)
-    .bind(entry.quantity)
-    .bind(&entry.definition_key)
-    .bind(&entry.definition_revision)
-    .bind(required_uuid(Some(&entry.provenance))?)
-    .bind(&request.expires_at)
+    .bind(&owner.lease_generation)
     .fetch_one(&mut *effect)
     .await?;
     let status = match returned.as_str() {
+        "ADM_FORBIDDEN" => Err(PreviewFailure::NotIssued(E::AdmForbidden)),
+        "ADM_AGENT_SUPERSEDED" => Err(PreviewFailure::NotIssued(E::AdmAgentSuperseded)),
+        "ADM_IDEMPOTENCY_CONFLICT" => Err(PreviewFailure::NotIssued(E::AdmIdempotencyConflict)),
         "ADM_EXPIRED" => Err(PreviewFailure::NotIssued(E::AdmExpired)),
         "ADM_TARGET_NOT_FOUND" => Err(PreviewFailure::NotIssued(E::AdmTargetNotFound)),
         "ADM_PREVIEW_STALE" => Err(PreviewFailure::NotIssued(E::AdmPreviewStale)),

@@ -106,6 +106,14 @@ pub enum ErrorCode {
     AdmAgentSuperseded,
     AdmLimitExceeded,
     AdmInternal,
+    CorrectionAlreadyApplied,
+    InvalidItemDefinition,
+    InventoryCapacity,
+    ItemCustodyMismatch,
+    ItemHeldInEscrow,
+    LossAllowanceExceeded,
+    ProvenanceUnverified,
+    QuantityLimit,
 }
 impl ErrorCode {
     pub fn retryable(self) -> bool {

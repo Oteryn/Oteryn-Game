@@ -485,7 +485,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         request: &Request,
         receipt: NodeReceipt,
     ) -> Result<Response, FinishError> {
-        let result = (!request.dry_run).then(|| receipt.result.into());
+        let result = (!request.dry_run || op.is_item_correction()).then(|| receipt.result.into());
         let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);

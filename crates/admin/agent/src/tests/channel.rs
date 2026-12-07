@@ -1416,3 +1416,140 @@ async fn check_r4_preview_dispatch() -> Result<(), WireError> {
     .await??;
     Ok(())
 }
+
+#[test]
+fn item_correction_channel_preserves_typed_preview_and_committed_receipt() -> Result<(), WireError>
+{
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(item_correction_node_round_trip())
+        })?
+        .join()
+        .map_err(|_| "item correction channel worker failed")?
+}
+
+async fn item_correction_node_round_trip() -> Result<(), WireError> {
+    use crate::config::NodeAdminConfig;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{UnixListener, UnixStream};
+
+    struct SocketPath(std::path::PathBuf);
+    impl Drop for SocketPath {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let path =
+        SocketPath(std::env::temp_dir().join(format!("adm-item-{}.sock", uuid::Uuid::now_v7())));
+    let listener = UnixListener::bind(&path.0)?;
+    let (peer, _) = UnixStream::pair()?;
+    let mut agent = agent()?;
+    let mut command: Request = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.request.json"
+    ))?;
+    let baseline = request()?;
+    command.issued_at = baseline.issued_at.clone();
+    command.expires_at = baseline.expires_at;
+    command.actor.step_up_at = Some(baseline.issued_at);
+    command.signer_key_id = baseline.signer_key_id;
+    let world = command
+        .target
+        .world_id
+        .clone()
+        .ok_or("missing item World")?;
+    let node = uuid::Uuid::now_v7().to_string();
+    agent.config.worlds = vec![world.clone()];
+    agent.config.nodes = vec![node.clone()];
+    agent.config.node_admin = Some(NodeAdminConfig {
+        socket_path: path.0.clone(),
+        world_id: world.clone(),
+        node_id: node,
+        node_uid: peer.peer_cred()?.uid(),
+    });
+    let op = Operation::CharacterItemCompensate;
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world].into(),
+        },
+    );
+    let projection: CompensationPreview = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.preview.json"
+    ))?;
+    let effect: CompensationEffect = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.effect.json"
+    ))?;
+    let mut preview = projection.preview.clone();
+    preview.digest = EffectPreview::new(
+        &command,
+        PreviewImpact::CharacterItemCompensate {
+            projection: Box::new(projection.clone()),
+        },
+    )?
+    .digest()?;
+    let approval_digest = preview.digest.clone();
+    for (nonce, result, dry_run, preview) in [
+        (
+            1,
+            CompensationResult::Preview(projection),
+            true,
+            Some(preview),
+        ),
+        (2, CompensationResult::Committed(effect), false, None),
+    ] {
+        command.request_id = uuid::Uuid::now_v7().to_string();
+        command.admin_operation_id = uuid::Uuid::now_v7().to_string();
+        command.dry_run = dry_run;
+        command.nonce = URL_SAFE_NO_PAD.encode([nonce; 16]);
+        if !dry_run {
+            command.params["preview_digest"] = json!(approval_digest);
+        }
+        resign(&mut command)?;
+        let expected = serde_json::to_value(&result)?;
+        let ledger_id = uuid::Uuid::now_v7().to_string();
+        let reply = NodeAdminReply::Completed {
+            receipt: Box::new(NodeReceipt {
+                ledger_id: ledger_id.clone(),
+                request_id: command.request_id.clone(),
+                operation_id: command.admin_operation_id.clone(),
+                completed_at: command.issued_at.clone(),
+                preview,
+                result: NodeResult::CharacterItemCompensate(result),
+            }),
+        };
+        let signature = command.signature.clone();
+        let serve = async {
+            let (mut socket, _) = listener.accept().await?;
+            let length = socket.read_u32().await? as usize;
+            assert!(length <= NODE_ADMIN_MAX_FRAME);
+            let mut bytes = vec![0; length];
+            socket.read_exact(&mut bytes).await?;
+            let sent: NodeAdminRequest = serde_json::from_value(parse_json(&bytes)?)?;
+            assert_eq!(sent.request.signature, signature);
+            let reply = serde_json::to_vec(&reply)?;
+            socket.write_u32(u32::try_from(reply.len())?).await?;
+            socket.write_all(&reply).await?;
+            Ok::<_, WireError>(())
+        };
+        let (sent, returned) = tokio::join!(serve, agent.process(&command));
+        sent?;
+        let returned = returned.map_err(|err| format!("{err:?}"))?;
+        assert_eq!(returned.status, Status::Succeeded);
+        assert_eq!(returned.game_ledger_id.as_deref(), Some(ledger_id.as_str()));
+        assert_eq!(serde_json::to_value(returned.result)?, expected);
+        assert_eq!(
+            returned
+                .dry_run_preview
+                .as_ref()
+                .map(|preview| preview.digest.as_str()),
+            dry_run.then_some(approval_digest.as_str())
+        );
+    }
+    Ok(())
+}

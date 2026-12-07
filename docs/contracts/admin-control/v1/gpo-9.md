@@ -2,11 +2,12 @@
 
 ## 1. Acceptance and activation
 
-Game accepts the inventory owner's confiscation dry-run contract below for
-test, pre-production and staging. The Platform-facing executor remains pending.
-Production activation requires the separate owner decision. The Game preview
-owner defaults to an empty set of enabled worlds. Game owns item state and
-custody. Platform submits signed requests through ADM.
+Game accepts item compensation and confiscation v1 for test, pre-production
+and staging. Production activation requires a separate owner decision. The
+agent advertises the operations for an explicitly configured world rule and
+node route. The node issues effects only for GPO-0 registered attempts under
+an active Game authority snapshot. Platform submits signed requests through ADM.
+Game owns all item writes, custody and loss allowance state.
 
 The proposal and matrix describe the character target, case binding, R4
 confiscation and Game custody evidence. [Platform §7](https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#7-item-compensation-or-confiscation)
@@ -149,14 +150,32 @@ and `remaining_quantity`. `QUANTITY_LIMIT`, `PROVENANCE_UNVERIFIED`,
 are terminal owner refusals. ADM expiry, stale preview, permission and
 control refusals apply as above.
 
-## 4. Remaining dispatcher integration
+## 4. ADM result and replay
 
-GPO-0 must allow scoped dry runs before R4 approval, publish the typed
-preview, and bind execution to that approved preview. The typed Game candidate reads supply inventory, custody and loss revisions
-for the next negotiated inventory read profile.
-The published ADM operations depend on GPO-0's commit-time authorization,
-immutable command claims, transactional receipts, effect ledger and delivery
-reconciliation. The operation claim must return the retained receipt for
-issuer, logical ID and intent replay and reject conflicting reuse with
-`ADM_IDEMPOTENCY_CONFLICT`. The production caller and its end-to-end tests
-remain pending until those shared APIs are available.
+The node returns its retained receipt through the ADM channel. Each new
+operation has a closed operation-specific result type with a preview and
+a committed variant. The signed dry-run response uses `dry_run_preview.digest`
+as the canonical GPO-0 approval digest. The nested domain projection carries
+its own snapshot digest for auditing. Execution of either operation binds
+the canonical preview digest in `params.preview_digest`.
+
+Both operations keep the existing ADM v1 status semantics. A dry run or a
+committed effect returns `succeeded` with the corresponding typed result
+and ledger ID. Native refusals are terminal. The agent seals authoritative
+pre-effect refusals using the shared ledger and keeps unresolved delivery
+outcomes separate from final receipts. A duplicate correction line with a
+different operation returns `CORRECTION_ALREADY_APPLIED` when the proposed
+correction otherwise matches current evidence. An exact registered delivery
+recovers the original receipt and a conflicting command binding returns
+`ADM_IDEMPOTENCY_CONFLICT`.
+
+## 5. Item correction candidate reads
+
+`player.inventory.get` v2 is an R1 scoped read. It looks up one offline
+character under the signed account, character and world. The agent enables
+the read for the corresponding item operation's configured world.
+Its closed parameters are `{kind:"compensation",loss_id}` or
+`{kind:"confiscation",item_instance_id}`. The closed result carries the
+same kind and one typed `candidate` with the exact source, definition,
+quantity or allowance, and expected revisions needed by the dry run.
+The v1 inventory result retains its existing shape.

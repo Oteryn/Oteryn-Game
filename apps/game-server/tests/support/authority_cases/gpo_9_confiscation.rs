@@ -1,9 +1,12 @@
 use crate::item_transfer_postgres_cases as native;
 use native::{Harness, TestResult};
-use oteryn_admin_contracts::{Approval, ConfiscationRefusal, ErrorCode, Request, digest};
+use oteryn_admin_contracts::{
+    Approval, ConfiscationRefusal, EffectApprovalEvidence, EffectPreview, ErrorCode, NodeReceipt,
+    NodeResult, PreviewImpact, Request, digest, effect_command_digest,
+};
 use production_server::admin_item_confiscation::{
-    ConfiscationPreviewPolicy, PreviewFailure, preview_confiscation, read_confiscation_candidate,
-    stage_confiscation,
+    ConfiscationPreviewPolicy, PreviewFailure, dispatch_confiscation, preview_confiscation,
+    read_confiscation_candidate,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
@@ -109,6 +112,21 @@ async fn exercise_owner(h: &Harness) -> TestResult {
         request.params["expected_custody_revision"]
     );
     assert_eq!(candidate.provenance_ref, request.params["provenance_ref"]);
+    let mut reader = h.pool.begin().await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_admin_read")
+        .execute(&mut *reader)
+        .await?;
+    let read_api: Value =
+        sqlx::query_scalar("SELECT game_admin_read_item_candidate($1,'confiscation',$2)")
+            .bind(sqlx::types::Json(&request.target))
+            .bind(Uuid::from_bytes(item))
+            .fetch_one(&mut *reader)
+            .await?;
+    assert_eq!(
+        digest(&read_api["inventory_revision_input"]).map_err(native::debug)?,
+        candidate.expected_inventory_revision
+    );
+    reader.rollback().await?;
     assert_eq!(candidate.quantity, 1);
     let before = h.footprint().await?;
     let mut reader = h.pool.acquire().await?;
@@ -155,10 +173,7 @@ async fn exercise_owner(h: &Harness) -> TestResult {
     );
     assert_eq!(h.footprint().await?, before);
     confiscation_effect_conserves_instance_and_rolls_back_with_outer_transaction(
-        &h.pool,
-        good,
-        &first.preview.digest,
-        item,
+        &h.pool, good, first, item,
     )
     .await?;
     eprintln!("GPO9_CONFISCATION_OWNER_POSTGRES_EXECUTED");
@@ -186,76 +201,257 @@ pub(super) fn item_grant(request: &Request, actor: &str) -> Value {
     })
 }
 
-fn intent_for(request: &Request) -> TestResult<String> {
-    Ok(digest(&request.params).map_err(native::debug)?)
+pub(super) const AGENT: &str = "item-qualification-agent";
+
+pub(super) async fn record_item_preview(
+    pool: &PgPool,
+    request: &Request,
+    impact: PreviewImpact,
+    result: NodeResult,
+) -> TestResult<String> {
+    use oteryn_gameplay_durability::admin_effects::{
+        authorize_effect, register_effect_attempt, store_effect_preview,
+    };
+    let route = format!(
+        "world/{}",
+        request.target.world_id.as_deref().ok_or("world")?
+    );
+    sqlx::query("SELECT game_admin_set_effect_owner($1,$2,1)")
+        .bind(route)
+        .bind(AGENT)
+        .execute(pool)
+        .await?;
+    let preview = EffectPreview::new(request, impact).map_err(native::debug)?;
+    let digest = preview.digest().map_err(native::debug)?;
+    let json_request = serde_json::to_value(request)?;
+    let mut tx = pool.begin().await?;
+    register_effect_attempt(
+        &mut tx,
+        &json_request,
+        &effect_command_digest(request).map_err(native::debug)?,
+        AGENT,
+        1,
+    )
+    .await
+    .map_err(native::debug)?;
+    authorize_effect(
+        &mut tx,
+        &json_request,
+        &[serde_json::to_value(&request.target)?],
+    )
+    .await
+    .map_err(native::debug)?;
+    store_effect_preview(
+        &mut tx,
+        &json_request,
+        &digest,
+        &serde_json::to_value(preview)?,
+    )
+    .await
+    .map_err(native::debug)?;
+    let mut envelope = match &result {
+        NodeResult::CharacterItemCompensate(
+            oteryn_admin_contracts::CompensationResult::Preview(preview),
+        ) => preview.preview.clone(),
+        NodeResult::CharacterItemConfiscate(
+            oteryn_admin_contracts::ConfiscationResult::Preview(preview),
+        ) => preview.preview.clone(),
+        _ => return Err("expected a preview projection".into()),
+    };
+    envelope.digest.clone_from(&digest);
+    record_item_receipt(&mut tx, request, result, Some(envelope)).await?;
+    tx.commit().await?;
+    Ok(digest)
+}
+
+pub(super) async fn record_item_receipt(
+    tx: &mut sqlx::PgTransaction<'_>,
+    request: &Request,
+    result: NodeResult,
+    preview: Option<oteryn_admin_contracts::Preview>,
+) -> TestResult<NodeReceipt> {
+    let ledger_id = sqlx::query_scalar("SELECT uuidv7()::text")
+        .fetch_one(&mut **tx)
+        .await?;
+    let receipt = NodeReceipt {
+        ledger_id,
+        request_id: request.request_id.clone(),
+        operation_id: request.admin_operation_id.clone(),
+        completed_at: request.issued_at.clone(),
+        preview,
+        result,
+    };
+    oteryn_gameplay_durability::admin_effects::record_effect_attempt(
+        tx,
+        &serde_json::to_value(request)?,
+        AGENT,
+        &serde_json::to_value(&receipt)?,
+    )
+    .await
+    .map_err(native::debug)?;
+    Ok(receipt)
+}
+
+pub(super) async fn register_item_execution(pool: &PgPool, request: &Request) -> TestResult {
+    let mut tx = pool.begin().await?;
+    let status = oteryn_gameplay_durability::admin_effects::register_effect_attempt(
+        &mut tx,
+        &serde_json::to_value(request)?,
+        &effect_command_digest(request).map_err(native::debug)?,
+        AGENT,
+        1,
+    )
+    .await
+    .map_err(native::debug)?;
+    assert_eq!(
+        status,
+        oteryn_gameplay_durability::admin_effects::Attempt::Registered
+    );
+    tx.commit().await?;
+    Ok(())
+}
+
+pub(super) async fn assert_exact_replay(
+    pool: &PgPool,
+    request: &Request,
+    receipt: &NodeReceipt,
+) -> TestResult {
+    use oteryn_gameplay_durability::admin_effects::{
+        Attempt, AttemptError, EffectLedgerRead, lock_effect_attempt, read_effect_ledger,
+        register_effect_attempt,
+    };
+
+    let mut tx = pool.begin().await?;
+    let wire = serde_json::to_value(request)?;
+    let digest = effect_command_digest(request).map_err(native::debug)?;
+    assert_eq!(
+        lock_effect_attempt(&mut tx, &wire, AGENT)
+            .await
+            .map_err(native::debug)?,
+        Attempt::Recorded
+    );
+    let retained = read_effect_ledger(
+        &mut tx,
+        &EffectLedgerRead {
+            issuer: "platform/test",
+            operation_id: &request.admin_operation_id,
+            intent_digest: &digest,
+            previous_request_id: &request.request_id,
+            agent_id: AGENT,
+            owner_epoch: 1,
+        },
+        None,
+    )
+    .await?
+    .ok_or("missing effect ledger")?;
+    assert_eq!(retained["receipt"], serde_json::to_value(receipt)?);
+    let mut conflicting = request.clone();
+    conflicting
+        .reason
+        .as_mut()
+        .ok_or("missing case")?
+        .ticket_ref = Some("different-case".into());
+    let binding = effect_command_digest(&conflicting).map_err(native::debug)?;
+    assert!(matches!(
+        register_effect_attempt(
+            &mut tx,
+            &serde_json::to_value(conflicting)?,
+            &binding,
+            AGENT,
+            1
+        )
+        .await,
+        Err(AttemptError::Conflict)
+    ));
+    tx.rollback().await?;
+    Ok(())
 }
 
 async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transaction(
     pool: &PgPool,
     mut request: Request,
-    preview: &str,
+    preview: oteryn_admin_contracts::ConfiscationPreview,
     item: [u8; 16],
 ) -> TestResult {
     let item = Uuid::from_bytes(item);
+    let actor = "independent-qualification-approver";
+    replace_item_grants(
+        pool,
+        1,
+        json!([
+            item_grant(&request, &request.actor.admin_id),
+            item_grant(&request, actor),
+        ]),
+    )
+    .await?;
+    let preview_digest = record_item_preview(
+        pool,
+        &request,
+        PreviewImpact::CharacterItemConfiscate {
+            projection: Box::new(preview.clone()),
+        },
+        NodeResult::CharacterItemConfiscate(oteryn_admin_contracts::ConfiscationResult::Preview(
+            preview,
+        )),
+    )
+    .await?;
+    let issued: String = sqlx::query_scalar(
+        r#"SELECT to_char(timezone('UTC',clock_timestamp()), 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"#,
+    )
+    .fetch_one(pool)
+    .await?;
     request.dry_run = false;
+    request.request_id = native::uuid_text(native::id(88));
+    request.admin_operation_id = native::uuid_text(native::id(89));
+    request.issued_at.clone_from(&issued);
     request.approvals.push(Approval {
-        admin_id: "independent-qualification-approver".into(),
-        approved_at: request
-            .actor
-            .step_up_at
-            .clone()
-            .ok_or("missing requester time")?,
+        admin_id: actor.into(),
+        approved_at: issued.clone(),
         approval_id: native::uuid_text(native::id(87)),
     });
-    request.params["preview_digest"] = json!(preview);
-    let requester = item_grant(&request, &request.actor.admin_id);
-    let approver = item_grant(&request, &request.approvals[0].admin_id);
-    replace_item_grants(pool, 1, json!([requester])).await?;
+    request.params["preview_digest"] = json!(preview_digest);
+    register_item_execution(pool, &request).await?;
     let mut tx = pool.begin().await?;
-    let forbidden = stage_confiscation(
-        &mut tx,
-        &request,
-        "game-qualification",
-        &intent_for(&request)?,
-    )
-    .await;
     assert_eq!(
-        forbidden,
+        dispatch_confiscation(&mut tx, &request, AGENT).await,
         Err(PreviewFailure::NotIssued(ErrorCode::AdmForbidden))
     );
     tx.rollback().await?;
-    replace_item_grants(pool, 2, json!([requester, approver])).await?;
-    let valid_request = request.clone();
-    request.params["preview_digest"] =
+
+    let evidence = EffectApprovalEvidence {
+        contract: "oteryn.admin-effect-approval.v1".into(),
+        approval_id: request.approvals[0].approval_id.clone(),
+        operation_id: request.admin_operation_id.clone(),
+        requester: request.actor.admin_id.clone(),
+        approver: actor.into(),
+        approved_at: issued.clone(),
+        approver_step_up_at: issued,
+        authority_revision: 1,
+        approval_revision: 1,
+        preview_digest,
+    };
+    let saved: bool = sqlx::query_scalar("SELECT game_admin_record_effect_approval($1)")
+        .bind(sqlx::types::Json(evidence))
+        .fetch_one(pool)
+        .await?;
+    assert!(saved);
+    let mut changed = request.clone();
+    changed.params["preview_digest"] =
         json!(digest(&"substituted approval binding").map_err(native::debug)?);
     let mut tx = pool.begin().await?;
     assert_eq!(
-        stage_confiscation(
-            &mut tx,
-            &request,
-            "game-qualification",
-            &intent_for(&request)?
-        )
-        .await,
+        dispatch_confiscation(&mut tx, &changed, AGENT).await,
         Err(PreviewFailure::NotIssued(ErrorCode::AdmPreviewStale))
     );
     tx.rollback().await?;
-    request = valid_request.clone();
-    request.expires_at.clone_from(&request.issued_at);
+    changed = request.clone();
+    changed.expires_at.clone_from(&changed.issued_at);
     let mut tx = pool.begin().await?;
     assert_eq!(
-        stage_confiscation(
-            &mut tx,
-            &request,
-            "game-qualification",
-            &intent_for(&request)?
-        )
-        .await,
+        dispatch_confiscation(&mut tx, &changed, AGENT).await,
         Err(PreviewFailure::NotIssued(ErrorCode::AdmExpired))
     );
     tx.rollback().await?;
-    request = valid_request;
-    let intent = intent_for(&request)?;
     let original: Value = sqlx::query_scalar(
         "SELECT to_jsonb(i) FROM game_item_instances i WHERE item_instance_id=$1",
     )
@@ -264,7 +460,7 @@ async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transa
     .await?;
 
     let mut tx = pool.begin().await?;
-    let moved = stage_confiscation(&mut tx, &request, "game-qualification", &intent)
+    let moved = dispatch_confiscation(&mut tx, &request, AGENT)
         .await
         .map_err(native::debug)?;
     let pending: bool = sqlx::query_scalar(
@@ -277,11 +473,21 @@ async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transa
     tx.rollback().await?;
 
     let mut tx = pool.begin().await?;
-    let committed = stage_confiscation(&mut tx, &request, "game-qualification", &intent)
+    let committed = dispatch_confiscation(&mut tx, &request, AGENT)
         .await
         .map_err(native::debug)?;
     assert_eq!(moved, committed);
+    let receipt = record_item_receipt(
+        &mut tx,
+        &request,
+        NodeResult::CharacterItemConfiscate(oteryn_admin_contracts::ConfiscationResult::Committed(
+            committed.clone(),
+        )),
+        None,
+    )
+    .await?;
     tx.commit().await?;
+    assert_exact_replay(pool, &request, &receipt).await?;
 
     let (retained, old_entry, custody_revision): (Value, bool, String) = sqlx::query_as(
         "SELECT to_jsonb(i), EXISTS (

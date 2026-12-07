@@ -1,6 +1,7 @@
 //! Read executors. The channel owns replay protection and audit writes.
 pub(crate) mod analytics;
 pub(crate) mod database;
+mod item_correction;
 pub(crate) mod ops;
 mod players;
 mod topology;
@@ -230,6 +231,16 @@ pub(crate) async fn execute(
         ),
         Operation::PlayerCharacterGet => R::PlayerCharacterGet(
             players::character(conn.ok_or(E::AdmTargetUnavailable)?, target).await?,
+        ),
+        Operation::PlayerInventoryGet if request.operation_version == 2 => R::PlayerInventoryV2(
+            item_correction::read(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                config,
+                policy,
+                target,
+                parse(params)?,
+            )
+            .await?,
         ),
         Operation::PlayerInventoryGet => R::PlayerInventoryGet(
             players::inventory(conn.ok_or(E::AdmTargetUnavailable)?, target, parse(params)?)

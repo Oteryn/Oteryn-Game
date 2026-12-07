@@ -17,6 +17,8 @@ pub enum ConfiscationSource {
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ConfiscationParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_digest: Option<String>,
     pub expected_inventory_revision: String,
     pub item_definition_key: String,
     pub definition_revision: String,
@@ -96,6 +98,8 @@ pub const COMPENSATE_MAX_QUANTITY: u32 = 100;
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CompensationParams {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_digest: Option<String>,
     pub expected_inventory_revision: String,
     pub item_definition_key: String,
     pub definition_revision: String,
@@ -176,4 +180,46 @@ pub struct CompensationCandidate {
     pub provenance_ref: String,
     pub expected_inventory_revision: String,
     pub expected_loss_revision: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfiscationEffect {
+    pub item_instance_id: String,
+    pub quantity: u32,
+    pub inventory_revision: String,
+    pub custody_revision: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(untagged)]
+pub enum ConfiscationResult {
+    Committed(ConfiscationEffect),
+    Preview(ConfiscationPreview),
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(untagged)]
+pub enum CompensationResult {
+    Committed(CompensationEffect),
+    Preview(CompensationPreview),
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ItemCorrectionLookup {
+    Compensation { loss_id: String },
+    Confiscation { item_instance_id: String },
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(
+    tag = "kind",
+    content = "candidate",
+    rename_all = "snake_case",
+    deny_unknown_fields
+)]
+pub enum ItemCorrectionCandidate {
+    Compensation(CompensationCandidate),
+    Confiscation(ConfiscationCandidate),
 }

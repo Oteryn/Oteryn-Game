@@ -26,6 +26,10 @@ pub fn schemas() -> Result<BTreeMap<String, String>, WireError> {
     insert::<crate::NodeAdminRequest>(&mut out, "node-admin.request.schema.json".into())?;
     insert::<crate::NodeAdminReply>(&mut out, "node-admin.reply.schema.json".into())?;
     insert_pair::<crate::KickV2Params, crate::KickResult>(&mut out, "player.kick.v2")?;
+    insert_pair::<crate::ItemCorrectionLookup, crate::ItemCorrectionCandidate>(
+        &mut out,
+        "player.inventory.get.v2",
+    )?;
     Operation::insert_schemas(&mut out)?;
     Ok(out)
 }
