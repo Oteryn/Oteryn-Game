@@ -118,12 +118,10 @@ where
         .client_command(session.generation)
         .map_err(|_| ServeEnd::Disconnected)?;
     use crate::gameplay_transport::session_ingress::CommandAction;
-    match session.commands.begin(
-        command.command_id,
-        session.generation,
-        session.sequence,
-        false,
-    ) {
+    match session
+        .commands
+        .begin_command(command, &session.admitted, session.sequence, false)
+    {
         Ok(CommandAction::Execute) => {}
         _ => return Err(ServeEnd::Disconnected),
     }

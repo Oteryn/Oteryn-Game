@@ -1,0 +1,30 @@
+{
+  "module": "admin_agent",
+  "owner": "crates/admin/agent",
+  "events": [
+    {
+      "event": "channel_stopped",
+      "level": "error",
+      "span": false,
+      "fields": ["adm_code"],
+      "codes": [],
+      "note": "The admin channel stopped with the reported ADM contract error."
+    },
+    {
+      "event": "database_unavailable",
+      "level": "error",
+      "span": false,
+      "fields": [],
+      "codes": [],
+      "note": "The agent could not connect to the admin database."
+    },
+    {
+      "event": "startup_refused",
+      "level": "error",
+      "span": false,
+      "fields": ["detail"],
+      "codes": [],
+      "note": "The agent refused its startup inputs."
+    }
+  ]
+}

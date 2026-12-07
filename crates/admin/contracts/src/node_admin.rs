@@ -101,6 +101,8 @@ pub struct NodeReceipt {
     pub operation_id: String,
     pub completed_at: String,
     pub preview: Option<Preview>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub preview_revision: Option<String>,
     pub result: NodeResult,
 }
 

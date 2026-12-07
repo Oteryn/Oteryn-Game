@@ -280,6 +280,7 @@ pub(super) async fn record_item_receipt(
         operation_id: request.admin_operation_id.clone(),
         completed_at: request.issued_at.clone(),
         preview,
+        preview_revision: None,
         result,
     };
     oteryn_gameplay_durability::admin_effects::record_effect_attempt(
@@ -492,11 +493,14 @@ async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transa
         Err(PreviewFailure::NotIssued(ErrorCode::AdmIdempotencyConflict))
     );
     tx.rollback().await?;
-    changed = request.clone();
-    changed.expires_at.clone_from(&changed.issued_at);
+    let mut expired = request.clone();
+    expired.request_id = Uuid::now_v7().to_string();
+    expired.admin_operation_id = Uuid::now_v7().to_string();
+    expired.expires_at.clone_from(&expired.issued_at);
+    register_item_execution(pool, &expired).await?;
     let mut tx = pool.begin().await?;
     assert_eq!(
-        dispatch_confiscation(&mut tx, &changed, AGENT).await,
+        dispatch_confiscation(&mut tx, &expired, AGENT).await,
         Err(PreviewFailure::NotIssued(ErrorCode::AdmExpired))
     );
     tx.rollback().await?;

@@ -106,6 +106,9 @@ pub enum ErrorCode {
     AdmAgentSuperseded,
     AdmLimitExceeded,
     AdmInternal,
+    DeletionScheduleSuperseded,
+    DeletionStatusUnavailable,
+    ScopeDenied,
     CorrectionAlreadyApplied,
     InvalidItemDefinition,
     InventoryCapacity,
@@ -133,7 +136,10 @@ impl ErrorCode {
     pub fn retryable(self) -> bool {
         matches!(
             self,
-            Self::AdmTargetUnavailable | Self::AdmBusy | Self::AdmInternal
+            Self::AdmTargetUnavailable
+                | Self::AdmBusy
+                | Self::AdmInternal
+                | Self::DeletionStatusUnavailable
         )
     }
 }
@@ -182,4 +188,17 @@ pub struct Response {
     pub agent_id: String,
     pub agent_build: String,
     pub signature: String,
+}
+
+impl Response {
+    /// Finish a successful preview with the observed aggregate revision before signing.
+    pub fn finish_preview(&mut self, revision: String, preview: Preview) -> Result<(), ErrorCode> {
+        if revision.is_empty() || preview.digest.is_empty() {
+            return Err(ErrorCode::AdmInternal);
+        }
+        self.result = None;
+        self.effective_revision = Some(revision);
+        self.dry_run_preview = Some(preview);
+        Ok(())
+    }
 }

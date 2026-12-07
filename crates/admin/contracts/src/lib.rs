@@ -9,10 +9,14 @@ mod gpo_9_tests;
 mod host_lifecycle;
 mod json;
 mod node_admin;
+mod node_identity;
+#[cfg(test)]
+mod node_identity_tests;
 mod placement;
 #[cfg(test)]
 mod restore_lifecycle_tests;
 mod schema;
+mod sql_read;
 mod wire_versions;
 mod world_lifecycle;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -24,11 +28,15 @@ pub use gpo_9::*;
 pub use host_lifecycle::*;
 pub use json::parse_json;
 pub use node_admin::*;
+pub use node_identity::{
+    NodeEnrollResult, NodeIdentityParams, NodeIdentityPreviewDigest, NodeRemoveResult,
+};
 pub use placement::*;
 pub use schema::{result_schema_v2, schemas};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+pub use sql_read::*;
 pub use wire_versions::*;
 pub use world_lifecycle::*;
 

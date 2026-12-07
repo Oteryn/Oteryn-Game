@@ -196,6 +196,12 @@
         },
         {
           "$ref": "#/$defs/TopWealthResult"
+        },
+        {
+          "$ref": "#/$defs/HouseOccupancyResult"
+        },
+        {
+          "$ref": "#/$defs/KillsByCreatureResult"
         }
       ]
     },
@@ -273,6 +279,97 @@
       ],
       "type": "object"
     },
+    "BackupEntry": {
+      "additionalProperties": false,
+      "properties": {
+        "backup_id": {
+          "pattern": "^[0-9]{8}T[0-9]{6}Z$",
+          "type": "string"
+        },
+        "created_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "restore_test": {
+          "$ref": "#/$defs/BackupRestoreEvidence"
+        },
+        "sha256": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        },
+        "size_bytes": {
+          "maxLength": 20,
+          "pattern": "^[1-9][0-9]*$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "backup_id",
+        "created_at",
+        "size_bytes",
+        "sha256",
+        "restore_test"
+      ],
+      "type": "object"
+    },
+    "BackupListResult": {
+      "additionalProperties": false,
+      "properties": {
+        "backups": {
+          "$ref": "#/$defs/BackupRows"
+        },
+        "published_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "published_at",
+        "backups"
+      ],
+      "type": "object"
+    },
+    "BackupRestoreEvidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BackupRestoreTest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "BackupRestoreStatus": {
+      "enum": [
+        "passed",
+        "failed"
+      ],
+      "type": "string"
+    },
+    "BackupRestoreTest": {
+      "additionalProperties": false,
+      "properties": {
+        "completed_at": {
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$",
+          "type": "string"
+        },
+        "status": {
+          "$ref": "#/$defs/BackupRestoreStatus"
+        }
+      },
+      "required": [
+        "status",
+        "completed_at"
+      ],
+      "type": "object"
+    },
+    "BackupRows": {
+      "items": {
+        "$ref": "#/$defs/BackupEntry"
+      },
+      "maxItems": 100,
+      "type": "array"
+    },
     "BanAccountProfile": {
       "enum": [
         "ban_account"
@@ -289,6 +386,186 @@
       "enum": [
         "ban_character",
         "ban_account"
+      ],
+      "type": "string"
+    },
+    "BazaarAssetKind": {
+      "enum": [
+        "CHARACTER",
+        "ITEM"
+      ],
+      "type": "string"
+    },
+    "BazaarCommittedCommand": {
+      "enum": [
+        "BindBazaarCharacterTransfer",
+        "DeliverBazaarItem",
+        "EscrowBazaarItem",
+        "LockBazaarCharacter",
+        "PayoutBazaarGold",
+        "ReturnBazaarItem",
+        "TransferCharacterOwnership",
+        "UnlockBazaarCharacter"
+      ],
+      "type": "string"
+    },
+    "BazaarCommittedStep": {
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "$ref": "#/$defs/BazaarCommittedCommand"
+        },
+        "operation_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "receipt_digest": {
+          "pattern": "^[0-9a-f]{64}$",
+          "type": "string"
+        }
+      },
+      "required": [
+        "operation_id",
+        "command",
+        "receipt_digest"
+      ],
+      "type": "object"
+    },
+    "BazaarCustodyState": {
+      "enum": [
+        "LOCKED",
+        "UNLOCKED",
+        "ESCROWED",
+        "DELIVERED",
+        "RETURNED",
+        "INVALID"
+      ],
+      "type": "string"
+    },
+    "BazaarCustodyStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "admitted_generation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "asset_kind": {
+          "$ref": "#/$defs/BazaarAssetKind"
+        },
+        "custody_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "custody_revision": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "custody_state": {
+          "$ref": "#/$defs/BazaarCustodyState"
+        },
+        "custody_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "funding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarFundingStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "listing_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "sale_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "listing_id",
+        "asset_kind",
+        "custody_id",
+        "custody_revision",
+        "custody_state"
+      ],
+      "type": "object"
+    },
+    "BazaarFundingStatus": {
+      "additionalProperties": false,
+      "properties": {
+        "currency": {
+          "$ref": "#/$defs/BazaarGameCurrency"
+        },
+        "delivery_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hold_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "hold_revision": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "hold_state": {
+          "$ref": "#/$defs/BazaarHoldState"
+        },
+        "payout_step": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BazaarCommittedStep"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "hold_id",
+        "currency",
+        "hold_revision",
+        "hold_state"
+      ],
+      "type": "object"
+    },
+    "BazaarGameCurrency": {
+      "enum": [
+        "GOLD"
+      ],
+      "type": "string"
+    },
+    "BazaarHoldState": {
+      "enum": [
+        "ACTIVE",
+        "RELEASED",
+        "DISPOSITION_PENDING",
+        "AWAITING_PAYOUT",
+        "PAID"
       ],
       "type": "string"
     },
@@ -384,6 +661,84 @@
         "last_logins"
       ],
       "type": "object"
+    },
+    "CharacterDeletionStatus": {
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "character_revision": {
+              "type": "string"
+            },
+            "deletion_effective_at": {
+              "type": "string"
+            },
+            "lifecycle": {
+              "const": "DELETION_PENDING",
+              "type": "string"
+            },
+            "projection_epoch": {
+              "type": "string"
+            },
+            "projection_revision": {
+              "type": "string"
+            },
+            "source_observed_at": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lifecycle",
+            "deletion_effective_at",
+            "character_revision",
+            "projection_epoch",
+            "projection_revision",
+            "source_observed_at"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "character_revision": {
+              "type": "string"
+            },
+            "deletion_effective_at": {
+              "type": "string"
+            },
+            "finalized_at": {
+              "type": "string"
+            },
+            "lifecycle": {
+              "const": "DELETED",
+              "type": "string"
+            },
+            "projection_epoch": {
+              "type": "string"
+            },
+            "projection_revision": {
+              "type": "string"
+            },
+            "source_observed_at": {
+              "type": "string"
+            },
+            "tombstone_ref": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "lifecycle",
+            "deletion_effective_at",
+            "character_revision",
+            "projection_epoch",
+            "projection_revision",
+            "source_observed_at",
+            "tombstone_ref",
+            "finalized_at"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "CharacterRestoreResult": {
       "additionalProperties": false,
@@ -687,6 +1042,36 @@
       ],
       "type": "string"
     },
+    "CreatureKillRow": {
+      "additionalProperties": false,
+      "properties": {
+        "boss": {
+          "type": "boolean"
+        },
+        "bucket_start": {
+          "type": "string"
+        },
+        "creature_type_id": {
+          "$ref": "#/$defs/CreatureTypeId"
+        },
+        "kills": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "creature_type_id",
+        "boss",
+        "kills"
+      ],
+      "type": "object"
+    },
+    "CreatureTypeId": {
+      "maxLength": 255,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9:._/-]+$",
+      "type": "string"
+    },
     "DatabaseRestoreResult": {
       "additionalProperties": false,
       "properties": {
@@ -754,6 +1139,53 @@
         "connections",
         "locks_waiting",
         "cache_hit_ratio"
+      ],
+      "type": "object"
+    },
+    "DbQueryCharacter": {
+      "additionalProperties": false,
+      "properties": {
+        "character_id": {
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/DbQueryLevel"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "character_id",
+        "name",
+        "level"
+      ],
+      "type": "object"
+    },
+    "DbQueryLevel": {
+      "anyOf": [
+        {
+          "format": "int64",
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "DbQueryReadResult": {
+      "additionalProperties": false,
+      "properties": {
+        "records": {
+          "items": {
+            "$ref": "#/$defs/DbQueryCharacter"
+          },
+          "maxItems": 5000,
+          "type": "array"
+        }
+      },
+      "required": [
+        "records"
       ],
       "type": "object"
     },
@@ -960,6 +1392,9 @@
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
         "ADM_INTERNAL",
+        "DELETION_SCHEDULE_SUPERSEDED",
+        "DELETION_STATUS_UNAVAILABLE",
+        "SCOPE_DENIED",
         "CORRECTION_ALREADY_APPLIED",
         "INVALID_ITEM_DEFINITION",
         "INVENTORY_CAPACITY",
@@ -1240,6 +1675,123 @@
       "pattern": "^[0-9a-f]{64}(?![\\s\\S])",
       "type": "string"
     },
+    "HostId": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])",
+      "type": "string"
+    },
+    "HostNumber": {
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "HouseGrain": {
+      "enum": [
+        "day"
+      ],
+      "type": "string"
+    },
+    "HouseOccupancyFilters": {
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "HouseOccupancyId": {
+      "enum": [
+        "house_occupancy"
+      ],
+      "type": "string"
+    },
+    "HouseOccupancyParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/HouseGrain"
+        },
+        "params": {
+          "$ref": "#/$defs/HouseOccupancyFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/HouseOccupancyId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "HouseOccupancyResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/HouseOccupancyParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/HouseOccupancyId"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/HouseOccupancyRow"
+          },
+          "maxItems": 1,
+          "minItems": 1,
+          "type": "array"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
+      ],
+      "type": "object"
+    },
+    "HouseOccupancyRow": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_start": {
+          "type": "string"
+        },
+        "occupied": {
+          "$ref": "#/$defs/Decimal"
+        },
+        "total": {
+          "$ref": "#/$defs/Decimal"
+        }
+      },
+      "required": [
+        "bucket_start",
+        "occupied",
+        "total"
+      ],
+      "type": "object"
+    },
     "Inventory": {
       "additionalProperties": false,
       "properties": {
@@ -1453,6 +2005,105 @@
       },
       "required": [
         "fenced_session_generation"
+      ],
+      "type": "object"
+    },
+    "KillGrain": {
+      "enum": [
+        "day"
+      ],
+      "type": "string"
+    },
+    "KillRows": {
+      "items": {
+        "$ref": "#/$defs/CreatureKillRow"
+      },
+      "maxItems": 2000,
+      "type": "array"
+    },
+    "KillsByCreatureFilters": {
+      "additionalProperties": false,
+      "properties": {
+        "creature_type_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CreatureTypeId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "KillsByCreatureId": {
+      "enum": [
+        "kills_by_creature"
+      ],
+      "type": "string"
+    },
+    "KillsByCreatureParams": {
+      "additionalProperties": false,
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "grain": {
+          "$ref": "#/$defs/KillGrain"
+        },
+        "params": {
+          "$ref": "#/$defs/KillsByCreatureFilters"
+        },
+        "query_id": {
+          "$ref": "#/$defs/KillsByCreatureId"
+        },
+        "to": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "query_id",
+        "params",
+        "from",
+        "to",
+        "grain"
+      ],
+      "type": "object"
+    },
+    "KillsByCreatureResult": {
+      "additionalProperties": false,
+      "properties": {
+        "completeness": {
+          "$ref": "#/$defs/Completeness"
+        },
+        "context": {
+          "$ref": "#/$defs/EconomyContext"
+        },
+        "filters": {
+          "$ref": "#/$defs/KillsByCreatureParams"
+        },
+        "metric_revision": {
+          "type": "string"
+        },
+        "query_id": {
+          "$ref": "#/$defs/KillsByCreatureId"
+        },
+        "rows": {
+          "$ref": "#/$defs/KillRows"
+        },
+        "watermark": {
+          "$ref": "#/$defs/Watermark"
+        }
+      },
+      "required": [
+        "query_id",
+        "filters",
+        "metric_revision",
+        "watermark",
+        "completeness",
+        "context",
+        "rows"
       ],
       "type": "object"
     },
@@ -1965,6 +2616,22 @@
       ],
       "type": "object"
     },
+    "NodeEnrollResult": {
+      "additionalProperties": false,
+      "properties": {
+        "enrollment_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "token_expires_at": {
+          "$ref": "#/$defs/HostNumber"
+        }
+      },
+      "required": [
+        "enrollment_id",
+        "token_expires_at"
+      ],
+      "type": "object"
+    },
     "NodePage": {
       "additionalProperties": false,
       "properties": {
@@ -1983,6 +2650,18 @@
       },
       "required": [
         "nodes"
+      ],
+      "type": "object"
+    },
+    "NodeRemoveResult": {
+      "additionalProperties": false,
+      "properties": {
+        "revocation_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "required": [
+        "revocation_id"
       ],
       "type": "object"
     },
@@ -2144,6 +2823,12 @@
           "$ref": "#/$defs/AnalyticsQueryResult"
         },
         {
+          "$ref": "#/$defs/BazaarCustodyStatus"
+        },
+        {
+          "$ref": "#/$defs/CharacterDeletionStatus"
+        },
+        {
           "$ref": "#/$defs/CompensationResult"
         },
         {
@@ -2153,10 +2838,16 @@
           "$ref": "#/$defs/PlacementResult"
         },
         {
+          "$ref": "#/$defs/BackupListResult"
+        },
+        {
           "$ref": "#/$defs/ApplyMigrationsResult"
         },
         {
           "$ref": "#/$defs/MigrationPage"
+        },
+        {
+          "$ref": "#/$defs/DbQueryReadResult"
         },
         {
           "$ref": "#/$defs/DatabaseRestoreResult"
@@ -2168,10 +2859,16 @@
           "$ref": "#/$defs/DrainResult"
         },
         {
+          "$ref": "#/$defs/NodeEnrollResult"
+        },
+        {
           "$ref": "#/$defs/Node"
         },
         {
           "$ref": "#/$defs/NodePage"
+        },
+        {
+          "$ref": "#/$defs/NodeRemoveResult"
         },
         {
           "$ref": "#/$defs/AlertAckResult"

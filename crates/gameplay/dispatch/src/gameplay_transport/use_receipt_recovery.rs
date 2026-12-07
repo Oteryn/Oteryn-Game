@@ -171,15 +171,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::loop_move::map_pickup::recover_mint_origin(self, fence, mint).await?;
                 return ingress.complete_item_move(reference, outcome);
             }
-            ItemMutationReceipt::HouseMove(house) => {
-                use crate::durability::consume_transform::HouseReceiptContext;
+            ItemMutationReceipt::HouseMove(original) => {
                 use crate::durability::item_loop_move::LoopMoveReplay;
                 use oteryn_protocol_oteryn::item_view::{
                     COMMAND_TYPE_ITEM_MOVE_INTENT, ItemMoveOutcome,
                 };
 
-                // A different command-9 owner may already have committed. A
-                // failed House read cannot hide its positive receipt.
+                if original.fence() != fence {
+                    return None;
+                }
+                // Another command-9 owner may have committed before the House probe.
+                // The generic reader treats named-House rows as conflicting.
                 if self
                     .recover_item_move_outcome(lost, reference, fence, false)
                     .await
@@ -187,27 +189,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 {
                     return Some(());
                 }
-                let current = {
-                    let runtime = self.runtime.lock().await;
-                    let Ok(current) = HouseReceiptContext::from_native_owner(
-                        &runtime,
-                        lost.runtime_actor?,
-                        reference.game_session_id(),
-                        fence,
-                    ) else {
-                        return None;
-                    };
-                    current
-                };
-                if current.house() != house {
-                    return None;
-                }
                 let replay = match self
                     .root
                     .read_house_item_loop_move_receipt(
                         self.character,
                         self.holder,
-                        &current,
+                        original,
                         ReceiptKey {
                             command: reference,
                             command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
@@ -596,6 +583,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .recover_item_mutation(reference, fence, mutation, &wire, lost)
                 .await;
         }
+        if matches!(receipt, UseReceipt::BankTalk) {
+            let original =
+                oteryn_protocol_oteryn::npc_service::decode_npc_talk_intent(&wire).ok()?;
+            let outcome = super::npc_command::recover_bank_talk(
+                self,
+                lost.runtime_actor?,
+                UseCommand {
+                    game_session_id: reference.game_session_id(),
+                    command_id: reference.command_id().get(),
+                    item_fence: Some(fence),
+                },
+                &original,
+            )
+            .await?;
+            if outcome.unknown {
+                return None;
+            }
+            if let Some(conversation) = outcome.conversation {
+                self.states
+                    .npc_conversations
+                    .retain_recovered_bank_lines(reference, conversation.lines)?;
+            }
+            return ingress.complete_npc(reference, outcome.disposition);
+        }
+        if let UseReceipt::NpcTrade(intent, mode) = receipt {
+            use oteryn_protocol_oteryn::{npc_service, npc_shop};
+            let sold =
+                super::npc_trade_command::resume_trade(self, fence, reference, &intent, mode)
+                    .await
+                    .ok()?;
+            let absent = sold.is_none();
+            let payload = if matches!(mode, super::npc_trade_command::Mode::SellAll { .. }) {
+                let step = sold.map_or_else(super::npc_shop::NpcShopStep::rejected, |sold| {
+                    super::npc_shop::NpcShopStep::Sold {
+                        units: sold.units,
+                        gold: sold.gold,
+                    }
+                });
+                npc_shop::encode_npc_shop_result(&step.result()).ok()?
+            } else {
+                npc_service::encode_npc_intent_result(if absent {
+                    npc_service::NpcIntentDisposition::Rejected
+                } else {
+                    npc_service::NpcIntentDisposition::Ok
+                })
+            };
+            return ingress.complete_reconciled(reference, absent, &payload);
+        }
         let actor = lost.runtime_actor?;
         let intent =
             decode_use_intent_target(lost.continuity.selected_capabilities.as_slice(), &wire)
@@ -643,6 +678,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             UseReceipt::ItemMutation(_)
             | UseReceipt::HouseTransfer { .. }
             | UseReceipt::HousePodiumSet(_)
+            | UseReceipt::BankTalk
+            | UseReceipt::NpcTrade(_, _)
             | UseReceipt::Consumable(_)
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade

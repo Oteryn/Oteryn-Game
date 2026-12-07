@@ -132,10 +132,14 @@ async fn conformance(op: Operation, bytes: &[u8]) -> Result<(), WireError> {
         );
     }
 
-    a.store.results.insert(
-        success.admin_operation_id.clone(),
-        (node_command_binding(&success)?, expected),
-    );
+    a.store
+        .results
+        .lock()
+        .map_err(|_| "poisoned results")?
+        .insert(
+            success.admin_operation_id.clone(),
+            (node_command_binding(&success)?, expected),
+        );
     for (label, code) in [
         ("invalid_params", E::AdmInvalidParams),
         ("conflicting_reuse", E::AdmIdempotencyConflict),
@@ -194,6 +198,7 @@ fn receipt(
             .clone()
             .ok_or("missing completion time")?,
         preview: expected.dry_run_preview.clone(),
+        preview_revision: None,
         result,
     })
 }

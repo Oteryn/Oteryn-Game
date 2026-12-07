@@ -6,7 +6,7 @@ use sqlx::PgTransaction;
 
 pub use oteryn_admin_contracts::ConfiscationEffect;
 
-/// Applies the previously registered delivery in the node's transaction.
+/// Apply the previously registered delivery in the operator's transaction.
 pub async fn dispatch_confiscation(
     tx: &mut PgTransaction<'_>,
     request: &Request,
@@ -49,6 +49,7 @@ pub async fn dispatch_confiscation(
     )
     .execute(&mut *effect)
     .await?;
+    check_window(&mut effect, request).await?;
     let (issuer, binding) = authorize_item_delivery(
         &mut effect,
         request,

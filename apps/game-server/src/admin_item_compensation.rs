@@ -363,7 +363,7 @@ enum EffectRefusal {
     Loss(CompensationRefusal),
 }
 
-/// Applies the previously registered delivery in the node's transaction.
+/// Apply the previously registered delivery in the operator's transaction.
 pub async fn dispatch_compensation(
     tx: &mut PgTransaction<'_>,
     request: &Request,

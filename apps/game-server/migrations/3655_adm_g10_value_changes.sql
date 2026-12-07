@@ -329,6 +329,33 @@ CREATE FUNCTION game_adm_g10_has_authorization(
     )
 $$;
 
+-- The private stats projection can insert only blessings added by a current
+-- administrative correction. Preserve native purchase provenance.
+CREATE OR REPLACE FUNCTION game_character_blessing_purchase_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1 FROM game_character_npc_purchase_receipts r
+        WHERE r.character_id=NEW.character_id
+          AND NEW.blessing_key=ANY(COALESCE(r.blessing_keys,ARRAY[r.blessing_key]))
+          AND r.purchase_occurrence_id::text=NEW.provenance AND r.cause_kind=3
+          AND r.created_xact_id=pg_current_xact_id()
+    ) AND NOT EXISTS (
+        SELECT 1 FROM game_adm_g10_stats_receipts r
+        WHERE r.character_id=NEW.character_id
+          AND NEW.provenance='ADMIN:' || r.operation_id::text
+          AND r.created_xact_id=pg_current_xact_id()
+          AND NOT ((r.before_state->'blessings') ? NEW.blessing_key)
+          AND (r.after_state->'blessings') ? NEW.blessing_key
+          AND game_adm_g10_has_authorization(r.environment,r.operation_id,'player.stats.set',r.character_id)
+    ) THEN
+        RAISE EXCEPTION 'blessing requires a same-transaction purchase or administrative correction'
+            USING ERRCODE='23514';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
 CREATE FUNCTION game_adm_g10_authorized_stage() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 BEGIN
@@ -399,6 +426,7 @@ DECLARE signature text;
 BEGIN
     FOREACH signature IN ARRAY ARRAY[
         'game_adm_g10_has_authorization(text,uuid,text,uuid)',
+        'game_character_blessing_purchase_guard()',
         'game_adm_g10_authorized_stage()',
         'game_adm_g10_project_stamina_and_blessings(uuid)',
         'game_adm_g10_capacity_proof()',

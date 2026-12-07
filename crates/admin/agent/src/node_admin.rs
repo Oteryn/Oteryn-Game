@@ -11,7 +11,7 @@ use tokio::{
     time::{Instant, timeout_at},
 };
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NodeAdminConfig {
     pub socket_path: PathBuf,
@@ -22,7 +22,10 @@ pub struct NodeAdminConfig {
 
 pub(crate) enum Outcome {
     Completed(Box<NodeReceipt>),
-    KickPreview { preview: Preview },
+    KickPreview {
+        generation: String,
+        preview: Preview,
+    },
     NotIssued(E),
     ReadFailed,
     IssuedUnknown,
@@ -86,10 +89,13 @@ pub(crate) async fn execute(
         {
             Outcome::Completed(receipt)
         }
-        Ok(NodeAdminReply::KickPreview { preview, .. })
+        Ok(NodeAdminReply::KickPreview { result, preview })
             if request.dry_run && request.operation == Operation::PlayerKick.name() =>
         {
-            Outcome::KickPreview { preview }
+            Outcome::KickPreview {
+                generation: result.fenced_session_generation.as_str().into(),
+                preview,
+            }
         }
         Ok(NodeAdminReply::NotIssued { code }) => Outcome::NotIssued(code),
         Ok(NodeAdminReply::ReadFailed) => Outcome::ReadFailed,

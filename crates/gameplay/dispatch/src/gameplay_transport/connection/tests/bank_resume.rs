@@ -1,13 +1,20 @@
+use crate::gameplay_transport::connection::serve::run_connection_test;
+
 /// Historical result fixture only: it supplies no NPC/current-fence or money authority.
 /// Actual continuation admission/drain authority is qualified separately with native Root/PG.
 struct RetainedBankOutcomeFixture {
     commands: RefCell<Vec<UseCommand>>,
     replacement_steps: RefCell<usize>,
-    unknown: bool,
+    unknown: Cell<bool>,
+    ledger: crate::gameplay_transport::session_ingress::SessionCommands,
     closed_gate: bool,
     guard_deferred: bool,
 }
 impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
+    fn session_commands(&self) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        Some(&self.ledger)
+    }
+
     async fn enter_input(&self, _session: GameSessionId) -> Option<InputPermit<'_>> {
         if self.closed_gate {
             None
@@ -53,7 +60,7 @@ impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
     ) -> Option<NpcTalkOutcome> {
         self.commands.borrow_mut().push(command);
         Some(NpcTalkOutcome {
-            unknown: self.unknown,
+            unknown: self.unknown.get(),
             inventory_changed: false,
             disposition: NpcIntentDisposition::Ok,
             conversation: None,
@@ -65,7 +72,7 @@ impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
 #[test]
 fn original_bank_command_precedes_replacement_text_npc_and_command_type()
 -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         // All replacements keep the original sequenced CommandId. Neither decoding a new
         // talk nor a different/unselected command may orphan its accepted original work.
         for (kind, payload) in [
@@ -92,7 +99,8 @@ fn original_bank_command_precedes_replacement_text_npc_and_command_type()
                 let authority = RetainedBankOutcomeFixture {
                     commands: RefCell::new(Vec::new()),
                     replacement_steps: RefCell::new(0),
-                    unknown: false,
+                    unknown: Cell::new(false),
+                    ledger: Default::default(),
                     closed_gate: false,
                     guard_deferred,
                 };
@@ -132,13 +140,14 @@ fn original_bank_command_precedes_replacement_text_npc_and_command_type()
 }
 
 #[test]
-fn unresolved_original_bank_work_never_sequences_a_replacement_command()
+fn unresolved_original_bank_work_disconnects_without_dispatching_replacement()
 -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         let authority = RetainedBankOutcomeFixture {
             commands: RefCell::new(Vec::new()),
             replacement_steps: RefCell::new(0),
-            unknown: true,
+            unknown: Cell::new(true),
+            ledger: Default::default(),
             closed_gate: false,
             guard_deferred: false,
         };
@@ -158,17 +167,41 @@ fn unresolved_original_bank_work_never_sequences_a_replacement_command()
         assert!(
             matches!(end,ConnectionEnd::AdmittedThenDisconnected(admitted) if admitted.continuity.next_command_id==1)
         );
+        let ConnectionEnd::AdmittedThenDisconnected(mut lost) = end else {
+            return Err("expected recovery disconnect".into());
+        };
+        assert!(authority.ledger.resumable(&lost));
+        lost.continuity.connection_generation += 1;
+        authority.unknown.set(false);
+        let (_, frames) = drive_session(
+            &authority,
+            lost,
+            &[command(
+                lost.continuity.connection_generation,
+                1,
+                u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT),
+                StepDirection::East,
+            )],
+        ).await?;
+        let reply = decode_wire_envelope(frames.last().ok_or("recovered Bank reply")?)?;
+        let reply = oteryn_protocol_oteryn::decode_command_result(reply.payload())?;
+        assert_eq!(reply.command_id, 1);
+        assert_eq!(reply.status, CommandStatus::Accepted);
+        assert_eq!(reply.payload, encode_npc_intent_result(NpcIntentDisposition::Ok));
+        assert_eq!(authority.commands.borrow().len(), 2);
+        assert_eq!(*authority.replacement_steps.borrow(), 0);
         Ok(())
     })
 }
 
 #[test]
-fn closed_input_gate_holds_unclassified_original_bank_command() -> Result<(), Box<dyn Error>> {
-    run(async {
+fn closed_input_gate_leaves_original_bank_command_unanswered() -> Result<(), Box<dyn Error>> {
+    run_connection_test(|| async {
         let authority = RetainedBankOutcomeFixture {
             commands: RefCell::new(Vec::new()),
             replacement_steps: RefCell::new(0),
-            unknown: false,
+            unknown: Cell::new(false),
+            ledger: Default::default(),
             closed_gate: true,
             guard_deferred: false,
         };
@@ -193,18 +226,53 @@ fn closed_input_gate_holds_unclassified_original_bank_command() -> Result<(), Bo
     })
 }
 
+#[test]
+fn unreadable_owner_receipt_disconnects_before_reserving_an_ordinal()
+-> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let authority = RetainedBankOutcomeFixture {
+                    commands: RefCell::default(),
+                    replacement_steps: RefCell::default(),
+                    unknown: Cell::new(false),
+                    ledger: Default::default(),
+                    closed_gate: false,
+                    guard_deferred: false,
+                };
+                let admitted = positioned()?;
+                let kind = oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+                assert!(admitted.continuity.selected_capabilities.command_selected(kind));
+                let input = use_command(ADMITTED_GENERATION, 1, u64::from(kind), b"oteryn:placement/entry-chest", 0);
+                let (end, frames) = drive_session(&authority, admitted, &[input]).await?;
+                let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+                    return Err("receipt read failure must close for recovery".into());
+                };
+                assert_eq!(frames, baseline_at(ADMITTED_GENERATION));
+                assert_eq!(lost.continuity.next_command_id, 1);
+                assert!(authority.ledger.resumable(&lost));
+                Ok(())
+            }).map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "receipt probe test thread panicked")?
+        .map_err(Into::into)
+}
+
 /// NPC-ECON-1: a fresh admission is the GameSession's first connection, so no original Bank
 /// command can be retained. Its first command dispatches without a Bank journal lookup, even
 /// when that lookup would be unknown (Bank storage unavailable), and a closed input gate
 /// refuses it as usual instead of holding it.
 #[test]
 fn fresh_session_first_command_skips_retained_bank_lookup() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         for closed_gate in [false, true] {
             let authority = RetainedBankOutcomeFixture {
                 commands: RefCell::new(Vec::new()),
                 replacement_steps: RefCell::new(0),
-                unknown: true,
+                unknown: Cell::new(true),
+                ledger: Default::default(),
                 closed_gate,
                 guard_deferred: false,
             };
@@ -240,12 +308,13 @@ fn deferred_step_reaches_session_as_typed_refusal() -> Result<(), Box<dyn Error>
     use oteryn_protocol_oteryn::{ServerAcceptedValue, encode_server_accepted};
     use oteryn_session::{Admission, Session};
 
-    run(async {
+    run_connection_test(|| async {
         let admitted = positioned()?;
         let authority = RetainedBankOutcomeFixture {
             commands: RefCell::default(),
             replacement_steps: RefCell::default(),
-            unknown: false,
+            unknown: Cell::new(false),
+            ledger: Default::default(),
             closed_gate: false,
             guard_deferred: true,
         };

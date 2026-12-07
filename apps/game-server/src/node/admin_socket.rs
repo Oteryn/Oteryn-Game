@@ -487,6 +487,7 @@ async fn prepare<'a>(
         }
     }
     let canonical_preview = attempt != Attempt::Legacy;
+    let mut preview_revision = None;
     let (result, preview) = match input.command {
         NodeCommand::CharacterItemCompensate(_) => {
             item_corrections::compensate(&mut tx, request, &input.envelope.agent_id, attempt)
@@ -515,6 +516,9 @@ async fn prepare<'a>(
             )
             .await?;
             if canonical_preview {
+                preview_revision = preview
+                    .as_ref()
+                    .map(|_| result.fenced_session_generation.as_str().to_owned());
                 let impact = PreviewImpact::PlayerKick {
                     node_id: uuid_text(scope.registration.node_id().as_bytes()),
                     channel_id: scope.channel.clone(),
@@ -541,7 +545,13 @@ async fn prepare<'a>(
             adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
         }
         NodeCommand::WorldStateSet(params) => {
-            set_world_state(&mut tx, scope, request, params, canonical_preview).await?
+            let (result, planned) =
+                set_world_state(&mut tx, scope, request, params, canonical_preview).await?;
+            let preview = planned.map(|(revision, preview)| {
+                preview_revision = Some(revision);
+                preview
+            });
+            (result, preview)
         }
         _ => return Err(refused(E::AdmUnknownOperation)),
     };
@@ -553,6 +563,7 @@ async fn prepare<'a>(
         operation_id: request.admin_operation_id.clone(),
         completed_at,
         preview,
+        preview_revision,
         result,
     };
     sqlx::query(
@@ -759,7 +770,7 @@ async fn set_world_state(
     request: &Request,
     params: WorldStateParams,
     canonical_preview: bool,
-) -> Result<(NodeResult, Option<Preview>), Reply> {
+) -> Result<(NodeResult, Option<(String, Preview)>), Reply> {
     let previous: Option<(String, String)> = sqlx::query_as(
         "SELECT state,revision::text FROM admin_world_admission WHERE world_id = $1::text::uuid",
     )
@@ -849,10 +860,13 @@ async fn set_world_state(
         }
         return Ok((
             result,
-            Some(Preview {
-                effects,
-                digest: preview_digest,
-            }),
+            Some((
+                previous_revision.unwrap_or("0").into(),
+                Preview {
+                    effects,
+                    digest: preview_digest,
+                },
+            )),
         ));
     }
     if !canonical_preview
@@ -1176,6 +1190,88 @@ mod tests {
             "SELECT game_session_id::text FROM game_durability_reconnect_sessions WHERE security_revoked",
         ).fetch_all(&mut *connection).await?;
         assert_eq!(fenced, [CURRENT]);
+        Ok(())
+    }
+
+    #[test]
+    fn postgres_world_previews_execute_with_the_approved_digest()
+    -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness::{Harness, configured_admin, runtime};
+        let Some(admin) = configured_admin() else {
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || -> Result<(), String> {
+                runtime().map_err(|e| e.to_string())?.block_on(async {
+                    let harness = Harness::create(admin, "admin_world_preview", false)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let result = world_previews(&harness).await.map_err(|e| e.to_string());
+                    harness.cleanup().await.map_err(|e| e.to_string())?;
+                    result
+                })
+            })?
+            .join()
+            .map_err(|_| "World preview test thread failed")??;
+        Ok(())
+    }
+
+    async fn world_previews(
+        harness: &crate::bestiary_postgres_harness::Harness,
+    ) -> Result<(), WireError> {
+        use crate::bestiary_postgres_harness::{CHANNEL, WORLD, id};
+        let scope = Scope {
+            world: uuid_text(&id(WORLD)),
+            channel: uuid_text(&id(CHANNEL)),
+            registration: harness.node.fact(),
+            generation: 1,
+            value_changes: None,
+        };
+        let mut connection = harness.pool.acquire().await?;
+        let mut revision = "0".to_owned();
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../docs/contracts/admin-control/v1/vectors/phase-2/world.state.set-valid.json"
+        ))?;
+        let mut request: Request = serde_json::from_value(fixture["request"].clone())?;
+        for (id_suffix, state, kicks) in [
+            (80, WorldState::Maintenance, false),
+            (81, WorldState::Closed, true),
+        ] {
+            let next = uuid_text(&id(id_suffix));
+            request.admin_operation_id.clone_from(&next);
+            request.dry_run = true;
+            let mut params = WorldStateParams {
+                state,
+                kick_sessions: Some(kicks),
+                expected_revision: Some(revision.clone()),
+                preview_digest: None,
+            };
+            let mut tx = connection.begin().await?;
+            let (result, preview) =
+                set_world_state(&mut tx, &scope, &request, params.clone(), false)
+                    .await
+                    .map_err(|e| format!("{e:?}"))?;
+            tx.rollback().await?;
+            let (observed_revision, preview) = preview.ok_or("missing World preview")?;
+            assert_eq!(observed_revision, revision);
+            assert!(matches!(result, NodeResult::WorldStateSet(ref result)
+                if result.sessions_kicked == u32::from(kicks)));
+
+            let mut tx = connection.begin().await?;
+            params.preview_digest = Some(preview.digest);
+            request.dry_run = false;
+            let (executed, projection) = set_world_state(&mut tx, &scope, &request, params, false)
+                .await
+                .map_err(|e| format!("{e:?}"))?;
+            assert!(projection.is_none());
+            assert_eq!(
+                serde_json::to_value(executed)?,
+                serde_json::to_value(result)?
+            );
+            tx.commit().await?;
+            revision = next;
+        }
         Ok(())
     }
 

@@ -446,6 +446,32 @@ async fn stats_case(h: &Harness) -> TestResult {
         .await?,
         (pending.character_revision, 2400, "ADMIN".to_owned())
     );
+    let provenance = format!("ADMIN:{operation}");
+    let committed: String = sqlx::query_scalar(
+        "SELECT provenance FROM game_character_blessings WHERE character_id=$1 AND blessing_key=$2",
+    )
+    .bind(target.character)
+    .bind(&catalogue.blessings[0].storage_key)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(committed, provenance);
+
+    let mut replay = h.pool.begin().await?;
+    sqlx::query("INSERT INTO game_character_blessings(character_id,blessing_key,provenance) VALUES($1,$2,$3)")
+        .bind(target.character)
+        .bind(&catalogue.blessings[1].storage_key)
+        .bind(&provenance)
+        .execute(&mut *replay)
+        .await?;
+    let error = replay
+        .commit()
+        .await
+        .err()
+        .ok_or("an earlier correction cannot add a blessing")?;
+    assert_eq!(
+        error.as_database_error().and_then(|error| error.code()).as_deref(),
+        Some("23514")
+    );
     Ok(())
 }
 

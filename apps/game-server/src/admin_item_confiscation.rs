@@ -214,9 +214,8 @@ async fn preview_snapshot<'a>(
     result
 }
 
-/// The on-node dispatcher supplies a verified request. The shared API checks
-/// current grants on its exact resolved offline character scope and retains
-/// the revocation fence until the outer commit.
+/// Check current grants on the signed target and hold the revocation fence
+/// through the operator's outer transaction.
 pub(super) async fn authorize_item_effect(
     tx: &mut PgConnection,
     request: &Request,
@@ -241,7 +240,7 @@ pub(super) async fn authorize_item_delivery(
     operation: &str,
     permission: &str,
 ) -> Result<(String, String), PreviewFailure> {
-    let status: String = sqlx::query_scalar(
+    let (status, issuer, binding): (String, Option<String>, Option<String>) = sqlx::query_as(
         "SELECT status,issuer,intent_digest FROM game_admin_item_delivery_context($1,$2,$3,$4)",
     )
     .bind(sqlx::types::Json(request))

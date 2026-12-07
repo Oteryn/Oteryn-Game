@@ -1,11 +1,12 @@
 use super::*;
+use crate::gameplay_transport::connection::serve::run_connection_test;
 
 /// WORLDINT-WIRE-1: a `SEALED` authority outcome carries its gate message id through the
 /// server to the result under capability 11, and is refused as plain `Rejected` without it.
 #[test]
 fn a_sealed_use_carries_its_gate_message_id_only_under_capability_11() -> Result<(), Box<dyn Error>>
 {
-    run(async {
+    run_connection_test(|| async {
         let authority = UseAuthority {
             uses: RefCell::new(Vec::new()),
             commands: RefCell::new(Vec::new()),
@@ -82,7 +83,7 @@ fn a_sealed_use_carries_its_gate_message_id_only_under_capability_11() -> Result
 #[test]
 fn prey_unoffered_command_is_refused_by_real_dispatch() -> Result<(), Box<dyn Error>> {
     use oteryn_protocol_oteryn::prey::{self, CAPABILITY_PREY_V1, COMMAND_TYPE_PREY};
-    run(async {
+    run_connection_test(|| async {
         for offered in [
             super::super::super::capabilities::PRODUCTION_OFFERED_CAPABILITIES,
             super::super::super::capabilities::ITEM_VIEW_OFFERED_CAPABILITIES,
@@ -145,7 +146,7 @@ fn depot_search_without_negotiated_capability_is_refused_by_real_dispatch()
     use oteryn_protocol_oteryn::depot_search::{
         self, CAPABILITY_DEPOT_SEARCH_V1, COMMAND_TYPE_DEPOT_SEARCH,
     };
-    run(async {
+    run_connection_test(|| async {
         use super::super::super::capabilities::{
             BUNDLE_WORLD_OFFERED_CAPABILITIES, ITEM_VIEW_OFFERED_CAPABILITIES,
             PRODUCTION_OFFERED_CAPABILITIES,
@@ -322,7 +323,7 @@ fn potion_utterance_only_reaches_the_negotiated_use_receipt() -> Result<(), Box<
 }
 
 #[test]
-fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command()
+fn unreadable_stash_and_quick_loot_receipts_leave_the_ordinal_available()
 -> Result<(), Box<dyn Error>> {
     use oteryn_protocol_oteryn::quick_loot::{
         COMMAND_TYPE_QUICK_LOOT, QuickLootAction, QuickLootRequest, QuickLootResult,
@@ -332,13 +333,23 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
         CAPABILITY_STASH_ACTIONS_V1, COMMAND_TYPE_STASH_ROW_ACTION, StashRowAction, StashRowIntent,
         encode_stash_row_intent,
     };
-    struct UnavailableEdit;
+    #[derive(Default)]
+    struct UnavailableEdit {
+        commands: crate::gameplay_transport::session_ingress::SessionCommands,
+        readable: Cell<bool>,
+    }
     impl FreshAdmissionAuthority for UnavailableEdit {
         async fn admit(
             &self,
             _: FreshAdmissionAttempt<'_>,
         ) -> Result<AdmittedSession, AdmissionRefusal> {
             Err(AdmissionRefusal::Rejected)
+        }
+
+        fn session_commands(
+            &self,
+        ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+            Some(&self.commands)
         }
 
         async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
@@ -361,11 +372,13 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
             Option<crate::durability::command_replay::CommandReceipt>,
             crate::durability::DurabilityError,
         > {
-            match command.command_id {
-                1 => Err(crate::durability::DurabilityError::CommitOutcomeUnknown),
-                2 => std::future::pending().await,
-                _ => Ok(None),
+            if self.readable.get() {
+                return Ok(None);
             }
+            if command.command_type == COMMAND_TYPE_QUICK_LOOT {
+                return std::future::pending().await;
+            }
+            Err(crate::durability::DurabilityError::Unavailable)
         }
 
         async fn quick_loot(
@@ -374,6 +387,7 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
             _: UseCommand,
             _: QuickLootRequest,
         ) -> Option<(CommandStatus, QuickLootResult)> {
+            assert!(self.readable.get());
             Some((
                 CommandStatus::Accepted,
                 QuickLootResult { items: Vec::new() },
@@ -387,6 +401,7 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
             intent: StashRowIntent,
             _: bool,
         ) -> Result<Option<std::num::NonZeroU32>, crate::durability::DurabilityError> {
+            assert!(self.readable.get());
             assert_eq!(intent.action, StashRowAction::LootAdd);
             Ok(Some(std::num::NonZeroU32::MIN))
         }
@@ -395,7 +410,6 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
         .stack_size(64 << 20)
         .spawn(|| {
             run(async {
-                let authority = UnavailableEdit;
                 let mut admitted = positioned()?;
                 let offered = super::super::super::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
                 admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -408,17 +422,6 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
                     action: StashRowAction::LootAdd,
                 })
                 .map_err(|error| format!("{error:?}"))?;
-                let commands = [1, 3].map(|command_id| {
-                    oteryn_protocol_oteryn::encode_client_command(
-                        1,
-                        &oteryn_protocol_oteryn::ClientCommandValue {
-                            command_id,
-                            command_type: COMMAND_TYPE_STASH_ROW_ACTION,
-                            payload: &payload,
-                        },
-                    )
-                });
-                let [first, second] = commands;
                 let quick_payload = encode_quick_loot_request(&QuickLootRequest {
                     action: QuickLootAction::LootAll,
                     corpse: None,
@@ -430,45 +433,70 @@ fn stash_loot_list_unavailable_sequences_a_refusal_and_accepts_the_next_command(
                     filter_definition_ref: None,
                 })
                 .map_err(|error| format!("{error:?}"))?;
-                let quick_command = oteryn_protocol_oteryn::encode_client_command(
-                    1,
-                    &oteryn_protocol_oteryn::ClientCommandValue {
-                        command_id: 2,
-                        command_type: COMMAND_TYPE_QUICK_LOOT,
-                        payload: &quick_payload,
-                    },
-                )?;
-                let (_, frames) =
-                    drive_session(&authority, admitted, &[first?, quick_command, second?]).await?;
-                let mut replies = Vec::new();
-                for frame in &frames {
-                    let envelope = decode_wire_envelope(frame)?;
-                    if envelope.message_type() == MessageType::CommandResult {
-                        let result =
-                            oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
-                        replies.push((result.command_id, result.status, result.payload));
+                for (command_type, payload) in [
+                    (COMMAND_TYPE_STASH_ROW_ACTION, payload.as_slice()),
+                    (COMMAND_TYPE_QUICK_LOOT, quick_payload.as_slice()),
+                ] {
+                    let authority = UnavailableEdit::default();
+                    let encode = |generation| {
+                        oteryn_protocol_oteryn::encode_client_command(
+                            generation,
+                            &oteryn_protocol_oteryn::ClientCommandValue {
+                                command_id: 1,
+                                command_type,
+                                payload,
+                            },
+                        )
+                    };
+                    let (end, frames) =
+                        drive_session(&authority, admitted, &[encode(ADMITTED_GENERATION)?])
+                            .await?;
+                    let ConnectionEnd::AdmittedThenDisconnected(mut lost) = end else {
+                        return Err("the failed receipt read must close the connection".into());
+                    };
+                    for frame in &frames {
+                        assert_ne!(
+                            decode_wire_envelope(frame)?.message_type(),
+                            MessageType::CommandResult
+                        );
                     }
-                }
-                assert_eq!(
-                    replies,
-                    [
-                        (1, CommandStatus::Rejected, &[][..]),
-                        (2, CommandStatus::Rejected, &[][..]),
-                        (
-                            3,
-                            CommandStatus::Accepted,
+                    assert_eq!(lost.continuity.next_command_id, 1);
+                    assert!(authority.commands.resumable(&lost));
+
+                    authority.readable.set(true);
+                    lost.continuity.connection_generation = RESUMED_GENERATION;
+                    let (_, replies) =
+                        drive_session(&authority, lost, &[encode(RESUMED_GENERATION)?]).await?;
+                    let replies = replies
+                        .iter()
+                        .map(|frame| decode_wire_envelope(frame))
+                        .collect::<Result<Vec<_>, _>>()?;
+                    let [result] = replies
+                        .iter()
+                        .filter(|frame| frame.message_type() == MessageType::CommandResult)
+                        .map(|frame| oteryn_protocol_oteryn::decode_command_result(frame.payload()))
+                        .collect::<Result<Vec<_>, _>>()?
+                        .try_into()
+                        .map_err(|_| "one result for the original ordinal")?;
+                    assert_eq!(
+                        (result.command_id, result.status),
+                        (1, CommandStatus::Accepted)
+                    );
+                    if command_type == COMMAND_TYPE_STASH_ROW_ACTION {
+                        assert_eq!(
+                            result.payload,
                             &oteryn_protocol_oteryn::stash::encode_stash_row_result(
                                 std::num::NonZeroU32::MIN
-                            )
-                        ),
-                    ]
-                );
+                            ),
+                        );
+                    }
+                }
                 Ok(())
             })
             .map_err(|error| error.to_string())
         })?
         .join()
-        .map_err(|_| "stash row edit connection panicked")??;
+        .map_err(|_| "stash and quick loot probe connection panicked")??;
     Ok(())
 }
 
@@ -739,7 +767,7 @@ fn stash_unknown_write_keeps_original_pending() -> Result<(), Box<dyn Error>> {
                     let replay = resumed
                         .begin(1, 2, lost.continuity.server_sequence, false)
                         .map_err(|error| format!("{error:?}"))?;
-                    let CommandAction::Replay(frame) = replay else {
+                    let CommandAction::Replay(frame, _) = replay else {
                         return Err("recovery failed to retain the command result".into());
                     };
                     let envelope = decode_wire_envelope(&frame)?;

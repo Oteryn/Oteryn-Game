@@ -22,10 +22,9 @@ UPDATE_ADMIN_GOLDENS=1 cargo test -p oteryn-admin-contracts -p oteryn-admin-agen
 cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 ```
 
-The 109 catalog schema goldens cover two envelopes, 43 operation pairs, seven
-named-query pairs, three local node socket schemas, and the kick and inventory v2 pairs.
-The negotiated revision 2 result envelope has a separate schema under `revisions/2/`.
-Phase-1 envelope vectors live directly under `vectors/`.
+The catalog schema goldens cover the envelopes, operation and named-query pairs,
+and the local node socket. The negotiated revision 2 result envelope has a separate
+schema under `revisions/2/`. Phase-1 envelope vectors live directly under `vectors/`.
 The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
 describes parameter validation with the operation available. The agent returns
@@ -162,6 +161,7 @@ Q denotes a query and C denotes a command. The table lists minimum risk tiers.
 | `world.get` | Q | R0 | `game.world.read` | 1 |
 | `world.list` | Q | R0 | `game.world.read` | 1 |
 | `analytics.query` | Q | R0/R1 | `game.analytics.read` | 2 |
+| [`db.backup.list`](adm-g7.md) | Q | R0 | `game.db.read` | 2 |
 | `node.drain` | C | R2 | `game.node.ops` | 2 |
 | `ops.alerts.ack` | C | R2 | `game.ops.write` | 2 |
 | `ops.alerts.list` | Q | R0 | `game.ops.read` | 2 |
@@ -253,9 +253,8 @@ Policies are parsed and pinned at process startup; public policy results exclude
 signer material. The outbound HTTP client enforces HTTPS, mTLS, no redirects,
 30-second deadlines, and a 1 MiB response cap. Channel batches are capped at 32;
 heartbeats run every 10 seconds during polling and request/result processing.
-Supersession and transport
-failures terminate the process for supervision; they never silently reissue an
-operation with a new id. Request results and their ledger entry commit together.
+Hello, channel and heartbeat failures terminate the process for supervision.
+Result delivery failures are handled per request. Request results and their ledger entry commit together.
 Rejected requests are audited without retaining an idempotent result. If the
 audit DB is unavailable or request identifiers are malformed, the signed
 failure carries no ledger id. Such failures never claim a persisted audit row.
@@ -326,9 +325,14 @@ against the closed `node-admin.command.schema.json` operation union.
   v1 bodies. The `world.get` envelope carries the admission revision in
   `effective_revision`. Revision `0` means the implicit open state with no
   admission row and is accepted as `expected_revision`. A successful
-  mutation returns the new revision in its envelope. A dry run carries
-  `result: null` and `dry_run_preview`, whose digest binds the current
-  admission revision and captured session generations.
+  mutation returns the new revision in its envelope.
+- Every successful preview returns `result: null`, a non-empty
+  `dry_run_preview.digest`, and the aggregate revision observed in the same
+  transaction as `effective_revision`. That revision uses the matching read
+  and execute precondition encoding. An absent admission row or sanction
+  stream uses `0`. Effect revisions describe the projected changes. When
+  execute supplies `params.preview_digest`, the executor recomputes it from
+  the same inputs and rejects a mismatch with `ADM_PREVIEW_STALE`.
 - A completed socket reply carries the ledger and request IDs, typed result
   and completion time. Replay with the same operation ID, request ID and
   binding to recover the receipt. Node and agent transactions share the
@@ -339,8 +343,13 @@ against the closed `node-admin.command.schema.json` operation union.
   `read_failed` means there was no authoritative read of the outcome.
   `issued_unknown` means the result may have committed. The agent journals
   dispatch before issuance and re-reads unresolved outcomes by their
-  original IDs and binding. It posts the durable receipt once available and
-  keeps the signed body until Platform acknowledges delivery.
+  original IDs and binding. Reconciliation runs on its own five-second
+  interval and handles up to eight rows per pass. It lets each claimed row
+  finish recovery and delivery. Acknowledgement and definitive ownership
+  refusal close the delivery. The agent retires older-epoch rows without
+  posting them and closes any remaining current-epoch rows 24 hours
+  after request expiry. The local grace period bounds retries for Platform's
+  late acceptance of results completed within the original execution window.
 - The live executor advertises kick and World admission state. The closed
   local adapter also defines teleport, private message, broadcast, MOTD,
   save, drain and restart for the gameplay owners that supply their effects.

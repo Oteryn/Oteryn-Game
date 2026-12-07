@@ -362,6 +362,9 @@
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
         "ADM_INTERNAL",
+        "DELETION_SCHEDULE_SUPERSEDED",
+        "DELETION_STATUS_UNAVAILABLE",
+        "SCOPE_DENIED",
         "CORRECTION_ALREADY_APPLIED",
         "INVALID_ITEM_DEFINITION",
         "INVENTORY_CAPACITY",
@@ -495,6 +498,12 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "preview_revision": {
+          "type": [
+            "string",
+            "null"
           ]
         },
         "request_id": {

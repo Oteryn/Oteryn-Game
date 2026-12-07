@@ -1,9 +1,15 @@
 //! Read executors. The channel owns replay protection and audit writes.
+pub(crate) mod adm_g14;
+mod adm_g14_house;
 pub(crate) mod analytics;
+pub(crate) mod backup;
+pub(crate) mod bazaar_custody;
+pub(crate) mod character_deletion_status;
 pub(crate) mod database;
 pub(crate) mod item_correction;
 pub(crate) mod ops;
 mod players;
+pub(crate) mod sql_read;
 mod topology;
 
 use crate::{config::Config, policy::Policy};
@@ -115,8 +121,18 @@ pub(crate) async fn execute(
     if op == Operation::AdminPolicyGet {
         return Ok(R::AdminPolicyGet(policy.view()));
     }
+    if op == Operation::DbQueryRead {
+        return Ok(R::DbQueryRead(
+            sql_read::execute(request, config, policy, pool, deadline).await?,
+        ));
+    }
     let params = &request.params;
     let target = &request.target;
+    if op == Operation::DbBackupList {
+        return Ok(R::DbBackupList(
+            backup::list(config, policy, parse(params)?).await?,
+        ));
+    }
     let worlds = scoped_worlds(op, target, config, policy)?;
     let world_ids = world_ids(&worlds);
     let nodes: Vec<_> = config
@@ -126,6 +142,11 @@ pub(crate) async fn execute(
         .filter_map(|id| Uuid::parse_str(id).ok())
         .collect();
 
+    if op == Operation::CharacterDeletionStatusGet {
+        return Ok(R::CharacterDeletionStatusGet(
+            character_deletion_status::execute(request, pool, deadline).await?,
+        ));
+    }
     if op == Operation::OpsMetricsSeries {
         return Ok(R::OpsMetricsSeries(ops::metrics(
             config,
@@ -177,6 +198,10 @@ pub(crate) async fn execute(
                 .await?,
             )
         }
+        Operation::BazaarCustodyStatusGet => R::BazaarCustodyStatusGet(
+            bazaar_custody::status(conn.ok_or(E::AdmTargetUnavailable)?, target, parse(params)?)
+                .await?,
+        ),
         Operation::OpsAlertsList => R::OpsAlertsList(
             ops::alerts(
                 conn.ok_or(E::AdmTargetUnavailable)?,

@@ -5,6 +5,7 @@ mod node_admin;
 pub mod placement_settlement;
 pub mod policy;
 mod read;
+pub mod startup;
 pub mod store;
 pub mod verifier;
 
