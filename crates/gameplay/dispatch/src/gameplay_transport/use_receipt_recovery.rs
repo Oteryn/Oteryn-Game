@@ -70,7 +70,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Ok(id) = CommandId::new(command.command_id) {
             let reference = CommandRef::new(command.game_session_id, id);
             if receipt.is_some()
-                && let Some(wire) = super::connection::routing::receipt::probed_wire(reference)
+                && let Some(wire) = super::connection::probed_wire(reference)
             {
                 self.states
                     .command_ingress

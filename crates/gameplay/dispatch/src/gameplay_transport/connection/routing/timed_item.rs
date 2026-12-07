@@ -18,7 +18,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     item_view: &mut Option<SessionItemView>,
 ) -> Option<Dispatch> {
     Some({
-        if decode_timed_item_intent(command.payload).is_ok_and(|intent| intent.action == TimedAction::Use)
+        if decode_timed_item_intent(command.payload).is_ok_and(|intent| intent.action != TimedAction::Inspect)
         {
             let ordinal = crate::foundation::CommandId::new(command.command_id).ok()?;
             authority.session_commands()?.remember_use_wire(

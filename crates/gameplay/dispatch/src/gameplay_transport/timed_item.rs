@@ -257,31 +257,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(intent) = decode_timed_item_intent(payload) else {
             return refusal(TimedDisposition::Rejected);
         };
-<<<<<<< ours
         if intent.action != TimedAction::Inspect {
-            let reference = crate::foundation::CommandRef::new(
-                command.game_session_id,
-                crate::foundation::CommandId::new(command.command_id).ok()?,
-            );
-            if !server_use {
-                self.states
-                    .command_ingress
-                    .remember_use_wire(reference, payload)?;
-            }
-||||||| base
-        if intent.action == TimedAction::Use {
-            let reference = crate::foundation::CommandRef::new(
-                command.game_session_id,
-                crate::foundation::CommandId::new(command.command_id).ok()?,
-            );
-            if !server_use {
-                self.states
-                    .command_ingress
-                    .remember_use_wire(reference, payload)?;
-            }
-=======
-        if intent.action == TimedAction::Use {
->>>>>>> incoming
             self.mark_use_receipt(
                 command,
                 Some(super::session_ingress::UseReceipt::TimedItem {
