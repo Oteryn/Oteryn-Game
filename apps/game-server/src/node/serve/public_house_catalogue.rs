@@ -202,13 +202,19 @@ async fn capture_once(
                 .await
                 .is_err())
     {
-        event("event=public_projections family=house source=catalogue result=unavailable");
+        super::coded_event(
+            "event=public_projections family=house source=catalogue result=unavailable",
+            super::BootErrorKind::DatabaseUnavailable,
+        );
         return false;
     }
     let records = match metadata() {
         Ok(rows) => rows,
         Err(()) => {
-            event("event=public_projections family=house source=catalogue result=unavailable");
+            super::coded_event(
+                "event=public_projections family=house source=catalogue result=unavailable",
+                super::BootErrorKind::ContentActivationRefused,
+            );
             return false;
         }
     };
@@ -219,7 +225,10 @@ async fn capture_once(
                 .await
                 .is_err())
     {
-        event("event=public_projections family=house source=catalogue result=unavailable");
+        super::coded_event(
+            "event=public_projections family=house source=catalogue result=unavailable",
+            super::BootErrorKind::DatabaseUnavailable,
+        );
         return false;
     }
     if !publish {
@@ -231,7 +240,10 @@ async fn capture_once(
             .await
             .is_err()
     {
-        event("event=public_projections family=house source=catalogue result=unavailable");
+        super::coded_event(
+            "event=public_projections family=house source=catalogue result=unavailable",
+            super::BootErrorKind::DatabaseUnavailable,
+        );
         return false;
     }
     true
