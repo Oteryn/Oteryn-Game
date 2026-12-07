@@ -354,3 +354,54 @@ fn store_refused_category_from_recent_then_search_sends_browse_6118() -> ResultT
     assert_eq!(query(&mut rx)?.category, "cosmetics.outfits");
     Ok(())
 }
+
+fn search(app: &mut App, value: &str) -> ResultTest {
+    let world = app.world_mut();
+    for (field, mut text) in world.query::<(&Field, &mut EditableText)>().iter_mut(world) {
+        if field.0 == 3 {
+            *text = EditableText::new(value);
+        }
+    }
+    click(app, Kind::Search)
+}
+
+fn refused_search() -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    search(&mut app, "Sword")?;
+    assert_eq!(query(&mut rx)?.search, "Sword");
+    accept(&outbox, &page(250))?;
+    app.update();
+    search(&mut app, "Shield")?;
+    assert_eq!(query(&mut rx)?.search, "Shield");
+    refuse(&mut app, &outbox);
+    Ok((app, rx, outbox))
+}
+
+#[test]
+fn store_refused_search_keeps_draft_for_next_category_request() -> ResultTest {
+    let (mut app, mut rx, _) = refused_search()?;
+    click(&mut app, Kind::Category(2))?;
+    let proposed = query(&mut rx)?;
+    assert_eq!(proposed.category, "cosmetics.outfits");
+    assert_eq!(proposed.search, "Shield");
+    assert_eq!(app.world().resource::<State>().fields[3], "Shield");
+    Ok(())
+}
+
+#[test]
+fn store_products_and_checkout_refresh_use_attempted_filter_after_refusal() -> ResultTest {
+    for checkout in [false, true] {
+        let (mut app, mut rx, _) = refused_search()?;
+        let request = if checkout {
+            checkout_refresh(link(&app)?, &mut rx)?
+        } else {
+            click(&mut app, Kind::Products)?;
+            command(&mut rx)?
+        };
+        assert_eq!(request.command_type, browse::COMMAND_TYPE);
+        let proposed =
+            browse::Query::decode(&request.payload).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(proposed.search, "Shield", "checkout={checkout}");
+    }
+    Ok(())
+}

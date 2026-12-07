@@ -141,11 +141,7 @@ pub fn browse_shortcut(
     category: &str,
     search: &str,
 ) -> Option<ServerMechanicCommand> {
-    let command = browse(panel, category, search, 0, 0)?;
-    panel.browser.category = category.into();
-    panel.browser.search = search.into();
-    panel.browser.sort = 0;
-    Some(command)
+    browse(panel, category, search, 0, 0)
 }
 
 fn switch_view(panel: &mut StorePanel, recent: bool) {
@@ -231,14 +227,12 @@ fn browse_page(
         },
     )?;
     if reset {
-        let view_changed = panel.browser.page_filter().0 != recent;
         switch_view(panel, recent);
-        panel.browser.recent = recent;
-        if view_changed {
-            panel.browser.category = category.into();
-            panel.browser.search = search.into();
-            panel.browser.sort = sort;
-        }
+        let browser = &mut panel.browser;
+        browser.recent = recent;
+        browser.category.clone_from(&query.category);
+        browser.search.clone_from(&query.search);
+        browser.sort = sort;
     }
     panel.browser.pending = Some(PendingBrowse {
         recent,
@@ -296,10 +290,6 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             }) = pending
             {
                 let browser = &mut panel.browser;
-                browser.recent = recent;
-                browser.category.clone_from(&query.category);
-                browser.search.clone_from(&query.search);
-                browser.sort = query.sort;
                 browser.cursors = cursors;
                 browser.page_query = Some((recent, query));
             }
