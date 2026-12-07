@@ -12,9 +12,7 @@ use crate::gameplay_transport::death_ml_loss_postgres::death as death_request;
 fn adm_g9_death_dispatch_only_spools_fresh_fenced_commit_postgres() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
-        .spawn(|| {
-            run(async |admin| check_death_dispatch(admin).await).map_err(|error| error.to_string())
-        })?
+        .spawn(|| run(check_death_dispatch).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "ADM-G9 dispatch case panicked")?
         .map_err(Into::into)

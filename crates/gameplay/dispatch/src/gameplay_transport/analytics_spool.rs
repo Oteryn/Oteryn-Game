@@ -281,6 +281,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn analytics_spool_sends_death_without_unchanged_level_event()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let (spool, queue) = AnalyticsSpool::bounded(2);
+        let cause = Cause::from_public(Some(&PublicDeathCause::UnidentifiedCreature));
+        let scope = observation(Event::PlayerDied { cause, level: 50 })?.scope;
+        spool.player_died(scope, 50, 50, cause);
+
+        let counts = Arc::clone(&spool.counts);
+        drop(spool);
+        let (sender, collector) = std::os::unix::net::UnixDatagram::pair()?;
+        sender.set_nonblocking(true)?;
+        collector.set_nonblocking(true)?;
+        drain(queue, Arc::clone(&counts), |bytes| {
+            sender.send(bytes).is_ok_and(|sent| sent == bytes.len())
+        })
+        .await;
+
+        let mut buffer = [0; 512];
+        let size = collector.recv(&mut buffer)?;
+        let event: serde_json::Value = serde_json::from_slice(&buffer[..size])?;
+        assert_eq!(event["event"], "PLAYER_DIED");
+        assert_eq!(event["cause"], "CREATURE");
+        assert_eq!(event["level"], 50);
+        assert_eq!(counts.enqueued.load(Relaxed), 1);
+        assert_eq!(counts.delivered.load(Relaxed), 1);
+        assert_eq!(counts.dropped_full.load(Relaxed), 0);
+        assert_eq!(counts.dropped_unavailable.load(Relaxed), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn analytics_spool_counts_overflow_and_failed_delivery() -> Result<(), String> {
         let (spool, queue) = AnalyticsSpool::bounded(1);
         let death = Event::PlayerDied {
