@@ -5,9 +5,10 @@
 //!
 //! Each enabled stream has one task: it reads the durable cursor, requests the next page after
 //! it, checks the page and projects it with the cursor in one transaction
-//! ([`DurabilityRoot::apply_platform_stream_page`]). A full page is followed at once; a short one
-//! waits [`IDLE_POLL`]; a failure backs off like the Premium pull. All streams are off unless
-//! their variable is `true`, and an enabled stream needs its own identity.
+//! ([`DurabilityRoot::apply_platform_stream_page`]). A full page is followed at once. The
+//! revocation puller also follows short nonempty pages immediately until it reads an empty page.
+//! Failures back off like the Premium pull. All streams are off unless their variable is `true`,
+//! and an enabled stream needs its own identity.
 pub mod enforcement;
 pub mod profile_b;
 
