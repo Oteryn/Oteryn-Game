@@ -8,6 +8,7 @@ from pathlib import Path
 
 import activity_static
 import classic_quest_ground
+import cook_static
 import world_objects
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -148,13 +149,29 @@ class ActivityStaticTests(unittest.TestCase):
         self.assertTrue(missing.isdisjoint(public_traversal))
         self.assertEqual(
             {row["source_item_id"] for row in registry["records"]},
-            missing | public_traversal,
+            missing | public_traversal | set(cook_static.IDS),
         )
         for row in registry["records"]:
             self.assertIn(row["identity"]["family"], ["Terrain", "WorldObject"])
             self.assertFalse(row["policy"]["pickupable"])
             self.assertFalse(row["policy"]["movable"])
             self.assertIsNone(row["policy"]["dynamic_kind"])
+
+    def test_draccoon_scenery_accepts_only_its_qualified_non_item_appearances(self):
+        actual = json.loads((ROOT / activity_static.COOK_SHARD).read_bytes())["records"]
+        self.assertEqual(
+            [row["provenance"]["source_item_id"] for row in actual],
+            list(cook_static.IDS),
+        )
+        for row in actual:
+            self.assertEqual(world_objects.validate_record(row), [])
+        dust = copy.deepcopy(actual[-1])
+        dust["provenance"]["item_pointer"] = {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i44598",
+            "revision": "definition-r1",
+        }
+        self.assertTrue(world_objects.validate_record(dust))
 
     def test_ebb_source_decoration_keeps_one_exact_canonical_object_body(self):
         registry = json.loads(
