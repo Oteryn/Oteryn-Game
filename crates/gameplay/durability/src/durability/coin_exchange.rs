@@ -105,7 +105,6 @@ impl DurabilityRoot {
                     if character != fence.character_id.as_bytes()
                         || world != fence.runtime_scope.world_id().as_bytes()
                         || row.try_get::<Option<Vec<u8>>, _>("item_source")?.is_none()
-                        || row.try_get::<Option<Vec<u8>>, _>("converter_source")?.is_some()
                     {
                         return Err(DurabilityError::InvalidStoredState);
                     }

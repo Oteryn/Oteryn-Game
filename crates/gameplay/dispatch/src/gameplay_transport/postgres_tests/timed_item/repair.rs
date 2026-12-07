@@ -39,7 +39,7 @@ pub(super) async fn exercise(
     h: &Harness,
     deps: &Dependencies,
     admitted: AdmittedSession,
-) -> TestResult<EntityRef> {
+) -> TestResult<(EntityRef, AdmittedSession)> {
     owner.clock_origin -= std::time::Duration::from_secs(1);
     let npc = place_aldo(deps).await?;
     let intent = TimedItemIntent {
@@ -51,11 +51,8 @@ pub(super) async fn exercise(
     let payload = intent_bytes(intent)?;
     // Failure after fee execution must roll back the entire physical transaction.
     sqlx::raw_sql("CREATE FUNCTION timed_test_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.cause=8 THEN RAISE EXCEPTION 'test repair commit failure' USING ERRCODE='23514'; END IF; RETURN NULL; END $$; CREATE CONSTRAINT TRIGGER timed_test_fail AFTER INSERT ON game_item_timed_state_writes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION timed_test_fail();").execute(&h.pool).await?;
-    assert!(
-        exchange(owner, admitted, &[(10, payload.clone())])
-            .await?
-            .is_empty()
-    );
+    let (failed, admitted) = exchange(owner, admitted, &[(9, payload.clone())]).await?;
+    assert!(failed.is_empty());
     let coins: i64 = sqlx::query_scalar(
         "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
     )
@@ -70,7 +67,7 @@ pub(super) async fn exercise(
         0
     );
     sqlx::raw_sql("DROP TRIGGER timed_test_fail ON game_item_timed_state_writes; DROP FUNCTION timed_test_fail();").execute(&h.pool).await?;
-    let repaired = exchange(owner, admitted, &[(10, payload.clone())]).await?;
+    let (repaired, admitted) = exchange(owner, admitted, &[(9, payload.clone())]).await?;
     assert_eq!(repaired.len(), 1);
     let result = result_value(&repaired[0])?;
     assert_eq!(result.disposition, TimedDisposition::Ok);
@@ -90,7 +87,8 @@ pub(super) async fn exercise(
         1,
         "item-only fee never advances CharacterRevision"
     );
-    assert_eq!(exchange(owner, admitted, &[(10, payload)]).await?, repaired);
+    let (replay, admitted) = exchange(owner, admitted, &[(9, payload)]).await?;
+    assert_eq!(replay, repaired);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_fee_burns")
             .fetch_one(&h.pool)
@@ -112,7 +110,7 @@ pub(super) async fn exercise(
         fee.cause.and_then(|c| c.cause),
         Some(crate::durability::item_fee_burn_audit::FeeBurnCauseV1::NpcRepair(_))
     ));
-    Ok(npc)
+    Ok((npc, admitted))
 }
 
 #[test]

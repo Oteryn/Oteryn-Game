@@ -1037,13 +1037,90 @@ fn converter_unknown_scenario() -> TestResult {
         let gold = "oteryn:item.tibia.i3031";
 
         seed_converter_bag(&h, &[(162, "oteryn:item.tibia.i23722", 1, None), (164, gold, 100, None)]).await?;
-        sqlx::raw_sql("CREATE FUNCTION reject_converter() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected converter commit failure'; END $$; CREATE TRIGGER reject_converter BEFORE INSERT ON game_coin_exchange_receipts FOR EACH ROW EXECUTE FUNCTION reject_converter()")
+        // Fail the transaction at COMMIT, after the converter writer has exercised its
+        // receipt, inventory and charge writes.  A BEFORE INSERT fault only tests receipt
+        // acceptance and can never distinguish an unbound magic writer from a bound one.
+        sqlx::raw_sql("CREATE FUNCTION reject_converter() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected converter commit failure'; END $$; CREATE CONSTRAINT TRIGGER reject_converter AFTER INSERT ON game_coin_exchange_receipts DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION reject_converter()")
             .execute(&h.pool).await?;
         let outcome = FreshAdmissionAuthority::use_coin_converter(&owner, deps.actor, command(1), ItemKey::Instance(id(162)), ItemKey::Instance(id(164))).await;
         assert_eq!(format!("{outcome:?}"), "Err(())", "unknown converter commit must disconnect");
         drop(owner);
         drop(authority);
         drop(seal);
+        h.cleanup().await
+    })
+}
+
+#[test]
+fn magic_converter_plain_and_targeted_toggles_use_live_wire_handles() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| magic_converter_wire_scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "magic converter wire scenario panicked")??;
+    Ok(())
+}
+
+fn magic_converter_wire_scenario() -> TestResult {
+    use oteryn_protocol_oteryn::world_object::{
+        MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
+    };
+    run(async |admin| {
+        reset();
+        let h = Harness::create_with_admission_seed(admin, "magic_converter_wire", true, false).await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+        let (controller, pin) = activated_with_loot_tables(world, None);
+        let active = controller.active().ok_or("active")?;
+        let native = active.native_gameplay().ok_or("native")?;
+        let index = native.item_index().ok_or("item index")?;
+        let magic = index
+            .definition_ref("Item", "oteryn:item.tibia.i28525", "definition-r1")
+            .ok_or("magic converter ref")?;
+        let platinum = index
+            .definition_ref("Item", "oteryn:item.tibia.i3035", "definition-r1")
+            .ok_or("platinum ref")?;
+        let channel_pin = ChannelContentPin::from_activation(world, pin.activation_sequence(), pin.identity().server_artifact_digest(), pin.identity().client_artifact_digest(), pin.frame_binding().digest(), pin.qualified_room().map_revision_digest(), (2, 0, 7));
+        let deps = Dependencies::with_content(channel_pin, crate::content::qualify_native_entry_room(world).map_err(debug)?, crate::spell::cast::v1_spell_book().map_err(debug)?)?;
+        let mut owner = deps.owner(&h, &authority);
+        owner.active_generation = Some(active);
+        deps.initialize(&owner).await;
+        deps.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING").bind(id(41).as_slice()).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+        seed_converter_bag(&h, &[(180, "oteryn:item.tibia.i28525", 1, None), (184, "oteryn:item.tibia.i3035", 99, None)]).await?;
+        let dummy = std::num::NonZeroU64::MIN;
+        let plain = encode_item_use_intent(&UseIntent { target: UseTarget::Item(dummy), use_with: None, use_with_map_item: None, use_with_position: None }).map_err(debug)?;
+        let targeted = encode_item_use_intent(&UseIntent { target: UseTarget::Item(dummy), use_with: None, use_with_map_item: Some(MapUseTarget::Item(dummy)), use_with_position: None }).map_err(debug)?;
+        let mut admitted = deps.admitted;
+        for (command, wire, target, enabled) in [
+            (1, plain.as_slice(), None, true),
+            (2, plain.as_slice(), None, false),
+            (3, targeted.as_slice(), Some(platinum), true),
+            (4, targeted.as_slice(), Some(platinum), false),
+        ] {
+            let (next, result, _) = super::rust_lottery_fixtures::exchange(
+                &owner, admitted, command, wire, Some(magic), target,
+            ).await?;
+            assert_eq!(result, UseDisposition::Committed);
+            admitted = next;
+            assert_eq!(
+                owner.states.timed_items.magic_converters.lock().await.contains_key(&admitted.game_session_id),
+                enabled,
+                "command {command} clock state",
+            );
+        }
+        assert_eq!(converter_row(&h, 180).await?, ("oteryn:item.tibia.i28525".into(), 1, Some(500)));
+        let journals: Vec<(i64, i64)> = sqlx::query_as("SELECT r.command_id::text::bigint,count(w.*) FROM game_coin_exchange_receipts r JOIN game_item_timed_state_writes w USING(transaction_id) WHERE r.command_id BETWEEN 1 AND 4 AND w.cause=9 GROUP BY r.command_id ORDER BY r.command_id").fetch_all(&h.pool).await?;
+        assert_eq!(journals, [(1, 1), (2, 1), (3, 1), (4, 1)]);
+        assert_eq!(quantity(&h, "3035").await?, 99, "target coin is live, not consumed");
+        drop(owner); drop(authority); drop(seal);
         h.cleanup().await
     })
 }

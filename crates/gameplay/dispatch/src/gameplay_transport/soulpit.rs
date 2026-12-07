@@ -257,6 +257,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 native_room_placement_context,
             })
         };
+        if !self.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::Craft)) {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
         let result = self
             .root
             .craft_soul_core(

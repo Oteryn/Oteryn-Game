@@ -87,7 +87,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
         else {
-            return Err(());
+            // The history probe above returned a definite miss and cleared its
+            // speculative owner.  No writer has run for this fresh request, so
+            // an inventory read failure is a terminal refusal, not an
+            // acknowledgement-ambiguous mutation.
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let Some(backpack) = inventory.backpack.as_ref() else {
             return Ok(None);

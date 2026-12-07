@@ -414,9 +414,14 @@ mod tests {
         })
     }
 
-    #[test]
-    fn remembered_wire_accepts_owner_replacement_and_rejects_mismatch()
-    -> Result<(), Box<dyn std::error::Error>> {
+    fn pending() -> Result<
+        (
+            SessionCommands,
+            super::super::AdmittedSession,
+            SessionCommandStream,
+        ),
+        Box<dyn std::error::Error>,
+    > {
         let owner = SessionCommands::default();
         let admitted = session()?;
         let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
@@ -424,6 +429,82 @@ mod tests {
             stream.begin(1, 1, 0, false),
             Ok(CommandAction::Execute)
         ));
+        Ok((owner, admitted, stream))
+    }
+
+    fn retained_receipt(
+        owner: &SessionCommands,
+        admitted: super::super::AdmittedSession,
+    ) -> Option<(CommandRef, Vec<u8>, UseReceipt)> {
+        owner
+            .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+            .flatten()
+    }
+
+    #[test]
+    fn remember_then_bind_assigns_owner() -> Result<(), Box<dyn std::error::Error>> {
+        let (owner, admitted, stream) = pending()?;
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        let wire = [3, 7];
+        assert_eq!(owner.remember_use_wire(command, &wire), Some(()));
+        assert_eq!(
+            owner.bind_use_receipt(command, &wire, UseReceipt::TaskBoard),
+            Some(())
+        );
+        drop(stream);
+        assert!(matches!(
+            retained_receipt(&owner, admitted),
+            Some((retained, payload, UseReceipt::TaskBoard))
+                if retained == command && payload == wire
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn matching_wire_replaces_owner() -> Result<(), Box<dyn std::error::Error>> {
+        let (owner, admitted, stream) = pending()?;
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        let wire = [3, 7];
+        assert_eq!(owner.remember_use_wire(command, &wire), Some(()));
+        assert_eq!(
+            owner.bind_use_receipt(command, &wire, UseReceipt::TaskBoard),
+            Some(())
+        );
+        assert_eq!(
+            owner.bind_use_receipt(command, &wire, UseReceipt::CrystalPackage),
+            Some(())
+        );
+        drop(stream);
+        assert!(matches!(
+            retained_receipt(&owner, admitted),
+            Some((_, _, UseReceipt::CrystalPackage))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn declining_probe_does_not_drop_owner() -> Result<(), Box<dyn std::error::Error>> {
+        let (owner, admitted, stream) = pending()?;
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        let wire = [3, 7];
+        assert_eq!(owner.remember_use_wire(command, &wire), Some(()));
+        assert_eq!(
+            owner.bind_use_receipt(command, &wire, UseReceipt::TaskBoard),
+            Some(())
+        );
+        assert_eq!(owner.bind_use(command, &wire, None, None), Some(()));
+        drop(stream);
+        assert!(matches!(
+            retained_receipt(&owner, admitted),
+            Some((_, _, UseReceipt::TaskBoard))
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn mismatched_wire_is_refused_without_changing_owner() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let (owner, admitted, stream) = pending()?;
         let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
         let wire = [3, 7];
         assert_eq!(owner.remember_use_wire(command, &wire), Some(()));
@@ -435,17 +516,42 @@ mod tests {
             owner.bind_use_receipt(command, &[3, 8], UseReceipt::CrystalPackage),
             None
         );
-        assert_eq!(
-            owner.bind_use_receipt(command, &wire, UseReceipt::CrystalPackage),
-            Some(())
-        );
-        // A later declining probe carries no owner and must not erase the selected writer.
-        assert_eq!(owner.bind_use(command, &wire, None, None), Some(()));
         drop(stream);
         assert!(matches!(
-            owner.pending_use_receipt(admitted.game_session_id, admitted.item_fence),
-            Some(Some((retained, payload, UseReceipt::CrystalPackage)))
-                if retained == command && payload == wire
+            retained_receipt(&owner, admitted),
+            Some((_, payload, UseReceipt::TaskBoard)) if payload == wire
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn direct_timed_bind_retains_wire_and_owner() -> Result<(), Box<dyn std::error::Error>> {
+        let (owner, admitted, stream) = pending()?;
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        let wire = [3, 7];
+        let transaction = [4; 16];
+        let binding = [5; 32];
+        assert_eq!(
+            owner.bind_use_receipt(
+                command,
+                &wire,
+                UseReceipt::TimedItem {
+                    transaction,
+                    binding,
+                    reply: TimedReply::Standalone,
+                },
+            ),
+            Some(())
+        );
+        drop(stream);
+        assert!(matches!(
+            retained_receipt(&owner, admitted),
+            Some((retained, payload, UseReceipt::TimedItem {
+                transaction: retained_transaction,
+                binding: retained_binding,
+                reply: TimedReply::Standalone,
+            })) if retained == command && payload == wire
+                && retained_transaction == transaction && retained_binding == binding
         ));
         Ok(())
     }

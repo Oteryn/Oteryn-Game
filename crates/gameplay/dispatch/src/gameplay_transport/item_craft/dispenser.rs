@@ -68,15 +68,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if pinned_index(&runtime, self.active_generation).is_none() {
                     return Ok(outcome(UseDisposition::StaleState));
                 }
-                HouseActionContext::from_native_owner(
+                let Ok(context) = HouseActionContext::from_native_owner(
                     &runtime,
                     actor,
                     command.game_session_id,
                     fence,
-                )
-                .map_err(|_| ())?
+                ) else {
+                    return Ok(outcome(UseDisposition::Rejected));
+                };
+                context
             };
-            if let Some(receipt) = self
+            let receipt = match self
                 .root
                 .consume_dispenser_in_house(
                     &permit,
@@ -89,8 +91,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     true,
                 )
                 .await
-                .map_err(|_| ())?
             {
+                Ok(receipt) => receipt,
+                Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+            };
+            if let Some(receipt) = receipt {
                 return Ok(
                     if receipt.recipe.as_deref() == Some("oteryn:dispenser.fill") {
                         outcome(receipt.disposition)
@@ -153,7 +158,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .finish_dispenser(command.game_session_id, Some(receipt))
                 .await;
         }
-        if let Some(receipt) = self
+        let receipt = match self
             .root
             .consume_transform_detailed(
                 &permit,
@@ -166,8 +171,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 true,
             )
             .await
-            .map_err(|_| ())?
         {
+            Ok(receipt) => receipt,
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+        };
+        if let Some(receipt) = receipt {
             return if receipt.recipe.as_deref() == Some("oteryn:dispenser.fill") {
                 self.finish_dispenser(command.game_session_id, Some(receipt))
                     .await
@@ -191,11 +199,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 (None, Some(mint))
             }
         };
-        let inventory = self
+        let inventory = match self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(inventory) => inventory,
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+        };
         let mut entries = inventory
             .backpack
             .iter()

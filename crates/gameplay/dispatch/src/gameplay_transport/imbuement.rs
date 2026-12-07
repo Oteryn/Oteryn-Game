@@ -449,18 +449,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             write,
             occurred_at_unix_ms: super::npc_trade_command::unix_ms_now(),
         };
-        Some(outcome(
-            match self
-                .root
-                .commit_imbuement_item_command(self.character, self.holder, current, durable)
-                .await
-            {
-                Ok(ImbuementResult::Ok) => UseDisposition::Committed,
-                Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
-                Ok(_) => UseDisposition::StaleState,
-                Err(_) => UseDisposition::Rejected,
-            },
-        ))
+        if !self.bind_use_receipt_owner(
+            command,
+            Some(super::session_ingress::UseReceipt::Imbuement { binding }),
+        ) {
+            return Some(outcome(UseDisposition::Rejected));
+        }
+        let disposition = match self
+            .root
+            .commit_imbuement_item_command(self.character, self.holder, current, durable)
+            .await
+        {
+            Ok(ImbuementResult::Ok) => UseDisposition::Committed,
+            Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
+            Ok(_) => UseDisposition::StaleState,
+            Err(_) => return None,
+        };
+        Some(outcome(disposition))
     }
 
     pub(super) async fn imbuement_wire(

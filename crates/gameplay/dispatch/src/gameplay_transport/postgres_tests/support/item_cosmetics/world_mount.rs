@@ -136,6 +136,14 @@ pub(super) async fn execute(
             oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
             UseDisposition::Committed
         );
+        assert_eq!(resumed.continuity.next_command_id, command + 1);
+        assert!(
+            !owner
+                .states
+                .command_ingress
+                .pending_reconciliation(reference),
+            "the signed successor settles the lost Gloothomotive command"
+        );
         (resumed, actual)
     } else {
         let (next, result, actual) =

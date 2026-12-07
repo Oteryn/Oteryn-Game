@@ -633,23 +633,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             reply,
         } = receipt
         {
+            // A checkpoint retries `lane.pending` while holding this lock. Keep the
+            // receipt read in the same critical section so recovery cannot observe
+            // "not committed", wait for the clock, and then retain Rejected after
+            // either the equipped or custody retry commits this request.
+            let mut clocks = if matches!(reply, TimedReply::Standalone) {
+                Some(self.states.timed_items.sessions.lock().await)
+            } else {
+                None
+            };
             let result = self
                 .root
                 .read_timed_command(self.character, lost.game_session_id, transaction, binding)
                 .await
                 .ok()?;
-            if matches!(reply, TimedReply::Standalone) {
-                let mut clocks = self.states.timed_items.sessions.lock().await;
-                if let Some(clock) = clocks.get_mut(&lost.game_session_id) {
-                    clock.settle_pending_use(
-                        transaction,
-                        binding,
-                        result.as_ref().is_some_and(|result| {
-                            result.disposition
-                                == oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok
-                        }),
-                    );
-                }
+            if let Some(clocks) = clocks.as_mut()
+                && let Some(clock) = clocks.get_mut(&lost.game_session_id)
+            {
+                clock.settle_pending_use(
+                    transaction,
+                    binding,
+                    result.as_ref().is_some_and(|result| {
+                        result.disposition
+                            == oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok
+                    }),
+                );
             }
             return match reply {
                 TimedReply::NativeUse => ingress.complete_item_use(
@@ -1102,29 +1110,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let native = self.active_generation?.native_gameplay()?;
                 let weights = NativeItemWeights(native).for_admission(self);
-                self.root
-                    .craft_item(
-                        &permit,
-                        self.character,
-                        self.holder,
-                        fence,
-                        ItemCraftRequest {
-                            command: reference,
-                            source,
-                            tool: None,
-                            ingredient: None,
-                            station: None,
-                            gathering: None,
-                            enchanting: None,
-                            intent,
-                        },
-                        native,
-                        &weights,
-                        true,
-                    )
-                    .await
-                    .ok()?
-                    .unwrap_or(UseDisposition::Rejected)
+                if matches!(receipt, UseReceipt::Craft)
+                    && let Some(result) = self
+                        .root
+                        .craft_soul_core(
+                            &permit,
+                            self.character,
+                            self.holder,
+                            fence,
+                            crate::durability::item_craft::soulpit::SoulCoreCraftRequest {
+                                command: reference,
+                                source: [0; 16],
+                                target: [0; 16],
+                                intent: intent.clone(),
+                                ground: None,
+                            },
+                            native,
+                            &weights,
+                            true,
+                        )
+                        .await
+                        .ok()?
+                {
+                    result
+                } else {
+                    self.root
+                        .craft_item(
+                            &permit,
+                            self.character,
+                            self.holder,
+                            fence,
+                            ItemCraftRequest {
+                                command: reference,
+                                source,
+                                tool: None,
+                                ingredient: None,
+                                station: None,
+                                gathering: None,
+                                enchanting: None,
+                                intent,
+                            },
+                            native,
+                            &weights,
+                            true,
+                        )
+                        .await
+                        .ok()?
+                        .unwrap_or(UseDisposition::Rejected)
+                }
             }
             UseReceipt::House => {
                 let state = self

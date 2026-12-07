@@ -141,7 +141,7 @@ async fn exchange(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     commands: &[(u64, Vec<u8>)],
-) -> TestResult<Vec<Vec<u8>>> {
+) -> TestResult<(Vec<Vec<u8>>, AdmittedSession)> {
     exchange_kind(owner, admitted, COMMAND_TYPE_TIMED_ITEM_INTENT, commands).await
 }
 async fn exchange_kind(
@@ -149,21 +149,29 @@ async fn exchange_kind(
     admitted: AdmittedSession,
     kind: u32,
     commands: &[(u64, Vec<u8>)],
-) -> TestResult<Vec<Vec<u8>>> {
-    Ok(exchange_results(owner, admitted, kind, commands)
-        .await?
-        .into_iter()
-        .map(|(_, payload)| payload)
-        .collect())
+) -> TestResult<(Vec<Vec<u8>>, AdmittedSession)> {
+    let (results, retained) = exchange_results(owner, admitted, kind, commands).await?;
+    Ok((
+        results.into_iter().map(|(_, payload)| payload).collect(),
+        retained,
+    ))
 }
 
 async fn exchange_results(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    mut admitted: AdmittedSession,
+    admitted: AdmittedSession,
     kind: u32,
     commands: &[(u64, Vec<u8>)],
-) -> TestResult<Vec<(crate::foundation::CommandStatus, Vec<u8>)>> {
-    admitted.continuity.next_command_id = commands.first().map_or(1, |(id, _)| *id);
+) -> TestResult<(
+    Vec<(crate::foundation::CommandStatus, Vec<u8>)>,
+    AdmittedSession,
+)> {
+    assert!(
+        commands
+            .first()
+            .is_some_and(|(id, _)| *id <= admitted.continuity.next_command_id),
+        "an exchange may continue at the returned ordinal or replay an earlier one"
+    );
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     for (id, payload) in commands {
         let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -181,17 +189,19 @@ async fn exchange_results(
     }
     client.shutdown().await?;
     let end = serve_admitted(&mut server, admitted, &WireOwner(owner), IDLE_LIVENESS).await;
-    assert!(
-        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-        "{end:?}"
-    );
+    let ConnectionEnd::AdmittedThenDisconnected(retained) = end else {
+        return Err(format!("exchange ended with {end:?}").into());
+    };
     drop(server);
     let mut bytes = Vec::new();
     client.read_to_end(&mut bytes).await?;
-    Ok(command_results(&bytes)?
-        .into_iter()
-        .map(|(_, status, payload)| (status, payload))
-        .collect())
+    Ok((
+        command_results(&bytes)?
+            .into_iter()
+            .map(|(_, status, payload)| (status, payload))
+            .collect(),
+        retained,
+    ))
 }
 
 #[test]
@@ -433,7 +443,7 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             eprintln!("TIMED_ITEM_LOST_ACK_OK");
             return Ok(());
         }
-        let results = exchange(&owner, admitted, &[(1, payload.clone())]).await?;
+        let (results, admitted) = exchange(&owner, admitted, &[(1, payload.clone())]).await?;
         assert_eq!(results.len(), 1, "real wire result");
         let result = result_value(&results[0])?;
         assert_eq!(result.disposition, TimedDisposition::Ok);
@@ -444,7 +454,7 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
-        let replay = exchange(&owner, admitted, &[(1, payload)]).await?;
+        let (replay, admitted) = exchange(&owner, admitted, &[(1, payload)]).await?;
         assert_eq!(
             replay, results,
             "committed command replays after owner restart"
@@ -456,12 +466,12 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
         let mut without = admitted;
         without.continuity.selected_capabilities =
             crate::gameplay_transport::capabilities::SelectedCapabilities::NONE;
-        assert_eq!(
-            exchange(&owner, without, &[(1, intent_bytes(intent)?)]).await?,
-            [Vec::<u8>::new()]
-        );
+        let (unsupported, mut admitted) =
+            exchange(&owner, without, &[(2, intent_bytes(intent)?)]).await?;
+        assert_eq!(unsupported, [Vec::<u8>::new()]);
+        admitted.continuity.selected_capabilities = selected;
         // Stale expected row cannot spend another charge.
-        let stale = exchange(&owner, admitted, &[(2, intent_bytes(intent)?)]).await?;
+        let (stale, admitted) = exchange(&owner, admitted, &[(3, intent_bytes(intent)?)]).await?;
         assert_eq!(
             result_value(&stale[0])?.disposition,
             TimedDisposition::Stale
@@ -470,12 +480,12 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
         let receipts_before: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_timed_commands")
             .fetch_one(&h.pool)
             .await?;
-        let unknown = exchange_results(
+        let (unknown, admitted) = exchange_results(
             &owner,
             admitted,
             COMMAND_TYPE_TIMED_ITEM_INTENT,
             &[(
-                3,
+                4,
                 intent_bytes(TimedItemIntent {
                     action: TimedAction::Inspect,
                     target: ItemHandle::MAX,
@@ -496,11 +506,11 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             result_value(payload)?,
             TimedItemResult::refused(TimedDisposition::Stale)
         );
-        let inspected = exchange(
+        let (inspected, admitted) = exchange(
             &owner,
             admitted,
             &[(
-                3,
+                4,
                 intent_bytes(TimedItemIntent {
                     action: TimedAction::Inspect,
                     ..intent
@@ -518,7 +528,7 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
         let commands = (1..=4)
             .map(|revision| {
                 Ok((
-                    revision + 3,
+                    revision + 4,
                     intent_bytes(TimedItemIntent {
                         expected_revision: revision,
                         ..intent
@@ -526,16 +536,16 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
                 ))
             })
             .collect::<TestResult<Vec<_>>>()?;
-        let spent = exchange(&owner, admitted, &commands).await?;
+        let (spent, admitted) = exchange(&owner, admitted, &commands).await?;
         assert_eq!(spent.len(), 4);
         assert!(result_value(&spent[3])?.retired);
         let lifecycle:i16=sqlx::query_scalar("SELECT lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(100).as_slice()).fetch_one(&h.pool).await?;
         assert_eq!(lifecycle, 2);
         recovery::exercise(&owner, &h, admitted, &commands[3].1).await?;
-        let aldo = repair::exercise(&mut owner, &h, &deps, admitted).await?;
-        let equipment_admitted = duration::exercise(&mut owner, &h, admitted).await?;
-        standard_use::exercise(&owner, &h, admitted).await?;
-        authority::concurrency(&owner, &h, admitted)
+        let (aldo, admitted) = repair::exercise(&mut owner, &h, &deps, admitted).await?;
+        let admitted = duration::exercise(&mut owner, &h, admitted).await?;
+        let equipment_admitted = standard_use::exercise(&owner, &h, admitted).await?;
+        authority::concurrency(&owner, &h, equipment_admitted)
             .await
             .map_err(|error| format!("timed concurrency: {error}"))?;
         duration::expired_boots_refusals(&mut owner, &h, equipment_admitted, aldo).await?;

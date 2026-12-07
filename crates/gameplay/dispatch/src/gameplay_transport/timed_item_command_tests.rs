@@ -14,6 +14,7 @@ use crate::gameplay_transport::{
         FreshAdmissionAuthority, IDLE_LIVENESS, SessionContinuity, UseOutcome, serve_admitted,
     },
     item_view::{InventoryItems, inventory_from_backpack},
+    session_ingress::SessionCommands,
     world_spatial::{ActorPosition, WorldSpatialObservation},
 };
 use oteryn_protocol_oteryn::world_object::{
@@ -60,6 +61,7 @@ struct Owner<'a> {
     backpack_reads: Cell<usize>,
     revision_reads: Cell<usize>,
     commits: Cell<usize>,
+    commands: SessionCommands,
 }
 
 impl TimedCommandStore for Owner<'_> {
@@ -102,6 +104,10 @@ impl TimedCommandStore for Owner<'_> {
 }
 
 impl FreshAdmissionAuthority for Owner<'_> {
+    fn session_commands(&self) -> Option<&SessionCommands> {
+        Some(&self.commands)
+    }
+
     async fn admit(
         &self,
         _: FreshAdmissionAttempt<'_>,
@@ -293,6 +299,7 @@ impl Fixture {
             backpack_reads: Cell::new(0),
             revision_reads: Cell::new(0),
             commits: Cell::new(0),
+            commands: SessionCommands::default(),
         })
     }
 

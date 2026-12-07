@@ -356,6 +356,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command.game_session_id,
                 CommandId::new(command.command_id).ok()?,
             );
+            if !self.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::Coin))
+            {
+                return Some(Err(()));
+            }
             match self
                 .root
                 .exchange_carried_coins(
@@ -448,6 +452,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).ok()?,
         );
+        if !self.bind_use_receipt_owner(command, Some(super::session_ingress::UseReceipt::Coin)) {
+            return Some(Err(()));
+        }
         match self
             .root
             .exchange_carried_coins(

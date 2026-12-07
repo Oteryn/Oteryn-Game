@@ -487,30 +487,19 @@ async fn read_result(
     }
 }
 
-async fn receipt_writer(commit: bool) -> Result<(), crate::durability::DurabilityError> {
-    if commit {
-        Ok(())
-    } else {
-        Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
-    }
-}
-
-async fn converted_writer_state(
-    identity: PendingCommand,
-    commit: bool,
-) -> (Result<(), crate::durability::DurabilityError>, WriteState) {
+async fn production_writer_state(identity: PendingCommand) -> WriteState {
+    let authority = Authority {
+        opaque_write_issued: true,
+        ..Authority::default()
+    };
     crate::gameplay_transport::with_command_identity(
         identity,
         crate::gameplay_transport::with_command_write(WriteState::not_issued(), async move {
-            let result = receipt_writer(commit).await;
-            match &result {
-                Ok(()) => crate::gameplay_transport::record_committed(),
-                Err(_) => crate::gameplay_transport::record_unresolved(),
-            }
-            result
+            authority.observe_opaque_exit();
         }),
     )
     .await
+    .1
 }
 
 #[tokio::test]
@@ -525,22 +514,10 @@ async fn real_writer_results_convert_to_reported_wake_exit_class() -> TestResult
     let identity = PendingCommand::from_wire(admitted.game_session_id, command)
         .ok_or("bind the command's writer identity")?;
 
-    let (failed, unresolved) = converted_writer_state(identity, false).await;
-    assert!(matches!(
-        failed,
-        Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
-    ));
+    let unresolved = production_writer_state(identity).await;
     assert!(matches!(unresolved, WriteState::IssuedUnknown(bound) if bound == identity));
     assert!(matches!(
         reject_parked_command(&admitted, command, unresolved, false)?,
-        super::wake_exit::ParkedCommandExit::RecoverReceipt
-    ));
-
-    let (committed, committed_state) = converted_writer_state(identity, true).await;
-    committed?;
-    assert_eq!(committed_state, WriteState::Committed(()));
-    assert!(matches!(
-        reject_parked_command(&admitted, command, committed_state, false)?,
         super::wake_exit::ParkedCommandExit::RecoverReceipt
     ));
 

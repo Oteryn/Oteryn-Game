@@ -223,18 +223,28 @@ async fn run(
     assert_eq!(full.disposition, UseDisposition::Full);
     assert_eq!(harness.count("game_pick_refinements").await?, 0);
     full_backpack::set(harness, index, false).await?;
-    crate::gameplay_transport::mining::test_faults::lose_next_ack();
+    if lost_ack {
+        crate::gameplay_transport::mining::test_faults::lose_next_ack();
+    }
     let (results, retained) = wire::exchange(owner, admitted, &payloads).await?;
-    assert_eq!(
-        results,
-        [
+    let expected = if lost_ack {
+        &[
             UseDisposition::Committed,
             UseDisposition::Committed,
             UseDisposition::NothingToUse,
-            UseDisposition::NothingToUse
-        ]
-    );
-    assert_eq!(retained.continuity.next_command_id, 5);
+            UseDisposition::NothingToUse,
+        ][..]
+    } else {
+        &[
+            UseDisposition::Committed,
+            UseDisposition::Committed,
+            UseDisposition::NothingToUse,
+            UseDisposition::NothingToUse,
+            UseDisposition::Committed,
+        ][..]
+    };
+    assert_eq!(results, expected);
+    assert_eq!(retained.continuity.next_command_id, if lost_ack { 5 } else { 6 });
     assert_eq!(harness.count("game_pick_refinements").await?, 1);
     if lost_ack {
         use crate::foundation::{CommandId, CommandRef};
@@ -292,8 +302,6 @@ async fn run(
         eprintln!("MINING_PICK_LOST_ACK_OK");
         return Ok(());
     }
-    let (results, retained) = wire::exchange(owner, retained, &payloads[4..]).await?;
-    assert_eq!(results, vec![UseDisposition::Committed]);
     assert_eq!(harness.count("game_pick_refinements").await?, 1);
     assert_eq!(harness.count("game_item_use_records").await?, 1);
     assert_eq!(petrologist(harness).await?, vec![1]);

@@ -946,27 +946,49 @@ async fn post_commit_followup_busy_cannot_replace_a_known_result() {
 }
 
 #[test]
-fn delegated_use_writers_bind_their_own_recovery_receipts() {
-    let dispenser = include_str!("item_craft/dispenser.rs");
-    let planting = include_str!("item_craft/planting.rs");
-    let skinning = include_str!("item_craft/skinning.rs");
-    let catalyst = include_str!("weapon_proficiency_select/catalyst.rs");
-    let recovery = include_str!("use_receipt_recovery.rs");
+fn delegated_use_binding_preserves_the_selected_owner() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::foundation::{ChannelId, CommandId, CommandRef, GameSessionId, WorldId};
+    use crate::gameplay_transport::connection::{
+        AdmittedSession, FirstEntryOutcome, SessionContinuity,
+    };
+    use crate::gameplay_transport::session_ingress::{
+        CommandAction, SessionCommandStream, SessionCommands, UseReceipt,
+    };
 
+    let uuid = |tag| {
+        let mut bytes = [tag; 16];
+        bytes[6] = 0x70;
+        bytes[8] = 0x80;
+        bytes
+    };
+    let admitted = AdmittedSession {
+        game_session_id: GameSessionId::decode(&uuid(1))?,
+        world_id: WorldId::decode(&uuid(2))?,
+        channel_id: ChannelId::decode(&uuid(3))?,
+        runtime_actor: None,
+        first_entry: FirstEntryOutcome::NotApplicable,
+        controller: None,
+        continuity: SessionContinuity::FRESH,
+        item_fence: None,
+    };
+    let ledger = SessionCommands::default();
+    let mut stream = SessionCommandStream::open(Some(&ledger), &admitted).ok_or("open ledger")?;
+    assert!(matches!(
+        stream.begin(1, 1, 0, false),
+        Ok(CommandAction::Execute)
+    ));
+    let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+    let wire = [0x51, 0x52];
+    assert_eq!(ledger.remember_use_wire(command, &wire), Some(()));
     assert_eq!(
-        dispenser.matches("UseReceipt::Dispenser").count(),
-        3,
-        "each dispenser writer branch owns its receipt; the shared probe does not"
+        ledger.bind_use_receipt(command, &wire, UseReceipt::Planting(vec![7])),
+        Some(())
     );
-    for (writer, binding) in [
-        (planting, "UseReceipt::Planting"),
-        (skinning, "UseReceipt::Skinning"),
-        (catalyst, "UseReceipt::Catalyst"),
-    ] {
-        assert!(writer.contains(binding), "missing writer binding {binding}");
-        assert!(
-            recovery.contains(binding),
-            "missing recovery lookup for {binding}"
-        );
-    }
+    drop(stream);
+    assert!(matches!(
+        ledger.pending_use_receipt(admitted.game_session_id, admitted.item_fence),
+        Some(Some((retained, payload, UseReceipt::Planting(owner))))
+            if retained == command && payload == wire && owner == [7]
+    ));
+    Ok(())
 }

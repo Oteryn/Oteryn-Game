@@ -4,7 +4,7 @@ pub(super) async fn exercise(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
     mut admitted: AdmittedSession,
-) -> TestResult {
+) -> TestResult<AdmittedSession> {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -32,28 +32,29 @@ pub(super) async fn exercise(
         std::num::NonZeroU64::new(2).ok_or("handle")?,
     );
     sqlx::raw_sql("CREATE FUNCTION timed_use_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test timed use commit failure' USING ERRCODE='23514'; END $$; CREATE CONSTRAINT TRIGGER timed_use_fail AFTER INSERT ON game_item_timed_commands DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION timed_use_fail();").execute(&h.pool).await?;
-    assert!(
-        exchange_kind(
+    let (failed, retained) = exchange_kind(
             owner,
             admitted,
             oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-            &[(30, payload.clone())]
+            &[(13, payload.clone())]
         )
-        .await?
-        .is_empty(),
+        .await?;
+    assert!(
+        failed.is_empty(),
         "unknown ordinary USE cannot consume its command id"
     );
+    admitted = retained;
     assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(120).as_slice()).fetch_one(&h.pool).await?, 0, "failed USE rolls back its charge");
     sqlx::raw_sql(
         "DROP TRIGGER timed_use_fail ON game_item_timed_commands; DROP FUNCTION timed_use_fail();",
     )
     .execute(&h.pool)
     .await?;
-    let results = exchange_kind(
+    let (results, admitted) = exchange_kind(
         owner,
         admitted,
         oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-        &[(30, payload.clone())],
+        &[(13, payload.clone())],
     )
     .await?;
     assert_eq!(
@@ -63,15 +64,15 @@ pub(super) async fn exercise(
         )
         .map_err(debug)?]
     );
-    assert_eq!(
-        exchange_kind(
+    let (replay, admitted) = exchange_kind(
             owner,
             admitted,
             oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-            &[(30, payload)]
+            &[(13, payload)]
         )
-        .await?,
-        results,
+        .await?;
+    assert_eq!(
+        replay, results,
         "ordinary USE receipt replays exactly"
     );
     let charges: Option<i32> = sqlx::query_scalar(
@@ -81,5 +82,5 @@ pub(super) async fn exercise(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(charges, Some(4));
-    Ok(())
+    Ok(admitted)
 }
