@@ -4,10 +4,11 @@ use super::{
     character_authority::{
         CharacterAuthorityError, ReconciledCharacterAuthority, assert_recovery_fence,
     },
+    character_build::DurableBuildState,
     db::{begin_semantic_transaction, commit_semantic_read, try_lock_admission_relations},
 };
 use crate::domain::{AccountId, CharacterId, CharacterRevision, WorldId};
-use sqlx::{Postgres, Transaction};
+use sqlx::{Postgres, Row, Transaction};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CharacterRestoreFence {
@@ -15,8 +16,17 @@ pub struct CharacterRestoreFence {
     pub character: CharacterId,
     pub world: WorldId,
     pub revision: CharacterRevision,
+    pub recovery_event_id: [u8; 16],
     pub recovery_generation: u64,
     pub session_generation: Option<u64>,
+    pub progress: CharacterRestoreProgress,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CharacterRestoreProgress {
+    pub level: u32,
+    pub total_experience: u64,
+    pub build: DurableBuildState,
 }
 
 impl DurabilityRoot {
@@ -49,23 +59,20 @@ impl DurabilityRoot {
             .await?
     }
 
-    /// Re-read the preview facts under the Game recovery and admission locks.
-    /// The owner keeps this transaction through Character, item and receipt writes.
-    pub async fn lock_character_restore_fence(
+    /// Re-read the preview facts from this root's current, fenced transaction.
+    pub async fn recheck_character_restore_fence(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
-        tx: &mut Transaction<'_, Postgres>,
         approved: &CharacterRestoreFence,
     ) -> Result<(), CharacterAuthorityError> {
-        let recovery = authority.record_for(self)?;
-        let current = lock_offline_character(
-            tx,
-            &recovery,
-            approved.world,
-            approved.character,
-            approved.revision,
-        )
-        .await?;
+        let current = self
+            .preview_character_restore_fence(
+                authority,
+                approved.world,
+                approved.character,
+                approved.revision,
+            )
+            .await?;
         if current != *approved {
             return Err(CharacterAuthorityError::Conflict);
         }
@@ -143,8 +150,67 @@ async fn lock_offline_character(
         character,
         world,
         revision: expected_revision,
+        recovery_event_id: recovery.recovery_event_id,
         recovery_generation: recovery.recovery_generation,
         session_generation,
+        progress: read_progress(tx, character, expected_revision).await?,
+    })
+}
+
+async fn read_progress(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    revision: CharacterRevision,
+) -> Result<CharacterRestoreProgress, CharacterAuthorityError> {
+    let progression: Option<(String, i64, i64)> = sqlx::query_as(
+        "SELECT character_revision::text, level, total_experience
+         FROM game_character_progression_state WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(DurabilityError::from)?;
+    let (level, total_experience) = match progression {
+        Some((stored_revision, level, total_experience))
+            if stored_revision.parse::<u64>().ok() == Some(revision.get()) =>
+        {
+            (
+                u32::try_from(level).map_err(|_| DurabilityError::InvalidStoredState)?,
+                u64::try_from(total_experience).map_err(|_| DurabilityError::InvalidStoredState)?,
+            )
+        }
+        None if revision.get() == 1 => (1, 0),
+        _ => return Err(DurabilityError::InvalidStoredState.into()),
+    };
+    let row = sqlx::query(
+        "SELECT committed_character_revision::text AS revision, vocation,
+                magic_level, mana_spent,
+                fist_level, fist_tries, club_level, club_tries, sword_level, sword_tries,
+                axe_level, axe_tries, distance_level, distance_tries, shielding_level,
+                shielding_tries, fishing_level, fishing_tries
+         FROM game_character_build_state WHERE character_id = encode($1, 'hex')::uuid",
+    )
+    .bind(character.as_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(DurabilityError::from)?;
+    let build = if let Some(row) = row {
+        let build_revision = row
+            .try_get::<String, _>("revision")
+            .map_err(DurabilityError::from)?
+            .parse::<u64>()
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if build_revision == 0 || build_revision > revision.get() {
+            return Err(DurabilityError::InvalidStoredState.into());
+        }
+        DurableBuildState::stored(&row, "vocation", "")?
+    } else {
+        DurableBuildState::default()
+    };
+    Ok(CharacterRestoreProgress {
+        level,
+        total_experience,
+        build,
     })
 }
 

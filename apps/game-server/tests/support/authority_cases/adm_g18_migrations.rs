@@ -1,7 +1,9 @@
-use super::{Database, TestResult};
+use super::{Database, TestResult, id};
 use oteryn_gameplay_durability::{
     GAME_MIGRATOR,
-    adm_g18_migrations::{MigrationBatch, MigrationBatchError, pending_migrations},
+    adm_g18_migrations::{
+        MigrationBatch, MigrationBatchError, pending_migrations, preview_maintenance_window,
+    },
 };
 use sqlx::PgPool;
 use std::time::Duration;
@@ -122,6 +124,70 @@ async fn exercise(url: &str, prior: i64, second: i64, last: i64) -> TestResult {
         .fetch_one(&pool)
         .await?;
     assert_eq!(receipt, last);
+    check_maintenance_window(&pool).await?;
     pool.close().await;
+    Ok(())
+}
+
+async fn check_maintenance_window(pool: &PgPool) -> TestResult {
+    assert!(matches!(
+        preview_maintenance_window(pool, "game-test", "apply-test", deadline()).await,
+        Err(MigrationBatchError::NotInMaintenance)
+    ));
+    sqlx::query(
+        "INSERT INTO admin_g18_maintenance_windows
+         VALUES ('apply-test', 'game-test', clock_timestamp() - interval '1 minute',
+                 clock_timestamp() + interval '5 minutes')",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "INSERT INTO admin_world_admission VALUES
+         (encode($1, 'hex')::uuid, 'maintenance', encode($2, 'hex')::uuid)",
+    )
+    .bind(id(5).as_slice())
+    .bind(id(6).as_slice())
+    .execute(pool)
+    .await?;
+    let approved = preview_maintenance_window(pool, "game-test", "apply-test", deadline()).await?;
+    assert_eq!(approved.worlds().len(), 1);
+    let plan = pending_migrations(pool, deadline()).await?;
+    let operation_id = id(7);
+    let mut batch = MigrationBatch::begin(pool, deadline()).await?;
+    batch.lock_maintenance(&approved, &operation_id).await?;
+    let staged = batch.stage(&plan).await?;
+    staged.commit().await?;
+    let receipt_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM admin_g18_migration_window_receipts WHERE operation_id=encode($1, 'hex')::uuid)",
+    )
+    .bind(operation_id.as_slice())
+    .fetch_one(pool).await?;
+    assert!(receipt_exists);
+
+    sqlx::query("UPDATE admin_g18_maintenance_windows SET closes_at=clock_timestamp() WHERE window_id='apply-test'")
+        .execute(pool).await?;
+    assert!(matches!(
+        preview_maintenance_window(pool, "game-test", "apply-test", deadline()).await,
+        Err(MigrationBatchError::Expired)
+    ));
+    let mut transaction = pool.begin().await?;
+    sqlx::query(
+        "INSERT INTO admin_g18_migration_window_receipts VALUES
+         (encode($1, 'hex')::uuid, 'apply-test', clock_timestamp() - interval '1 second')",
+    )
+    .bind(id(8).as_slice())
+    .execute(&mut *transaction)
+    .await?;
+    let error = transaction
+        .commit()
+        .await
+        .expect_err("expired window must abort commit");
+    assert_eq!(
+        error
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
+        Some("AD001")
+    );
     Ok(())
 }

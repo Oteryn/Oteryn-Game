@@ -84,12 +84,14 @@ pub(super) async fn read_bound_receipt(
     read_receipt(connection, &binding.operation_id, &binding.intent_digest).await
 }
 
+type StoredReceipt = (Vec<u8>, Vec<u8>, String, i64, i64);
+
 async fn read_receipt(
     connection: &mut PgConnection,
     operation_id: &[u8; 16],
     intent_digest: &[u8; 32],
 ) -> Result<Option<CutoverReceipt>, CutoverError> {
-    let row: Option<(Vec<u8>, Vec<u8>, String, i64, i64)> = sqlx::query_as(
+    let row: Option<StoredReceipt> = sqlx::query_as(
         "SELECT intent_digest, uuid_send(restore_event_id), recovery_generation::text,
                 previous_database_oid, restored_database_oid
          FROM public.adm_game_cutover_receipts

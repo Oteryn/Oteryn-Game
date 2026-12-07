@@ -43,7 +43,7 @@ The executor rechecks current permission, scope, owner epoch, approval, request 
 
 **Committed result.** `migration_plan_digest` is the lowercase hexadecimal SHA-256 of the canonical ordered plan of migration versions and checksums. `applied_count` is a uint32. Zero means the verified plan was empty and the receipt records a no-op. Execute only the approved pending migrations and record each applied SQLx ledger entry. The operation requires a transactional batch that can atomically retain the ADM effect receipt with the migration ledger and DDL. Refuse migration plans that cannot meet this boundary. Commit requires the maintenance fence to remain held and the resulting ledger to match the pinned build.
 
-The PostgreSQL owner takes the same database lock as the standalone SQLx migrator, validates applied checksums and stages the pending DDL and SQLx rows in an outer transaction. The ADM caller retains its effect receipt on that transaction.
+The PostgreSQL owner takes the same database lock as the standalone SQLx migrator, validates applied checksums and stages the pending DDL and SQLx rows in an outer transaction. Game control provisions the window through `admin_g18_maintenance_windows`. The owner binds the signed window to the observed maintenance revisions and locks the admission and assignment rows against reopening. Migration `3663` gives the operation a deferred database-time expiry check. The ADM caller retains its effect receipt on that transaction. Provision this migration through the existing operator migrator before enabling the ADM route.
 
 ## Database restore
 
@@ -55,6 +55,8 @@ The PostgreSQL owner takes the same database lock as the standalone SQLx migrato
 | `point_in_time` | `backup_manifest_digest`, `restore_point` |
 
 `backup_manifest_digest` is a lowercase hexadecimal SHA-256 identifying a verified manifest in pinned local staging. `restore_point` is a positive canonical decimal uint64 Unix timestamp in seconds. The point must be within the verified archive coverage rooted at that backup. Resolve staged input through the owning backup service. Requests carry no filesystem path, URL, connection string or process argument.
+
+The host stages a bounded version-1 candidate record in a pinned directory. Its file name is the backup manifest digest followed by `.backup.json` for a logical backup or `.<restore_point>.json` for PITR. Game opens the checked descriptor, verifies the canonical backup metadata digest and database ID, and binds the candidate database name and OID. A PITR candidate must match the requested point within the attested archive range. The record supplies the backup label and historical recovery generation for reconciliation.
 
 **Preview.** Identify the affected database, backup or point, expected predecessor and planned successor recovery generation, scope of admission closure, and reconciliation gates. Bind the verified artifact, archived log coverage, current recovery fence, maintenance window, and current stop and save evidence. Allocate the successor generation only during execution. Restore into a staged destination and keep the active authority fenced. The nonrollback cutover owner must commit the active-authority switch and its restore-effect receipt in one durable decision. The candidate store remains fenced until that decision is readable. ADM, the recovery register, and the effect evidence needed to resolve a crash must survive replacement of the Game PostgreSQL store.
 

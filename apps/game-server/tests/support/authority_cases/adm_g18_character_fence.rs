@@ -91,18 +91,14 @@ async fn exercise(url: &str, directory: &std::path::Path) -> TestResult {
 
     let mut stale = valid.clone();
     stale.session_generation = Some(valid.session_generation.unwrap_or_default() + 1);
-    let mut tx = pool.begin().await?;
     assert!(matches!(
-        root.lock_character_restore_fence(&authority, &mut tx, &stale)
+        root.recheck_character_restore_fence(&authority, &stale)
             .await,
         Err(CharacterAuthorityError::Conflict)
     ));
-    tx.rollback().await?;
-    let mut tx = pool.begin().await?;
-    root.lock_character_restore_fence(&authority, &mut tx, &valid)
+    root.recheck_character_restore_fence(&authority, &valid)
         .await
         .map_err(|error| format!("{error:?}"))?;
-    tx.rollback().await?;
     pool.close().await;
     Ok(())
 }

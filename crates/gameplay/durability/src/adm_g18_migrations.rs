@@ -1,9 +1,16 @@
 //! Preview and stage the pinned schema batch for the ADM migration owner.
+mod maintenance;
+
+pub use maintenance::{MaintenanceWindow, preview_maintenance_window};
+
 use crate::GAME_MIGRATOR;
+use serde::Serialize;
+use sha2::{Digest, Sha256};
 use sqlx::{
     PgConnection, PgPool, Postgres, Transaction,
     migrate::{Migrate, MigrateError, Migration},
 };
+use std::fmt::Write;
 use std::{collections::BTreeSet, error::Error, fmt};
 use tokio::time::{Instant, timeout_at};
 
@@ -12,6 +19,7 @@ pub enum MigrationBatchError {
     Expired,
     Busy,
     LedgerMismatch,
+    NotInMaintenance,
     StalePlan,
     NonTransactional,
     Database(MigrateError),
@@ -23,6 +31,9 @@ impl fmt::Display for MigrationBatchError {
             Self::Expired => f.write_str("migration batch deadline expired"),
             Self::Busy => f.write_str("migration owner lock is busy"),
             Self::LedgerMismatch => f.write_str("applied ledger does not match pinned migrations"),
+            Self::NotInMaintenance => {
+                f.write_str("database maintenance window or admission fence is absent")
+            }
             Self::StalePlan => f.write_str("pending migration plan changed"),
             Self::NonTransactional => {
                 f.write_str("pending migration requires an independent commit")
@@ -96,6 +107,34 @@ impl MigrationPlan {
     pub fn pending(&self) -> &[PendingMigration] {
         &self.pending
     }
+
+    /// SHA-256 of the canonical wire plan, with version and checksum encoded
+    /// as strings in ascending version order.
+    pub fn digest(&self) -> Result<[u8; 32], serde_json::Error> {
+        #[derive(Serialize)]
+        struct Entry {
+            checksum: String,
+            version: String,
+        }
+
+        let rows: Vec<_> = self
+            .pending
+            .iter()
+            .map(|migration| Entry {
+                checksum: lower_hex(migration.checksum()),
+                version: migration.version().to_string(),
+            })
+            .collect();
+        Ok(Sha256::digest(serde_json::to_vec(&rows)?).into())
+    }
+}
+
+fn lower_hex(bytes: &[u8]) -> String {
+    let mut encoded = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        let _ = write!(encoded, "{byte:02x}");
+    }
+    encoded
 }
 
 /// Inspect the current schema without blocking the migration owner or executing DDL.
@@ -154,6 +193,15 @@ impl MigrationBatch {
     /// Hold operation-owned maintenance fences in the same transaction as DDL.
     pub fn connection(&mut self) -> &mut PgConnection {
         &mut self.transaction
+    }
+
+    /// Stage the maintenance fence and its commit-time expiry check.
+    pub async fn lock_maintenance(
+        &mut self,
+        approved: &MaintenanceWindow,
+        operation_id: &[u8; 16],
+    ) -> Result<(), MigrationBatchError> {
+        maintenance::lock_window(&mut self.transaction, approved, operation_id, self.deadline).await
     }
 
     /// Apply only the approved plan. The ADM owner adds its receipt and makes
@@ -284,6 +332,20 @@ mod tests {
         assert_eq!(plan.pending().len(), 1);
         assert_eq!(plan.pending()[0].version(), first.version);
         assert_eq!(plan.pending()[0].checksum(), first.checksum.as_ref());
+        Ok(())
+    }
+
+    #[test]
+    fn adm_g18_migration_digest_binds_version_and_checksum() -> Result<(), serde_json::Error> {
+        let plan = MigrationPlan {
+            applied_head: None,
+            pending: vec![PendingMigration {
+                version: 42,
+                checksum: vec![0x0c, 0xab],
+            }],
+        };
+        let expected: [u8; 32] = Sha256::digest(br#"[{"checksum":"0cab","version":"42"}]"#).into();
+        assert_eq!(plan.digest()?, expected);
         Ok(())
     }
 
