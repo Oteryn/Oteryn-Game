@@ -45,6 +45,19 @@ Native inspect, the chat and spell gates, and unmute read the Enforcement
 decision. The signed operation and historical replay still use the retained
 native evidence.
 
+## Staff decisions and warning delivery
+
+The durable staff executor resolves the current account and Character under the
+Enforcement and admission locks. It maintains the Platform-issued account
+revision in the existing Enforcement rows. Character bans and namelocks fence
+the captured session generations. A pending account request records the intent
+without adding an admission restriction.
+
+The native server modal query offers pending warnings only to the fenced
+account or Character. A matching modal answer acknowledges the durable
+warning. A lost connection before acknowledgement leaves the warning available
+on the next admission. Private notations stay outside the player surface.
+
 ## Remaining ADM and Platform integration
 
 The 2026-12-07 owner decision sets R3 for warning, notation, namelock,
@@ -52,8 +65,8 @@ temporary ban and unban, and R4 for permanent ban. These tiers apply to the
 future negotiated ADM profile. The pinned v1 profile remains the compatibility
 reference for existing members.
 
-GPO-0 owns the negotiated closed result revision, effect authorization, approval,
-preview and ledger APIs. The Platform consumer must support the matched revision
+GPO-0 owns effect authorization, approval, preview and ledger APIs. GPO-0b
+owns the negotiated closed result-schema revision and operation-version API. The Platform consumer must support the matched revision
 and the account ban snapshot/replay frames before advertising staff commands.
 Game must journal an account request as pending and defer its enforcement to
 Platform. Platform's existing account access gate refuses new grants during a
@@ -67,6 +80,7 @@ Platform never resends an operation ID. The Game result journal must replay the
 retained signed result under its original delivery binding. Dry runs keep a
 null result.
 
-The current Game deciding owner refuses JAIL with `UNSUPPORTED`. The frozen
-Platform profile defines confinement to a Game-defined area. No Game jail
-area or confinement executor was supplied for this packet.
+The current Game deciding owner refuses JAIL with `UNSUPPORTED`. The fresh
+stream regression checks that refusal, immutable replay, and the absence of a
+restriction. The `adm-mj` lane owns the Game-defined confinement area and its
+runtime enforcement.

@@ -6,7 +6,7 @@ mod executor;
 mod extended;
 mod native_mute;
 mod tools;
-pub use tools::{StaffLiveStatus, StaffWorldEffectState, StaffWorldEffectTarget};
+pub use tools::{StaffLiveStatus, StaffWarning, StaffWorldEffectState, StaffWorldEffectTarget};
 mod expiry;
 mod retained;
 mod trust;

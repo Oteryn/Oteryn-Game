@@ -205,6 +205,8 @@ END; $$;
 -- from the MUTE command profile on the frozen Platform stream.
 ALTER TABLE game_platform_enforcement_streams
     ADD COLUMN native_staff_environment text,
+    ADD COLUMN admin_staff_action text,
+    ADD COLUMN staff_warning_text text,
     DROP CONSTRAINT game_platform_enforcement_streams_profile_check,
     ADD CONSTRAINT game_platform_enforcement_streams_profile_check CHECK (
         (profile = 'STAFF_MUTE' AND native_staff_environment IS NOT NULL AND NOT admin_origin
@@ -214,12 +216,44 @@ ALTER TABLE game_platform_enforcement_streams
             (profile IN ('MUTE', 'JAIL') AND character_id IS NOT NULL AND expires_at_ms IS NOT NULL
                 AND reason_code IS NOT NULL AND policy_revision IS NOT NULL)
             OR (admin_origin AND reason_code IS NULL AND policy_revision IS NULL AND (
-                (profile = 'BAN_CHARACTER' AND character_id IS NOT NULL)
+                (profile IN ('BAN_CHARACTER', 'NAMELOCK') AND character_id IS NOT NULL)
                 OR (profile = 'BAN_ACCOUNT' AND character_id IS NULL)
-                OR (profile = 'NOTATION' AND expires_at_ms IS NULL)
+                OR (profile IN ('NOTATION', 'STAFF_WARNING') AND expires_at_ms IS NULL)
+                OR (profile = 'ACCOUNT_BAN_REQUEST' AND character_id IS NULL AND state = 'PENDING')
             ))
         ))
+    ),
+    ADD CONSTRAINT game_enforcement_staff_action_check CHECK (
+        CASE
+          WHEN profile = 'STAFF_WARNING' THEN
+            admin_staff_action IS NOT DISTINCT FROM 'warning' AND staff_warning_text IS NOT NULL
+              AND octet_length(staff_warning_text) BETWEEN 1 AND 255
+              AND staff_warning_text !~ '[[:cntrl:]]'
+          WHEN profile = 'ACCOUNT_BAN_REQUEST' THEN
+            admin_staff_action IS NOT NULL AND admin_staff_action IN ('ban', 'unban')
+              AND staff_warning_text IS NULL
+          WHEN profile = 'NAMELOCK' THEN
+            admin_staff_action IS NOT NULL AND admin_staff_action IN ('namelock', 'unban')
+              AND staff_warning_text IS NULL
+          ELSE staff_warning_text IS NULL AND (
+            admin_staff_action IS NULL OR (
+                admin_origin AND (
+                    (profile = 'BAN_CHARACTER' AND admin_staff_action IN ('ban', 'unban'))
+                    OR (profile = 'NOTATION' AND admin_staff_action = 'notation')
+                )
+            )
+          )
+        END
     );
+
+CREATE UNIQUE INDEX game_enforcement_staff_account_revision
+    ON game_platform_enforcement_streams(account_id, decision_revision)
+    WHERE admin_staff_action IS NOT NULL;
+CREATE INDEX game_enforcement_namelock ON game_platform_enforcement_streams(character_id, account_id)
+    WHERE profile = 'NAMELOCK' AND state IN ('PENDING', 'ACTIVE');
+CREATE INDEX game_enforcement_pending_staff_warning
+    ON game_platform_enforcement_streams(account_id, decision_revision)
+    WHERE profile = 'STAFF_WARNING' AND state = 'PENDING';
 
 CREATE INDEX game_enforcement_native_mute ON game_platform_enforcement_streams(character_id, expires_at_ms DESC)
     WHERE profile = 'STAFF_MUTE' AND state = 'ACTIVE';
@@ -269,6 +303,53 @@ CREATE TRIGGER game_staff_mute_write_enforcement
     AFTER INSERT OR UPDATE ON game_character_sanctions
     FOR EACH ROW EXECUTE FUNCTION game_staff_mute_write_enforcement();
 
+CREATE OR REPLACE FUNCTION game_admin_enforcement_banned(p_account uuid, p_character uuid)
+RETURNS boolean LANGUAGE sql VOLATILE SET search_path = pg_catalog, public AS $$
+    SELECT EXISTS (
+        SELECT FROM public.game_platform_enforcement_streams s
+        WHERE s.account_id = p_account AND (s.profile = 'BAN_ACCOUNT'
+            OR (s.profile IN ('BAN_CHARACTER', 'NAMELOCK') AND s.character_id = p_character))
+          AND s.state IN ('PENDING', 'ACTIVE')
+          AND s.effective_at_ms <= game_platform_enforcement_now_ms()
+          AND (s.expires_at_ms IS NULL OR s.expires_at_ms > game_platform_enforcement_now_ms())
+    )
+$$;
+
+CREATE OR REPLACE FUNCTION game_admin_enforcement_fence(p_stream uuid, p_revision bigint, p_account uuid, p_character uuid)
+RETURNS text[] LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    WITH changed AS (
+        UPDATE public.game_durability_reconnect_sessions s SET security_revoked = true
+        WHERE s.account_id = p_account AND (p_character IS NULL OR s.character_id = p_character)
+        AND s.session_state IN (1, 2) AND NOT s.security_revoked
+        AND EXISTS (
+            SELECT FROM public.game_platform_enforcement_streams e
+            WHERE e.sanction_stream_id = p_stream AND e.decision_revision = p_revision
+              AND e.account_id = p_account AND e.character_id IS NOT DISTINCT FROM p_character
+              AND e.admin_origin AND e.state = 'ACTIVE'
+              AND e.effective_at_ms <= game_platform_enforcement_now_ms()
+              AND (e.expires_at_ms IS NULL OR e.expires_at_ms > game_platform_enforcement_now_ms())
+              AND ((e.profile IN ('BAN_CHARACTER', 'NAMELOCK') AND p_character IS NOT NULL)
+                   OR (e.profile = 'BAN_ACCOUNT' AND p_character IS NULL))
+        )
+        RETURNING s.game_session_id
+    )
+    SELECT COALESCE(array_agg(game_session_id::text ORDER BY game_session_id), '{}') FROM changed
+$$;
+
+-- The deciding owner has already locked the target and admission relations.
+-- Return only the identities and current generations required for effect previews.
+CREATE FUNCTION game_admin_staff_sessions(p_account uuid, p_character uuid)
+RETURNS TABLE(game_session_id text, generation text)
+LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT s.game_session_id::text, s.current_generation::text
+    FROM public.game_durability_reconnect_sessions s
+    WHERE s.account_id = p_account AND s.character_id = p_character
+      AND s.session_state IN (1, 2) AND NOT s.security_revoked
+    ORDER BY s.game_session_id
+$$;
+REVOKE ALL ON FUNCTION game_admin_staff_sessions(uuid, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_staff_sessions(uuid, uuid) TO oteryn_game_admin_agent;
+
 -- Show the current restriction once it has an enforcement stream.
 CREATE OR REPLACE VIEW admin_read.sanctions AS
 SELECT 'platform/' || p.sanction_stream_id AS key, p.sanction_stream_id AS id,
@@ -303,4 +384,5 @@ SELECT 'enforcement/' || e.sanction_stream_id, e.sanction_stream_id, e.character
        e.effective_at_ms, e.expires_at_ms, e.state IN ('REVOKED', 'EXPIRED')
 FROM public.game_platform_enforcement_streams e
 LEFT JOIN admin_read.character_roots r ON r.character_id = e.character_id AND r.account_id = e.account_id
-WHERE e.admin_origin AND (e.character_id IS NULL OR r.character_id IS NOT NULL);
+WHERE e.admin_origin AND e.profile <> 'ACCOUNT_BAN_REQUEST'
+  AND e.profile <> 'STAFF_WARNING' AND (e.character_id IS NULL OR r.character_id IS NOT NULL);
