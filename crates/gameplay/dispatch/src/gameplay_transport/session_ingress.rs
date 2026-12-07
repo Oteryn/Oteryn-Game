@@ -378,6 +378,32 @@ impl SessionCommands {
         )
     }
 
+    pub(super) fn complete_imbuement(
+        &self,
+        command: crate::foundation::CommandRef,
+        result: Option<oteryn_protocol_oteryn::imbuement::ImbuementResult>,
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let Some(result) = result else {
+            return state.complete_reconciled(command.command_id(), true, &[]);
+        };
+        let selected = state.pending_delivery?.selected;
+        let reply = oteryn_protocol_oteryn::imbuement::ImbuementReply {
+            result,
+            window: None,
+        };
+        let payload = if selected
+            .contains(oteryn_protocol_oteryn::imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1)
+        {
+            oteryn_protocol_oteryn::imbuement::encode_imbuement_reply_with_success(&reply, &[])
+                .ok()?
+        } else {
+            oteryn_protocol_oteryn::imbuement::encode_imbuement_reply(&reply).ok()?
+        };
+        state.complete_reconciled(command.command_id(), false, &payload)
+    }
+
     pub(super) fn complete_quick_loot(
         &self,
         command: crate::foundation::CommandRef,

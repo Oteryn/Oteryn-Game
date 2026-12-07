@@ -505,6 +505,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             return ingress.complete_item_use(reference, disposition);
         }
+        if let UseReceipt::Imbuement { binding } = receipt {
+            let result = self
+                .root
+                .read_imbuement_command(
+                    self.character,
+                    lost.game_session_id,
+                    reference.command_id().get(),
+                    binding,
+                )
+                .await
+                .ok()?;
+            return ingress.complete_imbuement(reference, result);
+        }
         if let UseReceipt::TimedItem {
             transaction,
             binding,
@@ -826,6 +839,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             UseReceipt::ItemMutation(_)
             | UseReceipt::ConsumeTransform(_)
             | UseReceipt::Dispenser(_)
+            | UseReceipt::Imbuement { .. }
             | UseReceipt::MiningPick { .. }
             | UseReceipt::HouseTransfer { .. }
             | UseReceipt::HousePodiumSet(_)

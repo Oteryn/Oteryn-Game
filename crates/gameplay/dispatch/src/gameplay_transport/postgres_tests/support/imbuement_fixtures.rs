@@ -44,7 +44,11 @@ pub(super) mod elapsed;
 /// The test map holds the sword's bag at x 6, where the actor stands, and at x 7 either a
 /// loose gold coin or an imbuing shrine.
 pub(super) fn details_scenario() -> TestResult {
-    scenario(false, None, true, false)
+    scenario(false, None, true, false, false)
+}
+
+pub(super) fn lost_ack_scenario() -> TestResult {
+    scenario(true, None, false, false, true)
 }
 
 pub(super) fn scenario(
@@ -52,6 +56,7 @@ pub(super) fn scenario(
     elapsed: Option<elapsed::Case>,
     details: bool,
     catalogue: bool,
+    lost_ack: bool,
 ) -> TestResult {
     run(async move |admin| {
         let name = if details {
@@ -271,6 +276,8 @@ pub(super) fn scenario(
             super::imbuement_details_fixtures::exercise(&harness, &owner, admitted).await?;
         } else if let Some(case) = elapsed {
             elapsed::exercise(&harness, &mut owner, sword_ref, admitted, deps.actor, case).await?;
+        } else if lost_ack {
+            imbuement_lost_ack(&harness, &owner, sword_ref, admitted).await?;
         } else if shrine {
             at_the_shrine(&harness, &owner, sword_ref, etcher_ref, admitted).await?;
         } else {
@@ -351,6 +358,113 @@ async fn out_of_reach(
     .await?;
     assert_eq!(status, CommandStatus::Rejected);
     assert_eq!(snapshot(harness).await?, before);
+    Ok(())
+}
+
+async fn imbuement_lost_ack(
+    harness: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    sword_ref: NonZeroU32,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::session_ingress::UseReceipt;
+    use sha2::{Digest, Sha256};
+
+    let last_sequence = admitted.continuity.server_sequence;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let client_task = async {
+        let mut sword = None;
+        loop {
+            let raw = super::item_look_fixtures::read_frame(&mut client).await?;
+            let envelope = crate::foundation::decode_wire_envelope(&raw)?;
+            if envelope.message_type() == crate::foundation::MessageType::SnapshotChunk {
+                let (_, domains) =
+                    oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?;
+                for domain in domains {
+                    if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
+                        let inventory =
+                            decode_character_inventory_with_equip_drop(domain.payload, true)
+                                .map_err(debug)?;
+                        sword = inventory
+                            .entries
+                            .iter()
+                            .find(|entry| entry.item_definition_ref == sword_ref)
+                            .map(|entry| entry.handle);
+                    }
+                }
+            }
+            if envelope.message_type() == crate::foundation::MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        let payload = encode_imbuement_request(&ImbuementRequest {
+            item: sword.ok_or("carried sword")?,
+            action: ImbuementAction::Apply {
+                slot: 1,
+                imbuement: 0,
+            },
+        })
+        .map_err(debug)?;
+        send(&mut client, 1, COMMAND_TYPE_IMBUEMENT, &payload).await?;
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(payload)
+    };
+    let serving = crate::gameplay_transport::imbuement::IMBUEMENT_LOST_ACK.scope(
+        (),
+        serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+    );
+    let (end, payload) = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        async { tokio::join!(serving, client_task) },
+    )
+    .await?;
+    let payload = payload?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("lost imbuement acknowledgement ended with {end:?}").into());
+    };
+    let reference = CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
+    let binding: [u8; 32] = Sha256::digest(&payload).into();
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_item_imbuement_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=1"
+        )
+        .bind(lost.game_session_id.as_bytes().as_slice())
+        .fetch_one(&harness.pool)
+        .await?,
+        1
+    );
+    let ingress = &owner.states.command_ingress;
+    assert!(ingress.pending_reconciliation(reference));
+    let (pending, original, receipt) = ingress
+        .pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten()
+        .ok_or("imbuement receipt")?;
+    assert_eq!(pending, reference);
+    assert_eq!(original, payload);
+    assert!(matches!(receipt, UseReceipt::Imbuement { binding: retained } if retained == binding));
+    let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        lost,
+        reference,
+        COMMAND_TYPE_IMBUEMENT,
+        &payload,
+        last_sequence,
+    )
+    .await?;
+    assert_eq!(resumed.continuity.next_command_id, 2);
+    assert!(!ingress.pending_reconciliation(reference));
+    assert_eq!(decode_imbuement_reply(&replay).map_err(debug)?.result, ImbuementResult::Ok);
+    assert_eq!(snapshot(harness).await?.0, [(0, 1, 1_000), (1, 1, 72_000_000)]);
+    assert_eq!(charms(harness).await?, 5);
+    assert_eq!(coin_value(harness).await?, 22_500);
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_fee_burns")
+            .fetch_one(&harness.pool)
+            .await?,
+        1
+    );
+    eprintln!("IMBUEMENT_LOST_ACK_OK");
     Ok(())
 }
 

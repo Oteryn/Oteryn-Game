@@ -27,6 +27,9 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         transition: u64,
         transfer: [u8; 16],
     },
+    Imbuement {
+        binding: [u8; 32],
+    },
     ItemMutation(std::sync::Arc<ItemMutationReceipt>),
     MiningPick {
         binding: [u8; 32],

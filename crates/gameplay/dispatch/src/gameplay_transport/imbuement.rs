@@ -35,6 +35,11 @@ use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, encode_item_use_intent};
 use sha2::{Digest, Sha256};
 use wire::{ImbuementAction, ImbuementResult};
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static IMBUEMENT_LOST_ACK: ();
+}
 #[path = "imbuement_unlocks.rs"]
 mod unlocks;
 
@@ -503,6 +508,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // An accepted apply or clear replays before any handle or content resolution.
         let binding: [u8; 32] = Sha256::digest(payload).into();
         if request.action != ImbuementAction::Query {
+            self.mark_use_receipt(
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: id,
+                    item_fence: admitted.item_fence,
+                },
+                Some(super::session_ingress::UseReceipt::Imbuement { binding }),
+            );
             match self
                 .root
                 .read_imbuement_command(self.character, admitted.game_session_id, id, binding)
@@ -762,7 +775,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .commit_imbuement_command(self.character, self.holder, current, command)
             .await
         {
-            Ok(result) => encode(&reply(result)),
+            Ok(result) => {
+                #[cfg(test)]
+                if IMBUEMENT_LOST_ACK.try_with(|()| ()).is_ok() {
+                    return ImbuementReply::Unavailable;
+                }
+                encode(&reply(result))
+            }
             Err(ImbuementWriteError::Unavailable(_)) => ImbuementReply::Unavailable,
             Err(_) => ImbuementReply::Rejected,
         }
