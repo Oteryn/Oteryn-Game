@@ -1,8 +1,8 @@
 //! Offline Channel placement owner for character.rescue.teleport v1.
 use super::{
-    CheckoutOutcome, DurabilityRoot, E, NodeAdminRequest, NodeReceipt, NodeResult, Reply, Scope,
-    append_ledger, check_custody, check_expiry, digest, node_command_binding, read_error, refused,
-    uuid_text, write_error,
+    CheckoutOutcome, DurabilityError, DurabilityRoot, E, NodeAdminRequest, NodeReceipt, NodeResult,
+    Reply, Scope, append_ledger, check_custody, check_expiry, digest, node_command_binding,
+    read_error, refused, uuid_text, write_error,
 };
 use crate::content::{CollisionClass, LogicalCell, NativeEntryMovementCells};
 use crate::map::boot::{BundleCollisionIndexExt, bundle_frame_binding_digest};
@@ -54,7 +54,13 @@ pub async fn execute_character_rescue(
     let mut connection = match root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(connection) => connection,
         CheckoutOutcome::Busy(_) => return refused(E::AdmBusy),
-        CheckoutOutcome::Failed(_) => return Reply::ReadFailed,
+        CheckoutOutcome::Failed(error) => {
+            return refused(if matches!(error, DurabilityError::RootTaskFailed) {
+                E::AdmTargetUnavailable
+            } else {
+                E::AdmInternal
+            });
+        }
     };
     execute_transaction(&mut connection, &scope, map, &envelope, input)
         .await

@@ -1,9 +1,10 @@
 //! Character-scoped disconnect. The Channel owns issuance under the admission
 //! fence; the native session owner confirms termination in migration 3639.
 use super::{
-    CheckoutOutcome, DurabilityRoot, E, NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult,
-    Operation, PgConnection, PgTransaction, Preview, Reply, Scope, Validated, append_ledger,
-    check_custody, check_expiry, digest, read_error, refused, signed_bytes, uuid_text, write_error,
+    CheckoutOutcome, DurabilityError, DurabilityRoot, E, NodeAdminRequest, NodeCommand,
+    NodeReceipt, NodeResult, Operation, PgConnection, PgTransaction, Preview, Reply, Scope,
+    Validated, append_ledger, check_custody, check_expiry, digest, read_error, refused,
+    signed_bytes, uuid_text, write_error,
 };
 use crate::{
     durability::runtime_scope_assignment::NodeRegistrationFact,
@@ -77,7 +78,13 @@ pub async fn execute_character_session_disconnect(
     let mut holder = match root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(holder) => holder,
         CheckoutOutcome::Busy(_) => return refused(E::AdmBusy),
-        CheckoutOutcome::Failed(_) => return Reply::ReadFailed,
+        CheckoutOutcome::Failed(error) => {
+            return refused(if matches!(error, DurabilityError::RootTaskFailed) {
+                E::AdmTargetUnavailable
+            } else {
+                E::AdmInternal
+            });
+        }
     };
     match prepare(&mut holder, &scope, input).await {
         Ok(reply) | Err(reply) => reply,
