@@ -83,8 +83,8 @@ impl Outbox {
             let mut mailbox = lock(&self.0);
             mailbox.npc_shop.live.feedback.push('\n');
             mailbox.npc_shop.live.feedback.push_str(&lfmt!(
-                "Quote refresh refused: {refreshed:?}",
-                refreshed = refreshed
+                "Quote refresh refused: {}",
+                oteryn_client_ui::npc_dialogue::intent_feedback(refreshed)
             ));
         }
         Ok(())

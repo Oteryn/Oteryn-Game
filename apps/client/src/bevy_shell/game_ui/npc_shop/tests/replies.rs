@@ -93,11 +93,11 @@ fn run() -> Result {
         .status;
     let labels = [
         "Completed",
-        "NPC shop refused: not in range",
-        "NPC shop refused: no open conversation",
-        "NPC shop refused: rate limited",
-        "NPC shop refused: stale catalogue or price",
-        "NPC shop request rejected",
+        "NPC shop refused: not in range\nTrade refused: Move closer to the NPC",
+        "NPC shop refused: no open conversation\nTrade refused: Start a conversation with the NPC first",
+        "NPC shop refused: rate limited\nTrade refused: Too many requests. Wait a moment and try again",
+        "NPC shop refused: stale catalogue or price\nThe shop quote changed. Check the new price before trading",
+        "NPC shop request rejected\nTrade refused: The NPC could not complete the request",
         "Insufficient funds",
         "Trade refused: insufficient backpack space or carrying capacity",
     ];

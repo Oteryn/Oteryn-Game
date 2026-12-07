@@ -982,3 +982,6 @@ fn weekly_results_dialog_opens_once_without_opening_the_board()
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[path = "tests/refusals.rs"]
+mod refusal_tests;

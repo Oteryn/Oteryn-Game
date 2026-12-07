@@ -587,3 +587,68 @@ fn carried_container_rotate_sends_current_item_handle() -> Result<(), Box<dyn st
     assert!(commands.try_recv().is_err());
     Ok(())
 }
+
+#[cfg(test)]
+#[test]
+fn native_refusal_typed_rejected_item_move_reaches_inventory()
+-> std::result::Result<(), crate::bevy_shell::game_ui::refusal_tests::Error> {
+    use super::super::refusal_tests::{Error, play, player_spatial, run, wait_for};
+    use oteryn_session::{
+        CharacterInventory, CommandStatus, ItemMoveIntent, ItemMoveOutcome,
+        test_support::wire::item_view,
+    };
+    run(|| {
+        oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+            let (link, commands, outbox) = crate::play::play_channel();
+            let owner = super::tests::host(link).map_err(|error| error.to_string())?;
+            let link = &owner.play.as_ref().ok_or("play")?.link;
+            let item = super::tests::entry(7, 1).map_err(|error| error.to_string())?;
+            let destination = ItemMoveDestination::MainBackpack;
+            let inventory = item_view::encode_character_inventory(&CharacterInventory {
+                main_backpack: Some(item),
+                ..Default::default()
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let space = player_spatial(true)?;
+            let containers = item_view::encode_open_container(&Default::default())
+                .map_err(|error| format!("{error:?}"))?;
+            let request = item_view::encode_item_move_intent(&ItemMoveIntent {
+                source: item.handle,
+                destination,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let response = item_view::encode_item_move_result(ItemMoveOutcome::Rejected)
+                .map_err(|error| format!("{error:?}"))?;
+            let peer = play(
+                commands,
+                outbox,
+                &[4, 6],
+                Some((2, &space)),
+                &[(9, 1, &inventory), (11, 1, &containers)],
+                vec![(9, request, CommandStatus::Rejected, response)],
+            )
+            .await?;
+            wait_for(|| link.inventory_panel().inventory.is_some()).await?;
+            let source = Slot {
+                generation: owner.generation(),
+                location: Location::Inventory,
+                item: Some(item),
+                destination: None,
+            };
+            let target = Slot {
+                item: None,
+                destination: Some(destination),
+                ..source
+            };
+            let mut ui = InventoryUi::default();
+            begin_slot(source, &owner, &mut ui);
+            drop_slot(source, target, &owner, &mut ui, false, false);
+            wait_for(|| !link.item_movement().pending).await?;
+            let _transport =
+                tokio::time::timeout(std::time::Duration::from_secs(5), peer).await???;
+            assert_eq!(link.item_movement_status(), "Item move refused");
+            assert!(link.inventory_panel().inventory.is_some());
+            Ok::<(), Error>(())
+        })?
+    })
+}

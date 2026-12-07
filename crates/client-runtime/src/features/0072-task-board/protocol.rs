@@ -45,7 +45,7 @@ pub struct TaskBoardCommand(pub task_board::TaskBoardRequest);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskBoardResponse {
     pub status: CommandStatus,
-    pub reply: task_board::TaskBoardReply,
+    pub reply: Option<task_board::TaskBoardReply>,
 }
 
 pub async fn send<S: SessionStream>(
@@ -64,8 +64,14 @@ pub async fn send<S: SessionStream>(
             &payload,
         )
         .await?;
-    let reply = task_board::decode_task_board_reply(&result.payload)
-        .map_err(|_| SessionError::SessionUnusable)?;
+    let reply = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        None
+    } else {
+        Some(
+            task_board::decode_task_board_reply(&result.payload)
+                .map_err(|_| SessionError::SessionUnusable)?,
+        )
+    };
     Ok(TaskBoardResponse {
         status: result.status,
         reply,
