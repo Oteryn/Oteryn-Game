@@ -50,6 +50,26 @@ The supervisor sets this role for readiness, impact reads, and launch fencing.
 The supervisor's state directory holds the host journal. Systemd supplies
 the separate receipt signing seed from `/etc/oteryn/host-receipt-seed`.
 
+Set PostgreSQL's `unix_socket_directories` to include `/run/postgresql`
+and set `postgres_socket = "/run/postgresql"` in the supervisor inventory.
+The unit exposes that directory read-only and keeps `PrivateTmp=yes`, so
+host sockets in `/tmp` and `/var/tmp` are hidden. Start PostgreSQL and
+ensure it is listening before enabling the supervisor socket. For a cluster
+on a non-default port, set `Environment=PGPORT=<port>` in a drop-in for
+`oteryn-host-supervisor@.service`. The check and SQLx both use port 5432 by
+default.
+
+Install `oteryn-check-postgres-socket.py` as a root-owned file at
+`/usr/libexec/oteryn-check-postgres-socket.py` (mode 0644). The unit needs
+`/usr/bin/python3` version 3.11 or later. Use TOML 1.0 syntax in the inventory
+for compatibility with its standard-library parser. Reload systemd after
+installing the unit and any drop-ins. Each socket-activated instance
+connects to the configured PostgreSQL socket in `ExecStartPre`, under the
+service sandbox. If the endpoint is missing or unreachable, the instance
+fails before it handles the request, including ordinary status requests.
+The relay sees a closed connection. The journal records the endpoint and
+the reason for the failure.
+
 The root-owned `/etc/oteryn/host-lifecycle.toml` names the local `environment`,
 `host_id`, `node_id`, `relay_uid`, `relay_gid`, `relay_cgroup`,
 `receipt_key_id`, `postgres_socket`, `postgres_user`, and
@@ -72,7 +92,10 @@ flock -x /var/lib/oteryn-host-supervisor/lock \
 
 Keep the lock file in place across updates. The supervisor reads trust under
 this lock after receiving the complete frame and holds it through the request,
-including journal admission and receipt replay.
+including journal admission and receipt replay. To change the PostgreSQL
+socket directory or port, stop the listening supervisor socket and let active
+instances finish before changing the route. This keeps the preflight and
+supervisor on the same route. Restart the listener after the change.
 
 The socket/service templates establish the root supervisor path. The
 existing sudoers fragment authorizes only the fixed command for callers
@@ -90,6 +113,30 @@ positive evidence that the request was enqueued or that it can no longer
 enqueue (for example, the host has rebooted since submission).
 Use the attempt UUID recorded in `game_node_bootstrap_authorizations.host_start_attempt`
 for that binding. A quiescent unit alone cannot establish the outcome.
+
+## PostgreSQL socket smoke test
+
+Run the preflight regression locally from this directory.
+
+```sh
+python3 smoke-postgres-socket.py --dry-run
+```
+
+On an isolated test/staging host with the installed supervisor, point the
+inventory at an otherwise working PostgreSQL socket in the host's `/tmp`.
+Submit a fresh signed ADM-03 `status` request with `dry_run=true` through the
+configured relay service. Require a closed connection and a preflight error
+naming the `/tmp/.s.PGSQL.<port>` endpoint in the instance journal. Inspect
+it with `journalctl -u 'oteryn-host-supervisor@*.service' -n 30`.
+
+Move the route to `/run/postgresql` using the procedure above. Have the relay
+submit a fresh signed status preview and write its verified receipt as JSON
+to stdout. Pass that command and its arguments to the smoke test. The
+preview must succeed and carry impact.
+
+```sh
+python3 smoke-postgres-socket.py -- "$relay_command" "$signed_status_preview"
+```
 
 ## Native staged releases
 

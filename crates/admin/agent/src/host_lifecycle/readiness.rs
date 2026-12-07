@@ -1,6 +1,6 @@
 use oteryn_admin_contracts::{HostError, HostId, WireError};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
@@ -76,13 +76,19 @@ pub(super) async fn observe(
     })
 }
 
+pub(super) enum ReservationError {
+    NotIssued(HostError),
+    CommitUnknown,
+}
+
 pub(super) async fn reserve_launch(
     target: &RuntimeTarget,
     pool: &PgPool,
+    attempt: Uuid,
     deadline: Instant,
-) -> Result<Uuid, HostError> {
-    let attempt = Uuid::now_v7();
-    let reserved = timeout_at(deadline, async {
+    commit: impl AsyncFnOnce(Transaction<'static, Postgres>) -> Result<(), sqlx::Error>,
+) -> Result<(), ReservationError> {
+    let Ok(Ok((tx, reserved))) = timeout_at(deadline, async {
         let mut tx = pool
             .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE")
             .await?;
@@ -94,15 +100,27 @@ pub(super) async fn reserve_launch(
             .bind(attempt)
             .fetch_one(&mut *tx)
             .await?;
-        tx.commit().await?;
-        Ok::<_, sqlx::Error>(reserved)
+        Ok::<_, sqlx::Error>((tx, reserved))
     })
     .await
-    .map_err(|_| HostError::TargetUnavailable)?
-    .map_err(|_| HostError::TargetUnavailable)?;
-    reserved
-        .then_some(attempt)
-        .ok_or(HostError::PreconditionFailed)
+    else {
+        return Err(ReservationError::NotIssued(HostError::TargetUnavailable));
+    };
+    if !reserved {
+        return Err(ReservationError::NotIssued(HostError::PreconditionFailed));
+    }
+    commit_reservation(deadline, commit(tx)).await
+}
+
+pub(super) async fn commit_reservation(
+    deadline: Instant,
+    commit: impl Future<Output = Result<(), sqlx::Error>>,
+) -> Result<(), ReservationError> {
+    // A transport error or timeout can follow a durable COMMIT.
+    match timeout_at(deadline, commit).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(ReservationError::CommitUnknown),
+    }
 }
 
 pub(super) async fn release_launch(
@@ -156,13 +174,11 @@ pub(super) async fn active_sessions(
 ) -> Result<u64, ()> {
     let active: i64 = timeout_at(
         deadline,
-        sqlx::query_scalar(
-            "SELECT count(*) FROM (
-                 SELECT 1 FROM admin_read.online_characters WHERE world_id = $1 LIMIT 10001
-             ) AS active",
-        )
-        .bind(target.world_id)
-        .fetch_one(pool),
+        sqlx::query_scalar("SELECT admin_read.host_start_impact_count($1, $2, $3)")
+            .bind(&target.launch_binding)
+            .bind(target.world_id)
+            .bind(target.channel_id)
+            .fetch_one(pool),
     )
     .await
     .map_err(|_| ())?

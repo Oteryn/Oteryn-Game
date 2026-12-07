@@ -1,15 +1,22 @@
 //! Emergency control-login permissions, live refusal and real durable effects.
 use super::offline_world_admin_postgres_cases::label_deployment;
 use crate::bestiary_postgres_harness::{
-    CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id, runtime,
+    CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id, register,
+    runtime,
 };
 use crate::durability::{
     admission_authority_guards::AdmissionGuardStore,
     character_last_position::LastPositionCell,
     fresh_admission::FreshAdmissionStore,
     platform_streams::enforcement_wire::{Code, StreamState},
+    runtime_scope_assignment::{
+        AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
+    },
 };
-use crate::foundation::{WorldId, admission_authority_publication::*};
+use crate::foundation::{
+    ChannelId, RuntimeScopeRefV1, WorldId, admission_authority_publication::*,
+    fresh_admission_durability::FreshAdmissionDurableOutcomeV1,
+};
 use crate::node::{offline_admin::*, uuid_text};
 use oteryn_gameplay_dispatch::gameplay_transport::composed_test_owner::fresh_fixture;
 use sha2::{Digest, Sha256};
@@ -18,20 +25,36 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn offline_kick_releases_exact_session_and_temple_reset_clears_saved_house_scope() -> TestResult {
-    run(true, false)
+    run(true, false, None)
 }
 
 #[test]
 fn offline_forced_logout_and_sanction_apply_revoke_use_shared_receipts() -> TestResult {
-    run(false, false)
+    run(false, false, None)
 }
 
 #[test]
 fn offline_control_login_cannot_bypass_effect_procedures() -> TestResult {
-    run(false, true)
+    run(false, true, None)
 }
 
-fn run(kick: bool, check_privileges: bool) -> TestResult {
+#[derive(Clone, Copy)]
+enum DeathItem {
+    Drop,
+    Amulet,
+}
+
+#[test]
+fn offline_release_preserves_unsettled_channel_death_item_recovery() -> TestResult {
+    for kick in [false, true] {
+        for item in [DeathItem::Drop, DeathItem::Amulet] {
+            run(kick, false, Some(item))?;
+        }
+    }
+    Ok(())
+}
+
+fn run(kick: bool, check_privileges: bool, death_item: Option<DeathItem>) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -50,7 +73,7 @@ fn run(kick: bool, check_privileges: bool) -> TestResult {
                     .await?;
                     let suffix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
                     let login = format!("off_char_{suffix}");
-                    let result = exercise(&h, &login, kick, check_privileges).await;
+                    let result = exercise(&h, &login, kick, check_privileges, death_item).await;
                     h.cleanup().await?;
                     let mut admin = PgConnection::connect(&admin).await?;
                     sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE IF EXISTS {login}")))
@@ -67,7 +90,13 @@ fn run(kick: bool, check_privileges: bool) -> TestResult {
     Ok(())
 }
 
-async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) -> TestResult {
+async fn exercise(
+    h: &Harness,
+    login: &str,
+    kick: bool,
+    check_privileges: bool,
+    death_item: Option<DeathItem>,
+) -> TestResult {
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -91,11 +120,6 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
         .publish(&AdmissionAuthorityPublicationV1::prepare(&claims, now).map_err(debug)?)
         .await
         .map_err(debug)?;
-    FreshAdmissionStore::from_root(h.root.clone())
-        .commit(&fresh_fixture::fresh::Source::new(now)?.request()?)
-        .await
-        .map_err(debug)?;
-
     let options = h.pool.connect_options();
     let database = options.get_database().ok_or("test database name")?;
     let password = format!("{login}_test");
@@ -120,6 +144,13 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
         assert_offline_login_cannot_write(&mut connection).await?;
     }
 
+    let deployment = label_deployment(h, "staging").await?;
+    if check_privileges {
+        cross_world_admission(h, login, &offline_url, &deployment, now).await?;
+    } else {
+        admit(h, now).await?;
+    }
+
     let world = uuid_text(&id(WORLD));
     let character = uuid_text(&id(CHARACTER));
     let session = uuid_text(&id(SESSION));
@@ -137,7 +168,6 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
             .as_deref(),
         Some("42501")
     );
-    let deployment = label_deployment(h, "staging").await?;
     let make = |seed, action| WorldRequest {
         version: 1,
         operation_id: uuid_text(&id(seed)),
@@ -207,6 +237,9 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
         submit_with_context(&mut connection, &stale, Some(&h.root), None).await,
         Err(Failure::NotIssued(Refusal::StaleTarget))
     ));
+    if let Some(item) = death_item {
+        return check_pending_death(h, &mut connection, &logout, item).await;
+    }
     for _ in 0..2 {
         let receipt = submit_with_context(&mut connection, &logout, Some(&h.root), None)
             .await
@@ -301,7 +334,218 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
     Ok(())
 }
 
-async fn refuses_repeatable_read(connection: &mut PgConnection, request: &WorldRequest) -> TestResult {
+async fn admit(h: &Harness, now: i64) -> TestResult {
+    let result = FreshAdmissionStore::from_root(h.root.clone())
+        .commit(&fresh_fixture::fresh::Source::new(now)?.request()?)
+        .await
+        .map_err(debug)?;
+    assert!(
+        matches!(result, FreshAdmissionDurableOutcomeV1::Committed(_)),
+        "{result:?}"
+    );
+    Ok(())
+}
+
+async fn cross_world_admission(
+    h: &Harness,
+    login: &str,
+    offline_url: &str,
+    deployment: &str,
+    now: i64,
+) -> TestResult {
+    let offline_world = id(95);
+    let offline_channel = id(96);
+    let scope = RuntimeScopeRefV1::channel(
+        WorldId::decode(&offline_world).map_err(debug)?,
+        ChannelId::decode(&offline_channel).map_err(debug)?,
+    );
+    let former_holder = register(&h.root, 2).await?;
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants
+         SELECT session_user,$1::text::uuid,$2::text::uuid,n
+         FROM unnest(ARRAY[1,2,3]::smallint[]) n",
+    )
+    .bind(uuid_text(&offline_world))
+    .bind(uuid_text(&offline_channel))
+    .execute(&h.pool)
+    .await?;
+    let assignment = h
+        .writer
+        .submit(&AssignmentRequest {
+            operation_key: OperationKey::from_bytes([95; 32]),
+            actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+            command: AssignmentCommand::Assign {
+                scope,
+                target: former_holder.fact(),
+            },
+        })
+        .await
+        .map_err(debug)?;
+    assert!(
+        matches!(assignment, AssignmentOutcome::Committed(_)),
+        "{assignment:?}"
+    );
+    h.root
+        .revoke_node_registration(former_holder.fact())
+        .await
+        .map_err(debug)?;
+
+    let mut status = WorldRequest {
+        version: 1,
+        operation_id: uuid_text(&id(95)),
+        world_id: uuid_text(&offline_world),
+        deployment: deployment.into(),
+        operator: login.into(),
+        reason: "check abandoned World status transaction".into(),
+        action: WorldAction::Status,
+    };
+    let mut stalled = stalled_status(offline_url, &status).await?;
+    let budget = std::time::Duration::from_secs(2);
+    tokio::time::timeout(budget, admit(h, now)).await??;
+    assert_offline_sqlstate(sqlx::query("SELECT 1").execute(&mut stalled).await, "25P04")?;
+
+    status.operation_id = uuid_text(&id(96));
+    let mut stalled = stalled_status(offline_url, &status).await?;
+    // Exercise the reconnect trigger and its relation fence on the other World.
+    tokio::time::timeout(budget, async {
+        let mut tx = h.pool.begin().await?;
+        let replaced = sqlx::query(
+            "UPDATE game_durability_reconnect_sessions
+             SET session_state=2,current_generation=current_generation+1,
+                 current_transport_ref=decode(repeat('0b',16),'hex')
+             WHERE game_session_id=$1::text::uuid AND world_id=$2::text::uuid",
+        )
+        .bind(uuid_text(&id(SESSION)))
+        .bind(uuid_text(&id(WORLD)))
+        .execute(&mut *tx)
+        .await?;
+        assert_eq!(replaced.rows_affected(), 1);
+        tx.rollback().await?;
+        Ok::<(), sqlx::Error>(())
+    })
+    .await??;
+    assert_offline_sqlstate(sqlx::query("SELECT 1").execute(&mut stalled).await, "25P04")
+}
+
+async fn stalled_status(offline_url: &str, request: &WorldRequest) -> TestResult<PgConnection> {
+    let mut connection = PgConnection::connect(offline_url).await?;
+    sqlx::query("SET transaction_timeout='10min'")
+        .execute(&mut connection)
+        .await?;
+    sqlx::query("BEGIN ISOLATION LEVEL READ COMMITTED")
+        .execute(&mut connection)
+        .await?;
+    sqlx::query("SELECT game_admin_offline_status($1)")
+        .bind(oteryn_admin_contracts::canonical(request).map_err(debug)?)
+        .execute(&mut connection)
+        .await?;
+    Ok(connection)
+}
+
+async fn check_pending_death(
+    h: &Harness,
+    connection: &mut PgConnection,
+    logout: &WorldRequest,
+    item: DeathItem,
+) -> TestResult {
+    let character = uuid_text(&id(CHARACTER));
+    let channel = uuid_text(&id(CHANNEL));
+    let occurrence = uuid_text(&id(97));
+    let mut tx = h.pool.begin().await?;
+    sqlx::query(
+        "UPDATE game_character_roots SET character_revision=2
+         WHERE character_id=$1::text::uuid AND character_revision=1",
+    )
+    .bind(&character)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE game_character_progression_state SET character_revision=2
+         WHERE character_id=$1::text::uuid AND character_revision=1",
+    )
+    .bind(&character)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_character_death_receipts(
+             death_occurrence_id,command_binding,policy_digest,character_id,
+             original_character_revision,committed_character_revision,level_before,level_after,
+             experience_before,experience_after,experience_lost,blessings_before,blessings_after,
+             amulet_of_loss_item_id,lost_item_ids,item_selection_root,death_world_id,death_channel_id,
+             death_spatial_position,death_map_revision,respawn_position,death_policy_revision,
+             profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,
+             declaration_revision,policy_revision,reward_revision,committed_at)
+         SELECT $2::text::uuid,decode('01','hex'),decode(repeat('01',32),'hex'),character_id,
+             1,2,level,level,total_experience,total_experience,0,'{}','{}',
+             CASE WHEN $5 THEN $6::text::uuid END,
+             CASE WHEN $5 THEN ARRAY[]::uuid[] ELSE ARRAY[$6::text::uuid] END,
+             decode(repeat('02',32),'hex'),$3::text::uuid,$4::text::uuid,
+             decode('00000001000000020007','hex'),'map-1',decode('00000001000000020007','hex'),
+             'death-1',profile_revision,ruleset_revision,content_revision,simulation_revision,
+             evidence_revision,declaration_revision,'policy-1','reward-1',2
+         FROM game_character_progression_state WHERE character_id=$1::text::uuid",
+    )
+    .bind(&character).bind(&occurrence).bind(&logout.world_id).bind(&channel)
+    .bind(matches!(item, DeathItem::Amulet)).bind(uuid_text(&id(98)))
+    .execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_character_pending_respawns(character_id,death_occurrence_id,respawn_position)
+         SELECT character_id,death_occurrence_id,respawn_position FROM game_character_death_receipts
+         WHERE death_occurrence_id=$1::text::uuid",
+    ).bind(&occurrence).execute(&mut *tx).await?;
+    tx.commit().await?;
+    let complete: bool =
+        sqlx::query_scalar("SELECT game_player_death_items_complete($1::text::uuid)")
+            .bind(&occurrence)
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(!complete);
+
+    assert!(matches!(
+        submit_with_context(connection, logout, Some(&h.root), None).await,
+        Err(Failure::NotIssued(Refusal::StaleTarget))
+    ));
+    let error = sqlx::query("SELECT game_admin_offline_terminal($1,0,'')")
+        .bind(oteryn_admin_contracts::canonical(logout).map_err(debug)?)
+        .execute(connection)
+        .await
+        .err()
+        .ok_or("direct terminal writer ignored pending death items")?;
+    let error = error
+        .as_database_error()
+        .ok_or("expected PostgreSQL refusal")?;
+    assert_eq!(error.code().as_deref(), Some("OA005"));
+    assert_eq!(
+        error.message(),
+        "session custody changed or recovery is outstanding"
+    );
+    let recovery_held: bool = sqlx::query_scalar(
+        "SELECT s.session_state IN (1,2) AND s.runtime_scope_channel_id=$2::text::uuid
+              AND g.holder_game_session_id=s.game_session_id
+         FROM game_durability_reconnect_sessions s
+         JOIN game_durability_admission_character_guards g USING (character_id)
+         JOIN game_character_pending_respawns p USING (character_id)
+         WHERE s.game_session_id=$1::text::uuid AND p.death_occurrence_id=$3::text::uuid",
+    )
+    .bind(uuid_text(&id(SESSION)))
+    .bind(channel)
+    .bind(occurrence)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(recovery_held);
+    assert_eq!(
+        h.count("game_durability_admission_lifecycle_receipts")
+            .await?,
+        0
+    );
+    assert_eq!(h.count("admin_command_ledger").await?, 0);
+    Ok(())
+}
+
+async fn refuses_repeatable_read(
+    connection: &mut PgConnection,
+    request: &WorldRequest,
+) -> TestResult {
     let statement = match request.action {
         WorldAction::Logout { .. } => "SELECT game_admin_offline_terminal($1,0,'')",
         WorldAction::Sanction { .. } => "SELECT game_admin_offline_sanction($1,NULL)",

@@ -15,6 +15,35 @@ use oteryn_admin_contracts::{NodeResult, WorldState};
 use sqlx::{Connection, PgConnection};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+const INTERNAL_FENCES: [&str; 3] = [
+    "game_admin_offline_lock_world(uuid)",
+    "game_admin_offline_lock_character(uuid,uuid,numeric,numeric)",
+    "game_admin_offline_recovery_fence()",
+];
+
+#[test]
+fn offline_sql_boundary_keeps_fences_out_of_grant_inventory() -> TestResult {
+    let migration = include_str!("../../../migrations/3673_offline_world_admin.sql");
+    let (_, grants) = migration
+        .split_once("CREATE TEMP TABLE offline_admin_grants")
+        .ok_or("offline login grant inventory")?;
+    let directly_executable: Vec<_> = INTERNAL_FENCES
+        .into_iter()
+        .filter(|fence| grants.contains(&format!("'{fence}'")))
+        .collect();
+    assert_eq!(directly_executable, Vec::<&str>::new());
+    Ok(())
+}
+
+#[test]
+fn offline_sql_boundary_reuses_death_item_completion_for_release() {
+    let migration = include_str!("../../../migrations/3673_offline_world_admin.sql");
+    assert!(
+        migration.contains("public.game_player_death_items_complete(p.death_occurrence_id)"),
+        "offline release must check the native completion predicate for drops and amulet burns"
+    );
+}
+
 #[test]
 fn offline_world_postgres_fences_live_holder_and_reconciles_audited_receipt() -> TestResult {
     run(false)
@@ -332,6 +361,15 @@ async fn production_refusals(
         .await
         .map_err(debug)?;
 
+    let directly_executable: Vec<String> = sqlx::query_scalar(
+        "SELECT fence FROM unnest($1::text[]) AS fences(fence)
+         WHERE has_function_privilege(session_user, fence, 'EXECUTE')",
+    )
+    .bind(INTERNAL_FENCES.as_slice())
+    .fetch_all(&mut *connection)
+    .await?;
+    assert_eq!(directly_executable, Vec::<String>::new());
+
     // The original wire request was sufficient to write maintenance on this
     // unheld World. An unbound request must now also be refused.
     let mut legacy = serde_json::to_value(set)?;
@@ -345,6 +383,18 @@ async fn production_refusals(
         &oteryn_admin_contracts::canonical(&legacy).map_err(debug)?,
     )
     .await?;
+
+    for sql in [
+        "SELECT game_admin_offline_prepare_logout($1)",
+        "SELECT game_admin_offline_prepare_relocation($1)",
+    ] {
+        assert_sql_refused(
+            connection,
+            sql,
+            &oteryn_admin_contracts::canonical(set).map_err(debug)?,
+        )
+        .await?;
+    }
 
     let mut actions = vec![
         WorldAction::Status,

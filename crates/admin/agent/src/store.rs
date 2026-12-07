@@ -1,5 +1,5 @@
 use oteryn_admin_contracts::{
-    EffectLedgerEvidence, EffectLedgerReceipt, ErrorCode as E, Request, Response,
+    EffectLedgerEvidence, EffectLedgerReceipt, ErrorCode as E, Preview, Request, Response,
     SignedEffectLedger, Status, Target, digest, signed_bytes,
 };
 use oteryn_gameplay_durability::admin_effects::{
@@ -66,6 +66,12 @@ pub enum StoredEffect {
     NoAttempt,
     Unknown,
     Evidence(Box<EffectLedgerEvidence>),
+}
+
+/// A committed disconnect projection carries no effect receipt or ledger ID.
+pub struct DisconnectPreviewEvidence {
+    pub preview: Preview,
+    pub completed_at: String,
 }
 
 pub enum DeliverySave {
@@ -164,6 +170,17 @@ pub trait IdempotencyStore {
         request: &Request,
         binding: &str,
     ) -> impl Future<Output = Result<Option<oteryn_admin_contracts::NodeReceipt>, E>> + Send;
+
+    /// Recover a projection for the exact journaled disconnect delivery.
+    fn disconnect_preview(
+        &self,
+        _agent: &str,
+        _owner_epoch: u64,
+        _request: &Request,
+        _binding: &str,
+    ) -> impl Future<Output = Result<Option<DisconnectPreviewEvidence>, E>> + Send {
+        std::future::ready(Ok(None))
+    }
 
     /// Audit refusals that happen outside a command transaction.
     fn audit(
@@ -327,6 +344,16 @@ impl IdempotencyStore for PostgresStore {
         binding: &str,
     ) -> Result<Option<oteryn_admin_contracts::NodeReceipt>, E> {
         Self::node_receipt(self, request, binding).await
+    }
+
+    async fn disconnect_preview(
+        &self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<Option<DisconnectPreviewEvidence>, E> {
+        Self::disconnect_preview(self, agent, owner_epoch, request, binding).await
     }
 
     async fn audit(

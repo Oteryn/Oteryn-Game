@@ -88,6 +88,118 @@ impl TestAuthority {
     }
 }
 
+#[tokio::test]
+async fn host_start_reservation_ack_loss_requires_reconciliation_stopped() -> Result<(), WireError>
+{
+    reservation_ack_loss(false).await
+}
+
+#[tokio::test]
+async fn host_start_reservation_ack_loss_requires_reconciliation_failed() -> Result<(), WireError> {
+    reservation_ack_loss(true).await
+}
+
+async fn reservation_ack_loss(initial_failed: bool) -> Result<(), WireError> {
+    let authority = TestAuthority::new()?;
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let machine = FakeMachine {
+        initial_failed,
+        lose_reservation_ack: true,
+        ..Default::default()
+    };
+    let request = authority.start(1, false)?;
+    let receipt = result(
+        executor
+            .execute(&request, authority.context(), &machine)
+            .await,
+    )?;
+    assert!(machine.reservation_committed.get());
+    assert_eq!(machine.starts.get(), 0);
+    assert_eq!(
+        receipt.state,
+        HostState::Reconciling,
+        "failed unit: {initial_failed}"
+    );
+    assert_eq!(receipt.error, Some(HostError::PreconditionFailed));
+
+    drop(executor);
+    let mut reopened = state(&directory.0, HostEnvironment::Test)?;
+    let replay = result(
+        reopened
+            .execute(&request, authority.context(), &machine)
+            .await,
+    )?;
+    assert_eq!(
+        serde_json::to_value(replay)?,
+        serde_json::to_value(receipt)?
+    );
+    assert!(matches!(
+        reopened
+            .execute(&authority.start(2, false)?, authority.context(), &machine)
+            .await,
+        Err(Refusal::Host(HostError::PreconditionFailed))
+    ));
+    assert_eq!(machine.starts.get(), 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn host_start_expires_during_journal_recovery() -> Result<(), WireError> {
+    let authority = TestAuthority::new()?;
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let machine = FakeMachine {
+        ready: Some(ready()),
+        ..Default::default()
+    };
+    let mut status = parse_json(&authority.start(1, false)?)?;
+    status["action"] = json!({"verb":"status","arguments":{}});
+    status["signature"] = sign(&status, &authority.signer)?.into();
+    result(
+        executor
+            .execute(&serde_json::to_vec(&status)?, authority.context(), &machine)
+            .await,
+    )?;
+    let previous = executor
+        .journal
+        .entries
+        .last_mut()
+        .ok_or("missing status")?;
+    previous.final_receipt = None;
+    previous.effect = None;
+    executor.journal.persist(&directory.0)?;
+    let wire = authority.start(2, false)?;
+    let expires_at = serde_json::from_slice::<serde_json::Value>(&wire)?["expires_at"]
+        .as_u64()
+        .ok_or("missing expiry")?;
+    let outcome = executor
+        .execute_emitting_at(
+            &wire,
+            authority.context(),
+            &machine,
+            |_| {},
+            || {
+                let entries: serde_json::Value =
+                    serde_json::from_slice(&fs::read(directory.0.join("journal.json"))?)?;
+                Ok(if entries[0]["final_receipt"].is_null() {
+                    expires_at - 1
+                } else {
+                    expires_at
+                })
+            },
+        )
+        .await;
+    assert!(
+        matches!(outcome, Err(Refusal::Host(HostError::Expired))),
+        "{outcome:?}"
+    );
+    assert_eq!(machine.starts.get(), 0);
+    assert_eq!(executor.journal.entries.len(), 1);
+    assert!(executor.journal.entries[0].final_receipt.is_some());
+    Ok(())
+}
+
 #[derive(Default)]
 struct FakeMachine {
     reads: Cell<u32>,
@@ -95,6 +207,8 @@ struct FakeMachine {
     fail_read: bool,
     fail_launch: bool,
     initial_failed: bool,
+    lose_reservation_ack: bool,
+    reservation_committed: Cell<bool>,
     activation_pending: bool,
     authorization_missing: bool,
     switch_invocation: bool,
@@ -148,7 +262,14 @@ impl Machine for FakeMachine {
         Ok(37)
     }
 
-    async fn start(&self, _: Instant) -> Result<UnitCall, HostError> {
+    async fn start(&self, _: Uuid, deadline: Instant) -> Result<UnitCall, ReservationError> {
+        if self.lose_reservation_ack {
+            readiness::commit_reservation(deadline, async {
+                self.reservation_committed.set(true);
+                Err(sqlx::Error::Io(std::io::ErrorKind::ConnectionReset.into()))
+            })
+            .await?;
+        }
         self.starts.set(self.starts.get() + 1);
         Ok(UnitCall::Acknowledged)
     }
@@ -624,6 +745,7 @@ pub(crate) async fn postgres_start(
     read_pool: PgPool,
     failed: bool,
     ambiguous: bool,
+    lose_reservation_ack: bool,
     event: impl AsyncFn(StartEvent) -> Result<(), WireError>,
 ) -> Result<HostReceipt, WireError> {
     struct TestMachine<F> {
@@ -632,6 +754,7 @@ pub(crate) async fn postgres_start(
         reads: Cell<u32>,
         quiescent: UnitState,
         ambiguous: bool,
+        lose_reservation_ack: bool,
         error: Cell<Option<WireError>>,
     }
 
@@ -668,16 +791,33 @@ pub(crate) async fn postgres_start(
             self.local.active_sessions(deadline).await
         }
 
-        async fn start(&self, deadline: Instant) -> Result<UnitCall, HostError> {
+        async fn start(
+            &self,
+            attempt: Uuid,
+            deadline: Instant,
+        ) -> Result<UnitCall, ReservationError> {
             self.local
-                .start_with(deadline, async |_| {
-                    self.record(StartEvent::Enqueue).await;
-                    if self.ambiguous {
-                        UnitCall::IssuedUnknown
-                    } else {
-                        UnitCall::Acknowledged
-                    }
-                })
+                .start_with(
+                    attempt,
+                    deadline,
+                    async |tx| {
+                        tx.commit().await?;
+                        if self.lose_reservation_ack {
+                            return Err(sqlx::Error::Io(
+                                std::io::ErrorKind::ConnectionReset.into(),
+                            ));
+                        }
+                        Ok(())
+                    },
+                    async |_| {
+                        self.record(StartEvent::Enqueue).await;
+                        if self.ambiguous {
+                            UnitCall::IssuedUnknown
+                        } else {
+                            UnitCall::Acknowledged
+                        }
+                    },
+                )
                 .await
         }
     }
@@ -696,6 +836,7 @@ pub(crate) async fn postgres_start(
             UnitState::Stopped
         },
         ambiguous,
+        lose_reservation_ack,
         error: Cell::new(None),
     };
     let directory = TestDirectory::new()?;

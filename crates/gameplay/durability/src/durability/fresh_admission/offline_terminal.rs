@@ -168,29 +168,13 @@ impl FreshAdmissionStore {
         request: OfflineSessionRelease,
         canonical: &[u8],
     ) -> std::result::Result<i64, super::super::offline_character::OfflineCharacterError> {
-        use super::super::offline_character::{OfflineCharacterError::*, lock_offline_world};
-        lock_offline_world(tx, request.world).await?;
-        // An unreturned activity session must stay available to its origin
-        // recovery owner, which settles the position and death-item obligations.
-        let account: Option<String> = sqlx::query_scalar(
-            "SELECT s.account_id::text FROM game_durability_reconnect_sessions s
-             WHERE s.game_session_id=encode($1,'hex')::uuid AND s.character_id=encode($2,'hex')::uuid
-               AND s.world_id=encode($3,'hex')::uuid AND s.runtime_scope_world_id=s.world_id
-               AND s.current_generation=$4::text::numeric AND s.session_state IN (1,2)
-               AND (NOT $5 OR s.security_revoked)
-               AND (s.activity_handoff_id IS NULL OR EXISTS (
-                   SELECT 1 FROM game_activity_runtime_returns r
-                   WHERE r.handoff_id=s.activity_handoff_id AND r.character_id=s.character_id
-                     AND r.source_game_session_id=s.game_session_id))",
-        )
-        .bind(request.session.as_bytes().as_slice())
-        .bind(request.character.as_bytes().as_slice())
-        .bind(request.world.as_bytes().as_slice())
-        .bind(request.connection_generation.to_string())
-        .bind(request.require_kick)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(|error| Read(error.into()))?;
+        use super::super::offline_character::{OfflineCharacterError::*, offline_fence_error};
+        let account: Option<String> =
+            sqlx::query_scalar("SELECT game_admin_offline_prepare_logout($1)")
+                .bind(canonical)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(offline_fence_error)?;
         let account = account.ok_or(StaleTarget)?;
         let current = self
             .current_session_locked(tx, request.session)

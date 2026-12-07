@@ -722,3 +722,130 @@ async fn preview_body_write_failure(pool: &sqlx::PgPool) -> Result<(), WireError
     eprintln!("ADMIN_PG_EXECUTED: failed preview save, unacknowledged POST and exact recovery");
     Ok(())
 }
+
+#[test]
+fn postgres_rollback_sanction_previews_recover_after_agent_restart() -> Result<(), WireError> {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_optional(rollback_sanction_preview_restart)
+}
+
+async fn rollback_sanction_preview_restart(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    use Operation::{SanctionBanAccount, SanctionBanCharacter, SanctionRevoke};
+
+    let mut agent = setup(pool).await?;
+    let template = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+    let live_session = session(pool, CHARACTER, WORLD).await?;
+    pool.execute(
+        "CREATE FUNCTION test_block_preview_body() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN
+             IF (NEW.request->>'dry_run')::boolean THEN
+                 RAISE EXCEPTION 'preview body writer unavailable';
+             END IF;
+             RETURN NEW;
+         END $$;
+         CREATE TRIGGER test_block_preview_body BEFORE UPDATE OF body ON admin_result_delivery
+         FOR EACH ROW EXECUTE FUNCTION test_block_preview_body()",
+    )
+    .await?;
+
+    for (apply, profile, target) in [
+        (
+            SanctionBanCharacter,
+            "ban_character",
+            json!({"world_id":WORLD,"character_id":CHARACTER}),
+        ),
+        (
+            SanctionBanAccount,
+            "ban_account",
+            json!({"account_ref":ACCOUNT}),
+        ),
+    ] {
+        let stream = uuid::Uuid::now_v7().to_string();
+        for (operation, params, revision) in [
+            (
+                apply,
+                json!({"sanction_stream_id":stream,"decision_revision":1,
+                            "effective_at_ms":template.params["effective_at_ms"]}),
+                "0",
+            ),
+            (
+                SanctionRevoke,
+                json!({"sanction_stream_id":stream,"decision_revision":2,
+                                     "prior_decision_revision":1,"profile":profile}),
+                "1",
+            ),
+        ] {
+            let mut execute = command(operation, target.clone(), params)?;
+            execute.issued_at.clone_from(&template.issued_at);
+            execute.expires_at.clone_from(&template.expires_at);
+            execute.actor.step_up_at = Some(execute.issued_at.clone());
+            resign(&mut execute)?;
+            let mut preview = execute.clone();
+            refresh_delivery(&mut preview);
+            preview.admin_operation_id.clone_from(&preview.request_id);
+            preview.dry_run = true;
+            resign(&mut preview)?;
+
+            let before: Option<Value> = sqlx::query_scalar("SELECT to_jsonb(s) FROM game_platform_enforcement_streams s WHERE sanction_stream_id=$1::uuid")
+                .bind(&stream).fetch_optional(pool).await?;
+            let was_fenced = fenced(pool, &live_session).await?;
+            agent.transport.reject_first_result = true;
+            agent.deliver(json!([&preview])).await.map_err(code)?;
+            let posts = agent.transport.take_results().map_err(code)?;
+            let [first] = posts.as_slice() else {
+                return Err("the unacknowledged preview never reached Platform".into());
+            };
+            crate::tests::assert_platform_preview(first, revision);
+            let body: Option<Value> = sqlx::query_scalar(
+                "SELECT body FROM admin_result_delivery WHERE request_id=$1::uuid",
+            )
+            .bind(&preview.request_id)
+            .fetch_one(pool)
+            .await?;
+            assert!(body.is_none());
+
+            let restarted = Agent {
+                transport: crate::tests::channel::agent()?.transport,
+                ..agent.clone()
+            };
+            drop(agent);
+            agent = restarted;
+            agent.clock.0 += 1;
+            pool.execute(
+                "ALTER TABLE admin_result_delivery DISABLE TRIGGER test_block_preview_body",
+            )
+            .await?;
+            sqlx::query("UPDATE admin_result_delivery SET retry_at=clock_timestamp() WHERE request_id=$1::uuid")
+                .bind(&preview.request_id).execute(pool).await?;
+            agent.reconcile().await.map_err(code)?;
+            assert_eq!(
+                agent.transport.take_results().map_err(code)?.as_slice(),
+                std::slice::from_ref(first)
+            );
+            pool.execute(
+                "ALTER TABLE admin_result_delivery ENABLE TRIGGER test_block_preview_body",
+            )
+            .await?;
+
+            for request in [&preview, &execute] {
+                assert_eq!(evidence(pool, request).await?, (0, 0, 0, 0));
+                assert!(!sqlx::query_scalar::<_, bool>(
+                    "SELECT EXISTS(SELECT FROM admin_command_claims WHERE operation_id=$1::uuid OR request_id=$2::uuid)"
+                ).bind(&request.admin_operation_id).bind(&request.request_id).fetch_one(pool).await?);
+            }
+            let after: Option<Value> = sqlx::query_scalar("SELECT to_jsonb(s) FROM game_platform_enforcement_streams s WHERE sanction_stream_id=$1::uuid")
+                .bind(&stream).fetch_optional(pool).await?;
+            assert_eq!(after, before);
+            assert_eq!(fenced(pool, &live_session).await?, was_fenced);
+            execute.params["preview_digest"] = first["dry_run_preview"]["digest"].clone();
+            resign(&mut execute)?;
+            assert_eq!(
+                agent.process(&execute).await.map_err(code)?.status,
+                Status::Succeeded
+            );
+        }
+    }
+    Ok(())
+}

@@ -22,7 +22,7 @@ use oteryn_admin_contracts::{
     signed_bytes, verify_host_command, verify_signature,
 };
 pub use readiness::RuntimeTarget;
-use readiness::{Launch, Readiness};
+use readiness::{Launch, Readiness, ReservationError};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use std::{
@@ -139,7 +139,7 @@ impl HostExecutor {
         read_pool: PgPool,
         journal: Journal,
     ) -> Result<Self, WireError> {
-        Ok(Self {
+        let mut executor = Self {
             state: ExecutorState {
                 installed,
                 journal,
@@ -155,7 +155,11 @@ impl HostExecutor {
                 read_pool,
                 use_sudo: true,
             },
-        })
+        };
+        // The installed caller checks signer validity and revocation freshness
+        // after this constructor returns, with the journal locked.
+        executor.state.recover()?;
+        Ok(executor)
     }
 
     /// The supervisor supplies locally resolved inventory and the current,
@@ -195,9 +199,21 @@ impl ExecutorState {
     async fn execute_emitting(
         &mut self,
         wire: &[u8],
+        context: HostVerification<'_>,
+        machine: &impl Machine,
+        emit: impl FnMut(&HostReceipt),
+    ) -> Result<HostReceipt, Refusal> {
+        self.execute_emitting_at(wire, context, machine, emit, unix_now)
+            .await
+    }
+
+    async fn execute_emitting_at(
+        &mut self,
+        wire: &[u8],
         mut context: HostVerification<'_>,
         machine: &impl Machine,
         mut emit: impl FnMut(&HostReceipt),
+        now: impl Fn() -> Result<u64, WireError>,
     ) -> Result<HostReceipt, Refusal> {
         if wire.is_empty() || wire.len() > HOST_MAX_FRAME {
             return Err(Refusal::Host(HostError::InvalidFrame));
@@ -241,12 +257,12 @@ impl ExecutorState {
             return Err(Refusal::Host(HostError::WrongTarget));
         }
         let digest = journal::hash(&signed_bytes(&value)?)?;
-        let now = unix_now()?;
+        let received_at = now()?;
         if self
             .journal
             .entries
             .last()
-            .is_some_and(|last| last.admitted_at > now)
+            .is_some_and(|last| last.admitted_at > received_at)
         {
             return Err(Refusal::Host(HostError::Internal));
         }
@@ -273,6 +289,10 @@ impl ExecutorState {
             return Ok(receipt.clone());
         }
 
+        let now = now()?;
+        if now < received_at {
+            return Err(Refusal::Host(HostError::Internal));
+        }
         context.last_seq = self.journal.entries.len() as u64;
         context.now = now;
         verify_host_command(&command, &context).map_err(Refusal::Host)?;
@@ -281,7 +301,9 @@ impl ExecutorState {
             return Err(Refusal::Host(HostError::PreconditionFailed));
         }
 
-        let audit_id = HostId::try_from(Uuid::now_v7().to_string()).map_err(WireError::from)?;
+        // The journaled audit ID also identifies this command's launch reservation.
+        let attempt = Uuid::now_v7();
+        let audit_id = HostId::try_from(attempt.to_string()).map_err(WireError::from)?;
         let accepted = self.signer.receipt(
             &command,
             &digest,
@@ -302,7 +324,7 @@ impl ExecutorState {
         emit(&accepted);
 
         let deadline = Instant::now() + READ_BUDGET;
-        let (effect, impact) = self.run(machine, deadline, &mut emit).await?;
+        let (effect, impact) = self.run(machine, attempt, deadline, &mut emit).await?;
         let receipt = self.finish(effect, impact)?;
         emit(&receipt);
         Ok(receipt)
@@ -311,6 +333,7 @@ impl ExecutorState {
     async fn run(
         &mut self,
         machine: &impl Machine,
+        attempt: Uuid,
         deadline: Instant,
         emit: &mut impl FnMut(&HostReceipt),
     ) -> Result<(Effect, Option<HostImpact>), Refusal> {
@@ -365,7 +388,7 @@ impl ExecutorState {
             return Ok((Effect::NotIssued(HostError::PreconditionFailed), None));
         }
 
-        // Persist the uncertainty boundary before a request can reach systemd.
+        // Persist the uncertainty boundary before committing the launch reservation.
         // A crash from here blocks a fresh start until the owner reconciles.
         let in_progress = self.signer.receipt(
             &entry.command,
@@ -383,10 +406,12 @@ impl ExecutorState {
         self.journal.persist(&self.path)?;
         emit(&in_progress);
         let deadline = Instant::now() + START_BUDGET;
-        let effect = match machine.start(deadline).await {
-            Err(error) => Effect::NotIssued(error),
+        let effect = match machine.start(attempt, deadline).await {
+            Err(ReservationError::NotIssued(error)) => Effect::NotIssued(error),
             Ok(UnitCall::NotIssued) => Effect::NotIssued(HostError::TargetUnavailable),
-            Ok(UnitCall::IssuedUnknown) => Effect::IssuedUnknown,
+            Err(ReservationError::CommitUnknown) | Ok(UnitCall::IssuedUnknown) => {
+                Effect::IssuedUnknown
+            }
             Ok(UnitCall::Acknowledged) => wait_for_readiness(machine, deadline).await,
         };
         Ok((effect, None))
@@ -399,7 +424,7 @@ impl ExecutorState {
             .any(|entry| matches!(entry.effect, Some(Effect::IssuedUnknown)))
     }
 
-    fn recover(&mut self) -> Result<(), Refusal> {
+    fn recover(&mut self) -> Result<(), WireError> {
         if let Some(last) = self.journal.entries.last()
             && last.final_receipt.is_none()
         {
@@ -417,12 +442,12 @@ impl ExecutorState {
         &mut self,
         effect: Effect,
         impact: Option<HostImpact>,
-    ) -> Result<HostReceipt, Refusal> {
+    ) -> Result<HostReceipt, WireError> {
         let entry = self
             .journal
             .entries
             .last_mut()
-            .ok_or(Refusal::Host(HostError::Internal))?;
+            .ok_or("host lifecycle journal has no admitted command")?;
         let receipt = self.signer.receipt(
             &entry.command,
             &entry.accepted.request_digest,

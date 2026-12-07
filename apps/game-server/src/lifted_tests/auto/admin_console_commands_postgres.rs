@@ -131,6 +131,94 @@ async fn kick(h: &Harness) -> TestResult {
     Ok(())
 }
 
+#[test]
+fn postgres_kick_preview_recovers_after_losing_the_socket_reply() -> TestResult {
+    postgres("adm_kick_preview_recovery", kick_preview_recovery)
+}
+
+async fn kick_preview_recovery(h: &Harness) -> TestResult {
+    let mut console = Console::new(h, Operation::PlayerKick).await?;
+    let session = uuid(SESSION);
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=2 WHERE game_session_id=$1::uuid")
+        .bind(&session).execute(&h.pool).await?;
+    let mut request = console.request(KICK).await?;
+    request.target.character_id = Some(uuid(CHARACTER));
+    request.params = json!({
+        "expected_game_session_id": session,
+        "expected_session_generation": "1"
+    });
+    request.dry_run = true;
+    request.signature = sign(&request, &platform_key()).map_err(display)?;
+    let world = uuid(WORLD);
+    let channel = uuid(CHANNEL);
+    let (_, projection) = tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::join!(console.agent.process(&request), async {
+            let (stream, reply) = conformance_socket::projected_reply(
+                &console.listener,
+                &h.root,
+                &world,
+                &channel,
+                h.node.fact(),
+            )
+            .await?;
+            drop(stream);
+            Ok::<_, std::io::Error>(reply)
+        })
+    })
+    .await?;
+    let oteryn_admin_contracts::NodeAdminReply::KickPreview { preview, .. } = projection? else {
+        return Err("node did not project the kick".into());
+    };
+    drop(console);
+
+    let body: Option<Value> = sqlx::query_scalar(
+        "UPDATE admin_result_delivery SET retry_at=clock_timestamp()
+         WHERE request_id=$1::uuid RETURNING body",
+    )
+    .bind(&request.request_id)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(body.is_none());
+    let mut restarted = Console::new(h, Operation::PlayerKick).await?;
+    restarted.agent.config.node_admin = None;
+    restarted.agent.transport.1 = Some(Arc::new(tokio::sync::Notify::new()));
+    let result = tokio::time::timeout(Duration::from_secs(10), restarted.agent.run()).await?;
+    assert_eq!(result, Err(ErrorCode::AdmAgentSuperseded));
+    let posted = restarted
+        .agent
+        .transport
+        .0
+        .lock()
+        .map_err(|_| "Platform fixture lock")?
+        .1
+        .take()
+        .ok_or("restart did not POST the original kick preview")?;
+    assert_eq!(posted["request_id"], request.request_id);
+    assert_eq!(posted["admin_operation_id"], request.admin_operation_id);
+    assert_eq!(posted["status"], "succeeded");
+    assert_eq!(posted["effective_revision"], "1");
+    let completed_at: String = sqlx::query_scalar(
+        "SELECT rollback_preview->>'completed_at' FROM admin_result_delivery WHERE request_id=$1::uuid",
+    )
+    .bind(&request.request_id)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(posted["completed_at"], completed_at);
+    assert_eq!(posted["dry_run_preview"], serde_json::to_value(preview)?);
+    assert!(posted["result"].is_null());
+    assert!(posted["game_ledger_id"].is_null());
+    verify_signature(
+        &posted,
+        posted["signature"].as_str().ok_or("missing signature")?,
+        &restarted.agent.signing_key.verifying_key(),
+    )
+    .map_err(display)?;
+    assert_eq!(h.count("admin_node_receipts").await?, 0);
+    assert_eq!(h.count("admin_command_claims").await?, 0);
+    assert!(!revoked(h, &session).await?);
+    Ok(())
+}
+
 async fn revoked(h: &Harness, session: &str) -> TestResult<bool> {
     Ok(sqlx::query_scalar("SELECT security_revoked FROM game_durability_reconnect_sessions WHERE game_session_id=$1::text::uuid")
         .bind(session).fetch_one(&h.pool).await?)
@@ -255,15 +343,29 @@ async fn check_receipt<'a>(
 }
 
 #[derive(Clone, Default)]
-struct Platform(Arc<Mutex<(Option<Value>, Option<Value>)>>);
+struct Platform(
+    Arc<Mutex<(Option<Value>, Option<Value>)>>,
+    Option<Arc<tokio::sync::Notify>>,
+);
 
 impl Transport for Platform {
     async fn post(&self, endpoint: &str, body: Value) -> Result<Value, ErrorCode> {
+        if endpoint == "channel" {
+            let batch = self.0.lock().map_err(|_| ErrorCode::AdmInternal)?.0.take();
+            if batch.is_none()
+                && let Some(notify) = &self.1
+            {
+                notify.notified().await;
+            }
+            return batch.ok_or(ErrorCode::AdmAgentSuperseded);
+        }
         let mut state = self.0.lock().map_err(|_| ErrorCode::AdmInternal)?;
         match endpoint {
-            "channel" => state.0.take().ok_or(ErrorCode::AdmAgentSuperseded),
             "results" if state.1.is_none() => {
                 state.1 = Some(body);
+                if let Some(notify) = &self.1 {
+                    notify.notify_one();
+                }
                 Ok(json!({"status":"recorded"}))
             }
             "hello" | "heartbeat" => Ok(Value::Null),

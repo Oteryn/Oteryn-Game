@@ -10,6 +10,28 @@ pub(crate) async fn exchange(
     channel: &str,
     registration: NodeRegistrationFact,
 ) -> io::Result<()> {
+    let (mut stream, reply) = projected_reply(listener, root, world, channel, registration).await?;
+    let bytes = serde_json::to_vec(&reply)?;
+    if bytes.len() > NODE_ADMIN_MAX_FRAME {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let length = u32::try_from(bytes.len()).map_err(io::Error::other)?;
+    timeout(FRAME_TIMEOUT, async {
+        stream.write_u32(length).await?;
+        stream.write_all(&bytes).await
+    })
+    .await?
+}
+
+// Dropping the returned stream simulates loss after the production executor
+// prepared the reply, before the node could write any of its bytes.
+pub(crate) async fn projected_reply(
+    listener: &UnixListener,
+    root: &DurabilityRoot,
+    world: &str,
+    channel: &str,
+    registration: NodeRegistrationFact,
+) -> io::Result<(UnixStream, Reply)> {
     let scope = Scope {
         world: world.into(),
         channel: channel.into(),
@@ -22,14 +44,5 @@ pub(crate) async fn exchange(
     let reply = timeout(COMMAND_TIMEOUT, execute(root, &scope, request))
         .await
         .unwrap_or(Reply::IssuedUnknown);
-    let bytes = serde_json::to_vec(&reply)?;
-    if bytes.len() > NODE_ADMIN_MAX_FRAME {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
-    let length = u32::try_from(bytes.len()).map_err(io::Error::other)?;
-    timeout(FRAME_TIMEOUT, async {
-        stream.write_u32(length).await?;
-        stream.write_all(&bytes).await
-    })
-    .await?
+    Ok((stream, reply))
 }

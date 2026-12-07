@@ -699,22 +699,7 @@ pub(super) async fn recovery_fence_is_current(
     compare_recovery_fence(&row, record)
 }
 
-pub(super) async fn assert_offline_recovery_fence(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    record: &CharacterRecoveryFenceV1,
-) -> std::result::Result<(), DurabilityError> {
-    let row = sqlx::query("SELECT * FROM game_admin_offline_recovery_fence()")
-        .fetch_optional(&mut **tx)
-        .await?
-        .ok_or(DurabilityError::Unavailable)?;
-    if compare_recovery_fence(&row, record)? {
-        Ok(())
-    } else {
-        Err(DurabilityError::Unavailable)
-    }
-}
-
-fn compare_recovery_fence(
+pub(super) fn compare_recovery_fence(
     row: &sqlx::postgres::PgRow,
     record: &CharacterRecoveryFenceV1,
 ) -> std::result::Result<bool, DurabilityError> {

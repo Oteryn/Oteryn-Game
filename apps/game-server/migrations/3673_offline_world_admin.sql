@@ -1,19 +1,33 @@
 -- ADM-02 offline emergency authority. Provision membership only for the
 -- dedicated login used by the root ops CLI.
+-- Cap the transaction, including time spent between SQL calls or awaiting
+-- COMMIT. Leave time for the two-second admission pass to take the locks.
+-- Keep any shorter timeout already in force.
+CREATE FUNCTION game_admin_offline_bound_transaction()
+RETURNS void LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF (SELECT setting::integer FROM pg_settings WHERE name='transaction_timeout')
+       NOT BETWEEN 1 AND 1000 THEN
+        -- PostgreSQL does not reschedule an active timer when its value falls.
+        PERFORM set_config('transaction_timeout','0',true);
+        PERFORM set_config('transaction_timeout','1s',true);
+    END IF;
+END;
+$$;
+REVOKE ALL ON FUNCTION game_admin_offline_bound_transaction() FROM PUBLIC;
+
 -- Lock the admission and assignment relations before proving that no node
 -- holds the World. The caller keeps these locks until its transaction ends.
 CREATE FUNCTION game_admin_offline_lock_world(p_world uuid)
 RETURNS void
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+LANGUAGE plpgsql VOLATILE
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
-    IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
-        RAISE EXCEPTION 'offline World custody requires the offline role' USING ERRCODE = '42501';
-    END IF;
     IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION 'offline World custody requires READ COMMITTED' USING ERRCODE = '25001';
     END IF;
+    PERFORM public.game_admin_offline_bound_transaction();
     IF NOT pg_try_advisory_xact_lock(hashtextextended('admin-world:' || p_world::text, 0)) THEN
         RAISE EXCEPTION 'world maintenance is busy' USING ERRCODE = '55P03';
     END IF;
@@ -231,8 +245,7 @@ $$;
 
 REVOKE ALL ON FUNCTION game_admin_offline_maintenance(bytea) FROM PUBLIC;
 
--- Acquire the existing recovery fence without giving the offline login write
--- access to the admission row. The caller compares every field to its seal.
+-- Internal recovery fence for the checked relocation preparation and writer.
 CREATE FUNCTION game_admin_offline_recovery_fence()
 RETURNS TABLE (
     authority_scope_id text,
@@ -243,41 +256,37 @@ RETURNS TABLE (
     issued_at text,
     issuer_identity text
 )
-LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+LANGUAGE plpgsql VOLATILE
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
-    IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
-        RAISE EXCEPTION 'offline recovery fence requires the offline role' USING ERRCODE = '42501';
-    END IF;
     IF current_setting('transaction_isolation') <> 'read committed' THEN
         RAISE EXCEPTION 'offline recovery fence requires READ COMMITTED' USING ERRCODE = '25001';
     END IF;
-    PERFORM pg_advisory_xact_lock_shared(hashtextextended('oteryn:character-recovery-admission', 0));
+    PERFORM public.game_admin_offline_bound_transaction();
+    IF NOT pg_try_advisory_xact_lock_shared(hashtextextended('oteryn:character-recovery-admission', 0)) THEN
+        RAISE EXCEPTION 'offline recovery fence is busy' USING ERRCODE = '55P03';
+    END IF;
     -- Read the latest recovery event after synchronizing with its writer.
     RETURN QUERY
         SELECT r.authority_scope_id, r.recovery_generation::text, r.recovery_event_id::text,
                r.predecessor_generation::text, r.predecessor_digest, r.issued_at::text, r.issuer_identity
         FROM public.game_character_recovery_admissions r
-        ORDER BY r.recovery_generation DESC LIMIT 1 FOR SHARE;
+        ORDER BY r.recovery_generation DESC LIMIT 1 FOR SHARE NOWAIT;
 END;
 $$;
 
 REVOKE ALL ON FUNCTION game_admin_offline_recovery_fence() FROM PUBLIC;
 
--- A position repair needs a row lock on its exact Character revision. The
--- login may take the checked lock without gaining any Character root writes.
+-- A position repair needs a row lock on its exact Character revision.
 CREATE FUNCTION game_admin_offline_lock_character(
     p_world uuid, p_character uuid, p_revision numeric, p_lease_generation numeric
 )
 RETURNS TABLE (town_id integer)
-LANGUAGE plpgsql SECURITY DEFINER
+LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
-    IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
-        RAISE EXCEPTION 'offline Character lock requires the offline role' USING ERRCODE = '42501';
-    END IF;
     PERFORM public.game_admin_offline_lock_world(p_world);
     RETURN QUERY
         SELECT h.town_id FROM public.game_character_roots r
@@ -298,6 +307,51 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION game_admin_offline_lock_character(uuid,uuid,numeric,numeric) FROM PUBLIC;
+
+-- Return the seal and home-town evidence together for the exact relocation.
+CREATE FUNCTION game_admin_offline_prepare_relocation(p_request bytea)
+RETURNS TABLE (
+    town_id integer, authority_scope_id text, recovery_generation text, recovery_event_id text,
+    predecessor_generation text, predecessor_digest bytea, issued_at text, issuer_identity text
+)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    request jsonb := public.game_admin_offline_request(p_request);
+    action jsonb := request->'action';
+    target jsonb := action->'request';
+    recovery_event text := target->>'recovery_event';
+    fence record;
+BEGIN
+    IF action->>'action' IS DISTINCT FROM 'relocate'
+       OR action-ARRAY['action','request'] <> '{}'::jsonb
+       OR jsonb_typeof(target) IS DISTINCT FROM 'object'
+       OR target-ARRAY['channel','character','character_revision','lease_generation','write_sequence',
+                       'bundle_digest','recovery_event','node_config'] <> '{}'::jsonb
+       OR NOT COALESCE(public.game_character_is_uuid_v7((target->>'character')::uuid),false)
+       OR NOT COALESCE(public.game_character_is_uuid_v7((target->>'channel')::uuid),false)
+       OR NOT COALESCE((target->>'character_revision')::numeric BETWEEN 1 AND 18446744073709551615,false)
+       OR NOT COALESCE((target->>'lease_generation')::numeric BETWEEN 1 AND 18446744073709551615,false)
+       OR NOT COALESCE((target->>'write_sequence')::numeric BETWEEN 1 AND 18446744073709551615,false)
+       OR COALESCE(target->>'bundle_digest','') !~ '^[0-9a-f]{64}$'
+       OR COALESCE(recovery_event,'') !~ '^[0-9a-f]{32}$'
+       OR COALESCE(octet_length(target->>'node_config'),0) NOT BETWEEN 1 AND 4096 THEN
+        RAISE EXCEPTION 'invalid offline relocation' USING ERRCODE='OA001';
+    END IF;
+    SELECT f.* INTO fence FROM public.game_admin_offline_recovery_fence() f
+    WHERE f.recovery_event_id=recovery_event::uuid::text;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'recovery event is stale' USING ERRCODE='OA005';
+    END IF;
+    RETURN QUERY
+    SELECT c.town_id,fence.authority_scope_id,fence.recovery_generation,fence.recovery_event_id,
+        fence.predecessor_generation,fence.predecessor_digest,fence.issued_at,fence.issuer_identity
+    FROM public.game_admin_offline_lock_character(
+        (request->>'world_id')::uuid,(target->>'character')::uuid,
+        (target->>'character_revision')::numeric,(target->>'lease_generation')::numeric
+    ) c;
+END;
+$$;
+REVOKE ALL ON FUNCTION game_admin_offline_prepare_relocation(bytea) FROM PUBLIC;
 
 -- The checked runtime bundle publishes its complete temple list for the map
 -- that produced saved positions. Offline operators can only consume it.
@@ -747,10 +801,75 @@ $$;
 REVOKE ALL ON FUNCTION game_admin_offline_released_guard(bytea,bytea,bytea,text,numeric,text,numeric,bigint)
 FROM PUBLIC;
 
+CREATE FUNCTION game_admin_offline_logout_request(p_request bytea)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    request jsonb := public.game_admin_offline_request(p_request);
+    action jsonb := request->'action';
+    target jsonb := action->'request';
+    target_character uuid := (target->>'character')::uuid;
+    target_session uuid := (target->>'session')::uuid;
+    connection_generation numeric := (target->>'generation')::numeric;
+BEGIN
+    IF action->>'action' IS DISTINCT FROM 'logout'
+       OR action-ARRAY['action','request'] <> '{}'::jsonb
+       OR jsonb_typeof(target) IS DISTINCT FROM 'object'
+       OR target-ARRAY['character','session','generation','require_kick'] <> '{}'::jsonb
+       OR jsonb_typeof(target->'require_kick') IS DISTINCT FROM 'boolean'
+       OR jsonb_typeof(target->'generation') IS DISTINCT FROM 'number'
+       OR NOT COALESCE(public.game_character_is_uuid_v7(target_character),false)
+       OR NOT COALESCE(public.game_character_is_uuid_v7(target_session),false)
+       OR connection_generation IS NULL OR connection_generation<1 THEN
+        RAISE EXCEPTION 'invalid offline release request' USING ERRCODE='OA001';
+    END IF;
+    RETURN request;
+END;
+$$;
+REVOKE ALL ON FUNCTION game_admin_offline_logout_request(bytea) FROM PUBLIC;
+
+-- Both release verbs must preserve the original Channel's item-recovery
+-- route until the death writer has settled every selected drop or burn.
+CREATE FUNCTION game_admin_offline_release_target(p_request jsonb)
+RETURNS SETOF public.game_durability_reconnect_sessions
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    target jsonb := p_request->'action'->'request';
+    target_world uuid := (p_request->>'world_id')::uuid;
+BEGIN
+    PERFORM public.game_admin_offline_lock_world(target_world);
+    RETURN QUERY SELECT s.*
+    FROM public.game_durability_reconnect_sessions s
+    WHERE s.game_session_id=(target->>'session')::uuid AND s.character_id=(target->>'character')::uuid
+      AND s.world_id=target_world AND s.runtime_scope_world_id=target_world
+      AND s.current_generation=(target->>'generation')::numeric AND s.session_state IN (1,2)
+      AND (NOT (target->>'require_kick')::boolean OR s.security_revoked)
+      AND (s.activity_handoff_id IS NULL OR EXISTS (
+          SELECT FROM public.game_activity_runtime_returns r
+          WHERE r.handoff_id=s.activity_handoff_id AND r.character_id=s.character_id
+            AND r.source_game_session_id=s.game_session_id))
+      AND NOT EXISTS (
+          SELECT FROM public.game_character_pending_respawns p
+          WHERE p.character_id=s.character_id
+            AND NOT public.game_player_death_items_complete(p.death_occurrence_id))
+    FOR UPDATE OF s;
+END;
+$$;
+REVOKE ALL ON FUNCTION game_admin_offline_release_target(jsonb) FROM PUBLIC;
+
+CREATE FUNCTION game_admin_offline_prepare_logout(p_request bytea)
+RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    request jsonb := public.game_admin_offline_logout_request(p_request);
+BEGIN
+    RETURN (SELECT s.account_id::text FROM public.game_admin_offline_release_target(request) s);
+END;
+$$;
+REVOKE ALL ON FUNCTION game_admin_offline_prepare_logout(bytea) FROM PUBLIC;
+
 CREATE FUNCTION game_admin_offline_terminal(p_request bytea,p_decided bigint,p_lifecycle text)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
-    request jsonb := public.game_admin_offline_request(p_request);
+    request jsonb := public.game_admin_offline_logout_request(p_request);
     action jsonb := request->'action';
     target jsonb := action->'request';
     target_world uuid := (request->>'world_id')::uuid;
@@ -771,30 +890,9 @@ DECLARE
     lifecycle bytea;
     current_time_seconds bigint;
 BEGIN
-    IF action->>'action' IS DISTINCT FROM 'logout'
-       OR action-ARRAY['action','request'] <> '{}'::jsonb
-       OR jsonb_typeof(target) IS DISTINCT FROM 'object'
-       OR target-ARRAY['character','session','generation','require_kick'] <> '{}'::jsonb
-       OR jsonb_typeof(target->'require_kick') IS DISTINCT FROM 'boolean'
-       OR jsonb_typeof(target->'generation') IS DISTINCT FROM 'number'
-       OR NOT COALESCE(public.game_character_is_uuid_v7(target_character),false)
-       OR NOT COALESCE(public.game_character_is_uuid_v7(target_session),false)
-       OR connection_generation IS NULL OR connection_generation<1 THEN
-        RAISE EXCEPTION 'invalid offline release request' USING ERRCODE='OA001';
-    END IF;
-    PERFORM public.game_admin_offline_lock_world(target_world);
-    SELECT s.* INTO session_row FROM public.game_durability_reconnect_sessions s
-    WHERE s.game_session_id=target_session AND s.character_id=target_character
-      AND s.world_id=target_world AND s.runtime_scope_world_id=target_world
-      AND s.current_generation=connection_generation AND s.session_state IN (1,2)
-      AND (NOT require_kick OR s.security_revoked)
-      AND (s.activity_handoff_id IS NULL OR EXISTS (
-          SELECT FROM public.game_activity_runtime_returns r
-          WHERE r.handoff_id=s.activity_handoff_id AND r.character_id=s.character_id
-            AND r.source_game_session_id=s.game_session_id))
-    FOR UPDATE;
+    SELECT s.* INTO session_row FROM public.game_admin_offline_release_target(request) s;
     IF NOT FOUND OR NOT COALESCE(public.game_activity_session_origin_valid(target_session,target_character),false) THEN
-        RAISE EXCEPTION 'session custody changed or activity return is outstanding' USING ERRCODE='OA005';
+        RAISE EXCEPTION 'session custody changed or recovery is outstanding' USING ERRCODE='OA005';
     END IF;
     SELECT f.* INTO STRICT origin FROM public.game_durability_fresh_admission_receipts f
     WHERE f.replay_key=COALESCE(session_row.fresh_replay_key,session_row.initial_fresh_replay_key);
@@ -916,7 +1014,6 @@ BEGIN
             ('game_admin_offline_request(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_maintenance(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_status(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
-            ('game_admin_offline_lock_world(uuid)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_activity_handoff_groups', NULL, 'TABLE', 'SELECT'),
             ('game_activity_handoff_participants', NULL, 'TABLE', 'SELECT'),
             ('game_activity_runtime_entries', NULL, 'TABLE', 'SELECT'),
@@ -938,8 +1035,8 @@ BEGIN
             ('game_journal_export_settings', NULL, 'TABLE', 'SELECT'),
             ('game_platform_enforcement_configuration', NULL, 'TABLE', 'SELECT'),
             ('game_admin_offline_sanction(bytea,bytea)', NULL, 'FUNCTION', 'EXECUTE'),
-            ('game_admin_offline_recovery_fence()', NULL, 'FUNCTION', 'EXECUTE'),
-            ('game_admin_offline_lock_character(uuid,uuid,numeric,numeric)', NULL, 'FUNCTION', 'EXECUTE'),
+            ('game_admin_offline_prepare_logout(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
+            ('game_admin_offline_prepare_relocation(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_terminal(bytea,bigint,text)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_activity_session_origin_valid(uuid,uuid)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_security_session_revoked(uuid)', NULL, 'FUNCTION', 'EXECUTE')

@@ -419,7 +419,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         })
     }
 
-    pub(super) async fn incident_publish(
+    pub(super) async fn incident_publish_page(
         &mut self,
         request: &Request,
         body: Value,
@@ -451,10 +451,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 return Ok(());
             }
         }
-        let committed = body["status"] == "succeeded";
         match self.transport.post("results", body).await {
-            Ok(_) if committed => self.incident_ack(request).await,
-            Ok(_) => {}
+            Ok(_) => self.incident_ack(request).await,
             Err(E::AdmAgentSuperseded) => return Err(E::AdmAgentSuperseded),
             Err(_) => {}
         }
@@ -494,7 +492,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         {
             Ok(response) => {
                 let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
-                self.incident_publish(r, body).await?;
+                self.incident_publish_page(r, body).await?;
             }
             Err(FinishError::Rejected(code)) if !code.retryable() => self.incident_ack(r).await,
             Err(_) => {}
