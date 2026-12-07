@@ -1223,6 +1223,12 @@ impl ChannelActorCarrier {
         registered_source: bool,
     ) -> Result<PositionSnapshot, CarrierError> {
         let index = self.validate_ref(continuity, expected.actor_ref)?;
+        if self
+            .jail_cell(expected.actor_ref)
+            .is_some_and(|jail| jail != next_position)
+        {
+            return Err(CarrierError::PositionSnapshotMismatch);
+        }
         self.assert_slot_spell_unreserved(index)?;
         if self.house_exit_reserves(next_position, Some(expected.actor_ref)) {
             return Err(CarrierError::PositionSnapshotMismatch);

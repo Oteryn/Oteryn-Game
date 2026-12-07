@@ -56,6 +56,13 @@ pub(super) async fn refusal(
                    AND r.entitlement_key='charm-expansion'
              )
          )
+         OR EXISTS (
+             SELECT 1 FROM game_character_roots r WHERE r.character_id = $1::uuid AND (
+                 game_platform_enforcement_jail_active(r.character_id, r.account_id, game_platform_enforcement_now_ms())
+                 OR EXISTS (SELECT FROM game_platform_enforcement_jail_releases j
+                            WHERE j.character_id = r.character_id AND j.account_id = r.account_id)
+             )
+         )
          OR EXISTS (SELECT 1 FROM game_character_pending_arrivals WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_character_pending_respawns WHERE character_id=$1::uuid)
          OR EXISTS (SELECT 1 FROM game_mail_operations m JOIN game_mail_outbox o USING(mail_id)

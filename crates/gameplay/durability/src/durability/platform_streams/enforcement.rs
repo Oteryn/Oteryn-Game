@@ -7,8 +7,10 @@ use super::enforcement_wire::*;
 use sqlx::Row;
 
 mod admin;
+mod jail;
 mod mute;
 pub use admin::{AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement};
+pub use jail::{JailPlacement, JailPlacementResult};
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 
 struct Stream {
@@ -330,7 +332,7 @@ impl DurabilityRoot {
    // An identical pending operation already accepted at this high-water may finish;
    // a newer stream decision still wins and produces STALE_REVISION.
    let resuming=previous.is_some() && current.as_ref().is_some_and(|s|s.revision==c.decision_revision);
-   let mut rejection=if c.command_version!=1 || c.profile==Profile::Jail {Some(Code::Unsupported)}
+   let mut rejection=if c.command_version!=1 || (c.profile==Profile::Jail && !jail::configured(&mut tx, &c.character_id).await?) {Some(Code::Unsupported)}
    else if policy.is_some_and(|supported|c.policy_revision>supported) || current.as_ref().is_some_and(|s|s.profile!=c.profile.wire()) {Some(Code::CapabilityConflict)}
    else if stale(&c.as_decision(), current.as_ref(), resuming) {Some(Code::StaleRevision)}
    else if root.is_none() {Some(Code::TargetNotApplicable)}
@@ -354,7 +356,10 @@ impl DurabilityRoot {
    let mut r=result(&id,&hash,generation,now,platform_view(current.as_ref()),rejection.unwrap_or(Code::Ok));
    r.receipt_revision=revision;
    if rejection.is_none() {
-    mute::decide(&mut tx, &c, current.as_ref(), &mut r).await?;
+    match c.profile {
+     Profile::Jail => jail::decide(&mut tx, &c, current.as_ref(), &mut r).await?,
+     Profile::Mute => mute::decide(&mut tx, &c, current.as_ref(), &mut r).await?,
+    }
    }
    if let Some(previous)=previous {
     let bytes:Vec<u8>=previous.try_get("result_bytes")?;let old=EnforcementResult::parse(&bytes).ok_or(DurabilityError::InvalidStoredState)?;

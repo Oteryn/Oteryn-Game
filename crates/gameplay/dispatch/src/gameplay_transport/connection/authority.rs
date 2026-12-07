@@ -27,6 +27,10 @@ pub struct DepotObservation {
 /// The owning fresh-admission authority. Production composes the real owners;
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
+    fn reconcile_jail(&self, _admitted: AdmittedSession) -> impl Future<Output = bool> {
+        async { true }
+    }
+
     /// Returns only the proof durably bound to this admitted controller.
     fn reconnect_controller_current(
         &self,

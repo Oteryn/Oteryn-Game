@@ -163,6 +163,7 @@ mod party_spell_feedback;
 mod party_spell_owner;
 mod party_xp;
 mod party_xp_command;
+mod platform_jail;
 mod player_death_items;
 mod premium_overview;
 mod primal_callbacks;

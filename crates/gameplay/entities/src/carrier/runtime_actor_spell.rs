@@ -1312,6 +1312,13 @@ impl ChannelRuntimeV1 {
             y: relocation.destination.y,
             floor: relocation.destination.floor,
         };
+        if self
+            .carrier
+            .jail_cell(relocation.actor.0)
+            .is_some_and(|jail| jail != destination)
+        {
+            return Err(Error::SnapshotChanged);
+        }
         if position.position != destination {
             position.last_translation_revision = position.revision;
         }

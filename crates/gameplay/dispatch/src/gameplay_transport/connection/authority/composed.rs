@@ -7,6 +7,10 @@ use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
 
 impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
+    async fn reconcile_jail(&self, admitted: AdmittedSession) -> bool {
+        self.sync_jail(admitted).await
+    }
+
     async fn replay_or_fence(
         &self,
         admitted: AdmittedSession,

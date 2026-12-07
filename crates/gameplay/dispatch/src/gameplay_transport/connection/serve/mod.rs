@@ -485,6 +485,11 @@ where
                 Box::pin(hold_refused(stream, admitted, policy)).await
             };
         };
+        if join_stage(join_deadline, Box::pin(authority.reconcile_jail(admitted))).await
+            != Some(true)
+        {
+            return join_unavailable_by(stream, admitted, generation, join_deadline).await;
+        }
         record_join_progress("baseline", admitted.first_entry);
         let Some(baseline) = join_stage(join_deadline, Box::pin(authority.observe(actor))).await
         else {
@@ -656,6 +661,7 @@ where
                 None
             };
             if staff_due && !matches!(replayed, Some(Some(_))) {
+                let _ = authority.reconcile_jail(session.admitted).await;
                 match observed(
                     "staff_refresh",
                     Box::pin(activity_transfer::refresh_staff(

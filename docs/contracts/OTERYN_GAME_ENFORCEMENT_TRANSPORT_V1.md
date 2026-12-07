@@ -93,4 +93,19 @@ committed decision. An effective MUTE without a live connection reports
 when it makes no change to a live session. Receipt replay preserves the exact
 stored bytes.
 
-JAIL remains unsupported by this Game runtime.
+JAIL uses a Game-configured jail and temple cell for each enabled World.
+Provision the World row before starting its Channels. Empty configuration
+leaves JAIL disabled. The live Channel qualifies each landing against its
+pinned map. A blocked landing keeps the operation pending.
+
+The Game Enforcement store is authoritative for jail at login. An active
+restriction places the Character at the jail cell before the join snapshot.
+The Channel owner confines the actor to that cell until expiry or revocation.
+Revoke and expiry move the Character to the temple once the last active JAIL
+ends. An occupied House or Activity Instance returns `LIFECYCLE_CONFLICT`.
+
+Live effects begin with a pending receipt. The fenced actor owner records
+completion after the move, and the existing publisher advances the same
+operation to its terminal receipt. An effective offline restriction reports
+`ON_NEXT_ADMISSION`. Pausing Platform delivery preserves current jail
+obligations.
