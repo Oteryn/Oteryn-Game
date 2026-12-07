@@ -114,11 +114,29 @@ Game and Platform must ratify the operation's version and payloads before
 environment policy enables it for explicitly allowed Worlds.
 [Game wire ratification](https://github.com/Oteryn/Oteryn-Game/blob/93af12f7eb64e447d3363afd650d732a1935e59b/docs/contracts/ADMIN_CONTROL_AGENT_WIRE_RATIFICATION.md)
 
-House eviction, reset and transfer require the House Ownership and House
-Contents Disposition owners, including owner-bound routing and current
-ownership revision. Guild rename, disband and membership require the Guild
-owner, revision and event outbox. These operations remain outside the
-published profile on this branch.
+### Guild rename owner
+
+Migration 3657 also installs the private `game_guild_staff_rename` executor.
+It checks the World, live Guild, expected revision and name against the
+existing Guild owner and unique name index. It binds the exact name and
+revision transition to an immutable staff receipt and one `ADMIN` event in
+the native Guild outbox. The preview uses the same locked selection. The
+receipt permits exact historical replay without using a member's session
+or changing any membership. The ADM socket and versioned Guild profile
+remain pending.
+
+### House disposition read
+
+The private `game_house_staff_disposition_snapshot` pins the current World
+property and ownership revision. It uses the native bounded disposition
+census, including nested contents and the existing owner-bound recipient
+rules. It returns the item count and a fingerprint of the exact custody
+inputs. The read creates no disposition job.
+
+House eviction, reset and transfer still require effect admission under the
+House Ownership and Contents Disposition owners. Guild disband and membership
+still require their own Guild effect entry points. Deferred House and Guild
+steps need separately authorized Game stages.
 
 Platform main's Panels Capability Matrix and Proposed Game Operations
 describe Bazaar moderation separately. The Market profile here addresses
