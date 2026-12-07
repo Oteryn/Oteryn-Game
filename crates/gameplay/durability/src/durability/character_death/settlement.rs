@@ -159,7 +159,7 @@ impl DurabilityRoot {
         formula: Option<&dyn BuildFormula>,
         premium: Option<&dyn promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
-    ) -> Result<CharacterDeathOutcome> {
+    ) -> Result<RuntimeDeathOutcome> {
         let formula =
             formula.filter(|formula| formula.content_revision() == request.context.content);
         self.settle_player_death_with_training_inner(
@@ -191,7 +191,7 @@ impl DurabilityRoot {
         formula: Option<&dyn BuildFormula>,
         premium: Option<&dyn promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
-    ) -> Result<CharacterDeathOutcome> {
+    ) -> Result<RuntimeDeathOutcome> {
         validate_request(&fence, &request)?;
         let mut slot = sequencer.acquire(fence.character_id).await;
         let retained = self
@@ -282,7 +282,7 @@ impl DurabilityRoot {
         formula: Option<&dyn BuildFormula>,
         premium: Option<&dyn promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
-    ) -> Result<CharacterDeathOutcome> {
+    ) -> Result<RuntimeDeathOutcome> {
         match self
             .commit_death_in_slot(
                 slot,
@@ -373,7 +373,7 @@ impl DurabilityRoot {
         formula: Option<&dyn BuildFormula>,
         premium: Option<&dyn promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
-    ) -> Result<CharacterDeathOutcome> {
+    ) -> Result<RuntimeDeathOutcome> {
         slot.commit_premium_death(
             self,
             authority,
@@ -389,8 +389,8 @@ impl DurabilityRoot {
     }
 }
 
-fn receipt(outcome: CharacterDeathOutcome) -> CommittedCharacterDeath {
-    let (CharacterDeathOutcome::Committed(death) | CharacterDeathOutcome::AlreadyCommitted(death)) =
+fn receipt(outcome: RuntimeDeathOutcome) -> CommittedCharacterDeath {
+    let (RuntimeDeathOutcome::Committed { receipt: death, .. } | RuntimeDeathOutcome::AlreadyCommitted(death)) =
         outcome;
     death
 }

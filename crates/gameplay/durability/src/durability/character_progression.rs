@@ -681,6 +681,19 @@ pub(super) async fn assert_gameplay_fence(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
+    assert_gameplay_fence_with_account(tx, fence, node)
+        .await
+        .map(|result| result.map(|(root, _)| root))
+}
+
+pub(super) async fn assert_gameplay_fence_with_account(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fence: &CurrentCharacterGameplayFence,
+    node: &NodeIncarnationProof,
+) -> std::result::Result<
+    std::result::Result<(FencedCharacterRoot, String), CharacterProgressionError>,
+    DurabilityError,
+> {
     check_fenced_root(
         tx,
         &fence.item_fence(),
@@ -702,7 +715,9 @@ pub(super) async fn assert_item_only_fence(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    check_fenced_root(tx, fence, None, node, CharacterRootLock::Update).await
+    check_fenced_root(tx, fence, None, node, CharacterRootLock::Update)
+        .await
+        .map(|result| result.map(|(root, _)| root))
 }
 
 /// The identical item fence with a non-key root lock. Market updates no root
@@ -716,7 +731,9 @@ pub(super) async fn assert_market_item_fence(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    check_fenced_root(tx, fence, None, node, CharacterRootLock::NoKeyUpdate).await
+    check_fenced_root(tx, fence, None, node, CharacterRootLock::NoKeyUpdate)
+        .await
+        .map(|result| result.map(|(root, _)| root))
 }
 
 /// Check the same gameplay revision and authority for a committed result.
@@ -741,7 +758,9 @@ pub(super) async fn observe_fenced_root(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    check_fenced_root(tx, fence, expected_revision, node, CharacterRootLock::Observe).await
+    check_fenced_root(tx, fence, expected_revision, node, CharacterRootLock::Observe)
+        .await
+        .map(|result| result.map(|(root, _)| root))
 }
 
 /// Reuse the item fence predicates as of a read-only database snapshot.
@@ -753,7 +772,9 @@ pub(super) async fn observe_item_only_fence(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    check_fenced_root(tx, fence, None, node, CharacterRootLock::Observe).await
+    check_fenced_root(tx, fence, None, node, CharacterRootLock::Observe)
+        .await
+        .map(|result| result.map(|(root, _)| root))
 }
 
 #[derive(Clone, Copy)]
@@ -770,7 +791,7 @@ async fn check_fenced_root(
     node: &NodeIncarnationProof,
     lock: CharacterRootLock,
 ) -> std::result::Result<
-    std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
+    std::result::Result<(FencedCharacterRoot, String), CharacterProgressionError>,
     DurabilityError,
 > {
     let account_text = match check_session_fence(tx, fence, node, !matches!(lock, CharacterRootLock::Observe)).await? {
@@ -838,12 +859,12 @@ async fn check_fenced_root(
     {
         return Ok(Err(CharacterProgressionError::ProgressionContextMismatch));
     }
-    Ok(Ok(FencedCharacterRoot {
+    Ok(Ok((FencedCharacterRoot {
         revision: root_revision,
         profile_revision: root.try_get("profile_revision")?,
         ruleset_revision: root.try_get("ruleset_revision")?,
         content_revision: root.try_get("content_revision")?,
-    }))
+    }, account_text)))
 }
 
 fn validate_initialization<const N: usize>(

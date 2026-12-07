@@ -1,25 +1,30 @@
 # ADM-G9 death and progression observation source
 
-[ADM-02 §4](../../../architecture/ADM-02_ADMIN_CONSOLE_DESIGN_AND_DELIVERY_PLAN.md#4-analytics-data-path)
-assigns Game ownership of best-effort observations. The dispatch owner hands
-off `PLAYER_DIED` on a fresh runtime death commit and `LEVEL_CHANGED` when the
-same receipt records a level decrease. Both observations bind to the death
-occurrence inside Game. The source supplies the receipt's World and the
-runtime owner's Channel and node. Cause is the known player or creature
-class, or unknown when the runtime lacks that evidence.
+The [ADM-G8 spool v1 contract](https://github.com/Oteryn/Oteryn-Game/blob/b473b316adae9cb19c6b2ef19aad896f23e472f8/docs/contracts/admin-analytics/spool-v1.md)
+defines the envelope, stream ordering, retry keys, and drop counters. ADM-G9
+offers `PLAYER_DIED` after a fresh runtime death commit and `LEVEL_CHANGED`
+when the same receipt records a level decrease. Missing source provenance
+maps to the contract's `OTHER` cause. Both envelopes carry the account proven
+by the death transaction, the committed Character and the exact fenced
+GameSession and connection generation.
 
-The existing death writer checks the session generation and scope at commit.
-Dispatch observes the successful commit after the death effect and its receipt
-are durable. Exact receipt replay, conflict, stale generation, failed read
-and unknown commit acknowledgement produce no observations. A later
-death-item projection failure leaves the earlier observation valid.
+The existing death writer commits its effect and receipt together. Dispatch
+offers observations after commit. Exact receipt replay, conflicting reuse,
+stale generation, failed reads and unknown commit acknowledgement produce
+no observation. A later death-item projection failure leaves the earlier
+observation valid. The stream scope checks node, World and Channel separately.
 
-The optional spool adapter is supplied by node composition. It must accept
-observations without waiting on capacity, storage or a consumer.
-ADM-G8 owns the spool envelope, ordering, idempotency, drop counters and
-deployment configuration in `docs/contracts/admin-analytics/spool-v1.md`.
-The default node configuration leaves the adapter absent. There is no
-Platform operation or ADM-03 host action in the observation path.
+The node can supply a bounded producer when ADM-G8's adapter is configured.
+The default composition leaves it absent. A stream admits at most 1,024 queued
+observations, each at most 4 KiB encoded. The offer is nonblocking. Overflow
+increments `queue_full`. A failed envelope or closed receiver increments
+`publish_failed`. The adapter takes the immutable FIFO entries and submits
+the cumulative local counters. ADM-G8 owns Game database spool capacity,
+append/acknowledgement, retries, and the analytics consumer.
+
+Pinned examples follow the G8 envelope. [PLAYER_DIED](fixtures/adm-g9/player-died.json)
+[LEVEL_CHANGED](fixtures/adm-g9/level-changed.json)
 
 Session start, session end and XP-driven levels need their own producer
-boundaries. GPO-0 is independent of this source.
+boundaries. There is no ADM operation or host action in this observation path.
+GPO-0 is independent of this source.

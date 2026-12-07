@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "event_id": "01900000-005b-7000-8000-00000000005b",
+  "occurred_at_ms": 1796625000000,
+  "kind": "LEVEL_CHANGED",
+  "actor": {
+    "account_id": "01900000-0028-7000-8000-000000000028",
+    "character_id": "01900000-0029-7000-8000-000000000029"
+  },
+  "session": {
+    "game_session_id": "01900000-0032-7000-8000-000000000032",
+    "generation": "1"
+  },
+  "payload": { "previous_level": 50, "level": 49 }
+}

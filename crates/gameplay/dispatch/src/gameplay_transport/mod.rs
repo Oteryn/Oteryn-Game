@@ -428,7 +428,7 @@ async fn first<T>(primary: impl Future<Output = T>, stop: impl Future<Output = (
 /// served Channel.
 pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// The environment's ADM-G8 spool adapter, when configured.
-    pub analytics_spool: Option<std::sync::Arc<dyn analytics_spool::AnalyticsSpool>>,
+    pub analytics_spool: Option<std::sync::Arc<analytics_spool::AnalyticsSpool>>,
     /// Validated once by the composition root before serving.
     pub platform_enforcement_enabled: bool,
     /// Optional Platform client already prepared by the composition root.
@@ -627,7 +627,7 @@ impl ConnectionIdentifiers for SecureIdentifiers {
 /// revalidates all of them.
 #[derive(Clone)]
 pub struct ComposedFreshAdmission<'a, 'f, 's> {
-    analytics_spool: Option<std::sync::Arc<dyn analytics_spool::AnalyticsSpool>>,
+    analytics_spool: Option<std::sync::Arc<analytics_spool::AnalyticsSpool>>,
     pub server_motd: &'a str,
     /// The diagnostic writer supplied with the composed gameplay owners.
     pub emit: fn(&str, &oteryn_error_codes::Line<'_>),

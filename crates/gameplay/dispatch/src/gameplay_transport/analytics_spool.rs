@@ -1,36 +1,98 @@
-//! ADM-G9 source observations for the ADM-G8 spool adapter.
+//! Bounded ADM-G9 producer for the ADM-G8 spool v1 contract.
 
-use crate::durability::character_death::{PlayerDeathOccurrence, PublicDeathCause};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use serde::Serialize;
+use sqlx::types::Uuid;
+use tokio::sync::mpsc;
+
+use super::{SecureIdentifiers, canonical_uuid};
+use crate::durability::character_death::{CommittedCharacterDeath, PublicDeathCause};
+use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::foundation::{ChannelId, NodeId, WorldId};
 
-/// Accepts best-effort observations from the Game owner. Implementations must
-/// return without waiting on capacity, a durable write, or a consumer.
-pub trait AnalyticsSpool: Send + Sync {
-    fn try_record(&self, observation: Observation);
-}
+const QUEUE_CAPACITY: usize = 1024;
+const MAX_EVENT_BYTES: usize = 4096;
 
-/// In-process source facts. ADM-G8 owns their encoded representation,
-/// idempotency key, ordering, delivery, and drop accounting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Observation {
+pub struct StreamScope {
+    pub node_id: NodeId,
     pub world_id: WorldId,
     pub channel_id: ChannelId,
-    pub node_id: NodeId,
-    pub source_occurrence: PlayerDeathOccurrence,
-    pub event: Event,
+}
+
+/// One producer stream. Gameplay only offers to its bounded FIFO.
+pub struct AnalyticsSpool {
+    scope: StreamScope,
+    events: mpsc::Sender<SpoolEvent>,
+    counters: Arc<Counters>,
+}
+
+/// The ADM-G8 adapter reads this stream in order and retains an unconfirmed
+/// batch unchanged until append is confirmed or abandoned.
+pub struct AnalyticsSpoolDrain {
+    pub stream_id: Uuid,
+    pub scope: StreamScope,
+    pub events: mpsc::Receiver<SpoolEvent>,
+    counters: Arc<Counters>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Event {
-    PlayerDied { cause: Cause, level: u32 },
-    LevelChanged { level_before: u32, level_after: u32 },
+pub struct ProducerDrops {
+    pub queue_full: u64,
+    pub publish_failed: u64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cause {
+#[derive(Default)]
+struct Counters {
+    queue_full: AtomicU64,
+    publish_failed: AtomicU64,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct SpoolEvent {
+    version: u8,
+    event_id: String,
+    occurred_at_ms: u64,
+    actor: Actor,
+    session: Session,
+    #[serde(flatten)]
+    payload: Payload,
+}
+
+impl SpoolEvent {
+    pub fn event_id(&self) -> &str {
+        &self.event_id
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+struct Actor {
+    account_id: String,
+    character_id: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+struct Session {
+    game_session_id: String,
+    generation: String,
+}
+
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(tag = "kind", content = "payload", rename_all = "SCREAMING_SNAKE_CASE")]
+enum Payload {
+    PlayerDied { level: u32, cause: Cause },
+    LevelChanged { previous_level: u32, level: u32 },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub(super) enum Cause {
     Player,
     Creature,
-    Unknown,
+    Other,
 }
 
 impl Cause {
@@ -44,7 +106,70 @@ impl Cause {
                 | PublicDeathCause::UnidentifiedCreature
                 | PublicDeathCause::Unpublishable { .. },
             ) => Self::Creature,
-            None => Self::Unknown,
+            None => Self::Other,
+        }
+    }
+}
+
+impl AnalyticsSpool {
+    /// Create the FIFO for one active node, World and Channel assignment.
+    /// The configured adapter owns stream registration and starts the drain.
+    pub fn bounded(scope: StreamScope) -> Option<(Self, AnalyticsSpoolDrain)> {
+        let stream_id = Uuid::from_bytes(SecureIdentifiers.source_think_event_id()?);
+        let (events, receiver) = mpsc::channel(QUEUE_CAPACITY);
+        let counters = Arc::<Counters>::default();
+        Some((
+            Self {
+                scope,
+                events,
+                counters: Arc::clone(&counters),
+            },
+            AnalyticsSpoolDrain {
+                stream_id,
+                scope,
+                events: receiver,
+                counters,
+            },
+        ))
+    }
+
+    fn offer(&self, actor: Actor, session: Session, occurred_at_ms: u64, payload: Payload) {
+        let Some(id) = SecureIdentifiers.source_think_event_id() else {
+            self.counters.publish_failed.fetch_add(1, Relaxed);
+            return;
+        };
+        let event = SpoolEvent {
+            version: 1,
+            event_id: canonical_uuid(&id),
+            occurred_at_ms,
+            actor,
+            session,
+            payload,
+        };
+        // All strings are canonical UUIDs or one bounded decimal generation.
+        // Reserve space in the FIFO before encoding the validated candidate.
+        let counter = match self.events.try_reserve() {
+            Ok(permit) => {
+                if serde_json::to_vec(&event).is_ok_and(|bytes| bytes.len() <= MAX_EVENT_BYTES) {
+                    permit.send(event);
+                    return;
+                }
+                &self.counters.publish_failed
+            }
+            Err(mpsc::error::TrySendError::Full(_)) => &self.counters.queue_full,
+            Err(mpsc::error::TrySendError::Closed(_)) => &self.counters.publish_failed,
+        };
+        counter.fetch_add(1, Relaxed);
+    }
+}
+
+impl AnalyticsSpoolDrain {
+    /// These cumulative producer losses are sent with the adapter's heartbeat
+    /// and append calls. Database capacity loss is accounted by the spool.
+    pub fn local_drops(&self) -> ProducerDrops {
+        ProducerDrops {
+            queue_full: self.counters.queue_full.load(Relaxed),
+            publish_failed: self.counters.publish_failed.load(Relaxed),
         }
     }
 }
@@ -52,31 +177,66 @@ impl Cause {
 impl super::ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn observe_committed_death(
         &self,
-        death: &crate::durability::character_death::CommittedCharacterDeath,
+        fence: CurrentCharacterGameplayFence,
+        account_id: String,
+        death: &CommittedCharacterDeath,
         cause: Cause,
     ) {
         let Some(spool) = &self.analytics_spool else {
             return;
         };
-        let event = Observation {
-            world_id: death.death_cell.runtime_scope.world_id(),
+        let scope = StreamScope {
+            world_id: fence.runtime_scope.world_id(),
             channel_id: self.channel_id,
             node_id: self.holder.fact().node_id(),
-            source_occurrence: death.occurrence,
-            event: Event::PlayerDied {
-                cause,
-                level: death.level_before,
-            },
         };
-        spool.try_record(event);
-        if death.level_before != death.level_after {
-            spool.try_record(Observation {
-                event: Event::LevelChanged {
-                    level_before: death.level_before,
-                    level_after: death.level_after,
+        let leveled = death.level_before != death.level_after;
+        let failed = || {
+            spool
+                .counters
+                .publish_failed
+                .fetch_add(1 + u64::from(leveled), Relaxed);
+        };
+        if spool.scope != scope || !Uuid::parse_str(&account_id).is_ok_and(|id| !id.is_nil()) {
+            failed();
+            return;
+        }
+        let Some(occurred_at_ms) = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .ok()
+            .and_then(|elapsed| u64::try_from(elapsed.as_millis()).ok())
+            .filter(|ms| *ms < (1 << 53))
+        else {
+            failed();
+            return;
+        };
+        let actor = Actor {
+            account_id,
+            character_id: canonical_uuid(death.character_id.as_bytes()),
+        };
+        let session = Session {
+            game_session_id: canonical_uuid(fence.game_session_id.as_bytes()),
+            generation: fence.connection_generation.get().to_string(),
+        };
+        spool.offer(
+            actor.clone(),
+            session.clone(),
+            occurred_at_ms,
+            Payload::PlayerDied {
+                level: death.level_before,
+                cause,
+            },
+        );
+        if leveled {
+            spool.offer(
+                actor,
+                session,
+                occurred_at_ms,
+                Payload::LevelChanged {
+                    previous_level: death.level_before,
+                    level: death.level_after,
                 },
-                ..event
-            });
+            );
         }
     }
 }
@@ -85,14 +245,113 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
 mod tests {
     use super::*;
 
+    fn bindings() -> (Actor, Session) {
+        (
+            Actor {
+                account_id: "01900000-0028-7000-8000-000000000028".into(),
+                character_id: "01900000-0029-7000-8000-000000000029".into(),
+            },
+            Session {
+                game_session_id: "01900000-0032-7000-8000-000000000032".into(),
+                generation: "1".into(),
+            },
+        )
+    }
+
     #[test]
-    fn analytics_spool_cause_reduces_native_provenance_to_a_class() {
-        let player = PublicDeathCause::PlayerSession {
-            game_session_id: [1; 16],
+    fn analytics_spool_envelope_matches_g8_fixtures() -> Result<(), Box<dyn std::error::Error>> {
+        let cases = [
+            (
+                "01900000-005a-7000-8000-00000000005a",
+                Payload::PlayerDied {
+                    level: 50,
+                    cause: Cause::Other,
+                },
+                include_str!(
+                    "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g9/player-died.json"
+                ),
+            ),
+            (
+                "01900000-005b-7000-8000-00000000005b",
+                Payload::LevelChanged {
+                    previous_level: 50,
+                    level: 49,
+                },
+                include_str!(
+                    "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g9/level-changed.json"
+                ),
+            ),
+        ];
+        for (event_id, payload, fixture) in cases {
+            let (actor, session) = bindings();
+            let event = SpoolEvent {
+                version: 1,
+                event_id: event_id.into(),
+                occurred_at_ms: 1_796_625_000_000,
+                actor,
+                session,
+                payload,
+            };
+            assert_eq!(
+                serde_json::to_value(event)?,
+                serde_json::from_str::<serde_json::Value>(fixture)?
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn analytics_spool_counts_capacity_and_closed_receiver() -> Result<(), String> {
+        let world =
+            Uuid::parse_str("01900000-002a-7000-8000-00000000002a").map_err(|e| e.to_string())?;
+        let channel =
+            Uuid::parse_str("01900000-002b-7000-8000-00000000002b").map_err(|e| e.to_string())?;
+        let node =
+            Uuid::parse_str("01900000-003e-7000-8000-00000000003e").map_err(|e| e.to_string())?;
+        let scope = StreamScope {
+            world_id: WorldId::decode(world.as_bytes()).map_err(|e| format!("{e:?}"))?,
+            channel_id: ChannelId::decode(channel.as_bytes()).map_err(|e| format!("{e:?}"))?,
+            node_id: NodeId::decode(node.as_bytes()).map_err(|e| format!("{e:?}"))?,
         };
-        let creature = PublicDeathCause::UnidentifiedCreature;
-        assert_eq!(Cause::from_public(Some(&player)), Cause::Player);
-        assert_eq!(Cause::from_public(Some(&creature)), Cause::Creature);
-        assert_eq!(Cause::from_public(None), Cause::Unknown);
+        let (spool, mut drain) = AnalyticsSpool::bounded(scope).ok_or("stream identity")?;
+        for _ in 0..=QUEUE_CAPACITY {
+            let (actor, session) = bindings();
+            spool.offer(
+                actor,
+                session,
+                1,
+                Payload::PlayerDied {
+                    level: 50,
+                    cause: Cause::Other,
+                },
+            );
+        }
+        assert_eq!(
+            drain.local_drops(),
+            ProducerDrops {
+                queue_full: 1,
+                publish_failed: 0
+            }
+        );
+        assert_eq!(drain.events.len(), QUEUE_CAPACITY);
+        drain.events.close();
+        let (actor, session) = bindings();
+        spool.offer(
+            actor,
+            session,
+            2,
+            Payload::PlayerDied {
+                level: 50,
+                cause: Cause::Other,
+            },
+        );
+        assert_eq!(
+            drain.local_drops(),
+            ProducerDrops {
+                queue_full: 1,
+                publish_failed: 1
+            }
+        );
+        Ok(())
     }
 }

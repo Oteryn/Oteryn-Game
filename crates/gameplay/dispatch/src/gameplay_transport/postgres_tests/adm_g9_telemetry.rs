@@ -1,19 +1,13 @@
-use super::fixture::{Harness, debug, fence, run};
+use super::fixture::{Harness, debug, fence, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_death::PublicDeathCause;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::foundation::ConnectionGeneration;
-use crate::gameplay_transport::analytics_spool::{AnalyticsSpool, Cause, Event, Observation};
+use crate::gameplay_transport::analytics_spool::{AnalyticsSpool, StreamScope};
+use crate::gameplay_transport::canonical_uuid;
 use crate::gameplay_transport::death_ml_loss_postgres::death as death_request;
-use std::sync::{Arc, mpsc};
-
-struct Probe(mpsc::SyncSender<Observation>);
-
-impl AnalyticsSpool for Probe {
-    fn try_record(&self, observation: Observation) {
-        assert!(self.0.try_send(observation).is_ok());
-    }
-}
+use std::sync::Arc;
+use tokio::sync::mpsc;
 
 #[test]
 fn adm_g9_death_dispatch_only_spools_fresh_fenced_commit_postgres() -> TestResult {
@@ -36,11 +30,15 @@ async fn check_death_dispatch(admin: String) -> TestResult {
         .map_err(debug)?;
     let dependencies = Dependencies::new()?;
     let mut owner = dependencies.owner(&h, &authority);
-    let (sender, probe) = mpsc::sync_channel(8);
-    owner.analytics_spool = Some(Arc::new(Probe(sender)));
-
     let mut current = fence(1)?;
     current.character_lease_generation = 2;
+    let scope = StreamScope {
+        world_id: current.runtime_scope.world_id(),
+        channel_id: owner.channel_id,
+        node_id: owner.holder.fact().node_id(),
+    };
+    let (spool, mut drain) = AnalyticsSpool::bounded(scope).ok_or("stream identity")?;
+    owner.analytics_spool = Some(Arc::new(spool));
     let request = death_request(90)?;
     let mut stale = current;
     stale.connection_generation =
@@ -59,7 +57,10 @@ async fn check_death_dispatch(admin: String) -> TestResult {
             .await,
         Err(CharacterProgressionError::InvalidInput)
     ));
-    assert_eq!(probe.try_recv(), Err(mpsc::TryRecvError::Empty));
+    assert_eq!(
+        drain.events.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    );
 
     let committed = owner
         .settle_source_player_death(current, request.clone(), None, None)
@@ -71,29 +72,33 @@ async fn check_death_dispatch(admin: String) -> TestResult {
         .await
         .map_err(debug)?;
     assert_eq!(retained.as_ref(), Some(&committed));
-    let died = probe.try_recv()?;
+    let died = serde_json::to_value(drain.events.try_recv()?)?;
+    let leveled = serde_json::to_value(drain.events.try_recv()?)?;
+    assert_eq!(drain.scope, scope);
+    assert_eq!(died["kind"], "PLAYER_DIED");
+    assert_eq!(died["actor"]["account_id"], canonical_uuid(&id(40)));
     assert_eq!(
-        died.event,
-        Event::PlayerDied {
-            cause: Cause::Unknown,
-            level: committed.level_before
-        }
+        died["actor"]["character_id"],
+        canonical_uuid(committed.character_id.as_bytes())
     );
-    assert_eq!(died.source_occurrence, committed.occurrence);
-    assert_eq!(died.world_id, committed.death_cell.runtime_scope.world_id());
-    assert_eq!(died.channel_id, owner.channel_id);
-    assert_eq!(died.node_id, owner.holder.fact().node_id());
+    assert_eq!(
+        died["session"]["game_session_id"],
+        canonical_uuid(current.game_session_id.as_bytes())
+    );
+    assert_eq!(
+        died["session"]["generation"],
+        current.connection_generation.get().to_string()
+    );
+    assert_eq!(died["payload"]["cause"], "OTHER");
+    assert_eq!(died["payload"]["level"], committed.level_before);
     assert!(committed.level_after < committed.level_before);
-    assert_eq!(
-        probe.try_recv()?,
-        Observation {
-            event: Event::LevelChanged {
-                level_before: committed.level_before,
-                level_after: committed.level_after,
-            },
-            ..died
-        }
-    );
+    assert_eq!(leveled["kind"], "LEVEL_CHANGED");
+    assert_eq!(leveled["payload"]["previous_level"], committed.level_before);
+    assert_eq!(leveled["payload"]["level"], committed.level_after);
+    assert_eq!(leveled["actor"], died["actor"]);
+    assert_eq!(leveled["session"], died["session"]);
+    assert_ne!(leveled["event_id"], died["event_id"]);
+    assert_eq!(leveled["occurred_at_ms"], died["occurred_at_ms"]);
 
     let replayed = owner
         .settle_source_player_death(current, request.clone(), None, None)
@@ -108,7 +113,10 @@ async fn check_death_dispatch(admin: String) -> TestResult {
             .await,
         Err(CharacterProgressionError::ConflictingOccurrence)
     ));
-    assert_eq!(probe.try_recv(), Err(mpsc::TryRecvError::Empty));
+    assert_eq!(
+        drain.events.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    );
 
     drop(owner);
     drop(authority);

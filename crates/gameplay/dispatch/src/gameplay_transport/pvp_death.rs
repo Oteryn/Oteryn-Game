@@ -4,7 +4,7 @@ use super::analytics_spool::Cause;
 use crate::durability::character_build::BuildFormula;
 use crate::durability::character_death::promotion::DeathPremiumOwner;
 use crate::durability::character_death::{
-    CharacterDeathOutcome, CharacterDeathRequest, CommittedCharacterDeath,
+    CharacterDeathRequest, CommittedCharacterDeath, RuntimeDeathOutcome,
 };
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -42,11 +42,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(root),
             )
             .await?;
-        if let CharacterDeathOutcome::Committed(death) = &outcome {
-            self.observe_committed_death(death, cause);
-        }
-        let (CharacterDeathOutcome::Committed(death)
-        | CharacterDeathOutcome::AlreadyCommitted(death)) = outcome;
+        let death = match outcome {
+            RuntimeDeathOutcome::Committed {
+                receipt,
+                account_id,
+            } => {
+                self.observe_committed_death(fence, account_id, &receipt, cause);
+                receipt
+            }
+            RuntimeDeathOutcome::AlreadyCommitted(receipt) => receipt,
+        };
         self.apply_player_death_items(&permit, fence, &death)
             .await?;
         Ok(death)
