@@ -242,5 +242,10 @@
  "Item #{item}",
  "{} × {} (equipped backpack)",
  "{} × {}",
- "{} · Levels lost {} · Progress lost {}"
+ "{} · Levels lost {} · Progress lost {}",
+ "Automatic party refresh failed. Refresh the party window to retry. {}",
+ "Charm points: {}; minor echoes: {}; assignment slots: {}\r\n",
+ "Charm {}: {}, stage {}, next cost {}, race {}, {}\r\n",
+ "Race {}: {} kills, stage {}, thresholds {}/{}/{}, next {}\r\n",
+ "{} Paid {} gold."
 ]
