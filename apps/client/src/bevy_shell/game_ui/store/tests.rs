@@ -8,6 +8,8 @@ use oteryn_client_runtime::{
     server_mechanic::{CommandStatus, ServerMechanicCommand, ServerMechanicResponse},
 };
 use oteryn_renderer::TileCoord;
+#[path = "entry_tests.rs"]
+mod entry_tests;
 type ResultTest = Result<(), Box<dyn std::error::Error>>;
 type Receiver = tokio::sync::mpsc::UnboundedReceiver<PlayCommand>;
 fn command(rx: &mut Receiver) -> Result<ServerMechanicCommand, Box<dyn std::error::Error>> {
@@ -168,6 +170,12 @@ fn store_history_hotkey_with_home_keeps_staging_tab() -> ResultTest {
         if busy {
             link.store_browse("featured", "", 0, 0);
             assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+            reply(
+                &outbox,
+                page(250).encode().map_err(|error| format!("{error:?}"))?,
+                CommandStatus::Accepted,
+            );
+            entry_tests::start_checkout_refresh(&link, &mut rx)?;
         }
         let mut app = store_app(App::new(), link)?;
         app.world_mut().non_send_mut::<HostOwner>().route_input(

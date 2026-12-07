@@ -17,12 +17,7 @@ impl PlayLink {
             if panel.home_supported && panel.confirmed_purchase.is_none() {
                 self.store_home();
             } else if panel.confirmed_purchase.is_none() {
-                self.store_browse(
-                    &panel.browser.category,
-                    &panel.browser.search,
-                    panel.browser.sort,
-                    0,
-                );
+                self.store_refresh_products();
             }
         }
     }
@@ -93,7 +88,7 @@ impl PlayLink {
         if store.pending || store.confirmed_purchase.is_some() {
             return Err(tr!("Waiting for the server"));
         }
-        let command = oteryn_client_ui::store::browse(store, "featured", search, 0, 0)
+        let command = oteryn_client_ui::store::browse_shortcut(store, "featured", search)
             .ok_or(tr!("Store unavailable in this session"))?;
         if self
             .commands
@@ -139,6 +134,36 @@ impl PlayLink {
         }
     }
 
+    pub(crate) fn store_refresh_products(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let store = &mut mailbox.store;
+        let (category, search, sort) = (
+            store.browser.category.clone(),
+            store.browser.search.clone(),
+            store.browser.sort,
+        );
+        if let Some(command) = oteryn_client_ui::store::browse_products(store, &category, &search, sort)
+            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
+        {
+            store.pending = false;
+            store.feedback = Some(tr!("The session has ended").into());
+        }
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_open_cyclopedia_xp_boost(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        let store = &mut mailbox.store;
+        if let Some(command) = oteryn_client_ui::store::browse_shortcut(store, "featured", "XP Boost")
+            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
+        {
+            store.pending = false;
+            store.feedback = Some(tr!("The session has ended").into());
+        }
+        drop(mailbox);
+        self.store_set_open(true);
+    }
+
     #[cfg(bevy_shell)]
     pub(crate) fn store_browse_page(&self, displayed: &oteryn_client_ui::store::StorePanel, step: i8) -> bool {
         let mut mailbox = lock(&self.mailbox);
@@ -149,8 +174,7 @@ impl PlayLink {
         let shown = &displayed.browser;
         let live = &store.browser;
         if !store.open || !store.selected || store.pending || store.gift.pending.is_some()
-            || live.category != shown.category || live.search != shown.search || live.sort != shown.sort
-            || live.recent != shown.recent || live.cursors.last() != shown.cursors.last()
+            || live.page_filter() != shown.page_filter() || live.cursors.last() != shown.cursors.last()
             || if step > 0 {
                 live.page.as_ref().map(|page| &page.next) != shown.page.as_ref().map(|page| &page.next)
             } else {
@@ -159,10 +183,11 @@ impl PlayLink {
         {
             return false;
         }
-        let command = if shown.recent {
-            oteryn_client_ui::store::browse_recent(store, &shown.search, shown.sort, step)
+        let (recent, category, search, sort) = shown.page_filter();
+        let command = if recent {
+            oteryn_client_ui::store::browse_recent(store, search, sort, step)
         } else {
-            oteryn_client_ui::store::browse(store, &shown.category, &shown.search, shown.sort, step)
+            oteryn_client_ui::store::browse(store, category, search, sort, step)
         };
         let Some(command) = command else { return false; };
         if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {

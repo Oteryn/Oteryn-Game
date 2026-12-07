@@ -7,6 +7,7 @@ use oteryn_client_runtime::{
 
 pub fn home(panel: &mut StorePanel) -> Option<[ServerMechanicCommand; 2]> {
     let recent = super::browse_recent(panel, "", 0, 0)?;
+    super::browser::switch_view(panel, true);
     panel.page = StorePage::Catalogue;
     panel.home_banners = None;
     panel.home_banners_pending = true;
