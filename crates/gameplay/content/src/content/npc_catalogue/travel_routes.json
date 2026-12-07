@@ -743,14 +743,15 @@
     "key": "oteryn:service.travel.captain_max/yalahar",
     "keyword": "yalahar",
     "price": 400,
-    "premium": true,
+    "premium": false,
     "x": 32804,
     "y": 31270,
     "floor": 6,
-    "postman": true,
-    "held": true,
+    "postman": false,
+    "held": false,
     "carpet": false,
-    "native_addition": true
+    "native_addition": true,
+    "quest_gate": "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/the_way_to_yalahar"
   },
   {
     "key": "oteryn:service.travel.captain_max_calassa/liberty_bay",

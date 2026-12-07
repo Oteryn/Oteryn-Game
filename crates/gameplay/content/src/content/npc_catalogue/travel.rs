@@ -1175,6 +1175,10 @@ mod tests {
                 "oteryn:quest-progress/quest/u7_6/explorer_society/calassa_quest",
             ),
             (
+                "captain_max/yalahar",
+                "oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/the_way_to_yalahar",
+            ),
+            (
                 "jack_fate/goroma",
                 "oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_goroma",
             ),
@@ -1209,15 +1213,13 @@ mod tests {
                 assert!(row.yalahar_town_gate.is_some());
             }
         }
-        // These donor routes cannot be safely offered with the currently admitted owners.
-        for key in ["captain_max/yalahar", "captain_bluebear/targuna"] {
-            assert!(
-                rows.iter()
-                    .find(|row| row.key == format!("oteryn:service.travel.{key}"))
-                    .ok_or(key)?
-                    .held
-            );
-        }
+        // Global Targuna passage requires 5,000 gold or a Sail Pass.
+        assert!(
+            rows.iter()
+                .find(|row| row.key == "oteryn:service.travel.captain_bluebear/targuna")
+                .ok_or("Captain Bluebear's Targuna passage")?
+                .held
+        );
         Ok(())
     }
 }
