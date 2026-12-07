@@ -16,7 +16,7 @@ fn qready1_bewitched_daily_contribution_real_dispatch() -> TestResult {
     )
 }
 #[test]
-fn qready1_raven_herb_interval_real_dispatch() -> TestResult {
+fn raven_herb_appears_at_night_and_harvests_through_real_dispatch() -> TestResult {
     run(
         "qready1-threatened-raven-herb",
         Position {

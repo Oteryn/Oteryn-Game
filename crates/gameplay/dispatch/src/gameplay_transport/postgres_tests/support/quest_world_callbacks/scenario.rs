@@ -990,6 +990,13 @@ fn scenario_case(
         super::super::questpc8_life_ring_bridge_fixtures::world()?
     } else if let Some(route) = super::super::questpc8_retrieval_routes_fixtures::route(name) {
         super::super::questpc8_retrieval_routes_fixtures::world(route)?
+    } else if name == "qready1-threatened-raven-herb" {
+        // The published bush tile contains only the ground appearance (25269).
+        // Provide the bush appearance in the palette without placing it.
+        let mut terrain = callback.clone();
+        terrain.selector.appearance = Some(25269);
+        super::world_with_objects(&terrain, trigger, &[], &[25783])?
+
     } else if name == "authored-braindeath" {
         super::super::quest_callbacks_fixtures::source_world((32546, 31522, -11), 0, 1983, 0)?
     } else if name == "authored-kormarak" {

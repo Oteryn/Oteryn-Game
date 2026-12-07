@@ -1728,6 +1728,68 @@ impl BundleFacts {
         true
     }
 
+    /// Project an exact shared source from the World clock. Keep its revision
+    /// across sunrise so a click from the previous night cannot harvest again.
+    pub fn project_light_period_item(
+        &self,
+        pos: TilePos,
+        appearance: u16,
+        visible: bool,
+        effect: u16,
+    ) -> bool {
+        let Some(id) = super::super::overlay::EntryId::world_change(pos, appearance) else {
+            return false;
+        };
+        if self.house_tile(pos) {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        let source = view::EntrySource::Added(id);
+        let present = states
+            .movement_items
+            .get(&pos)
+            .is_some_and(|entries| entries.iter().any(|entry| entry.source == source));
+        if present == visible {
+            return true;
+        }
+        if states.position_reserved(pos) {
+            return false;
+        }
+        let states = Arc::make_mut(&mut states);
+        if visible {
+            let Some(mut facts) = self.movement_item_facts(appearance) else {
+                return false;
+            };
+            let key = id.get();
+            let previous = states.changed.get(&key);
+            let additional = 1 + usize::from(previous.is_none());
+            let Some(revision) = previous.map_or(0, |(revision, _)| *revision).checked_add(1)
+            else {
+                return false;
+            };
+            if !states.has_capacity(additional) {
+                return false;
+            }
+            facts.pickupable = false;
+            facts.bound = true;
+            states.changed.insert(key, (revision, facts));
+            states
+                .movement_items
+                .entry(pos)
+                .or_default()
+                .push(view::ComposedEntry { source, facts });
+        } else if let Some(entries) = states.movement_items.get_mut(&pos) {
+            entries.retain(|entry| entry.source != source);
+            if entries.is_empty() {
+                states.movement_items.remove(&pos);
+            }
+        }
+        states.emit_effect(None, pos, effect);
+        true
+    }
+
     /// W05b (Crystal thawing.lua:21-27): a daily world change's volatile Item, placed at
     /// Channel boot; no magic effect. Lives until the Channel ends, like other callback items.
     /// Author a server-owned shared callback object through the existing Added

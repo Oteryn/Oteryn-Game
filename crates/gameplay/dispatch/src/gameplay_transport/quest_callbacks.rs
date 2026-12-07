@@ -525,6 +525,15 @@ fn shared_added_source(
             || oteryn_gameplay_quests::quest::fire_feathered_native::callbacks()
                 .iter()
                 .any(|expected| expected == callback)
+            || super::world_respawns::raven_herb::matches_source(
+                callback,
+                Position {
+                    x,
+                    y,
+                    floor: pos.floor,
+                },
+                appearance,
+            )
             || oteryn_gameplay_quests::quest::deepling_boss_access::matches(
                 &callback.key,
                 Position {

@@ -7,6 +7,40 @@ use oteryn_gameplay_quests::quest::world_callbacks::Callback;
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
+struct PeriodWake {
+    world_ms: u64,
+    stop: oteryn_foundation::CancellationToken,
+}
+
+impl crate::foundation::owner_timer::OwnerClock for PeriodWake {
+    fn now(&self) -> crate::foundation::owner_timer::SemanticTimeMicros {
+        crate::foundation::owner_timer::SemanticTimeMicros::from_micros(0)
+    }
+}
+
+impl crate::gameplay_transport::world_respawns::RespawnWake for PeriodWake {
+    fn world_clock_utc_ms(&self) -> Option<u64> {
+        Some(self.world_ms)
+    }
+
+    async fn sleep_until(&self, _: crate::foundation::owner_timer::SemanticTimeMicros) {
+        self.stop.cancel();
+    }
+}
+
+async fn world_period(owner: &ComposedFreshAdmission<'_, '_, '_>, minute: u64) -> TestResult {
+    let stop = oteryn_foundation::CancellationToken::new();
+    let wake = PeriodWake {
+        world_ms: minute * crate::world_clock::TIBIAN_MINUTE_MS,
+        stop: stop.clone(),
+    };
+    assert_eq!(
+        crate::gameplay_transport::world_respawns::drive(&owner.runtime, &wake, &stop, owner.bundle_map()).await,
+        crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown
+    );
+    Ok(())
+}
+
 async fn use_command(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -46,6 +80,9 @@ pub(super) async fn exercise(
     callback: &Callback,
 ) -> TestResult {
     let captain = callback.key == "oteryn:quest-callback/captain-iglues-left-chest";
+    let raven = callback
+        .key
+        .ends_with("/qready1-threatened-raven-herb");
     // 2023-11-15 05:59:59 in the Berlin server-save calendar.
     let epoch = if captain { 1_700_024_399 } else { 1_700_000_000 };
     h.root.set_test_quest_clock(epoch)?;
@@ -60,8 +97,28 @@ pub(super) async fn exercise(
     }
     let mint_lines = i64::from(callback.effects.item_reward.is_some());
     let position = callback.selector.position.ok_or("source position")?;
-    let key = oteryn_world_bundle::bundle::placement_key(position.floor, position.x, position.y, 1)
-        .ok_or("source key")?;
+    let map = owner.bundle_map().ok_or("map")?;
+    let tile = crate::gameplay_transport::quest_callbacks::tile(position);
+    let key = if raven {
+        world_period(owner, 1_080).await?;
+        assert!(map.facts.movement_items(tile).is_empty());
+        world_period(owner, 1_170).await?;
+        world_period(owner, 1_171).await?;
+        let entries = map.facts.movement_items(tile);
+        assert_eq!(entries.len(), 1, "the World tick publishes exactly one bush");
+        let [entry] = entries.as_slice() else {
+            return Err("night bush".into());
+        };
+        assert_eq!(entry.facts.appearance_id, 25783);
+        assert!(entry.facts.bound);
+        let crate::map::view::EntrySource::Added(id) = entry.source else {
+            return Err("clock-owned bush".into());
+        };
+        id.get()
+    } else {
+        oteryn_world_bundle::bundle::placement_key(position.floor, position.x, position.y, 1)
+            .ok_or("source key")?
+    };
     let mut placement = owner
         .bundle_map()
         .ok_or("map")?
@@ -72,7 +129,7 @@ pub(super) async fn exercise(
     placement.extend_from_slice(&key.to_be_bytes());
     let mut target = WorldObjectTarget {
         placement,
-        expected_revision: 0,
+        expected_revision: map.facts.object_revision(key),
     };
     let fence = admitted.item_fence.ok_or("item fence")?;
     // Start the Captain case one second before a different collector's stock renews.
@@ -160,6 +217,23 @@ pub(super) async fn exercise(
         assert_eq!(use_command(owner, admitted, &target, 8).await?, UseDisposition::Committed);
     }
     let after = snapshot(h, callback).await?;
+    if raven {
+        let map = owner.bundle_map().ok_or("map")?;
+        world_period(owner, 1_800).await?;
+        assert!(map.facts.movement_items(tile).is_empty(), "sunrise removes the bush");
+        assert_eq!(
+            use_command(owner, admitted, &target, first_use + 4).await?,
+            UseDisposition::Rejected
+        );
+        world_period(owner, 2_610).await?;
+        assert_eq!(map.facts.movement_items(tile).len(), 1);
+        assert_ne!(map.facts.object_revision(key), first_target.expected_revision);
+        assert_eq!(
+            use_command(owner, admitted, &first_target, first_use + 5).await?,
+            UseDisposition::Rejected
+        );
+        assert_eq!(snapshot(h, callback).await?, after);
+    }
     assert_eq!(
         after,
         (

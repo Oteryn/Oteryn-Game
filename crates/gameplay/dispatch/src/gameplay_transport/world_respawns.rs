@@ -9,6 +9,8 @@ use sqlx::types::Uuid;
 
 #[path = "world_respawns/elemental.rs"]
 pub(super) mod elemental;
+#[path = "world_respawns/raven_herb.rs"]
+pub(super) mod raven_herb;
 
 pub(super) trait RespawnWake: OwnerClock {
     fn sleep_until(&self, due: SemanticTimeMicros) -> impl Future<Output = ()> + Send;
@@ -76,6 +78,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &self.runtime,
                 &MonotonicRespawnWake::from_origin(self.clock_origin),
                 shutdown,
+                self.bundle_map(),
             )
             .await
         };
@@ -332,6 +335,7 @@ pub(super) async fn drive(
     runtime: &tokio::sync::Mutex<crate::foundation::ChannelRuntimeV1>,
     wake: &impl RespawnWake,
     shutdown: &CancellationToken,
+    map: Option<&crate::map::boot::BundleMap>,
 ) -> RespawnExit {
     let mut installed: Option<(ScopeRuntimeAssignmentBinding, MonsterRespawnJob)> = None;
     loop {
@@ -367,7 +371,11 @@ pub(super) async fn drive(
                 *previous = binding;
             }
             let now = wake.now().get();
-            job.pass(&mut runtime, now, wake.world_clock_utc_ms())?;
+            let world_time = wake.world_clock_utc_ms();
+            job.pass(&mut runtime, now, world_time)?;
+            if let Some(map) = map.filter(|_| binding.channel_id().is_some()) {
+                raven_herb::sync(map, world_time);
+            }
             job.next_owner_window(now)
                 .ok_or(RespawnExit::ClockExhausted)
         };
