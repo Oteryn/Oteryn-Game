@@ -7,6 +7,23 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "character.session.disconnect"
+        },
+        "params": {
+          "$ref": "#/$defs/CharacterDisconnectParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "node.drain"
         },
         "params": {
@@ -157,6 +174,39 @@
     }
   ],
   "$defs": {
+    "CharacterDisconnectParams": {
+      "type": "object",
+      "properties": {
+        "active_session_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "expected_session_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "maxLength": 43,
+          "minLength": 43,
+          "pattern": "^[A-Za-z0-9_-]+$"
+        },
+        "session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "channel_id",
+        "active_session_id",
+        "session_generation",
+        "expected_session_revision"
+      ]
+    },
     "CoordinateDestination": {
       "type": "object",
       "properties": {

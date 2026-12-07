@@ -1,3 +1,5 @@
+mod gpo_3;
+
 use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},

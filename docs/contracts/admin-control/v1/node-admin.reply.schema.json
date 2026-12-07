@@ -7,6 +7,36 @@
       "properties": {
         "outcome": {
           "type": "string",
+          "const": "character_disconnect_pending"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "const": "character_disconnect_preview"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "preview"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "outcome": {
+          "type": "string",
           "const": "completed"
         },
         "receipt": {
@@ -99,6 +129,80 @@
         "recipients"
       ]
     },
+    "CharacterDisconnectResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "end_state": {
+              "type": "string",
+              "const": "already_offline"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "end_state",
+            "session"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "end_event_ref": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "end_state": {
+              "type": "string",
+              "const": "ended"
+            },
+            "ended_at": {
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "end_state",
+            "session",
+            "ended_at",
+            "end_event_ref"
+          ]
+        }
+      ]
+    },
+    "DisconnectedSession": {
+      "type": "object",
+      "properties": {
+        "active_session_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "world_id",
+        "channel_id",
+        "character_id",
+        "active_session_id",
+        "session_generation"
+      ]
+    },
     "DrainResult": {
       "type": "object",
       "properties": {
@@ -149,6 +253,10 @@
         "id"
       ]
     },
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -169,7 +277,11 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "SESSION_GENERATION_MISMATCH",
+        "SESSION_NOT_ACTIVE",
+        "SESSION_OWNER_SUPERSEDED",
+        "SESSION_TERMINATION_UNCONFIRMED"
       ]
     },
     "KickResult": {
@@ -253,6 +365,23 @@
     },
     "NodeResult": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "character.session.disconnect"
+            },
+            "result": {
+              "$ref": "#/$defs/CharacterDisconnectResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
         {
           "type": "object",
           "properties": {

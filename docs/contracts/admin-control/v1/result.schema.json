@@ -464,6 +464,52 @@
         "last_logins"
       ]
     },
+    "CharacterDisconnectResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "end_state": {
+              "type": "string",
+              "const": "already_offline"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "end_state",
+            "session"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "end_event_ref": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "end_state": {
+              "type": "string",
+              "const": "ended"
+            },
+            "ended_at": {
+              "type": "string"
+            },
+            "session": {
+              "$ref": "#/$defs/DisconnectedSession"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "end_state",
+            "session",
+            "ended_at",
+            "end_event_ref"
+          ]
+        }
+      ]
+    },
     "Completeness": {
       "type": "string",
       "enum": [
@@ -620,6 +666,34 @@
       "minLength": 1,
       "pattern": "^[A-Za-z0-9._:/+-]+$"
     },
+    "DisconnectedSession": {
+      "type": "object",
+      "properties": {
+        "active_session_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "world_id",
+        "channel_id",
+        "character_id",
+        "active_session_id",
+        "session_generation"
+      ]
+    },
     "DrainResult": {
       "type": "object",
       "properties": {
@@ -730,7 +804,11 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "SESSION_GENERATION_MISMATCH",
+        "SESSION_NOT_ACTIVE",
+        "SESSION_OWNER_SUPERSEDED",
+        "SESSION_TERMINATION_UNCONFIRMED"
       ]
     },
     "ErrorDetail": {
@@ -1854,6 +1932,9 @@
         },
         {
           "$ref": "#/$defs/AnalyticsQueryResult"
+        },
+        {
+          "$ref": "#/$defs/CharacterDisconnectResult"
         },
         {
           "$ref": "#/$defs/DrainResult"
