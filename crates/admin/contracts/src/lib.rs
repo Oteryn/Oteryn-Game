@@ -1,11 +1,15 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
+mod broadcast_publish;
 mod catalog;
 mod envelope;
+#[cfg(test)]
+mod gpo2_tests;
 mod host_lifecycle;
 mod json;
 mod node_admin;
 mod schema;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+pub use broadcast_publish::*;
 pub use catalog::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use envelope::*;
