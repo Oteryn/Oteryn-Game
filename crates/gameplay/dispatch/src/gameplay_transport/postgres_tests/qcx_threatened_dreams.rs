@@ -334,7 +334,8 @@ fn scenario(journey: Journey) -> TestResult {
         let wolf_stage = progress(&owner, &admitted, &authority, quest::ANIMALS).await?;
 
         if earn_fragments {
-            deliver_tooth_fairy_presents(&mut owner, &mut admitted, &h, tooth_fairy).await?;
+            deliver_tooth_fairy_presents(&mut owner, &mut admitted, &authority, &h, tooth_fairy)
+                .await?;
         }
 
         talk(&mut owner, &admitted, tree, 2210, "hi").await?;
@@ -343,23 +344,25 @@ fn scenario(journey: Journey) -> TestResult {
         let tree_stage = progress(&owner, &admitted, &authority, tree_track).await?;
 
         assert_ne!(use_site(&mut owner, &admitted, MOSAIC, 2213).await?, UseDisposition::Committed);
-        // Resume the last chapter from a save made before map assembly shipped.
-        let mut tx = h.pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
+        if journey == Journey::Assemble {
+            // Resume the last chapter from a save made before map assembly shipped.
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
+            let saved = sqlx::query(
+                "UPDATE game_character_quest_states SET definition_hash=decode($3,'hex')
+                 WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+            )
+            .bind(id(41).as_slice())
+            .bind(QUEST)
+            .bind(BEFORE_MAP_ASSEMBLY)
             .execute(&mut *tx)
             .await?;
-        let saved = sqlx::query(
-            "UPDATE game_character_quest_states SET definition_hash=decode($3,'hex')
-             WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
-        )
-        .bind(id(41).as_slice())
-        .bind(QUEST)
-        .bind(BEFORE_MAP_ASSEMBLY)
-        .execute(&mut *tx)
-        .await?;
-        assert_eq!(saved.rows_affected(), 1);
-        tx.commit().await?;
-        owner.refresh_quest_session(admitted.game_session_id, false).await;
+            assert_eq!(saved.rows_affected(), 1);
+            tx.commit().await?;
+            owner.refresh_quest_session(admitted.game_session_id, false).await;
+        }
 
         let part_definition = native
             .item_index()
@@ -637,6 +640,7 @@ async fn trade_collected_teeth(
 async fn deliver_tooth_fairy_presents(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     h: &Harness,
     tooth_fairy: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
 ) -> TestResult {
@@ -645,8 +649,7 @@ async fn deliver_tooth_fairy_presents(
     talk(owner, admitted, tooth_fairy, 2270, "hi").await?;
     talk_expecting(owner, admitted, tooth_fairy, 2271, "mission", NpcIntentDisposition::Rejected).await?;
     assert_eq!(quantity(h, FAIRY_PRESENT).await?, 0);
-    // Level is a character prerequisite, independent of the quest's own state.
-    super::classic_quest_parity_fixtures::set_test_level(h, 30, 368_300).await?;
+    super::qengine_outfit_stories_fixtures::earn_level(owner, admitted, authority, 30).await?;
     talk(owner, admitted, tooth_fairy, 2272, "mission").await?;
     talk(owner, admitted, tooth_fairy, 2273, "yes").await?;
     assert_eq!(quantity(h, FAIRY_PRESENT).await?, 3, "the fairy gives three presents");
