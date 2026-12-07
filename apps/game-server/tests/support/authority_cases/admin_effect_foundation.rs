@@ -1,14 +1,13 @@
 use crate::bestiary_postgres_harness as fixture;
 use oteryn_gameplay_durability::admin_effects::{
     Attempt, AttemptError, AuthorityError, authorize_effect, lock_effect_attempt,
-    record_effect_attempt, register_effect_attempt,
+    record_effect_attempt, register_effect_attempt, store_effect_preview,
 };
 use serde_json::{Value, json};
 use sqlx::types::Json;
 
 #[test]
-fn admin_effect_current_requester_and_approver_grants_are_fenced_until_commit()
--> fixture::TestResult {
+fn admin_effect_current_grants_are_fenced_until_commit() -> fixture::TestResult {
     run_case("admin_effect_authority", exercise)
 }
 
@@ -63,7 +62,7 @@ async fn exercise(pool: &sqlx::PgPool) -> fixture::TestResult {
         "kind":"command","operation":"world.state.set","operation_version":1,
         "request_id":request_id,"admin_operation_id":"0197b300-8000-7000-8000-000000000012",
         "actor":{"admin_id":"requester","permission":"game.world.config"},
-        "approvals":[{"admin_id":"approver"}],"risk_class":"R4","dry_run":false,
+        "approvals":[],"risk_class":"R3","dry_run":false,
         "issued_at":"2000-01-01T00:00:00Z","expires_at":"2099-01-01T00:00:00Z",
         "target":target
     });
@@ -74,14 +73,6 @@ async fn exercise(pool: &sqlx::PgPool) -> fixture::TestResult {
         })
     };
     let targets = [target.clone()];
-    let mut tx = pool.begin().await?;
-    assert!(matches!(
-        authorize_effect(&mut tx, &request, &targets).await,
-        Err(AuthorityError::Forbidden)
-    ));
-    tx.rollback().await?;
-
-    install(pool, 1, json!([grant("requester")])).await?;
     let mut tx = pool.begin().await?;
     assert!(matches!(
         authorize_effect(&mut tx, &request, &targets).await,
@@ -177,6 +168,122 @@ async fn exercise_attempts(pool: &sqlx::PgPool) -> fixture::TestResult {
     assert!(matches!(
         register(&mut tx, &request, &digest, "agent-2", 2).await,
         Err(AttemptError::Conflict)
+    ));
+    tx.rollback().await?;
+    Ok(())
+}
+
+#[test]
+fn r4_effect_requires_active_independent_approval_of_exact_preview() -> fixture::TestResult {
+    run_case("admin_effect_approval", exercise_approval)
+}
+
+async fn exercise_approval(pool: &sqlx::PgPool) -> fixture::TestResult {
+    let target = json!({"world_id":null,"node_id":null,"account_ref":null,"character_id":null});
+    let grant = |actor| {
+        json!({
+            "admin_id":actor,"operation":"world.state.set","version":1,
+            "permission":"game.world.config","target":target
+        })
+    };
+    let targets = [target.clone()];
+    install(pool, 1, json!([grant("requester"), grant("approver")])).await?;
+    sqlx::query("SELECT game_admin_set_effect_owner('global','agent',1)")
+        .execute(pool)
+        .await?;
+    let issued: String = sqlx::query_scalar("SELECT clock_timestamp()::text")
+        .fetch_one(pool)
+        .await?;
+    let expires: String =
+        sqlx::query_scalar("SELECT (clock_timestamp()+interval '5 minutes')::text")
+            .fetch_one(pool)
+            .await?;
+    let preview_request = json!({
+        "kind":"command","operation":"world.state.set","operation_version":1,
+        "request_id":"0197b300-8000-7000-8000-000000000031",
+        "admin_operation_id":"0197b300-8000-7000-8000-000000000032",
+        "actor":{"admin_id":"requester","permission":"game.world.config","step_up_at":issued},
+        "approvals":[],"risk_class":"R4","dry_run":true,
+        "reason":{"code":"TEST","text":"maintenance","ticket_ref":"case-1"},
+        "issued_at":issued,"expires_at":expires,"target":target,"params":{"state":"maintenance"}
+    });
+    let intent = "A".repeat(43);
+    let digest = "B".repeat(43);
+    let artifact = json!({
+        "contract":"oteryn.admin-effect-preview.v1","operation":"world.state.set","operation_version":1,
+        "intent_digest":intent,"target":target,"impact":{"kind":"world_state","world_id":"test",
+        "previous_revision":null,"previous_state":"open","state":"maintenance","sessions":[]}
+    });
+    let mut tx = pool.begin().await?;
+    register_effect_attempt(&mut tx, &preview_request, &intent, "agent", 1)
+        .await
+        .map_err(fixture::debug)?;
+    authorize_effect(&mut tx, &preview_request, &targets)
+        .await
+        .map_err(fixture::debug)?;
+    store_effect_preview(&mut tx, &preview_request, &digest, &artifact)
+        .await
+        .map_err(fixture::debug)?;
+    record_effect_attempt(&mut tx, &preview_request, "agent", &json!({
+        "request_id":preview_request["request_id"],"admin_operation_id":preview_request["admin_operation_id"]
+    })).await.map_err(fixture::debug)?;
+    tx.commit().await?;
+
+    let approved_at: String = sqlx::query_scalar("SELECT clock_timestamp()::text")
+        .fetch_one(pool)
+        .await?;
+    let mut request = preview_request;
+    request["request_id"] = json!("0197b300-8000-7000-8000-000000000033");
+    request["admin_operation_id"] = json!("0197b300-8000-7000-8000-000000000034");
+    request["dry_run"] = json!(false);
+    request["issued_at"] = json!(approved_at);
+    request["params"]["preview_digest"] = json!(digest);
+    request["approvals"] =
+        json!([{"admin_id":"approver","approval_id":"r4-approval","approved_at":approved_at}]);
+    let mut tx = pool.begin().await?;
+    assert!(matches!(
+        authorize_effect(&mut tx, &request, &targets).await,
+        Err(AuthorityError::Forbidden)
+    ));
+    tx.rollback().await?;
+
+    let evidence = oteryn_admin_contracts::EffectApprovalEvidence {
+        contract: "oteryn.admin-effect-approval.v1".into(),
+        approval_id: "r4-approval".into(),
+        operation_id: "0197b300-8000-7000-8000-000000000034".into(),
+        requester: "requester".into(),
+        approver: "approver".into(),
+        approved_at,
+        approver_step_up_at: issued,
+        authority_revision: 1,
+        approval_revision: 1,
+        preview_digest: digest,
+    };
+    let saved: bool = sqlx::query_scalar("SELECT game_admin_record_effect_approval($1)")
+        .bind(Json(evidence))
+        .fetch_one(pool)
+        .await?;
+    assert!(saved);
+    let mut tx = pool.begin().await?;
+    let mut changed = request.clone();
+    changed["params"]["state"] = json!("closed");
+    assert!(matches!(
+        authorize_effect(&mut tx, &changed, &targets).await,
+        Err(AuthorityError::Forbidden)
+    ));
+    authorize_effect(&mut tx, &request, &targets)
+        .await
+        .map_err(fixture::debug)?;
+    tx.rollback().await?;
+    let revoked: bool =
+        sqlx::query_scalar("SELECT game_admin_revoke_effect_approval('r4-approval',2)")
+            .fetch_one(pool)
+            .await?;
+    assert!(revoked);
+    let mut tx = pool.begin().await?;
+    assert!(matches!(
+        authorize_effect(&mut tx, &request, &targets).await,
+        Err(AuthorityError::Forbidden)
     ));
     tx.rollback().await?;
     Ok(())
