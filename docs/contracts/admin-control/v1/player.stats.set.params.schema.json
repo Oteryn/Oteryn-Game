@@ -7,13 +7,12 @@
       "$ref": "#/$defs/StatChanges"
     },
     "expected_character_revision": {
-      "type": "string"
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,19}$"
     },
     "preview_digest": {
-      "type": [
-        "string",
-        "null"
-      ]
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
     }
   },
   "additionalProperties": false,
@@ -26,77 +25,46 @@
       "type": "object",
       "properties": {
         "blessings": {
-          "type": [
-            "array",
-            "null"
-          ],
+          "type": "array",
           "items": {
             "type": "string"
-          }
+          },
+          "maxItems": 32,
+          "uniqueItems": true
         },
         "capacity_centi_ounces": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": "integer",
           "format": "uint32",
           "minimum": 0
         },
         "health": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "int32"
+          "type": "integer",
+          "format": "int32",
+          "minimum": 1
         },
         "magic": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatMagic"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatMagic"
         },
         "mana": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "int32"
+          "type": "integer",
+          "format": "int32",
+          "minimum": 0
         },
         "progression": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatProgression"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatProgression"
         },
         "skills": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatSkills"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatSkills"
         },
         "stamina_minutes": {
-          "type": [
-            "integer",
-            "null"
-          ],
+          "type": "integer",
           "format": "uint16",
-          "maximum": 65535,
+          "maximum": 2520,
           "minimum": 0
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "minProperties": 1
     },
     "StatMagic": {
       "type": "object",
@@ -104,11 +72,12 @@
         "level": {
           "type": "integer",
           "format": "uint16",
-          "maximum": 65535,
+          "maximum": 1000,
           "minimum": 0
         },
         "mana_spent": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
         }
       },
       "additionalProperties": false,
@@ -123,10 +92,11 @@
         "level": {
           "type": "integer",
           "format": "uint32",
-          "minimum": 0
+          "minimum": 1
         },
         "total_experience": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
         }
       },
       "additionalProperties": false,
@@ -141,11 +111,12 @@
         "level": {
           "type": "integer",
           "format": "uint16",
-          "maximum": 65535,
-          "minimum": 0
+          "maximum": 1000,
+          "minimum": 10
         },
         "tries": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,18})$"
         }
       },
       "additionalProperties": false,
@@ -158,77 +129,29 @@
       "type": "object",
       "properties": {
         "axe": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatSkill"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatSkill"
         },
         "club": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatSkill"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatSkill"
         },
         "distance": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatSkill"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatSkill"
         },
         "fishing": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatSkill"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatSkill"
         },
         "fist": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatSkill"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatSkill"
         },
         "shielding": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatSkill"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatSkill"
         },
         "sword": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/StatSkill"
-            },
-            {
-              "type": "null"
-            }
-          ]
+          "$ref": "#/$defs/StatSkill"
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "minProperties": 1
     }
   }
 }

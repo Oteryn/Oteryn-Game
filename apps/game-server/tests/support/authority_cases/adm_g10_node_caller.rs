@@ -1,0 +1,424 @@
+#![cfg(feature = "test-support")]
+
+use crate::item_transfer_postgres_cases as fixture;
+use fixture::{
+    CHANNEL, CHARACTER, Harness, TestResult, WORLD, configured_admin, debug, id, runtime,
+};
+use oteryn_admin_contracts::{
+    EffectLedgerEvidence, EffectLedgerReceipt, EffectLedgerStatus, ErrorCode, NodeAdminReply,
+    NodeAdminRequest, NodeReceipt, Operation, Request, effect_command_digest, parse_json, sign,
+};
+use oteryn_gameplay_durability::admin_effects::{
+    Attempt, EffectLedgerRead, read_effect_ledger, register_effect_attempt,
+};
+use production_server::node::AdmG10Route;
+use serde_json::{Value, json};
+use sqlx::types::Uuid;
+
+#[test]
+fn adm_g10_production_node_grant_preview_commit_replay_and_refusals() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            (|| -> TestResult {
+                runtime()?.block_on(async {
+                    let h = Harness::create(admin, "adm_g10_node").await?;
+                    let result = exercise_grant(&h).await;
+                    h.cleanup().await?;
+                    result
+                })
+            })()
+            .map_err(debug)
+        })?
+        .join()
+        .map_err(|_| "ADM-G10 node worker failed")??;
+    Ok(())
+}
+
+async fn exercise_grant(h: &Harness) -> TestResult {
+    const VECTORS: &[u8] = include_bytes!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g10/player.gm.grant.vectors.json"
+    );
+    let examples = parse_json(VECTORS).map_err(debug)?;
+    let mut draft: Request =
+        serde_json::from_value(examples["cases"]["preview"]["request"].clone())?;
+    let target = super::adm_g10_value_changes::fixture_target(h).await?;
+    let roster = super::adm_g10_value_changes::prepare_enrollment(h, target).await?;
+    draft.target.character_id = Some(Uuid::from_bytes(id(CHARACTER)).to_string());
+    draft.target.world_id = Some(Uuid::from_bytes(id(WORLD)).to_string());
+    draft.target.account_ref = Some(target.account.to_string());
+    let times: (String, String, String) = sqlx::query_as(
+        r#"SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 second','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                  to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '2 minutes','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                  to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '1 hour','YYYY-MM-DD"T"HH24:MI:SS"Z"')"#,
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    (draft.issued_at, draft.expires_at) = (times.0, times.1);
+    draft.actor.step_up_at = Some(draft.issued_at.clone());
+    draft.params["grant_expires_at"] = json!(times.2);
+    draft.params["expected_roster_revision"] = json!(roster);
+    let mut resolved = serde_json::to_value(&draft.target)?;
+    let channel = Uuid::from_bytes(id(CHANNEL)).to_string();
+    resolved["channel_id"] = Value::String(channel.clone());
+    let grant = json!({
+        "admin_id": &draft.actor.admin_id, "target": resolved, "operation": Operation::PlayerGmGrant.name(),
+        "version": 1, "permission": Operation::PlayerGmGrant.permission(),
+    });
+    let installed: bool =
+        sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',1,$1)")
+            .bind(json!([grant]))
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(installed);
+    let world = draft.target.world_id.clone().ok_or("no WorldId")?;
+    let owned: bool = sqlx::query_scalar("SELECT game_admin_set_effect_owner($1,'test-agent',1)")
+        .bind(format!("world/{world}"))
+        .fetch_one(&h.pool)
+        .await?;
+    assert!(owned);
+
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let route = AdmG10Route {
+        root: &h.root,
+        authority: &authority,
+        registration: h.node.fact(),
+        world,
+        channel,
+        generation: 1,
+        native: None,
+    };
+
+    let preview_request = registered(h, &draft, 101).await?;
+    let preview = completed(route.process(preview_request).await)?;
+    let digest = preview.preview.ok_or("no preview")?.digest;
+    let before_effect: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_adm_g10_pending_gm_grants")
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(before_effect, 0);
+
+    let mut execute = draft.clone();
+    execute.dry_run = false;
+    execute.params["preview_digest"] = json!(digest);
+    let mut broken = execute.clone();
+    broken.params["account_ref"] = json!(target.account.to_string());
+    let bad = rejected(route.process(signed(broken, 102)?).await)?;
+    assert_eq!(bad, ErrorCode::AdmInvalidParams);
+
+    let mut expired = execute.clone();
+    expired.expires_at.clone_from(&expired.issued_at);
+    let expired = registered(h, &expired, 103).await?;
+    assert_eq!(
+        rejected(route.process(expired).await)?,
+        ErrorCode::AdmExpired
+    );
+
+    // A changed enrollment revision preserves scope and invalidates only the
+    // reviewed preview. A new dry run observes the current revision.
+    sqlx::query("UPDATE game_adm_g10_staff_enrollment SET revision=revision+1")
+        .execute(&h.pool)
+        .await?;
+    let stale = registered(h, &execute, 104).await?;
+    assert_eq!(
+        rejected(route.process(stale).await)?,
+        ErrorCode::AdmPreviewStale
+    );
+    let new_preview = completed(route.process(registered(h, &draft, 105).await?).await)?;
+    execute.params["preview_digest"] = json!(new_preview.preview.ok_or("no new preview")?.digest);
+
+    let request = registered(h, &execute, 106).await?;
+    let first = completed(route.process(request.clone()).await)?;
+    let replay = completed(route.process(request.clone()).await)?;
+    assert_eq!(serde_json::to_value(&first)?, serde_json::to_value(replay)?);
+    let mut conflicting = request;
+    conflicting.request.params["principal"] = json!("other-principal");
+    conflicting.request.signature = sign(
+        &conflicting.request,
+        &ed25519_dalek::SigningKey::from_bytes(&[7; 32]),
+    )
+    .map_err(debug)?;
+    assert_eq!(
+        rejected(route.process(conflicting).await)?,
+        ErrorCode::AdmIdempotencyConflict
+    );
+
+    let outbox: (i64, i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_adm_g10_pending_gm_grants),
+                (SELECT count(*) FROM game_adm_g10_admin_outbox WHERE source='ADMIN'),
+                (SELECT count(*) FROM admin_node_receipts WHERE request_id=$1::uuid)",
+    )
+    .bind(first.request_id)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(outbox, (1, 1, 1));
+    assert_revoked(h, &route, &execute, 107).await?;
+    Ok(())
+}
+
+fn signed(mut request: Request, number: u8) -> TestResult<NodeAdminRequest> {
+    request.request_id = Uuid::from_bytes(id(number)).to_string();
+    request.admin_operation_id.clone_from(&request.request_id);
+    request.signature =
+        sign(&request, &ed25519_dalek::SigningKey::from_bytes(&[7; 32])).map_err(debug)?;
+    Ok(NodeAdminRequest {
+        agent_id: "test-agent".to_owned(),
+        request,
+    })
+}
+
+async fn registered(h: &Harness, request: &Request, number: u8) -> TestResult<NodeAdminRequest> {
+    let input = signed(request.clone(), number)?;
+    let mut tx = h.pool.begin().await?;
+    assert_eq!(
+        register_effect_attempt(
+            &mut tx,
+            &serde_json::to_value(&input.request)?,
+            &effect_command_digest(&input.request).map_err(debug)?,
+            &input.agent_id,
+            1,
+        )
+        .await
+        .map_err(debug)?,
+        Attempt::Registered,
+    );
+    tx.commit().await?;
+    Ok(input)
+}
+
+fn completed(reply: NodeAdminReply) -> TestResult<NodeReceipt> {
+    match reply {
+        NodeAdminReply::Completed { receipt } => Ok(*receipt),
+        other => Err(format!("expected a committed node receipt, received {other:?}").into()),
+    }
+}
+
+fn rejected(reply: NodeAdminReply) -> TestResult<ErrorCode> {
+    match reply {
+        NodeAdminReply::NotIssued { code } => Ok(code),
+        other => Err(format!("expected a pre-effect refusal, received {other:?}").into()),
+    }
+}
+
+#[test]
+fn adm_g10_production_node_stats_preview_commit_replay_and_refusals() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            (|| -> TestResult {
+                runtime()?.block_on(async {
+                    let h = Harness::create(admin, "adm_g10_node_stats").await?;
+                    let result = exercise_stats(&h).await;
+                    h.cleanup().await?;
+                    result
+                })
+            })()
+            .map_err(debug)
+        })?
+        .join()
+        .map_err(|_| "ADM-G10 stats node worker failed")??;
+    Ok(())
+}
+
+async fn exercise_stats(h: &Harness) -> TestResult {
+    use oteryn_gameplay_content::content::{
+        qualified_native_gameplay_test_state, qualify_native_entry_room_from_gameplay_manifest,
+    };
+    const VECTORS: &[u8] = include_bytes!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g10/player.stats.set.vectors.json"
+    );
+    let fixture = parse_json(VECTORS).map_err(debug)?;
+    let mut draft: Request =
+        serde_json::from_value(fixture["cases"]["preview"]["request"].clone())?;
+    let target = super::adm_g10_value_changes::fixture_target(h).await?;
+    let manifest =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../content/spells.manifest.json");
+    let room =
+        qualify_native_entry_room_from_gameplay_manifest(fixture::scope()?.world_id(), &manifest)?;
+    let native = qualified_native_gameplay_test_state(room.compiled())?;
+    let training = native
+        .training_formula()
+        .ok_or("missing native build policy")?;
+    let progression = native.progression().ok_or("missing native XP policy")?;
+    let policy = progression.policy_for("profile-1", "ruleset-1", training.content_revision())?;
+
+    // Give the pre-seeded harness character the fixture content's verified
+    // interpretation. The tested effect must run with all guards enabled.
+    let mut seed = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query("UPDATE game_character_roots SET content_revision=$2 WHERE character_id=$1")
+        .bind(target.character)
+        .bind(&policy.context.content)
+        .execute(&mut *seed)
+        .await?;
+    sqlx::query(
+        "UPDATE game_character_progression_state
+         SET content_revision=$2,simulation_revision=$3,evidence_revision=$4,
+             declaration_revision=$5,policy_revision=$6,reward_revision=$7,total_experience=$8
+         WHERE character_id=$1",
+    )
+    .bind(target.character)
+    .bind(&policy.context.content)
+    .bind(&policy.context.simulation)
+    .bind(&policy.context.evidence)
+    .bind(&policy.context.declaration)
+    .bind(&policy.policy_revision)
+    .bind(&policy.reward_revision)
+    .bind(policy.thresholds[49].minimum_experience.get())
+    .execute(&mut *seed)
+    .await?;
+    seed.commit().await?;
+    super::adm_g10_value_changes::take_offline(h, target).await?;
+
+    let (issued_at, expires_at): (String, String) = sqlx::query_as(
+        r#"SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 second','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+                  to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '2 minutes','YYYY-MM-DD"T"HH24:MI:SS"Z"')"#,
+    ).fetch_one(&h.pool).await?;
+    draft.target.character_id = Some(target.character.to_string());
+    draft.target.account_ref = Some(target.account.to_string());
+    draft.target.world_id = Some(target.world.to_string());
+    (draft.issued_at, draft.expires_at) = (issued_at, expires_at);
+    draft.actor.step_up_at = Some(draft.issued_at.clone());
+    draft.params = json!({"expected_character_revision":"1","changes":{"stamina_minutes":2400}});
+    let grant = json!({
+        "admin_id": &draft.actor.admin_id, "target": &draft.target, "operation": Operation::PlayerStatsSet.name(),
+        "version": 1, "permission": Operation::PlayerStatsSet.permission(),
+    });
+    let installed: bool =
+        sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',1,$1)")
+            .bind(json!([grant]))
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(installed);
+    let owned: bool = sqlx::query_scalar("SELECT game_admin_set_effect_owner($1,'test-agent',1)")
+        .bind(format!("world/{}", target.world))
+        .fetch_one(&h.pool)
+        .await?;
+    assert!(owned);
+
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let route = AdmG10Route {
+        root: &h.root,
+        authority: &authority,
+        registration: h.node.fact(),
+        world: target.world.to_string(),
+        channel: Uuid::from_bytes(id(CHANNEL)).to_string(),
+        generation: 1,
+        native: Some(&native),
+    };
+    let preview = completed(route.process(registered(h, &draft, 111).await?).await)?;
+    let mut execute = draft;
+    execute.dry_run = false;
+    execute.params["preview_digest"] = json!(preview.preview.ok_or("no stats preview")?.digest);
+
+    let mut bad = execute.clone();
+    bad.params["changes"]["stamina_minutes"] = json!(2521);
+    assert_eq!(
+        rejected(route.process(signed(bad, 112)?).await)?,
+        ErrorCode::AdmInvalidParams
+    );
+    let mut expired = execute.clone();
+    expired.expires_at.clone_from(&expired.issued_at);
+    let expired = registered(h, &expired, 113).await?;
+    assert_eq!(
+        rejected(route.process(expired).await)?,
+        ErrorCode::AdmExpired
+    );
+
+    let committed_request = registered(h, &execute, 114).await?;
+    let committed = completed(route.process(committed_request.clone()).await)?;
+    let replay = completed(route.process(committed_request.clone()).await)?;
+    assert_eq!(
+        serde_json::to_value(&committed)?,
+        serde_json::to_value(replay)?
+    );
+    let stale = registered(h, &execute, 115).await?;
+    assert_eq!(
+        rejected(route.process(stale).await)?,
+        ErrorCode::AdmPreviewStale
+    );
+    let mut conflict = committed_request;
+    conflict.request.params["changes"]["stamina_minutes"] = json!(2399);
+    conflict.request.signature = sign(
+        &conflict.request,
+        &ed25519_dalek::SigningKey::from_bytes(&[7; 32]),
+    )
+    .map_err(debug)?;
+    assert_eq!(
+        rejected(route.process(conflict).await)?,
+        ErrorCode::AdmIdempotencyConflict
+    );
+    let durable: (i32, i64, i64) = sqlx::query_as(
+        "SELECT stamina_minutes,(SELECT count(*) FROM game_adm_g10_stats_receipts),
+                (SELECT count(*) FROM game_adm_g10_admin_outbox WHERE source='ADMIN')
+         FROM game_character_build_state WHERE character_id=$1",
+    )
+    .bind(target.character)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(durable, (2400, 1, 1));
+    assert_revoked(h, &route, &execute, 116).await?;
+    Ok(())
+}
+
+async fn assert_revoked(
+    h: &Harness,
+    route: &AdmG10Route<'_, '_, '_>,
+    command: &Request,
+    number: u8,
+) -> TestResult {
+    let input = registered(h, command, number).await?;
+    let revoked: bool =
+        sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',2,'[]'::jsonb)")
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(revoked);
+    assert_eq!(
+        rejected(route.process(input.clone()).await)?,
+        ErrorCode::AdmForbidden
+    );
+    let digest = effect_command_digest(&input.request).map_err(debug)?;
+    let cut = EffectLedgerRead {
+        issuer: "platform/test",
+        operation_id: &input.request.admin_operation_id,
+        intent_digest: &digest,
+        previous_request_id: &input.request.request_id,
+        agent_id: &input.agent_id,
+        owner_epoch: 1,
+    };
+    let mut tx = h.pool.begin().await?;
+    let cut: EffectLedgerEvidence = serde_json::from_value(
+        read_effect_ledger(&mut tx, &cut, Some("ADM_FORBIDDEN"))
+            .await?
+            .ok_or("missing sealed refusal")?,
+    )?;
+    tx.commit().await?;
+    assert_eq!(cut.status, EffectLedgerStatus::NoEffect);
+    assert!(matches!(
+        cut.receipt,
+        Some(EffectLedgerReceipt::NoEffect(ref receipt)) if receipt.reason == ErrorCode::AdmForbidden
+    ));
+    assert_eq!(
+        rejected(route.process(input).await)?,
+        ErrorCode::AdmIdempotencyConflict
+    );
+    Ok(())
+}

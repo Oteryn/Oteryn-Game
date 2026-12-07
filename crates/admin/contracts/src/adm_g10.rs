@@ -32,13 +32,20 @@ fn nonnegative_i64(value: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GmGrantParams {
+    #[schemars(regex(pattern = "^[A-Za-z0-9_.@-]{1,64}$"))]
     pub principal: String,
+    #[schemars(regex(pattern = "^[0-9a-f]{64}$"))]
     pub expected_roster_revision: String,
+    #[schemars(regex(pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"), extend("format" = "date-time"))]
     pub grant_expires_at: String,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(
+        with = "String",
+        regex(pattern = "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
     )]
     pub preview_digest: Option<String>,
 }
@@ -89,8 +96,10 @@ pub enum GrantActivation {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GmGrantResult {
+    #[schemars(regex(pattern = "^[A-Za-z0-9_.@-]{1,64}$"))]
     pub principal: String,
     pub role: GrantedRole,
+    #[schemars(regex(pattern = "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"), extend("format" = "date-time"))]
     pub grant_expires_at: String,
     pub activation: GrantActivation,
 }
@@ -98,12 +107,17 @@ pub struct GmGrantResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatsSetParams {
+    #[schemars(regex(pattern = "^[1-9][0-9]{0,19}$"))]
     pub expected_character_revision: String,
     pub changes: StatChanges,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
+    )]
+    #[schemars(
+        with = "String",
+        regex(pattern = "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$")
     )]
     pub preview_digest: Option<String>,
 }
@@ -131,54 +145,63 @@ pub struct StatsSetResult {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("minProperties" = 1))]
 pub struct StatChanges {
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatProgression")]
     pub progression: Option<StatProgression>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatSkills")]
     pub skills: Option<StatSkills>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatMagic")]
     pub magic: Option<StatMagic>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "i32", range(min = 1))]
     pub health: Option<i32>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "i32", range(min = 0))]
     pub mana: Option<i32>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "u32")]
     pub capacity_centi_ounces: Option<u32>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "u16", range(max = 2520))]
     pub stamina_minutes: Option<u16>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "Vec<String>", length(max = 32), extend("uniqueItems" = true))]
     pub blessings: Option<Vec<String>>,
 }
 
@@ -217,68 +240,82 @@ impl StatChanges {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatProgression {
+    #[schemars(range(min = 1))]
     pub level: u32,
+    #[schemars(regex(pattern = "^(0|[1-9][0-9]{0,18})$"))]
     pub total_experience: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatMagic {
+    #[schemars(range(max = 1000))]
     pub level: u16,
+    #[schemars(regex(pattern = "^(0|[1-9][0-9]{0,18})$"))]
     pub mana_spent: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatSkill {
+    #[schemars(range(min = 10, max = 1000))]
     pub level: u16,
+    #[schemars(regex(pattern = "^(0|[1-9][0-9]{0,18})$"))]
     pub tries: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+#[schemars(extend("minProperties" = 1))]
 pub struct StatSkills {
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatSkill")]
     pub fist: Option<StatSkill>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatSkill")]
     pub club: Option<StatSkill>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatSkill")]
     pub sword: Option<StatSkill>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatSkill")]
     pub axe: Option<StatSkill>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatSkill")]
     pub distance: Option<StatSkill>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatSkill")]
     pub shielding: Option<StatSkill>,
     #[serde(
         default,
         deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
+    #[schemars(with = "StatSkill")]
     pub fishing: Option<StatSkill>,
 }
 

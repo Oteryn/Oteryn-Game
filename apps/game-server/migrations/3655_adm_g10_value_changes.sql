@@ -67,6 +67,9 @@ CREATE TRIGGER game_adm_g10_admin_outbox_no_truncate BEFORE TRUNCATE
 CREATE FUNCTION game_adm_g10_gm_grant_has_event() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN
+    IF clock_timestamp() >= to_timestamp(NEW.expires_at) THEN
+        RAISE EXCEPTION USING ERRCODE='AD001', MESSAGE='ADM GM grant expiry elapsed';
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM game_adm_g10_admin_outbox o
         WHERE o.operation = 'player.gm.grant'

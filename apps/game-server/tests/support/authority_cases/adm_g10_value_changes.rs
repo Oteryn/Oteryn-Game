@@ -127,10 +127,26 @@ async fn grant_case(h: &Harness) -> TestResult {
     ));
     tx.rollback().await?;
     assert_eq!(footprint(h, operation).await?, (1, 1));
+
+    let (activation, roster): (String, String) = sqlx::query_as(
+        "SELECT h.activation_sha256,l.roster_sha256 FROM game_staff_control_heads h
+         JOIN game_staff_control_links l USING(environment,control_seq)
+         WHERE h.environment=$1",
+    )
+    .bind(ENVIRONMENT)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(!native_allowed(h, target.character, &activation, &roster).await?);
+    let (activation, roster) = advance_roster(h, &activation, &refreshed.key_fingerprint).await?;
+    assert!(native_allowed(h, target.character, &activation, &roster).await?);
+    assert!(!native_allowed(h, Uuid::from_bytes(id(94)), &activation, &roster).await?);
+    sqlx::query("UPDATE game_adm_g10_staff_enrollment SET enabled=false,revision=revision+1 WHERE environment=$1 AND principal=$2")
+         .bind(ENVIRONMENT).bind(PRINCIPAL).execute(&h.pool).await?;
+    assert!(!native_allowed(h, target.character, &activation, &roster).await?);
     Ok(())
 }
 
-async fn fixture_target(h: &Harness) -> TestResult<CharacterTarget> {
+pub(super) async fn fixture_target(h: &Harness) -> TestResult<CharacterTarget> {
     let character = Uuid::from_bytes(id(CHARACTER));
     let account =
         sqlx::query_scalar("SELECT account_id FROM game_character_roots WHERE character_id=$1")
@@ -144,7 +160,7 @@ async fn fixture_target(h: &Harness) -> TestResult<CharacterTarget> {
     })
 }
 
-async fn prepare_enrollment(h: &Harness, target: CharacterTarget) -> TestResult<String> {
+pub(super) async fn prepare_enrollment(h: &Harness, target: CharacterTarget) -> TestResult<String> {
     let roster = "ab".repeat(32);
     let previous = "0".repeat(64);
     let canonical = serde_json::to_vec(&json!({
@@ -315,18 +331,7 @@ async fn stats_case(h: &Harness) -> TestResult {
     )
     .await?;
 
-    let mut logout = h.pool.begin().await?;
-    sqlx::query(
-        "UPDATE game_durability_reconnect_sessions SET session_state=3 WHERE game_session_id=$1",
-    )
-    .bind(Uuid::from_bytes(id(SESSION)))
-    .execute(&mut *logout)
-    .await?;
-    sqlx::query("UPDATE game_durability_admission_character_guards SET holder_game_session_id=NULL WHERE character_id=$1")
-        .bind(target.character).execute(&mut *logout).await?;
-    sqlx::query("UPDATE game_durability_admission_account_guards SET holder_game_session_id=NULL,presence_character_id=NULL WHERE account_id=$1")
-        .bind(target.account).execute(&mut *logout).await?;
-    logout.commit().await?;
+    take_offline(h, target).await?;
 
     let mut tx = h.pool.begin().await?;
     authorize_effect(&mut tx, &authorization, &[authorization["target"].clone()])
@@ -415,5 +420,89 @@ async fn stats_case(h: &Harness) -> TestResult {
         .await?,
         (pending.character_revision, 2400, "ADMIN".to_owned())
     );
+    Ok(())
+}
+
+async fn native_allowed(
+    h: &Harness,
+    character: Uuid,
+    activation: &str,
+    roster: &str,
+) -> TestResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT game_adm_g10_native_principal_allowed($1,$2,$3,$4,$5)")
+            .bind(ENVIRONMENT)
+            .bind(PRINCIPAL)
+            .bind(character)
+            .bind(activation)
+            .bind(roster)
+            .fetch_one(&h.pool)
+            .await?,
+    )
+}
+
+async fn advance_roster(
+    h: &Harness,
+    previous: &str,
+    fingerprint: &str,
+) -> TestResult<(String, String)> {
+    let roster: String =
+        sqlx::query_scalar("SELECT encode(sha256(convert_to($1::text,'UTF8')),'hex')")
+            .bind(format!("{PRINCIPAL} {fingerprint} GM"))
+            .fetch_one(&h.pool)
+            .await?;
+    let canonical = serde_json::to_vec(&json!({
+        "environment": ENVIRONMENT,
+        "control_seq": "2",
+        "previous_link_sha256": previous,
+        "roster_sha256": roster,
+    }))?;
+    let activation: String = sqlx::query_scalar("SELECT encode(sha256($1::bytea),'hex')")
+        .bind(&canonical)
+        .fetch_one(&h.pool)
+        .await?;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("INSERT INTO game_staff_rosters VALUES($1,$2,$3,$4,$5,'GM')")
+        .bind(ENVIRONMENT)
+        .bind(&activation)
+        .bind(&roster)
+        .bind(PRINCIPAL)
+        .bind(fingerprint)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_staff_control_links
+            (environment,control_seq,kind,link_sha256,previous_link_sha256,activation_sha256,
+             roster_sha256,principal,key_fingerprint,canonical,signature)
+         VALUES($1,2,'ACTIVATION',$2,$3,$2,$4,$5,$6,$7,sha256($7))",
+    )
+    .bind(ENVIRONMENT)
+    .bind(&activation)
+    .bind(previous)
+    .bind(&roster)
+    .bind(PRINCIPAL)
+    .bind(fingerprint)
+    .bind(&canonical)
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE game_staff_control_heads SET control_seq=2,link_sha256=$2,activation_sha256=$2 WHERE environment=$1")
+        .bind(ENVIRONMENT).bind(&activation).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok((activation, roster))
+}
+
+pub(super) async fn take_offline(h: &Harness, target: CharacterTarget) -> TestResult {
+    let mut logout = h.pool.begin().await?;
+    sqlx::query(
+        "UPDATE game_durability_reconnect_sessions SET session_state=3 WHERE game_session_id=$1",
+    )
+    .bind(Uuid::from_bytes(id(SESSION)))
+    .execute(&mut *logout)
+    .await?;
+    sqlx::query("UPDATE game_durability_admission_character_guards SET holder_game_session_id=NULL WHERE character_id=$1")
+        .bind(target.character).execute(&mut *logout).await?;
+    sqlx::query("UPDATE game_durability_admission_account_guards SET holder_game_session_id=NULL,presence_character_id=NULL WHERE account_id=$1")
+        .bind(target.account).execute(&mut *logout).await?;
+    logout.commit().await?;
     Ok(())
 }

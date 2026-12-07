@@ -19,10 +19,15 @@ use serde::Deserialize;
 use serde_json::Value;
 use sqlx::{Postgres, Transaction, types::Uuid};
 
+#[cfg(feature = "test-support")]
+mod qualification;
 mod stats;
 
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[cfg(feature = "test-support")]
+pub use qualification::AdmG10Route;
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub(crate) struct Config {
     pub stats_set: bool,
     pub gm_grant: bool,
