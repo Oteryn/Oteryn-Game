@@ -1,6 +1,13 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
+mod broadcast_publish;
 mod catalog;
+mod character_disconnect;
+mod character_rescue;
+#[cfg(test)]
+mod character_rescue_tests;
 mod envelope;
+#[cfg(test)]
+mod gpo2_tests;
 mod host_lifecycle;
 mod json;
 mod node_admin;
@@ -9,8 +16,14 @@ mod node_identity;
 mod node_identity_tests;
 mod schema;
 mod sql_read;
+mod staff_rename;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+pub use broadcast_publish::*;
 pub use catalog::*;
+pub use character_disconnect::{
+    CharacterDisconnectParams, CharacterDisconnectResult, DisconnectedSession,
+};
+pub use character_rescue::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use envelope::*;
 pub use host_lifecycle::*;
@@ -24,6 +37,7 @@ use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 pub use sql_read::*;
+pub use staff_rename::{NamelockRef, StaffRenameParams, StaffRenameResult, staff_rename_reference};
 
 pub const CONTRACT: &str = "oteryn.admin-control.v1";
 pub type WireError = Box<dyn std::error::Error + Send + Sync>;

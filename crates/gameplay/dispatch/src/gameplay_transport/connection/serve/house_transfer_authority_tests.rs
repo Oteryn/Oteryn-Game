@@ -2434,9 +2434,11 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
     use crate::gameplay_transport::WriteState;
     use oteryn_protocol_oteryn::{
         ClientCommandView,
+        cyclopedia_character::achievements::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
         hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
         house_podium::{COMMAND_PROJECTION, COMMAND_QUERY},
         item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+        weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
     };
     for required in [
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
@@ -2445,6 +2447,8 @@ fn parked_command_exit_covers_the_shared_guard_registry() -> Result<(), Box<dyn 
         COMMAND_TYPE_HOUSE_TRANSFER,
         COMMAND_QUERY,
         COMMAND_PROJECTION,
+        COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER,
     ] {
         assert!(
             ids.contains(&required),
