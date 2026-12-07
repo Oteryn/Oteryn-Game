@@ -1,4 +1,4 @@
-use crate::{RiskClass, WireError};
+use crate::{DbQueryReadParams, DbQueryReadResult, RiskClass, WireError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -152,6 +152,7 @@ operations! {
     NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
     DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
     DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
+    DbQueryRead => ("db.query.read", 3, Query, R1, "game.db.query", DbQueryReadParams, DbQueryReadResult),
     PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
     PlayerCharacterGet => ("player.character.get", 1, Query, R1, "game.player.read", ReadParams, Character),
     PlayerInventoryGet => ("player.inventory.get", 1, Query, R1, "game.player.read", Page, Inventory),
@@ -223,6 +224,7 @@ impl Operation {
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
             Self::AnalyticsQuery
+            | Self::DbQueryRead
             | Self::WorldGet
             | Self::WorldMotdSet
             | Self::WorldRestart
@@ -251,6 +253,11 @@ impl Operation {
             Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
                 target.world_id.is_some()
                     || target.node_id.is_some()
+                    || target.character_id.is_some()
+                    || target.account_ref.is_some()
+            }
+            Self::DbQueryRead => {
+                target.node_id.is_some()
                     || target.character_id.is_some()
                     || target.account_ref.is_some()
             }

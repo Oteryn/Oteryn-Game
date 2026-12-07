@@ -527,6 +527,53 @@
         "cache_hit_ratio"
       ]
     },
+    "DbQueryCharacter": {
+      "type": "object",
+      "properties": {
+        "character_id": {
+          "type": "string"
+        },
+        "level": {
+          "$ref": "#/$defs/DbQueryLevel"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "character_id",
+        "name",
+        "level"
+      ]
+    },
+    "DbQueryLevel": {
+      "anyOf": [
+        {
+          "type": "integer",
+          "format": "int64"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "DbQueryReadResult": {
+      "type": "object",
+      "properties": {
+        "records": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/DbQueryCharacter"
+          },
+          "maxItems": 5000
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "records"
+      ]
+    },
     "Decimal": {
       "description": "Exact nonnegative amount or count, including values outside JSON's safe integer range.",
       "type": "string",
@@ -1827,6 +1874,9 @@
         },
         {
           "$ref": "#/$defs/MigrationPage"
+        },
+        {
+          "$ref": "#/$defs/DbQueryReadResult"
         },
         {
           "$ref": "#/$defs/PlayerPage"

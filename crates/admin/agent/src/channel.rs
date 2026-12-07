@@ -138,6 +138,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        if self
+            .policy
+            .operations
+            .contains_key(Operation::DbQueryRead.name())
+        {
+            operations.insert(Operation::DbQueryRead.name().into());
+        }
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
@@ -227,6 +234,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
+        if op == Operation::DbQueryRead {
+            crate::read::sql_read::check_request(r, &self.config, &self.policy)?;
+        }
         if op == Operation::PlayerKick && r.operation_version != 2 {
             return Err(E::AdmPreconditionFailed.into());
         }
@@ -335,6 +345,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             return Ok(response);
         }
         self.journal(r, &replay_digest, deadline).await?;
+        if op == Operation::DbQueryRead {
+            crate::read::sql_read::authorize_receipt(
+                r,
+                &self.config,
+                &self.policy,
+                &self.operations(),
+                self.clock.now(),
+            )?;
+        }
         let params_digest = replay_digest;
         let finished = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;

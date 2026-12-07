@@ -3,6 +3,7 @@ pub(crate) mod analytics;
 pub(crate) mod database;
 pub(crate) mod ops;
 mod players;
+pub(crate) mod sql_read;
 mod topology;
 
 use crate::{config::Config, policy::Policy};
@@ -113,6 +114,11 @@ pub(crate) async fn execute(
     check_deadline(deadline)?;
     if op == Operation::AdminPolicyGet {
         return Ok(R::AdminPolicyGet(policy.view()));
+    }
+    if op == Operation::DbQueryRead {
+        return Ok(R::DbQueryRead(
+            sql_read::execute(request, config, policy, pool, deadline).await?,
+        ));
     }
     let params = &request.params;
     let target = &request.target;
