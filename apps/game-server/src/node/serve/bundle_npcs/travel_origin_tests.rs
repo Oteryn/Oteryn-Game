@@ -2,6 +2,54 @@ use super::tests::channel_runtime_with;
 use super::*;
 
 #[test]
+fn captain_sinbeard_offers_five_passages_from_ankrahmun() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| check_captain_sinbeard_passages().map_err(|error| error.to_string()))
+        .map_err(|error| error.to_string())?
+        .join()
+        .unwrap_or_else(|failure| std::panic::resume_unwind(failure))
+}
+
+fn check_captain_sinbeard_passages() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+
+    let content = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+    let catalogue = NpcDataCatalogue::load(
+        content,
+        std::ffi::OsStr::new("world"),
+        npc_catalogue_preproduction_limits(),
+    )?;
+    let bound = LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+        .map_err(|error| error.to_string())?;
+    let entry = bound
+        .talk
+        .get("oteryn:npc.captain_sinbeard")
+        .ok_or("Captain Sinbeard")?;
+    // Crystal 201189f8, data-global/npc/captain_sinbeard.lua:65-100.
+    for (keyword, fare) in [
+        ("darashia", 100),
+        ("edron", 160),
+        ("liberty bay", 90),
+        ("port hope", 80),
+        ("venore", 150),
+    ] {
+        let route = entry
+            .travel_routes
+            .iter()
+            .find(|route| route.matches_keyword(keyword))
+            .ok_or_else(|| format!("Sinbeard has no {keyword} passage"))?;
+        assert!(!route.held, "Sinbeard must offer {keyword}");
+        assert!(
+            route.boat && route.postman && route.route.premium,
+            "{keyword}"
+        );
+        assert_eq!(route.route.price, fare, "{keyword}");
+    }
+    Ok(())
+}
+
+#[test]
 fn captain_max_offers_yalahar_after_the_way_to_yalahar_starts() -> Result<(), String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -214,6 +262,11 @@ fn check_reference_travel_origins() -> Result<(), Box<dyn std::error::Error>> {
             "captain_seagull",
             (32735, 31670, 6),
             &["carlin", "edron", "gray_island", "thais", "venore"],
+        ),
+        (
+            "captain_sinbeard",
+            (33091, 32883, 6),
+            &["darashia", "edron", "liberty_bay", "port_hope", "venore"],
         ),
     ];
     let regions: BTreeSet<_> = origins

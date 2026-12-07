@@ -681,6 +681,125 @@ pub(crate) mod tests {
     use super::*;
     use crate::foundation::{ChannelId, NodeId, WorldId};
 
+    #[test]
+    fn rapanaio_ferry_voices_speak_the_literal_destinations() -> Result<(), String> {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+
+        let content = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let catalogue = NpcDataCatalogue::load(
+            content,
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| error.to_string())?;
+        let bound = super::LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+            .map_err(|error| error.to_string())?;
+        for (key, text) in [
+            ("oteryn:npc.rapanaio_boat", "Passage to Evil Isle."),
+            ("oteryn:npc.rapanaio_isle_of_evil", "Passage to Kazordoon."),
+        ] {
+            let profile = bound
+                .talk
+                .source_voices()
+                .get(key)
+                .ok_or_else(|| format!("missing ambient passage announcement for {key}"))?;
+            assert_eq!((profile.interval_ms, profile.chance_ppm), (15_000, 500_000));
+            let [line] = profile.lines.as_slice() else {
+                return Err(format!("expected exactly one source voice for {key}"));
+            };
+            assert_eq!(line.text, text);
+            assert_eq!(line.mode, crate::content::ProjectV2SpeechMode::Say);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn placed_merchants_with_literal_focus_expose_their_assigned_stock() -> Result<(), String> {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+
+        let content = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let catalogue = NpcDataCatalogue::load(
+            content,
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| error.to_string())?;
+        let model = catalogue
+            .service_model_for_project()
+            .map_err(|error| error.to_string())?;
+        let bound = LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+            .map_err(|error| error.to_string())?;
+        let mut unavailable = Vec::new();
+        for stem in [
+            "ashtamor",
+            "augustin",
+            "avriel",
+            "beatrice",
+            "bertha",
+            "dal_the_huntress_day",
+            "dal_the_huntress_night",
+            "eddy",
+            "edvard",
+            "feizuhl",
+            "fiona",
+            "fral_the_butcher_day",
+            "fral_the_butcher_night",
+            "hamish",
+            "harog",
+            "iwan",
+            "jakahr",
+            "jehan_the_baker_day",
+            "jehan_the_baker_night",
+            "jezzara",
+            "lailene",
+            "leonora",
+            "luna",
+            "mehkesh",
+            "memech",
+            "mirabell",
+            "onfroi_night",
+            "perod",
+            "quero",
+            "red_lilly",
+            "richard",
+            "rudolph",
+            "scott",
+            "talila",
+            "timur",
+            "tokel",
+            "vera",
+            "wes_the_blacksmith_day",
+            "wes_the_blacksmith_night",
+            "yoem",
+            "zora",
+        ] {
+            let key = format!("oteryn:npc.{stem}");
+            let (_, npc) = model
+                .npcs()
+                .iter()
+                .find(|(reference, _)| reference.key == key)
+                .ok_or_else(|| format!("missing source NPC {key}"))?;
+            let stock: Vec<_> = npc
+                .services
+                .iter()
+                .filter_map(|service| model.services().get(service))
+                .flat_map(|service| &service.offers)
+                .collect();
+            assert!(!stock.is_empty(), "missing admitted stock for {key}");
+            if !bound.talk.get(&key).is_some_and(|entry| {
+                entry.matches_greeting("hi")
+                    && stock.iter().all(|offer| entry.offers().contains(offer))
+            }) {
+                unavailable.push(stem);
+            }
+        }
+        assert!(
+            unavailable.is_empty(),
+            "unreachable merchant stock: {unavailable:?}"
+        );
+        Ok(())
+    }
+
     const SMITH: &str = "oteryn:npc.smith";
     const TRADER: &str = "oteryn:npc.trader";
 

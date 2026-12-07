@@ -494,6 +494,65 @@ fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
         .collect()
 }
 
+// Crystal 201189f8 NPC scripts with literal or default focus and ordinary shop handling.
+const LITERAL_SHOP_FOCUS: &[&str] = &[
+    "oteryn:npc.alexander",
+    "oteryn:npc.ashtamor",
+    "oteryn:npc.asima",
+    "oteryn:npc.augustin",
+    "oteryn:npc.aurelia",
+    "oteryn:npc.avriel",
+    "oteryn:npc.beatrice",
+    "oteryn:npc.bertha",
+    "oteryn:npc.billy",
+    "oteryn:npc.carlos",
+    "oteryn:npc.dal_the_huntress_day",
+    "oteryn:npc.dal_the_huntress_night",
+    "oteryn:npc.dixi",
+    "oteryn:npc.eddy",
+    "oteryn:npc.edvard",
+    "oteryn:npc.feizuhl",
+    "oteryn:npc.fiona",
+    "oteryn:npc.fral_the_butcher_day",
+    "oteryn:npc.fral_the_butcher_night",
+    "oteryn:npc.frodo",
+    "oteryn:npc.hamish",
+    "oteryn:npc.harog",
+    "oteryn:npc.hyacinth",
+    "oteryn:npc.iwan",
+    "oteryn:npc.jakahr",
+    "oteryn:npc.jehan_the_baker_day",
+    "oteryn:npc.jehan_the_baker_night",
+    "oteryn:npc.jezzara",
+    "oteryn:npc.lailene",
+    "oteryn:npc.leonora",
+    "oteryn:npc.lily",
+    "oteryn:npc.luna",
+    "oteryn:npc.mehkesh",
+    "oteryn:npc.memech",
+    "oteryn:npc.mirabell",
+    MORDECAI,
+    "oteryn:npc.obi",
+    "oteryn:npc.onfroi_night",
+    "oteryn:npc.perod",
+    "oteryn:npc.quero",
+    "oteryn:npc.red_lilly",
+    "oteryn:npc.richard",
+    "oteryn:npc.rudolph",
+    "oteryn:npc.scott",
+    "oteryn:npc.sinatuki",
+    "oteryn:npc.talila",
+    "oteryn:npc.timur",
+    "oteryn:npc.tokel",
+    "oteryn:npc.vera",
+    "oteryn:npc.wes_the_blacksmith_day",
+    "oteryn:npc.wes_the_blacksmith_night",
+    "oteryn:npc.willie",
+    "oteryn:npc.yoem",
+    "oteryn:npc.zethra",
+    "oteryn:npc.zora",
+];
+
 impl NpcTalkBook {
     pub fn bind_source_voices(
         &mut self,
@@ -584,7 +643,7 @@ impl NpcTalkBook {
                 YASIR_NAME,
                 YASIR_PASSAGE,
                 format_args!(
-                    "{}\0{}\0{}\0{}\0{}\0{}\0{}",
+                    "{}\0{}\0{}\0{}\0{}\0{}\0{}\0{}",
                     literal_contacts::REVISION_MATERIAL,
                     source_dialogue::SOURCE,
                     source_dialogue::TRAVEL_DECLINES,
@@ -592,6 +651,7 @@ impl NpcTalkBook {
                     regional_contacts::DATA,
                     crate::content::npc_catalogue::subtype_trades::REGIONAL_DATA,
                     EVENT_TRADE,
+                    LITERAL_SHOP_FOCUS.join("\0"),
                 ),
             )),
             ..Self::default()
@@ -711,23 +771,7 @@ impl NpcTalkBook {
             };
             let mut merged_regional_keywords = false;
             let valentina = reference.key == "oteryn:npc.valentina";
-            let literal_shop_focus = matches!(
-                reference.key.as_str(),
-                "oteryn:npc.alexander"
-                    | "oteryn:npc.asima"
-                    | "oteryn:npc.aurelia"
-                    | "oteryn:npc.billy"
-                    | "oteryn:npc.carlos"
-                    | "oteryn:npc.dixi"
-                    | "oteryn:npc.frodo"
-                    | "oteryn:npc.hyacinth"
-                    | "oteryn:npc.lily"
-                    | MORDECAI
-                    | "oteryn:npc.obi"
-                    | "oteryn:npc.sinatuki"
-                    | "oteryn:npc.willie"
-                    | "oteryn:npc.zethra"
-            );
+            let literal_shop_focus = LITERAL_SHOP_FOCUS.contains(&reference.key.as_str());
             let mut journal_fallback = false;
             let mut regional_source = false;
             let mut regional_walkaway = None;

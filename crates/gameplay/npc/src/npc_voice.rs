@@ -215,6 +215,15 @@ pub fn profile_from_presence(
     fields: &[ProjectV2CandidateField],
     qualify_text: impl Fn(&str) -> Option<String>,
 ) -> Option<VoiceProfile> {
+    profile_from_npc_presence(None, name, fields, qualify_text)
+}
+
+fn profile_from_npc_presence(
+    key: Option<&str>,
+    name: &str,
+    fields: &[ProjectV2CandidateField],
+    qualify_text: impl Fn(&str) -> Option<String>,
+) -> Option<VoiceProfile> {
     let ProjectV2CandidateValue::Integer(interval_ms) = presence_field(fields, VOICE_INTERVAL)?
     else {
         return None;
@@ -236,7 +245,17 @@ pub fn profile_from_presence(
         entries: lines
             .into_iter()
             .map(|line| ProjectV2Voice {
-                text: line.text,
+                // Crystal 201189f8 rapanaio_boat.lua:25-29 and
+                // rapanaio_isle_of_evil.lua:25-29 wrap literal destinations in topic markup.
+                text: match (key, line.text.as_str()) {
+                    (Some("oteryn:npc.rapanaio_boat"), "Passage to {Evil Isle}.") => {
+                        "Passage to Evil Isle.".to_owned()
+                    }
+                    (Some("oteryn:npc.rapanaio_isle_of_evil"), "Passage to {Kazordoon}.") => {
+                        "Passage to Kazordoon.".to_owned()
+                    }
+                    _ => line.text,
+                },
                 mode: if line.yell {
                     ProjectV2SpeechMode::Yell
                 } else {
@@ -267,7 +286,9 @@ pub fn profiles_from_catalogue(
         else {
             continue;
         };
-        if let Some(profile) = profile_from_presence(&npc.name, fields, &qualify_text) {
+        if let Some(profile) =
+            profile_from_npc_presence(Some(&reference.key), &npc.name, fields, &qualify_text)
+        {
             profiles.insert(reference.key.clone(), profile);
         }
     }

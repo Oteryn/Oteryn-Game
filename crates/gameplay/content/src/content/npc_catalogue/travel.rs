@@ -846,8 +846,12 @@ mod tests {
                     row.quest_gate.as_deref(),
                     Some("oteryn:quest-progress/quest/u7_8/the_shattered_isles/access_to_nargor"),
                 );
-            } else if row.key == "oteryn:service.travel.petros/issavi" {
-                // The paid NPC travel transaction now enforces the Scarab Cheese guard.
+            } else if row.key == "oteryn:service.travel.petros/issavi"
+                || row
+                    .key
+                    .starts_with("oteryn:service.travel.captain_sinbeard/")
+            {
+                // The paid NPC travel transaction enforces the Scarab Cheese guard.
                 assert!(!row.held);
                 let guard = &facts["travel_guard_conditions"]["value"];
                 assert_eq!(guard["kind"], "INVENTORY_GATE");

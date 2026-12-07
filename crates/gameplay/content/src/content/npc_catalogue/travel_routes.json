@@ -1111,7 +1111,7 @@
     "y": 32480,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1123,7 +1123,7 @@
     "y": 31764,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1135,7 +1135,7 @@
     "y": 32892,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1147,7 +1147,7 @@
     "y": 32784,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
@@ -1176,7 +1176,7 @@
     "y": 32022,
     "floor": 6,
     "postman": true,
-    "held": true,
+    "held": false,
     "carpet": false
   },
   {
