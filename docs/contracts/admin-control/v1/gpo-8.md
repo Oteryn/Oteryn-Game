@@ -66,3 +66,5 @@ The deployment controller establishes the route owner and epoch for `world/<worl
 Copy the request, success, refusal envelopes and fixture public keys from [fixtures/gpo-8/](fixtures/gpo-8/). The Game commit containing this contract pins those files in tree `762ff9aef048fd02b3931c5a1f3d73f25a00728a`.
 
 The [params schema](character.outfit.correct.params.schema.json) and [result schema](character.outfit.correct.result.schema.json) are pinned with the fixtures. The result schema version is **1**. Existing v1 operation result bodies retain their existing members.
+
+Game qualification uses the agent's `outfit_correction` and GameServer's `gpo_8_executor` test filters. The mounted `character_authority_postgres` cases cover atomic writes, replay, refusals and session fencing. Live qualification of the registered delivery and shared no-effect proof requires migration 3636, migration 3644 and `OTERYN_TEST_POSTGRES_ADMIN_URL`.
