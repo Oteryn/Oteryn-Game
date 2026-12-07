@@ -133,6 +133,78 @@ fn browse_retry_deadline_probe_retains_partial_frames_and_reports_disconnect() -
 }
 
 #[test]
+fn autowalk_previous_ordinal_replay_preserves_pending_walk() -> TestResult {
+    super::super::poll::tests::run(|| async {
+        use super::super::poll::tests::{SlowSerene, admitted, observation};
+        use crate::gameplay_transport::session_ingress::{
+            CommandAction, SessionCommandStream, SessionCommands,
+        };
+        use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
+
+        let authority = SlowSerene::default();
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let mut admitted = admitted()?;
+        let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+        let mut session = setup::prepare(
+            &mut server,
+            &mut admitted,
+            &authority,
+            IDLE_LIVENESS,
+            actor,
+            observation(),
+            integrity::Integrity::default(),
+        )
+        .await
+        .map_err(|_| "prepare connection")?;
+        let ledger = SessionCommands::default();
+        session.commands = SessionCommandStream::open(Some(&ledger), &admitted)
+            .ok_or("open retained command stream")?;
+        let generation = session.generation;
+        assert!(matches!(
+            session.commands.begin(1, generation, 0, false),
+            Ok(CommandAction::Execute)
+        ));
+        let result = encode_command_result(generation, 1, 1, CommandStatus::Accepted, &[])?;
+        session
+            .commands
+            .terminalize(1, &result)
+            .ok_or("retain command 1")?;
+        session.sequence = 1;
+        session.admitted.continuity.server_sequence = 1;
+        assert!(matches!(
+            session.commands.begin(2, generation, 1, false),
+            Ok(CommandAction::Execute)
+        ));
+
+        let command = ClientCommandValue {
+            command_id: 1,
+            command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            payload: &oteryn_protocol_oteryn::world_spatial::encode_step_intent(
+                StepDirection::East,
+            ),
+        };
+        assert!(
+            session
+                .selected_capabilities
+                .command_selected(command.command_type)
+        );
+        let frame = encode_client_command(generation, &command)?;
+        write_frame(&mut client, &frame).await?;
+        let due = tokio::time::Instant::now() + Duration::from_millis(1);
+        let mut deferred = false;
+        assert!(
+            wait_until(&mut server, &authority, &mut session, 2, due, &mut deferred)
+                .await
+                .map_err(|_| "wait for walk")?,
+            "a replay of command 1 must leave walk 2 active"
+        );
+        assert_eq!(session.held.front().map(|queued| &queued.0), Some(&frame));
+        Ok(())
+    })
+    .map_err(|error| error.to_string().into())
+}
+
+#[test]
 fn autowalk_unselected_receipt_successor_preserves_pending_walk() -> TestResult {
     super::super::poll::tests::run(|| async {
         use super::super::poll::tests::{SlowSerene, admitted, observation};
