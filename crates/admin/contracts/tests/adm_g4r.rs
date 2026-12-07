@@ -77,6 +77,10 @@ fn adm_g4r_node_outcomes_round_trip_without_collapsing_uncertainty() -> Result<(
                 assert!(case.get("retryable").is_none());
             }
             NodeAdminReply::KickPreview { .. } => return Err("unexpected kick reply".into()),
+            NodeAdminReply::CharacterDisconnectPending
+            | NodeAdminReply::CharacterDisconnectPreview { .. } => {
+                return Err("unexpected character disconnect reply".into());
+            }
         }
         assert_eq!(serde_json::to_value(reply)?, case["reply"]);
     }
