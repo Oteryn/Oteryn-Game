@@ -253,6 +253,7 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let stale = agent.process(&next).await.map_err(code)?;
     assert_eq!(stale.error.map(|e| e.code), Some(ErrorCode::CursorStale));
 
+    let original_operation = read.admin_operation_id.clone();
     let mut rollback = read;
     refresh(&mut rollback, true)?;
     sqlx::raw_sql(
@@ -304,6 +305,58 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
         gap.error.map(|e| e.code),
         Some(ErrorCode::EvidenceCutIncomplete)
     );
+    assert_elapsed_retention_purges_private_rows(pool, &original_operation).await
+}
+
+async fn assert_elapsed_retention_purges_private_rows(
+    pool: &sqlx::PgPool,
+    operation: &str,
+) -> Result<(), WireError> {
+    let mut tx = pool.begin().await?;
+    tx.execute("SET LOCAL TIME ZONE 'America/New_York'").await?;
+    // Deliberately bracket the elapsed cutoff while keeping these fixture rows
+    // outside of the live timeline's capture sequence.
+    let retained: Vec<(Uuid, bool)> = sqlx::query_as(
+        "INSERT INTO incident_evidence_events(scope_ref,source_revision,evidence_epoch,
+            occurred_at,source_operation_id,source_ledger_id,source_digest)
+         SELECT scope_ref,source_revision+step,evidence_epoch,
+            clock_timestamp()-make_interval(hours => 718+step::integer),
+            gen_random_uuid(),gen_random_uuid(),sha256('retention fixture'::bytea)
+         FROM incident_evidence_scopes CROSS JOIN generate_series(1,3,2) AS gs(step)
+         WHERE scope_ref=$1::uuid
+         RETURNING event_id, occurred_at >= clock_timestamp()-interval '720 hours'",
+    )
+    .bind(SCOPE)
+    .fetch_all(&mut *tx)
+    .await?;
+    sqlx::query(
+        "UPDATE incident_evidence_page_receipts SET expires_at=clock_timestamp()-interval '1 minute'
+         WHERE operation_id=$1::uuid",
+    )
+    .bind(operation)
+    .execute(&mut *tx)
+    .await?;
+    tx.execute("SELECT incident_evidence_purge_expired()")
+        .await?;
+    assert_eq!(retained.len(), 2);
+    for (event, should_keep) in retained {
+        let exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT FROM incident_evidence_events WHERE event_id=$1)",
+        )
+        .bind(event)
+        .fetch_one(&mut *tx)
+        .await?;
+        assert_eq!(exists, should_keep);
+    }
+    let (audit, receipt): (bool, bool) = sqlx::query_as(
+        "SELECT EXISTS(SELECT FROM incident_evidence_read_audit WHERE operation_id=$1::uuid),
+                EXISTS(SELECT FROM incident_evidence_page_receipts WHERE operation_id=$1::uuid)",
+    )
+    .bind(operation)
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!((audit, receipt), (true, false));
+    tx.rollback().await?;
     Ok(())
 }
 

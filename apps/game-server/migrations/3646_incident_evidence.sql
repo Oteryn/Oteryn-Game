@@ -56,7 +56,7 @@ CREATE INDEX incident_evidence_events_scope_window
     ON incident_evidence_events(scope_ref, evidence_epoch, occurred_at, source_revision);
 CREATE TRIGGER incident_evidence_events_immutable BEFORE UPDATE OR TRUNCATE
 ON incident_evidence_events FOR EACH STATEMENT EXECUTE FUNCTION admin_ledger_append_only();
-CREATE INDEX incident_evidence_events_expiry ON incident_evidence_events(occurred_at);
+CREATE INDEX incident_evidence_events_expiry ON incident_evidence_events(occurred_at, event_id);
 
 CREATE FUNCTION incident_evidence_project_enforcement() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp AS $$
@@ -147,7 +147,7 @@ CREATE TABLE incident_evidence_page_receipts (
     expires_at timestamptz NOT NULL,
     response jsonb NOT NULL
 );
-CREATE INDEX incident_evidence_page_receipts_expiry ON incident_evidence_page_receipts(expires_at);
+CREATE INDEX incident_evidence_page_receipts_expiry ON incident_evidence_page_receipts(expires_at, operation_id);
 
 -- The Game database owner runs this in bounded maintenance transactions. Legal
 -- holds belong to the source evidence owner and do not extend this projection.
@@ -155,12 +155,13 @@ CREATE FUNCTION incident_evidence_purge_expired() RETURNS void
 LANGUAGE sql VOLATILE SET search_path = pg_catalog, public, pg_temp AS $$
     DELETE FROM public.incident_evidence_page_receipts WHERE operation_id IN (
         SELECT operation_id FROM public.incident_evidence_page_receipts
-        WHERE expires_at <= clock_timestamp()
+        WHERE expires_at <= statement_timestamp()
         ORDER BY expires_at, operation_id LIMIT 1000 FOR UPDATE SKIP LOCKED
     );
     DELETE FROM public.incident_evidence_events WHERE event_id IN (
         SELECT event_id FROM public.incident_evidence_events
-        WHERE occurred_at < clock_timestamp() - interval '30 days'
+        -- Match the read window's elapsed seconds across session time zones.
+        WHERE occurred_at < statement_timestamp() - interval '720 hours'
         ORDER BY occurred_at, event_id LIMIT 1000 FOR UPDATE SKIP LOCKED
     );
 $$;
