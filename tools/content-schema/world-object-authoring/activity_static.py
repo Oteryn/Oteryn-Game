@@ -12,6 +12,7 @@ from pathlib import Path
 
 import cook_static
 import crystal_traversal_facts
+import shards_static
 import world_objects
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -279,6 +280,8 @@ TRAVERSAL_NOTES = {
 }
 COOK_SHARD = "content/world/objects/objects-13115-13125.json"
 COOK_NOTE = " Additionally eleven 20 Years a Cook WorldObject records."
+SHARDS_RESEARCH_SHARD = "content/world/objects/objects-13126-13127.json"
+SHARDS_RESEARCH_NOTE = " Additionally two Marapur research WorldObject records."
 REGISTRY = "content/world/source-static-definitions.json"
 NOTE = " Additionally SRX-3 pinned activity static geometry: 61 Terrain and 177 WorldObject records; no Item aliases."
 
@@ -650,8 +653,14 @@ def outputs(root=ROOT):
     files[COOK_SHARD] = traversal_shard(
         "WorldObject", [row["catalogue_record"] for row in cook]
     )
+    research = list(shards_static.records(*official_appearances(root)))
+    files[SHARDS_RESEARCH_SHARD] = traversal_shard(
+        "WorldObject", [row["catalogue_record"] for row in research]
+    )
     registry.extend(cook)
+    registry.extend(research)
     terrain_keys.update(row["identity"]["key"] for row in cook)
+    terrain_keys.update(row["identity"]["key"] for row in research)
     registry.sort(key=lambda row: row["source_item_id"])
     terrain_keys.update(row["identity"]["key"] for row in traversal["Terrain"])
     terrain_keys.update(row["identity"]["key"] for row in traversal_static)
@@ -670,6 +679,7 @@ def outputs(root=ROOT):
         'pub(super) const REGISTRY_SHA256: &str =\n    "'
         + hashlib.sha256(files[REGISTRY]).hexdigest()
         + '";\n'
+        + f"pub(super) const REGISTRY_RECORDS: usize = {len(registry)};\n"
         "#[cfg(test)]\n"
         "pub(super) const M25_SOURCE_IDS: [u16; 76] = [\n"
         + "".join(
@@ -705,10 +715,11 @@ def outputs(root=ROOT):
                     r" Additionally SRX-3 pinned activity static geometry: [0-9]+ Terrain and [0-9]+ WorldObject records; no Item aliases\.",
                     "",
                     marker["notes"],
-                ).replace(note, "").replace(COOK_NOTE, "")
+                ).replace(note, "").replace(COOK_NOTE, "").replace(SHARDS_RESEARCH_NOTE, "")
                 + NOTE
                 + note
                 + COOK_NOTE
+                + SHARDS_RESEARCH_NOTE
             )
         files[name] = (json.dumps(marker, indent=2, ensure_ascii=False) + "\n").encode()
     return files

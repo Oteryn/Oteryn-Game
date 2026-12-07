@@ -537,6 +537,17 @@ def validate_record(record):
             else ["Cook scenery differs from its qualified appearance"]
         )
 
+    import shards_static
+    if record["provenance"]["source"].get("profile") == shards_static.SOURCE["profile"]:
+        return (
+            []
+            if any(
+                record == row["catalogue_record"]
+                for row in shards_static.records(*activity_static.official_appearances())
+            )
+            else ["Marapur research scenery differs from its qualified appearance"]
+        )
+
     import crystal_traversal_facts
 
     if (

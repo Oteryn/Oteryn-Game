@@ -494,6 +494,14 @@
               }
             },
             {
+              "const": {
+                "engine": "official_client",
+                "profile": "OTERYN_SHARDS_STATIC_APPEARANCES/v1",
+                "source": "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat",
+                "evidence": "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231"
+              }
+            },
+            {
               "type": "object",
               "additionalProperties": false,
               "properties": {
@@ -1376,6 +1384,29 @@
             },
             "source_item_id": {
               "enum": [44410, 44411, 44412, 44413, 44415, 44416, 44422, 44425, 44562, 44563, 44598]
+            }
+          },
+          "not": {
+            "required": ["item_pointer"]
+          }
+        },
+        {
+          "properties": {
+            "source": {
+              "properties": {
+                "profile": {
+                  "const": "OTERYN_SHARDS_STATIC_APPEARANCES/v1"
+                }
+              }
+            },
+            "route": {
+              "const": {
+                "owner": "WorldObject",
+                "reason": "object"
+              }
+            },
+            "source_item_id": {
+              "enum": [53532, 53542, 53782]
             }
           },
           "not": {

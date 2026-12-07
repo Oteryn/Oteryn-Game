@@ -157,6 +157,20 @@ class ActivityStaticTests(unittest.TestCase):
             self.assertFalse(row["policy"]["movable"])
             self.assertIsNone(row["policy"]["dynamic_kind"])
 
+    def test_marapur_research_scenery_keeps_qualified_appearances_and_no_item_aliases(self):
+        import shards_static
+
+        rows = list(shards_static.records(*activity_static.official_appearances()))
+        self.assertEqual([row["source_item_id"] for row in rows], [53532, 53542])
+        for row in rows:
+            source = row["catalogue_record"]
+            self.assertEqual(source["identity"]["family"], "WorldObject")
+            self.assertNotIn("item_pointer", source["provenance"])
+            self.assertEqual(world_objects.validate_record(source), [])
+            altered = copy.deepcopy(source)
+            altered["provenance"]["source_item_id"] = 2471
+            self.assertTrue(world_objects.validate_record(altered))
+
     def test_draccoon_scenery_accepts_only_its_qualified_non_item_appearances(self):
         actual = json.loads((ROOT / activity_static.COOK_SHARD).read_bytes())["records"]
         self.assertEqual(
