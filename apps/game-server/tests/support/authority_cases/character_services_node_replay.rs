@@ -518,19 +518,19 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
     assert!(matches!(corrected,Decision::Publish{ref result_code,..} if result_code=="CHAR_CMD_UNSUPPORTED"));
     eprintln!("PG_ASSERT character_services_node_ambiguous_nonterminal ok");
 
-    let invalid_operation = uuid(id(236));
-    let invalid_raw=format!(r#"{{"contract_version":2,"command":"RenameCharacter","variant":"PLATFORM_USER_RENAME","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"17","operation_id":"{}","character_id":"{}","account_id":null,"expected_character_revision":"2","requested_name":"Invalid Vale","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(237)),invalid_operation,character,now,now+300).into_bytes();
+    let invalid_operation = uuid(id(238));
+    let invalid_raw=format!(r#"{{"contract_version":2,"command":"RenameCharacter","variant":"PLATFORM_USER_RENAME","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"18","operation_id":"{}","character_id":"{}","account_id":null,"expected_character_revision":"2","requested_name":"Invalid Vale","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(237)),invalid_operation,character,now,now+300).into_bytes();
     let invalid = root
         .decide_character_service(
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("RenameCharacter", &invalid_operation, 17),
+            ("RenameCharacter", &invalid_operation, 18),
             Input::Intent(&invalid_raw),
         )
         .await;
     assert!(matches!(invalid,Decision::Publish{ref result_code,..} if result_code=="CHAR_CMD_INTENT_INVALID"));
-    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid AND variant='PLATFORM_USER_RENAME' AND source_revision=17 AND result_code='CHAR_CMD_INTENT_INVALID'").bind(&invalid_operation).fetch_one(&pool).await?,1);
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid AND variant='PLATFORM_USER_RENAME' AND source_revision=18 AND result_code='CHAR_CMD_INTENT_INVALID'").bind(&invalid_operation).fetch_one(&pool).await?,1);
     eprintln!("PG_ASSERT character_services_node_attributable_invalid ok");
     let after_disabled: (String, i16, String) = sqlx::query_as(
         "SELECT name,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid",
