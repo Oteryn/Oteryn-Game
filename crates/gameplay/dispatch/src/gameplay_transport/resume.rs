@@ -489,12 +489,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .into_iter()
             .collect::<Option<Vec<_>>>()
             .ok_or(Rejected)?;
+        use super::session_ingress::{ItemMutationReceipt, UseReceipt};
+        let pending_house_move = matches!(
+            scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) && matches!(
+            self.states.command_ingress.pending_use_receipt(session_id).ok_or(Unavailable)?,
+            Some((_, _, UseReceipt::ItemMutation(receipt)))
+                if matches!(receipt.as_ref(), ItemMutationReceipt::HouseMove(_) | ItemMutationReceipt::Move | ItemMutationReceipt::UnissuedMove)
+        );
         let runtime_publication = retry
             .retry_unavailable(async || {
-                store
-                    .recovery_runtime_publication(session_id)
-                    .await
-                    .map_err(resume_read_refusal)
+                // Authenticating the replacement needs the origin policy.
+                // Applying the House ACL here would hide a committed receipt.
+                if pending_house_move {
+                    store
+                        .recovery_runtime_publication_for_house_move_receipt(session_id)
+                        .await
+                } else {
+                    store.recovery_runtime_publication(session_id).await
+                }
+                .map_err(resume_read_refusal)
             })
             .await?
             .ok_or(Rejected)?;
@@ -603,6 +618,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // Resolve issued stash mutations from the original owner before checking
+        // whether the replacement can be placed or use the Steward/locker.
+        if !retry
+            .retry_durability("resume_stash_receipt", || {
+                super::connection::serve::stash_recovery::reconcile(
+                    self,
+                    lost,
+                    &self.states.command_ingress,
+                )
+            })
+            .await
+            .map_err(resume_read_refusal)?
+        {
+            return Err(Unavailable);
+        }
         #[cfg(test)]
         if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone) {
             if barrier.delay {
@@ -681,17 +711,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         check_time(sample_time().await?)?;
         // Recover under authenticated replacement authority and the original loss epoch.
         // Collect reconstruction rechecks the immutable receipt and its migration cutoff.
-        if tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            self.recover_pending_use_receipt(&lost),
-        )
-        .await
-        .ok()
-        .flatten()
-        .is_none()
-        {
-            return Err(Unavailable);
-        }
+        let recover_pending = || async {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                self.recover_pending_use_receipt(&lost),
+            )
+            .await
+            {
+                Ok(Some(())) => Ok(()),
+                Ok(None) | Err(_) => Err(Unavailable),
+            }
+        };
+        recover_pending().await?;
         self.states
             .command_ingress
             .recover_trade_continuity(&mut lost)
@@ -1359,6 +1390,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
+            self.finish_resumed_drink(&runtime, &mut states, actor, session_id);
             if house_resume {
                 let _ = states.resume_house(&runtime, actor, session_id, self.owner_now());
                 false

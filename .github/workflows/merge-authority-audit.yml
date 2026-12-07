@@ -26,9 +26,9 @@ jobs:
       contents: read
       pull-requests: read
     env:
-      EXPECTED_MERGE_GROUP_GATE_BLOB: "a325a23527bfd417a3a04dc76b3fe1e278aa1f87"
+      EXPECTED_MERGE_GROUP_GATE_BLOB: "b483f462a850eef20163672ce3c907eaa190a7a6"
       EXPECTED_AGENT_GOVERNANCE_BLOB: "42d84c9089cdef928c6cb17268269156c87c0abb"
-      EXPECTED_MERGE_GATE_BLOB: "2f66053f1bbe7808b91ac5502442e7ecc8f4fcde"
+      EXPECTED_MERGE_GATE_BLOB: "ac873018cf16f890af021593cb631aa9f412e3e3"
     steps:
       - name: Validate control-plane candidate as inert data
         shell: bash
@@ -297,12 +297,12 @@ jobs:
               '              test "$(git hash-object -- "$path")" = "$(git rev-parse "$HEAD_SHA:$path")"\n',
               '              verify_registered_target_binding "$name" "$path"\n',
               '              archived_targets+=(--test "$name")\n',
-              '          cargo +1.100.0 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"\n',
+              '          cargo +1.100.1 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"\n',
               '        archive: $' + '{{ fromJSON(needs.candidate.outputs.postgres == \'false\' && \'["e2e","lib-1","lib-2","lib-3","lib-4"]\' || \'["e2e","lib","lib-1","lib-2","lib-3","lib-4"]\') }}\n',
               "    if: needs.candidate.outputs.rust == 'true' && needs.candidate.outputs.postgres != 'false'\n",
               '          PG_REQUIRED: $' + '{{ needs.candidate.outputs.postgres }}\n',
               '            test "$DURABILITY_POSTGRES" = success\n',
-              '          cargo +1.100.0 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server \\\n',
+              '          cargo +1.100.1 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server \\\n',
               '            --features oteryn-gameplay-quests/test-support --lib --archive-file "$RUNNER_TEMP/pg-archives/pg-lib.tar.zst"\n',
               "            --config 'profile.dev.package.oteryn-gameplay-dispatch.debug=0' -p oteryn-gameplay-dispatch --features test-support --lib \\\n",
               '          sha256sum head-sha workspace "pg-$ARCHIVE.tar.zst" "pg-$ARCHIVE.json" > SHA256SUMS\n',
@@ -351,8 +351,8 @@ jobs:
               '          $client = ".\\target\\x86_64-pc-windows-msvc\\release\\oteryn-client.exe"\n',
               '          if (-not (Test-Path -LiteralPath $client -PathType Leaf)) {\n',
               '          & $client --smoke\n',
-              '          cargo +1.100.0 run --locked -p oteryn-synthetic-client-harness --target x86_64-pc-windows-msvc\n',
-              '        run: cargo +1.100.0 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc\n',
+              '          cargo +1.100.1 run --locked -p oteryn-synthetic-client-harness --target x86_64-pc-windows-msvc\n',
+              '        run: cargo +1.100.1 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc\n',
               f'          DURABILITY_POSTGRES: {durability_result_expression}\n',
               '            test "$result" = success\n',
           )

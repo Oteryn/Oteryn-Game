@@ -160,7 +160,7 @@ impl FreshAdmissionAuthority for GuardAuthority {
         payload: &[u8],
     ) -> Result<Vec<u8>, ()> {
         use oteryn_protocol_oteryn::cyclopedia_character::{CharacterTab, GeneralStats, TabView};
-        assert_eq!(payload, [CharacterTab::GeneralStats as u8]);
+        assert_eq!(payload, [CharacterTab::GeneralStats as u8, 0, 0, 1]);
         TabView::GeneralStats(GeneralStats::default())
             .encode()
             .map_err(|_| ())
@@ -499,7 +499,7 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
                     ),
                     (
                         cyclopedia::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-                        vec![cyclopedia::CharacterTab::GeneralStats as u8],
+                        vec![cyclopedia::CharacterTab::GeneralStats as u8, 0, 0, 1],
                     ),
                     (
                         logout::COMMAND_TYPE_LOGOUT_INTENT,
@@ -676,7 +676,7 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
 }
 
 #[test]
-fn retained_reply_rejects_capability_loss_and_changed_durable_generation()
+fn retained_reply_suppresses_private_data_but_preserves_committed_step()
 -> Result<(), Box<dyn Error>> {
     use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
     use oteryn_protocol_oteryn::{
@@ -701,6 +701,17 @@ fn retained_reply_rejects_capability_loss_and_changed_durable_generation()
                         commands: Default::default(),
                     };
                     let mut admitted = positioned()?;
+                    admitted.item_fence = Some(CurrentCharacterItemFence {
+                        character_id: crate::domain::CharacterId::from_bytes(CHARACTER)
+                            .map_err(|error| format!("{error:?}"))?,
+                        game_session_id: admitted.game_session_id,
+                        connection_generation: ConnectionGeneration::new(1)
+                            .map_err(|error| format!("{error:?}"))?,
+                        character_lease_generation: 1,
+                        runtime_scope: RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id),
+                        scope_ownership_generation: ScopeOwnershipGeneration::new(1)
+                            .map_err(|error| format!("{error:?}"))?,
+                    });
                     let (command_type, payload) = if capability_loss {
                         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
                             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
@@ -709,20 +720,9 @@ fn retained_reply_rejects_capability_loss_and_changed_durable_generation()
                         .ok_or("Cyclopedia capability")?;
                         (
                             cyclopedia::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-                            vec![cyclopedia::CharacterTab::GeneralStats as u8],
+                            vec![cyclopedia::CharacterTab::GeneralStats as u8, 0, 0, 1],
                         )
                     } else {
-                        admitted.item_fence = Some(CurrentCharacterItemFence {
-                            character_id: crate::domain::CharacterId::from_bytes(CHARACTER)
-                                .map_err(|error| format!("{error:?}"))?,
-                            game_session_id: admitted.game_session_id,
-                            connection_generation: ConnectionGeneration::new(1)
-                                .map_err(|error| format!("{error:?}"))?,
-                            character_lease_generation: 1,
-                            runtime_scope: RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id),
-                            scope_ownership_generation: ScopeOwnershipGeneration::new(1)
-                                .map_err(|error| format!("{error:?}"))?,
-                        });
                         (
                             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
                             encode_step_intent(StepDirection::East),
@@ -759,13 +759,12 @@ fn retained_reply_rejects_capability_loss_and_changed_durable_generation()
                     let replay = decode_wire_envelope(replies.last().ok_or("replay reply")?)?;
                     let result = decode_command_result(replay.payload())?;
                     assert_eq!(result.command_id, 1);
-                    assert_eq!(result.status, CommandStatus::Rejected, "capability loss = {capability_loss}");
+                    assert_eq!(result.status, CommandStatus::DuplicateReplay);
                     if capability_loss {
                         assert!(result.payload.is_empty());
                     } else {
-                        assert_eq!(decode_step_result(result.payload), Ok(StepDisposition::Rejected));
+                        assert_eq!(result.payload, original_result.payload);
                     }
-                    assert_ne!(result.payload, original_result.payload);
                     assert_eq!(replay.server_sequence(), expected_sequence);
                     assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(session) if session.continuity.next_command_id == 2));
                     assert_eq!(authority.movement.steps.borrow().len(), usize::from(!capability_loss));

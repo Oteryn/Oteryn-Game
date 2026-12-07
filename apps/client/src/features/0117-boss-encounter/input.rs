@@ -146,6 +146,60 @@ impl PlayLink {
     pub fn boss_encounter_request(&self, intent: Intent) {
         enqueue(&mut lock(&self.mailbox), &self.commands, intent);
     }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn boss_encounter_page(&self, displayed: &BossEncounterPanel, intent: Intent) {
+        let mut mailbox = lock(&self.mailbox);
+        let live = &mailbox.boss_encounter;
+        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
+            || !live.selected || live.pending
+        {
+            return;
+        }
+        let matches_page = match intent {
+            Intent::Next => cooldown_cursor(displayed).is_some_and(|shown| cooldown_cursor(live) == Some(shown)),
+            Intent::RewardsNext => {
+                let cursor = |panel: &BossEncounterPanel| {
+                    let chest = panel.rewards.as_ref()?;
+                    if chest.entries.len() != oteryn_client_runtime::boss_encounter::REWARD_CHEST_PAGE_SIZE {
+                        return None;
+                    }
+                    chest.entries.last().map(|entry| entry.death)
+                };
+                cursor(displayed).is_some() && cursor(displayed) == cursor(live)
+            }
+            Intent::CatalogueNext | Intent::CataloguePrevious => {
+                displayed.catalogue_query.as_ref().is_some_and(|query| {
+                    live.catalogue_query.as_ref() == Some(query)
+                        && live.browser_search.trim() == query.search
+                        && live.browser_category.server_filter() == query.category
+                }) && if intent == Intent::CatalogueNext {
+                    displayed.catalogue.as_ref().and_then(|page| page.next)
+                        == live.catalogue.as_ref().and_then(|page| page.next)
+                } else {
+                    displayed.catalogue_history.last() == live.catalogue_history.last()
+                }
+            }
+            _ => false,
+        };
+        if matches_page {
+            enqueue(&mut mailbox, &self.commands, intent);
+        }
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn boss_cooldown_tracker_page(&self, displayed_cursor: &str) {
+        let mut mailbox = lock(&self.mailbox);
+        if !mailbox.world_input_blocked()
+            && !mailbox.scope_initialize
+            && !mailbox.activity_reset_commands
+            && mailbox.boss_encounter.cooldowns_open
+            && cooldown_cursor(&mailbox.boss_encounter) == Some(displayed_cursor)
+        {
+            enqueue(&mut mailbox, &self.commands, Intent::Next);
+        }
+    }
+
     pub fn boss_encounter_input(&self, events: &[NormalizedInputEvent]) -> bool {
         if oteryn_client_ui::boss_encounter::cooldowns_key(events) {
             self.boss_encounter_request(Intent::Refresh);
@@ -160,6 +214,17 @@ impl PlayLink {
         true
     }
 }
+
+#[cfg(bevy_shell)]
+pub(in crate::play) fn cooldown_cursor(panel: &BossEncounterPanel) -> Option<&str> {
+    let page = panel.snapshot.as_ref()?;
+    page.cooldown_next
+        .as_deref()
+        .into_iter()
+        .chain(page.progress_next.as_deref())
+        .min()
+}
+
 pub(in crate::play) fn enqueue(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,

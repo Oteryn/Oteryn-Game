@@ -41,14 +41,14 @@ EXPECTED_MERGE_GATE_TRIGGER_BLOCK = """on:
       - synchronize
       - edited
 """
-EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256 = "574350f8c2f55a5405f35593c3a5a61b9a983f5b087df7c00288cd6cd5d1566c"
+EXPECTED_MERGE_GATE_SCOPE_JOB_SHA256 = "6fb327140ef89d79f3ec14d57497faaa6181238ba9d9bfe41435fff07aa665c6"
 EXPECTED_MERGE_GATE_VALIDATE_JOB_SHA256 = "5aa12bca6801f9ea9f08d393c263ec185b784464fc06e8608941efc1b9995572"
 EXPECTED_MERGE_GATE_FINAL_JOB_SHA256 = "01c0cf568113899a59e7872e07b2ffac6e405757bb00ac35b3599900d3a98d08"
-EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "1a1f98f8f2df7b981fa6a85f0f4bf3ac218247121ab330bf5348a703ce0b1e0d"
+EXPECTED_MERGE_GATE_ROUTING_CONTRACT_JOB_SHA256 = "3a73ba9e2a12e0f7cd5b0d33ff4cc596f78c2097dd9324a3965f164880869d70"
 EXPECTED_ROUTING_CONTRACT_VALIDATOR_BLOB = "ce2fc840f22fd75c0ccb067d9807698a87650f77"
-EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "632b979eddc48c95c4a097fcc5b45b450866db2869409d5be059a49e1fd858e8"
-EXPECTED_MERGE_GROUP_GATE_BLOB = "a325a23527bfd417a3a04dc76b3fe1e278aa1f87"
-EXPECTED_POST_MERGE_RUST_SHA256 = "828b31452337044b0babb6e8e051b7e531d4b266e79f5668734b767cd652f4e6"
+EXPECTED_MERGE_GATE_WORLD_BUNDLE_JOB_SHA256 = "8845da576a74a748cd1fa649e678155e348ad28007d25cb16be2b69058d14861"
+EXPECTED_MERGE_GROUP_GATE_BLOB = "2f911f0804bb4a4a04563282557e8a0c09d40c82"
+EXPECTED_POST_MERGE_RUST_SHA256 = "afc59eb30d897be70e770e3e7a84d04ed617264ed6bac7611fb11470dd136154"
 EXPECTED_MERGE_GROUP_GATE_TOP_LEVEL_KEYS = [
     "name",
     "on",
@@ -557,25 +557,25 @@ def main() -> int:
                 "    name: Merge Queue / Rust Linux workspace\n",
                 "      fail-fast: false\n",
                 "        shard: [lint, lib, integration-heavy, integration-rest, build-smoke, client-ui]\n",
-                "cargo +1.100.0 clippy --locked --workspace --all-targets -- -D warnings",
+                "cargo +1.100.1 clippy --locked --workspace --all-targets -- -D warnings",
                 "python tools/repository/test_check_duplicate_test_sources.py",
                 'python tools/repository/check_duplicate_test_sources.py "$RUNNER_TEMP/clippy-messages.jsonl"',
                 "NEXTEST_SHA256: 682c21b777c333e96fd532e114d3a5a894e0729ab88d94c0a9f20f8419695428",
                 "echo \"${NEXTEST_SHA256}  ${archive}\" | sha256sum -c -",
-                "cargo +1.100.0 nextest run --locked --workspace --exclude oteryn-gameplay-dispatch",
+                "cargo +1.100.1 nextest run --locked --workspace --exclude oteryn-gameplay-dispatch",
                 "--features oteryn-gameplay-quests/test-support --lib --no-fail-fast",
                 'python tools/repository/plan_rust_test_shards.py "$RUNNER_TEMP/metadata.json" "$SHARD"',
-                'cargo +1.100.0 nextest run --locked --workspace "${shard_args[@]}" --no-fail-fast',
-                'cargo +1.100.0 nextest list --locked --workspace "${shard_args[@]}" --message-format json',
+                'cargo +1.100.1 nextest run --locked --workspace "${shard_args[@]}" --no-fail-fast',
+                'cargo +1.100.1 nextest list --locked --workspace "${shard_args[@]}" --message-format json',
                 'tools/content-migration/world_compiler_artifact.py "$RUNNER_TEMP/integration-world-compiler"',
                 'OTERYN_WORLD_COMPILER_BIN=%s',
-                "cargo +1.100.0 build --locked --workspace --bins --examples",
+                "cargo +1.100.1 build --locked --workspace --bins --examples",
                 "tools/repository/plan_rust_test_shards.py /dev/stdin build-benches",
-                'cargo +1.100.0 build --locked --workspace "${bench_args[@]}"',
-                "cargo +1.100.0 test --locked --workspace --bins",
-                "cargo +1.100.0 test --locked --workspace --doc",
-                "cargo +1.100.0 run --locked -p oteryn-synthetic-client-harness",
-                "cargo +1.100.0 run --locked -p oteryn-game-server -- --smoke",
+                'cargo +1.100.1 build --locked --workspace "${bench_args[@]}"',
+                "cargo +1.100.1 test --locked --workspace --bins",
+                "cargo +1.100.1 test --locked --workspace --doc",
+                "cargo +1.100.1 run --locked -p oteryn-synthetic-client-harness",
+                "cargo +1.100.1 run --locked -p oteryn-game-server -- --smoke",
             ),
             "durability_postgres_build": (
                 "    name: Merge Queue / Durability PostgreSQL harness build (${{ matrix.archive }})\n",
@@ -589,7 +589,7 @@ def main() -> int:
                 'git cat-file -e "$HEAD_SHA:$path"',
                 'if [[ "$base_present" == true && "$head_present" == false ]]; then',
                 "verify_registered_target_binding() {",
-                'cargo +1.100.0 metadata --locked --no-deps --format-version 1 > "$metadata"',
+                'cargo +1.100.1 metadata --locked --no-deps --format-version 1 > "$metadata"',
                 "owners = [package for package in packages if package.get('name') == 'oteryn-game-server']",
                 "expected_manifest = (pathlib.Path.cwd() / 'apps/game-server/Cargo.toml').resolve(strict=True)",
                 "observed_manifest = pathlib.Path(owners[0]['manifest_path']).resolve(strict=True)",
@@ -601,12 +601,12 @@ def main() -> int:
                 'verify_registered_target_binding "$name" "$path"',
                 'archived_targets+=(--test "$name")',
                 "(( ${#archived_targets[@]} > 0 )) || {",
-                'cargo +1.100.0 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"',
+                'cargo +1.100.1 nextest archive --locked --workspace "${archived_targets[@]}" --archive-file "$RUNNER_TEMP/pg-archives/pg-e2e.tar.zst"',
                 "run_registered_target durability_postgres apps/game-server/tests/durability_postgres.rs",
                 "run_registered_target character_authority_postgres apps/game-server/tests/character_authority_postgres.rs",
                 "run_registered_target runtime_scope_assignment_postgres apps/game-server/tests/runtime_scope_assignment_postgres.rs",
                 "run_registered_target native_admission_source_postgres apps/game-server/tests/native_admission_source_postgres.rs",
-                "cargo +1.100.0 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server ",
+                "cargo +1.100.1 nextest archive --locked -p oteryn-gameplay-durability -p oteryn-game-server ",
                 '--features oteryn-gameplay-quests/test-support --lib --archive-file "$RUNNER_TEMP/pg-archives/pg-lib.tar.zst"',
                 'export OTERYN_DISPATCH_PG_SHARD="$shard/$PG_SHARDS"',
                 'if [[ "$PG_SHARDS" == 4 ]]; then export OTERYN_DISPATCH_PG_UNITS=separate; fi',
@@ -673,20 +673,20 @@ def main() -> int:
                 r".\apps\client\installer\ci-installer.ps1",
                 "-GameCommit $env:TARGET_SHA",
                 "          if-no-files-found: error",
-                "cargo +1.100.0 test --locked -p oteryn-input-platform --target x86_64-pc-windows-msvc",
-                "cargo +1.100.0 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc",
+                "cargo +1.100.1 test --locked -p oteryn-input-platform --target x86_64-pc-windows-msvc",
+                "cargo +1.100.1 test --locked -p oteryn-simulation-determinism --target x86_64-pc-windows-msvc",
                 "--target x86_64-pc-windows-msvc",
                 '$client = ".\\target\\x86_64-pc-windows-msvc\\release\\oteryn-client.exe"',
                 "Test-Path -LiteralPath $client -PathType Leaf",
                 "& $client --smoke",
-                "cargo +1.100.0 run --locked -p oteryn-synthetic-client-harness --target x86_64-pc-windows-msvc",
+                "cargo +1.100.1 run --locked -p oteryn-synthetic-client-harness --target x86_64-pc-windows-msvc",
             ),
             "rust_supply_chain": (
                 "    name: Merge Queue / Rust supply chain\n",
                 'curl --fail --location --retry 5 --retry-all-errors',
                 'cargo-deny-0.20.2-x86_64-unknown-linux-musl.tar.gz',
                 '9f12ed4c49936e09b48bf862b595cde2fe64fcbd9d74dfacac6131ca824c8d5f',
-                'cargo +1.100.0 install --locked --quiet cargo-deny --version "=0.20.2"',
+                'cargo +1.100.1 install --locked --quiet cargo-deny --version "=0.20.2"',
                 '"$deny_root/bin/cargo-deny" --all-features check',
             ),
             "node_boot_platform_build": (
@@ -709,8 +709,8 @@ def main() -> int:
                 "EXPECTED_SHA: ${{ github.event.merge_group.head_sha || github.sha }}",
                 "python3 tools/qualification/node_boot/matrix.py plan --set pr > \"$RUNNER_TEMP/shards.json\"",
                 "\"$RUNNER_TEMP/shards.json\")\" = 90681496a9bfcb11bb735a629a16267b20abc528\n",
-                'echo "fe1f1df027a012e269fba8e8088b433ffdaff2a939be4a1a05d7827537455cb0  .github/workflows/node-boot-build.yml" | sha256sum -c -',
-                'echo "288a79b279ca36544338daf3834bdaec8be9f00e39072f6e8d1770e814e4daa0  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -',
+                'echo "c5a3b2526a2effb3950a1ca71e4025e8ee056f73a8287e8a7e6d5dcf92031415  .github/workflows/node-boot-build.yml" | sha256sum -c -',
+                'echo "277e5ad8c5c24e299d2ddd161b29975137982ce2dca59b61ee2de51fee8b8be5  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -',
             ),
             "node_boot_build": (
                 "    needs: node_boot_plan\n",

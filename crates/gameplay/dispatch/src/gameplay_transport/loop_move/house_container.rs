@@ -154,6 +154,7 @@ pub(super) async fn move_item(
     request: super::super::item_move::LoopMove,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
 ) -> super::super::item_move::LoopMoveResult {
     use super::super::item_move::{LoopMoveRefusal, LoopMoveResult, LoopTarget};
     use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
@@ -199,7 +200,7 @@ pub(super) async fn move_item(
     let command_ref = crate::foundation::CommandRef::new(command.game_session_id, id);
     admission.mark_item_mutation(
         command_ref,
-        super::super::session_ingress::ItemMutationReceipt::HouseMove(fence),
+        super::super::session_ingress::ItemMutationReceipt::HouseMove(context.receipt_context()),
     );
     let weights = super::super::item_ref_admission::NativeItemWeights(native)
         .for_pickup(admission, fence.game_session_id);
@@ -219,6 +220,7 @@ pub(super) async fn move_item(
         house_capacity_v2,
         // Capability 510: the placed entry takes the requested slot in the same transaction.
         request.slot,
+        binding,
     );
     #[cfg(test)]
     let write = async {

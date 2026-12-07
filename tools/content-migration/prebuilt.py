@@ -19,7 +19,7 @@ TARGETS = {
                      "features": []},
 }
 BUILD = (
-    "cargo", "+1.100.0", "build", "--locked", "-p", "oteryn-game-server",
+    "cargo", "+1.100.1", "build", "--locked", "-p", "oteryn-game-server",
     "-p", "oteryn-gameplay-content", "--example", TARGETS["materializer"]["name"],
     "--bin", TARGETS["canonicalizer"]["name"],
     "--features", "oteryn-gameplay-content/test-support",
@@ -38,7 +38,7 @@ def identity(repo_root=ROOT):
     # A HEAD receipt must not bless binaries built from unstaged/staged source edits.
     subprocess.run(["git", "diff", "--quiet", "HEAD", "--"], cwd=root, check=True)
     return {"head": head, "workspace": workspace, "variant": VARIANT,
-            "toolchain": "1.100.0", "profile": "dev"}
+            "toolchain": "1.100.1", "profile": "dev"}
 
 
 def canonical(path):

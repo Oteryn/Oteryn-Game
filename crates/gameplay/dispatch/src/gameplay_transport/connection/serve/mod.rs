@@ -34,6 +34,7 @@ mod sidecar;
 mod snapshot;
 mod spell_catalog;
 mod spell_repair;
+pub(in crate::gameplay_transport) mod stash_recovery;
 mod target_move;
 use command::CommandOutcome;
 mod cooldowns;
@@ -44,6 +45,11 @@ use outbound::write_frame;
 mod result;
 mod route;
 mod use_effects;
+
+/// Routes a storage refusal through the ordinary sequenced USE result.
+pub(crate) fn reject_unavailable_use() -> UseOutcome {
+    UseOutcome::rejected()
+}
 
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending
 /// event is emitted even if it never returns; normal fast calls remain silent.

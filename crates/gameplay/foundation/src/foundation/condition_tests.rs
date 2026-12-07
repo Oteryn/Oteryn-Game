@@ -124,6 +124,45 @@ fn definitions_reject_a_tick_interval_under_cond0_rl_02_and_empty_values() {
 }
 
 #[test]
+fn forced_self_poison_replaces_a_stronger_schedule_and_preserves_tick_timing() {
+    let root = root();
+    let mut store = ConditionStore::new();
+    apply(
+        &mut store,
+        &dot(DotElement::Poison, 200, 200, true),
+        ConditionSourceKind::Creature,
+        &facts(0, &root),
+    )
+    .unwrap();
+    let drink = ConditionDefinition::new_damage_schedule(
+        "cond.fluid.poison",
+        1,
+        DotElement::Poison,
+        DamageSchedule::Decreasing {
+            delayed: true,
+            minimum: 50,
+            maximum: 120,
+            initial: Some(5),
+            interval_ms: 4_000,
+        },
+    )
+    .expect("donor schedule");
+    let applied = store
+        .apply_forced_self_damage_schedule(&drink, &facts(500 * MS, &root))
+        .expect("force-update a stronger poison");
+    assert!(applied.replaced);
+    let poison = store
+        .get(ConflictKey::Element(DotElement::Poison))
+        .expect("poison");
+    assert_eq!(poison.definition(), &drink);
+    assert_eq!(
+        poison.provenance().source_kind,
+        ConditionSourceKind::SelfUse
+    );
+    assert_eq!(poison.next_tick_at, Some(2_000 * MS));
+}
+
+#[test]
 fn haste_and_paralysis_replace_each_other_on_the_speed_key() {
     let root = root();
     let mut store = ConditionStore::new();

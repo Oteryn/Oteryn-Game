@@ -65,6 +65,20 @@ pub(in crate::gameplay_transport::connection) async fn after_probe<F: Future>(
     }
 }
 
+/// Probe without deciding what an unavailable read means for the reservation.
+pub(in crate::gameplay_transport::connection) async fn probe(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    command: ClientCommandView<'_>,
+) -> Result<Option<CommandReceipt>, crate::durability::DurabilityError> {
+    tokio::time::timeout(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        authority.replay_or_fence(admitted, command),
+    )
+    .await
+    .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+}
+
 pub(in crate::gameplay_transport::connection) async fn replay(
     authority: &impl FreshAdmissionAuthority,
     admitted: &AdmittedSession,
@@ -75,13 +89,25 @@ pub(in crate::gameplay_transport::connection) async fn replay(
     {
         return Ok(None);
     }
-    let result = tokio::time::timeout(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-        authority.replay_or_fence(*admitted, command),
-    )
-    .await;
+    // A failed read cannot establish whether the original command committed.
+    let result = probe(authority, *admitted, command)
+        .await
+        .map_err(|_| super::super::serve::ServeEnd::Disconnected)?;
+    if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT {
+        use crate::gameplay_transport::stash::{receipt_reply, rejected_reply};
+        use oteryn_protocol_oteryn::stash::decode_stash_query;
+
+        let page = decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page);
+        // Early replay carries only the immutable conversion, never a live stash page.
+        let reply = match result {
+            Some(CommandReceipt::Stash(receipt)) => receipt_reply(page, receipt),
+            Some(_) => rejected_reply(page),
+            None => return Ok(None),
+        };
+        return Ok(Some(Dispatch::Stash(reply)));
+    }
     Ok(match result {
-        Ok(Ok(Some(CommandReceipt::Stale))) => Some(match command.command_type {
+        Some(CommandReceipt::Stale) => Some(match command.command_type {
             house_rotation::COMMAND => Dispatch::Reply(
                 CommandStatus::Accepted,
                 house_rotation::Reply::Applied(UseDisposition::StaleState).encode().unwrap_or_default(),
@@ -93,16 +119,16 @@ pub(in crate::gameplay_transport::connection) async fn replay(
             ),
             _ => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
         }),
-        Ok(Ok(Some(CommandReceipt::Payload(payload)))) => {
+        Some(CommandReceipt::Payload(payload)) => {
             Some(Dispatch::Reply(CommandStatus::Accepted, payload))
         }
-        Ok(Ok(Some(_))) if command.command_type == house_rotation::COMMAND => {
+        Some(_) if command.command_type == house_rotation::COMMAND => {
             Some(Dispatch::Reply(
                 CommandStatus::Accepted,
                 house_rotation::Reply::Applied(UseDisposition::Committed).encode().unwrap_or_default(),
             ))
         }
-        Ok(Ok(Some(receipt))) => {
+        Some(receipt) => {
             let utterance = match receipt {
                 CommandReceipt::ConditionPotion(potion)
                     if selected.contains(CAPABILITY_POTION_UTTERANCE_V1) =>
@@ -117,9 +143,7 @@ pub(in crate::gameplay_transport::connection) async fn replay(
                     .unwrap_or_default(),
             ))
         }
-        Ok(Ok(None)) => None,
-        // The read cannot establish whether the original already committed.
-        Ok(Err(_)) | Err(_) => return Err(super::super::serve::ServeEnd::Disconnected),
+        None => None,
     })
 }
 

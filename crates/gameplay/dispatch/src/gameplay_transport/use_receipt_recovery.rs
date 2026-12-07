@@ -5,6 +5,7 @@ use super::session_ingress::{
     ItemMutationReceipt, RotationReply, TerrainQuestController, UseReceipt,
 };
 use super::{AdmissionRetryBudget, ComposedFreshAdmission};
+use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
 use crate::durability::consume_transform::{ConsumeTransformFences, ConsumeTransformRequest};
 use crate::durability::item_craft::{ItemCraftRequest, MapHarvestRequest};
 use crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt;
@@ -81,6 +82,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reference: CommandRef,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         receipt: &ItemMutationReceipt,
+        wire: &[u8],
         lost: &AdmittedSession,
     ) -> Option<()> {
         let ingress = &self.states.command_ingress;
@@ -88,28 +90,64 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ItemMutationReceipt::Move => {
                 return self.recover_item_move(lost, reference, fence).await;
             }
-            ItemMutationReceipt::HouseMove(original_fence) => {
+            ItemMutationReceipt::UnissuedMove => {
+                return ingress.complete_item_move(
+                    reference,
+                    oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+                );
+            }
+            ItemMutationReceipt::HouseMove(original) => {
                 use crate::durability::item_loop_move::LoopMoveReplay;
-                use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+                use oteryn_protocol_oteryn::item_view::{
+                    COMMAND_TYPE_ITEM_MOVE_INTENT, ItemMoveOutcome,
+                };
 
-                // The House owner bound this reservation before issuing.
-                // Its immutable custody receipt is keyed by Character and
-                // CommandRef and can be read without current House placement.
-                if *original_fence != fence {
+                if original.fence() != fence {
                     return None;
                 }
-                let replay = self
-                    .root
-                    .read_item_loop_move_receipt(self.character, fence.character_id, reference)
+                // Another command-9 owner may have committed before the House probe.
+                // The generic reader treats named-House rows as conflicting.
+                if self
+                    .recover_item_move_outcome(lost, reference, fence, false)
                     .await
-                    .ok()?;
-                let outcome = match replay {
-                    LoopMoveReplay::Moved => ItemMoveOutcome::Moved,
-                    LoopMoveReplay::Absent | LoopMoveReplay::Conflicting => {
-                        ItemMoveOutcome::Rejected
+                    .is_some()
+                {
+                    return Some(());
+                }
+                let replay = match self
+                    .root
+                    .read_house_item_loop_move_receipt(
+                        self.character,
+                        self.holder,
+                        original,
+                        ReceiptKey {
+                            command: reference,
+                            command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+                            payload: wire,
+                        },
+                    )
+                    .await
+                {
+                    Ok(replay) => replay,
+                    Err(error) => {
+                        // The move may already have committed. Retain the exact pending command.
+                        super::report_checkout_failure(&error);
+                        return None;
                     }
                 };
-                return ingress.complete_item_move(reference, outcome);
+                match replay {
+                    LoopMoveReplay::Moved => {
+                        return ingress.complete_item_move(reference, ItemMoveOutcome::Moved);
+                    }
+                    // An equipment move can have committed before the House probe
+                    // was retried. A House miss cannot settle its ordinal by itself.
+                    LoopMoveReplay::Absent => {
+                        return self.recover_item_move(lost, reference, fence).await;
+                    }
+                    // A conflicting row may be a legacy receipt lacking the wire binding.
+                    // Preserve the reservation unless a different owner proves success.
+                    LoopMoveReplay::Conflicting => return None,
+                }
             }
             ItemMutationReceipt::MailboxPost { item, mailbox } => {
                 use crate::durability::mail::MailPostReplay;
@@ -231,6 +269,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         reference: CommandRef,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     ) -> Option<()> {
+        self.recover_item_move_outcome(lost, reference, fence, true)
+            .await
+    }
+
+    async fn recover_item_move_outcome(
+        &self,
+        lost: &AdmittedSession,
+        reference: CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        settle_absent: bool,
+    ) -> Option<()> {
         let actor = lost.runtime_actor?;
         let command = UseCommand {
             game_session_id: reference.game_session_id(),
@@ -238,6 +287,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             item_fence: Some(fence),
         };
         use super::item_move::{EquipmentMoveReplay, LoopMoveReplay};
+        use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
+        let absent = || {
+            settle_absent.then_some(())?;
+            self.states
+                .command_ingress
+                .complete_item_move(reference, ItemMoveOutcome::Rejected)
+        };
         let collect_receipt = if self
             .read_committed_item_move(actor, command)
             .await
@@ -249,11 +305,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Match live Command 9: transfer, equipment, then the inventory loop.
             match super::equipment_move::committed_equipment_move(self, actor, command).await? {
                 EquipmentMoveReplay::Moved => None,
-                EquipmentMoveReplay::Conflicting => return Some(()),
+                EquipmentMoveReplay::Conflicting => return None,
                 EquipmentMoveReplay::Absent => {
                     match super::loop_move::committed_loop_move(self, command).await? {
                         LoopMoveReplay::Moved => Some(RecoverableCollectReceipt::LoopMove),
-                        LoopMoveReplay::Absent | LoopMoveReplay::Conflicting => return Some(()),
+                        LoopMoveReplay::Absent => return absent(),
+                        LoopMoveReplay::Conflicting => return None,
                     }
                 }
             }
@@ -284,11 +341,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Some(());
         };
-        let fence = lost.item_fence?;
         if !ingress.pending_reconciliation(reference) {
             return Some(());
         }
-        use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
+        if let UseReceipt::Consumable(retained) = &receipt {
+            return self
+                .recover_consumable(
+                    lost.runtime_actor,
+                    UseCommand {
+                        game_session_id: lost.game_session_id,
+                        command_id: reference.command_id().get(),
+                        item_fence: Some(retained.fence),
+                    },
+                    &wire,
+                    &retained.receipt,
+                )
+                .await;
+        }
+        let fence = lost.item_fence?;
         let rotation = match &receipt {
             UseReceipt::ItemMutation(mutation) => match mutation.as_ref() {
                 ItemMutationReceipt::HouseItemRotation { reply, .. }
@@ -338,7 +408,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if let UseReceipt::ItemMutation(mutation) = &receipt {
             return self
-                .recover_item_mutation(reference, fence, mutation, lost)
+                .recover_item_mutation(reference, fence, mutation, &wire, lost)
                 .await;
         }
         if matches!(receipt, UseReceipt::BankTalk) {
@@ -428,11 +498,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(());
         }
         let disposition = match receipt {
-            UseReceipt::ItemMutation(_) | UseReceipt::BankTalk | UseReceipt::NpcTrade(_, _) => {
-                return None;
-            }
+            UseReceipt::ItemMutation(_)
+            | UseReceipt::BankTalk
+            | UseReceipt::NpcTrade(_, _)
+            | UseReceipt::Consumable(_) => return None,
             UseReceipt::Drome => {
-                self.recover_drome_use(actor, fence, reference, &encoded)
+                self.recover_drome_use(actor, fence, reference, &wire, &encoded)
                     .await?
             }
             UseReceipt::CrystalPackage => {
