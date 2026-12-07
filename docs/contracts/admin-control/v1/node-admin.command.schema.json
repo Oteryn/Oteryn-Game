@@ -1,0 +1,410 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "NodeCommand",
+  "oneOf": [
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "node.drain"
+        },
+        "params": {
+          "$ref": "#/$defs/ReadParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "player.kick"
+        },
+        "params": {
+          "$ref": "#/$defs/KickParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "player.message"
+        },
+        "params": {
+          "$ref": "#/$defs/MessageParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "player.teleport"
+        },
+        "params": {
+          "$ref": "#/$defs/TeleportParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.broadcast"
+        },
+        "params": {
+          "$ref": "#/$defs/MessageParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.motd.set"
+        },
+        "params": {
+          "$ref": "#/$defs/MotdParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.restart"
+        },
+        "params": {
+          "$ref": "#/$defs/RestartParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.save_now"
+        },
+        "params": {
+          "$ref": "#/$defs/ReadParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "world.state.set"
+        },
+        "params": {
+          "$ref": "#/$defs/WorldStateParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    }
+  ],
+  "$defs": {
+    "CoordinateDestination": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/Coordinates"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind",
+        "position"
+      ]
+    },
+    "Coordinates": {
+      "type": "string",
+      "enum": [
+        "coordinates"
+      ]
+    },
+    "CountdownSeconds": {
+      "type": "integer",
+      "format": "uint16",
+      "maximum": 3600,
+      "minimum": 1
+    },
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "KickParams": {
+      "type": "object",
+      "properties": {
+        "expected_game_session_id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "expected_session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expected_session_generation"
+      ]
+    },
+    "MessageParams": {
+      "type": "object",
+      "properties": {
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/MessageText"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ]
+    },
+    "MessageText": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 1
+    },
+    "MotdParams": {
+      "type": "object",
+      "properties": {
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "$ref": "#/$defs/MotdText"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "text"
+      ]
+    },
+    "MotdText": {
+      "type": "string",
+      "maxLength": 255,
+      "minLength": 0
+    },
+    "Position": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "y": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "z": {
+          "type": "integer",
+          "format": "int32"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z"
+      ]
+    },
+    "ReadParams": {
+      "type": "object",
+      "properties": {
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "RestartParams": {
+      "type": "object",
+      "properties": {
+        "countdown_seconds": {
+          "$ref": "#/$defs/CountdownSeconds"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "countdown_seconds"
+      ]
+    },
+    "SessionGeneration": {
+      "description": "A positive session generation, represented as a string to cover the full u64 range.",
+      "type": "string",
+      "maxLength": 20,
+      "pattern": "^[1-9][0-9]*$"
+    },
+    "TeleportDestination": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/TempleDestination"
+        },
+        {
+          "$ref": "#/$defs/CoordinateDestination"
+        }
+      ]
+    },
+    "TeleportParams": {
+      "type": "object",
+      "properties": {
+        "destination": {
+          "$ref": "#/$defs/TeleportDestination"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "destination"
+      ]
+    },
+    "Temple": {
+      "type": "string",
+      "enum": [
+        "temple"
+      ]
+    },
+    "TempleDestination": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/Temple"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "kind"
+      ]
+    },
+    "WorldState": {
+      "type": "string",
+      "enum": [
+        "open",
+        "closed",
+        "maintenance"
+      ]
+    },
+    "WorldStateParams": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kick_sessions": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "$ref": "#/$defs/WorldState"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "state"
+      ]
+    }
+  }
+}

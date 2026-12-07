@@ -378,7 +378,13 @@ impl DurabilityRoot {
         // Without operator trust, honour sanctions from every environment.
         let trust = self.staff_trust();
         let until: Option<i64> = sqlx::query_scalar(
-            "SELECT ends_at_ms FROM game_character_sanctions WHERE character_id=encode($1,'hex')::uuid AND ($2::text IS NULL OR environment=$2) AND lifted_at_ms IS NULL ORDER BY ends_at_ms DESC LIMIT 1",
+            "SELECT ends_at_ms FROM game_character_sanctions WHERE character_id=encode($1,'hex')::uuid AND ($2::text IS NULL OR environment=$2) AND lifted_at_ms IS NULL
+             UNION ALL
+             SELECT e.expires_at_ms FROM game_platform_enforcement_streams e
+             JOIN game_character_roots r ON r.character_id=e.character_id AND r.account_id=e.account_id
+             WHERE e.character_id=encode($1,'hex')::uuid AND e.profile='MUTE' AND e.admin_origin
+             AND e.state='ACTIVE' AND e.effective_at_ms<=game_platform_enforcement_now_ms()
+             ORDER BY ends_at_ms DESC LIMIT 1",
         )
         .bind(character.as_slice())
         .bind(trust.as_ref().map(|trust| trust.environment()))
