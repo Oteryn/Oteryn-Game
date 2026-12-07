@@ -29,7 +29,9 @@ cases provision the **gpo-0** authority snapshot and delivery owner. They check
 the typed preview digest against the committed preview attempt and bind the
 signed success to the authorized effect receipt. The maintenance case submits
 a fresh operation ID after authority is restored. It verifies the signed
-Game ledger cuts for both the no-effect and committed attempts.
+Game ledger cuts for both the no-effect and committed attempts. A fresh
+attempt carrying the old preview receives `ADM_PREVIEW_STALE` and preserves
+the committed revision.
 Platform's proposed `world.broadcast.publish` is a separate contract entry from
 ADM-01 `world.broadcast`.
 

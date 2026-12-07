@@ -154,6 +154,7 @@ async fn maintenance(h: &Harness) -> TestResult {
     let mut console = Console::new(h, Operation::WorldStateSet).await?;
     let mut preview = console.request(MAINTENANCE).await?;
     preview.dry_run = true;
+    preview.params["expected_revision"] = json!("0");
     let target = serde_json::to_value(&preview.target)?;
     console.install_grant(&preview, 1, &target).await?;
     let preview = console.deliver(preview).await?;
@@ -174,6 +175,7 @@ async fn maintenance(h: &Harness) -> TestResult {
 
     console.install_authority(2, json!([])).await?;
     let mut denied = console.request(MAINTENANCE).await?;
+    denied.params["expected_revision"] = json!("0");
     denied.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
     let denial = console.deliver(denied.clone()).await?;
     let proof = console.ledger_proof(&denied).await?;
@@ -192,6 +194,7 @@ async fn maintenance(h: &Harness) -> TestResult {
 
     let mut command = console.request(MAINTENANCE).await?;
     console.install_grant(&command, 3, &target).await?;
+    command.params["expected_revision"] = json!("0");
     command.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
     let wire = console.deliver(command.clone()).await?;
     let proof = console.ledger_proof(&command).await?;
@@ -212,6 +215,22 @@ async fn maintenance(h: &Harness) -> TestResult {
         result,
         &json!({"previous_state":"open","state":"maintenance","sessions_kicked":0})
     );
+    let mut stale = console.request(MAINTENANCE).await?;
+    stale.params["expected_revision"] = json!("0");
+    stale.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
+    let refusal = console.deliver(stale.clone()).await?;
+    assert_eq!(refusal["status"], "rejected");
+    assert_eq!(refusal["error"]["code"], "ADM_PREVIEW_STALE");
+    assert!(refusal["result"].is_null());
+    let proof = console.ledger_proof(&stale).await?;
+    assert_eq!(proof.evidence.status, EffectLedgerStatus::NoEffect);
+    let Some(EffectLedgerReceipt::NoEffect(receipt)) = proof.evidence.receipt else {
+        return Err("missing stale-preview no-effect receipt".into());
+    };
+    assert_eq!(receipt.reason, ErrorCode::AdmPreviewStale);
+    assert_eq!(refusal["game_ledger_id"], receipt.ledger_id);
+    assert_eq!(h.count("admin_node_receipts").await?, 2);
+
     let (state, revision): (String, String) = sqlx::query_as(
         "SELECT state,revision::text FROM admin_world_admission WHERE world_id=$1::text::uuid",
     )
