@@ -35,6 +35,7 @@ pub struct MemoryStore {
     node_receipt: Option<(String, NodeReceipt)>,
     stall_nonce: bool,
     stall_audit: bool,
+    trusted_preview: Option<EffectPreview>,
 }
 impl NonceStore for MemoryStore {
     async fn claim_nonce(&mut self, nonce: &str, now: i64) -> Result<bool, E> {
@@ -150,6 +151,14 @@ impl IdempotencyStore for MemoryStore {
             Some(_) => Err(E::AdmIdempotencyConflict),
             None => Ok(None),
         }
+    }
+
+    async fn trusted_effect_preview(&self, request: &Request) -> Result<Option<String>, E> {
+        self.trusted_preview
+            .as_ref()
+            .filter(|preview| preview.require_match(request).is_ok())
+            .map(|preview| preview.digest().map_err(|_| E::AdmInternal))
+            .transpose()
     }
 
     async fn retained_wire(&self, response: &Response) -> Result<Option<serde_json::Value>, E> {
@@ -1260,5 +1269,150 @@ async fn a_rejected_result_post_keeps_polling_and_retries_the_same_signed_body()
     assert_eq!(bodies.len(), 2);
     assert_eq!(bodies[0], bodies[1]);
     assert!(agent.store.pending.is_empty());
+    Ok(())
+}
+
+#[test]
+fn r4_dispatch_requires_a_trusted_preview_for_the_exact_effect_intent() -> Result<(), WireError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(check_r4_preview_dispatch())
+        })?
+        .join()
+        .map_err(|_| "R4 agent channel worker failed")?
+}
+
+async fn check_r4_preview_dispatch() -> Result<(), WireError> {
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::{UnixListener, UnixStream},
+    };
+    struct SocketPath(std::path::PathBuf);
+    impl Drop for SocketPath {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+    let path =
+        SocketPath(std::env::temp_dir().join(format!("adm-r4-{}.sock", uuid::Uuid::now_v7())));
+    let listener = UnixListener::bind(&path.0)?;
+    let (peer, _other) = UnixStream::pair()?;
+    let node = "019a5620-0000-7000-8000-000000000012".to_owned();
+    let world = "019a5620-0000-7000-8000-000000000011".to_owned();
+    let op = Operation::WorldStateSet;
+    let mut a = agent()?;
+    a.config.worlds = vec![world.clone()];
+    a.config.nodes = vec![node.clone()];
+    a.config.node_admin = Some(crate::config::NodeAdminConfig {
+        socket_path: path.0.clone(),
+        world_id: world.clone(),
+        node_id: node.clone(),
+        node_uid: peer.peer_cred()?.uid(),
+    });
+    a.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: RiskClass::R4,
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world.clone()].into(),
+        },
+    );
+    let mut r = request()?;
+    r.operation = op.name().into();
+    r.kind = Kind::Command;
+    r.risk_class = RiskClass::R4;
+    r.actor.permission = op.permission().into();
+    r.actor.step_up_at = Some(r.issued_at.clone());
+    r.reason = Some(Reason {
+        code: "TEST".into(),
+        text: "world maintenance".into(),
+        ticket_ref: Some("case-1".into()),
+    });
+    r.approvals = vec![Approval {
+        admin_id: "second-admin".into(),
+        approval_id: "approval-1".into(),
+        approved_at: r.issued_at.clone(),
+    }];
+    r.target.world_id = Some(world.clone());
+    r.target.node_id = Some(node);
+    r.params = json!({"state":"maintenance"});
+    let preview = EffectPreview::new(
+        &r,
+        PreviewImpact::WorldState {
+            world_id: world,
+            previous_revision: None,
+            previous_state: WorldState::Open,
+            state: WorldState::Maintenance,
+            sessions: Vec::new(),
+        },
+    )?;
+    let signed = SignedEffectPreview::issue(preview.clone(), &key())?;
+    signed.verify(&key().verifying_key())?;
+    let pinned = parse_json(include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../docs/contracts/fixtures/adm-gpo-0-mutations/world-state-r4-preview.json"
+    )))?;
+    assert_eq!(serde_json::to_value(&signed)?, pinned);
+    r.params["preview_digest"] = json!(signed.preview_digest);
+    resign(&mut r)?;
+    let absent = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        absent.error.map(|error| error.code),
+        Some(E::AdmPreviewStale)
+    );
+
+    a.store.trusted_preview = Some(preview);
+    r.nonce = URL_SAFE_NO_PAD.encode([3; 16]);
+    r.params["state"] = json!("closed");
+    resign(&mut r)?;
+    let stale = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+    assert_eq!(
+        stale.error.map(|error| error.code),
+        Some(E::AdmPreviewStale)
+    );
+
+    r.nonce = URL_SAFE_NO_PAD.encode([4; 16]);
+    r.params["state"] = json!("maintenance");
+    resign(&mut r)?;
+    let deliver = async {
+        let result = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+        assert_eq!(result.status, Status::Succeeded);
+        Ok::<_, WireError>(())
+    };
+    let owner = async {
+        let (mut stream, _) = listener.accept().await?;
+        let size = stream.read_u32().await? as usize;
+        assert!(size <= NODE_ADMIN_MAX_FRAME);
+        let mut bytes = vec![0; size];
+        stream.read_exact(&mut bytes).await?;
+        let sent: NodeAdminRequest = serde_json::from_slice(&bytes)?;
+        assert_eq!(sent.request.signature, r.signature);
+        let response = NodeAdminReply::Completed {
+            receipt: Box::new(NodeReceipt {
+                ledger_id: "019a5620-0000-7000-8000-000000000005".into(),
+                request_id: sent.request.request_id,
+                operation_id: sent.request.admin_operation_id,
+                completed_at: r.issued_at.clone(),
+                preview: None,
+                result: NodeResult::WorldStateSet(WorldStateResult {
+                    previous_state: WorldState::Open,
+                    state: WorldState::Maintenance,
+                    sessions_kicked: 0,
+                }),
+            }),
+        };
+        let bytes = serde_json::to_vec(&response)?;
+        stream.write_u32(u32::try_from(bytes.len())?).await?;
+        stream.write_all(&bytes).await?;
+        Ok::<_, WireError>(())
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        tokio::try_join!(deliver, owner)
+    })
+    .await??;
     Ok(())
 }

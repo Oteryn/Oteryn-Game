@@ -137,3 +137,25 @@ fn attempt_status(status: &str) -> Result<Attempt, AttemptError> {
         _ => Err(AttemptError::Conflict),
     }
 }
+
+/// Save the exact typed artifact while the preview authorization and attempt
+/// are still in the caller's transaction.
+pub async fn store_effect_preview(
+    tx: &mut PgConnection,
+    request: &Value,
+    digest: &str,
+    preview: &Value,
+) -> Result<(), AuthorityError> {
+    let saved: bool = sqlx::query_scalar("SELECT game_admin_store_effect_preview($1,$2,$3)")
+        .bind(Json(request))
+        .bind(digest)
+        .bind(Json(preview))
+        .fetch_one(tx)
+        .await
+        .map_err(AuthorityError::Database)?;
+    if saved {
+        Ok(())
+    } else {
+        Err(AuthorityError::Forbidden)
+    }
+}

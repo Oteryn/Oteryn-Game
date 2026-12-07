@@ -51,3 +51,27 @@ and writes its receipt with the effect. A stale owner receives
 dispatches a command once.
 
 ready: register_effect_attempt, lock_effect_attempt, record_effect_attempt at crates/gameplay/durability/src/admin_effects.rs:77
+
+## Typed canonical previews
+
+`oteryn.admin-effect-preview.v1` binds the operation and version, canonical
+effect intent, signed target, and the owner's resolved impact and revisions.
+`player.kick` v2 binds the selected session generation and route.
+`world.state.set` v1 binds the expected admission revision, states, and exact
+sessions selected for fencing. An outer v1 signed preview carries this
+artifact's digest in the existing closed preview object. Typed artifacts can
+also be signed separately for an authenticated consumer.
+
+The preview transaction persists the typed artifact, authorization and preview
+receipt together without changing gameplay state. R4 agent preflight obtains
+the expected digest from the Game preview store using the authenticated
+requester's exact effect intent. The effect owner recomputes the digest inside
+its transaction. Missing or changed evidence yields `ADM_PREVIEW_STALE`.
+Approval evidence and its active revision are additionally checked under the
+R4 profile.
+
+The pinned [signed World State fixture] covers the exact artifact and digest.
+
+ready: EffectPreview::new at crates/admin/contracts/src/effect.rs:75 and store_effect_preview at crates/gameplay/durability/src/admin_effects.rs:143
+
+[signed World State fixture]: ../../fixtures/adm-gpo-0-mutations/world-state-r4-preview.json

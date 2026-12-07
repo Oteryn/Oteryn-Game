@@ -246,8 +246,17 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
                 .await
                 .map_err(|_| E::AdmTargetUnavailable)??;
+        let preview_digest = if !nonce_seen && r.risk_class == RiskClass::R4 && !r.dry_run {
+            tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.trusted_effect_preview(r))
+                .await
+                .map_err(|_| FinishError::ReadFailed)?
+                .map_err(|_| FinishError::ReadFailed)?
+        } else {
+            None
+        };
         let evidence = Evidence {
             nonce_seen,
+            preview_digest,
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
