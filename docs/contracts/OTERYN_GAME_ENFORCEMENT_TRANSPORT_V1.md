@@ -102,7 +102,9 @@ The Game Enforcement store is authoritative for jail at login. An active
 restriction places the Character at the jail cell before the join snapshot.
 The Channel owner confines the actor to that cell until expiry or revocation.
 Revoke and expiry move the Character to the temple once the last active JAIL
-ends. An occupied House or Activity Instance returns `LIFECYCLE_CONFLICT`.
+ends. Game time drives expiry release. An `EXPIRE` receipt is tied to its
+existing stream command. An occupied House or Activity Instance returns
+`LIFECYCLE_CONFLICT`.
 
 Live effects begin with a pending receipt. After the fenced actor owner
 places the character, the terminal receipt commits with the durable position

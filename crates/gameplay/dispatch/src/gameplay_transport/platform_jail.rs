@@ -5,7 +5,7 @@ use crate::durability::character_last_position::{LastPositionCell, LastVitals};
 use crate::durability::platform_streams::enforcement::{
     JailPlacement, JailPlacementResult, JailReconciliation,
 };
-use crate::foundation::{CharacterLease, MovementLocalPosition};
+use crate::foundation::{CharacterId, CharacterLease, MovementLocalPosition};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn sync_jail(&self, admitted: AdmittedSession, joining: bool) -> bool {
@@ -29,8 +29,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
-        let Ok(lease) = CharacterLease::new(fence.character_id, fence.character_lease_generation)
-        else {
+        let Ok(character) = CharacterId::decode(fence.character_id.as_bytes()) else {
+            return false;
+        };
+        let Ok(lease) = CharacterLease::new(character, fence.character_lease_generation) else {
             return false;
         };
         let require_fence = joining

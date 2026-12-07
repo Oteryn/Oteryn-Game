@@ -25,15 +25,16 @@ the terminal bytes. A configured offline restriction may return ON_NEXT_ADMISSIO
 
 S2 installs a confinement guard on the exact actor while relocating it under
 the Channel owner. The carrier position commit checks the guard for normal,
-forced and scripted movement. Respawn selects the jail placement while active
-and no outside actor position may be published before the fresh or replacement
-session applies the durable restriction. House and Activity custody transitions
+forced and scripted movement. Respawn selects the jail placement while active.
+Fresh and replacement sessions apply the restriction before the join snapshot
+and before accepting movement. House and Activity custody transitions
 recheck the durable restriction under the admission lock. The first profile
 returns LIFECYCLE_CONFLICT for a character already in a House or Activity
 Instance. Revocation and expiry send the character to the configured temple
 once the last effective JAIL ends. WorldId and ChannelId retain their separate
-authority bindings. Migration 3664 adds the Game-side configuration and
-placement evidence.
+authority bindings. Movement at the temple stays fenced until the durable
+release settles. Migration 3664 adds the World configuration, retained windows
+and release obligations.
 
 Production consumer tests need online apply/replacement/revoke, offline apply
 and revoke followed by admission, natural and commanded expiry, scheduled
