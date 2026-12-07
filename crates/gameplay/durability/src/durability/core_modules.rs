@@ -177,7 +177,7 @@ pub use admission_journal::AdmissionReconnectJournal;
 #[cfg(any(test, feature = "test-support"))]
 pub use db::{with_commit_transport_loss, with_stalled_commit_response};
 pub use db::{
-    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderWaiter,
+    DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderPoolMetrics, HolderWaiter,
     IssuedSemanticPass, ROOT_RECOVERY_WINDOW, SemanticPassReturn, holder_deadline,
     holder_wait_forbidden, observe_checkout_refusal, outside_holder_deadline,
     with_holder_contention, with_holder_deadline, with_holder_trace,

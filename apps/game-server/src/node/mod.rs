@@ -5,6 +5,8 @@
 mod admin_socket;
 pub mod config;
 pub mod descriptor_facts;
+mod metrics_exporter;
+mod metrics_http;
 mod quest_log_content;
 mod runtime_status;
 mod scheduler_diagnostics;

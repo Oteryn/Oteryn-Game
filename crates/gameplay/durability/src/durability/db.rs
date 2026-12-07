@@ -20,6 +20,7 @@ use tokio::time::Instant as TokioInstant;
 
 mod foreground;
 mod holder_queue;
+mod metrics;
 #[cfg(any(test, feature = "test-support"))]
 mod quest_clock;
 mod ready_admission;
@@ -27,6 +28,7 @@ mod ready_admission;
 use foreground::HolderPriority;
 pub use holder_queue::HolderWaiter;
 use holder_queue::{HolderQueue, Turn};
+pub use metrics::HolderPoolMetrics;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const DB_TRANSACTION_FAILED: oteryn_error_codes::ErrorCode = oteryn_error_codes::ErrorCode::new(

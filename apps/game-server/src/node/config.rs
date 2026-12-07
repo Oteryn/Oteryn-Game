@@ -10,6 +10,8 @@ use serde::Deserialize;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
+pub use super::metrics_exporter::MetricsConfig;
+
 /// Registered maxima (`NTRANS-CONNECTIONS`, `NTRANS-HANDSHAKE`).
 pub const MAX_CONNECTIONS: u32 = 256;
 pub const MAX_HANDSHAKE_UNITS: u32 = 64;
@@ -417,6 +419,8 @@ pub struct NodeConfig {
     pub character: CharacterFenceConfig,
     pub control: ControlConfig,
     pub admin: Option<AdminConfig>,
+    /// Off unless a loopback scrape address is configured.
+    pub metrics: Option<MetricsConfig>,
     pub readiness: ReadinessConfig,
     pub platform: PlatformConfig,
     pub launch: LaunchConfig,
@@ -709,6 +713,13 @@ impl NodeConfig {
                 || admin.agent_uid == 0)
         {
             return reject("admin");
+        }
+        if self
+            .metrics
+            .as_ref()
+            .is_some_and(|metrics| !metrics.address.ip().is_loopback())
+        {
+            return reject("metrics.address");
         }
         let readiness = &self.readiness;
         crate::gameplay_transport::world_required_capabilities::validate_declared(

@@ -147,6 +147,7 @@ mod native_claim_reward;
 mod native_cue_offer;
 mod newhaven_arrival;
 mod newhaven_travel;
+pub mod node_metrics;
 mod novelty_item_use;
 mod npc_actor;
 mod npc_command;
