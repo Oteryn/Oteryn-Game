@@ -133,6 +133,36 @@ $$;
 
 REVOKE ALL ON FUNCTION game_admin_offline_maintenance(bytea) FROM PUBLIC;
 
+-- Acquire the existing recovery fence without giving the offline login write
+-- access to the admission row. The caller compares every field to its seal.
+CREATE FUNCTION game_admin_offline_recovery_fence()
+RETURNS TABLE (
+    authority_scope_id text,
+    recovery_generation text,
+    recovery_event_id text,
+    predecessor_generation text,
+    predecessor_digest bytea,
+    issued_at text,
+    issuer_identity text
+)
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
+        RAISE EXCEPTION 'offline recovery fence requires the offline role' USING ERRCODE = '42501';
+    END IF;
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('oteryn:character-recovery-admission', 0));
+    RETURN QUERY
+        SELECT r.authority_scope_id, r.recovery_generation::text, r.recovery_event_id::text,
+               r.predecessor_generation::text, r.predecessor_digest, r.issued_at::text, r.issuer_identity
+        FROM public.game_character_recovery_admissions r
+        ORDER BY r.recovery_generation DESC LIMIT 1 FOR SHARE;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION game_admin_offline_recovery_fence() FROM PUBLIC;
+
 DO $$
 DECLARE
     group_oid oid;
@@ -192,7 +222,7 @@ BEGIN
             ('game_platform_enforcement_result_outbox_delivery_position_seq', NULL, 'SEQUENCE', 'USAGE'),
             ('game_platform_enforcement_streams', NULL, 'TABLE', 'SELECT, INSERT, UPDATE'),
             ('game_svargrond_pit_leases', NULL, 'TABLE', 'SELECT, DELETE'),
-            ('game_character_recovery_admissions', 'reconciled_at', 'COLUMN', 'UPDATE'),
+            ('game_admin_offline_recovery_fence()', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_character_roots', 'character_id', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_attempts', 'state', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_sessions', 'session_state', 'COLUMN', 'UPDATE'),

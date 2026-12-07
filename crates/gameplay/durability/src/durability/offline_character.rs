@@ -1,5 +1,5 @@
 //! Offline Character repairs under the same durable recovery, session and position owners.
-use super::character_authority::assert_recovery_fence;
+use super::character_authority::assert_offline_recovery_fence;
 use super::character_last_position::{
     LastPositionCell, LastPositionKey, LastPositionWrite, load_last_position, upsert_last_position,
 };
@@ -83,7 +83,7 @@ impl DurabilityRoot {
         request: OfflineTempleReset<'_>,
     ) -> Result<LastPositionCell, OfflineCharacterError> {
         use OfflineCharacterError::*;
-        assert_recovery_fence(tx, seal.record())
+        assert_offline_recovery_fence(tx, seal.record())
             .await
             .map_err(Read)?;
         lock_offline_world(tx, request.world).await?;

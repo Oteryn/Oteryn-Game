@@ -696,6 +696,28 @@ pub(super) async fn recovery_fence_is_current(
         .fetch_optional(&mut **tx)
         .await?
         .ok_or(DurabilityError::Unavailable)?;
+    compare_recovery_fence(&row, record)
+}
+
+pub(super) async fn assert_offline_recovery_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    record: &CharacterRecoveryFenceV1,
+) -> std::result::Result<(), DurabilityError> {
+    let row = sqlx::query("SELECT * FROM game_admin_offline_recovery_fence()")
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or(DurabilityError::Unavailable)?;
+    if compare_recovery_fence(&row, record)? {
+        Ok(())
+    } else {
+        Err(DurabilityError::Unavailable)
+    }
+}
+
+fn compare_recovery_fence(
+    row: &sqlx::postgres::PgRow,
+    record: &CharacterRecoveryFenceV1,
+) -> std::result::Result<bool, DurabilityError> {
     let generation = row
         .try_get::<String, _>("recovery_generation")?
         .parse::<u64>()
@@ -718,7 +740,7 @@ pub(super) async fn recovery_fence_is_current(
         || predecessor != record.predecessor_generation
         || issued_at != record.issued_at
         || row.try_get::<String, _>("issuer_identity")? != record.issuer_identity
-        || stored_predecessor_evidence(&row)? != predecessor_evidence(record)
+        || stored_predecessor_evidence(row)? != predecessor_evidence(record)
     {
         return Err(DurabilityError::Unavailable);
     }
