@@ -341,11 +341,8 @@ pub(super) async fn move_map_item(
         let result = commit.await;
         #[cfg(test)]
         let result = if MAP_MINT_ROLLBACK.try_with(|()| ()).is_ok() {
-            crate::durability::with_commit_transport_loss(
-                Arc::new(std::sync::atomic::AtomicBool::new(true)),
-                commit,
-            )
-            .await
+            crate::durability::item_loop_move::with_map_item_loop_drop_commit_transport_loss(commit)
+                .await
         } else {
             commit.await
         };
@@ -419,11 +416,7 @@ pub(super) async fn move_map_item(
         let result = commit.await;
         #[cfg(test)]
         let result = if MAP_MINT_ROLLBACK.try_with(|()| ()).is_ok() {
-            crate::durability::with_commit_transport_loss(
-                Arc::new(std::sync::atomic::AtomicBool::new(true)),
-                commit,
-            )
-            .await
+            crate::durability::map_item_mint::with_map_item_mint_commit_transport_loss(commit).await
         } else {
             commit.await
         };

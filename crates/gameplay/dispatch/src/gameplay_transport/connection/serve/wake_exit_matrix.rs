@@ -487,15 +487,17 @@ async fn read_result(
     }
 }
 
-async fn production_writer_state(identity: PendingCommand) -> WriteState {
-    let authority = Authority {
-        opaque_write_issued: true,
-        ..Authority::default()
-    };
+async fn production_writer_state(
+    identity: PendingCommand,
+    reference: crate::foundation::CommandRef,
+) -> WriteState {
     crate::gameplay_transport::with_command_identity(
         identity,
         crate::gameplay_transport::with_command_write(WriteState::not_issued(), async move {
-            authority.observe_opaque_exit();
+            // Exercise the production writer boundary used after a durable House
+            // COMMIT, rather than teaching the fake authority to manufacture the
+            // write state itself.
+            crate::gameplay_transport::command_write::record_house_commit_issue(reference);
         }),
     )
     .await
@@ -514,7 +516,11 @@ async fn real_writer_results_convert_to_reported_wake_exit_class() -> TestResult
     let identity = PendingCommand::from_wire(admitted.game_session_id, command)
         .ok_or("bind the command's writer identity")?;
 
-    let unresolved = production_writer_state(identity).await;
+    let reference = crate::foundation::CommandRef::new(
+        admitted.game_session_id,
+        crate::foundation::CommandId::new(1)?,
+    );
+    let unresolved = production_writer_state(identity, reference).await;
     assert!(matches!(unresolved, WriteState::IssuedUnknown(bound) if bound == identity));
     assert!(matches!(
         reject_parked_command(&admitted, command, unresolved, false)?,

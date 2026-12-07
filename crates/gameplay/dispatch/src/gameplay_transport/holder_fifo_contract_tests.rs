@@ -946,7 +946,8 @@ async fn post_commit_followup_busy_cannot_replace_a_known_result() {
 }
 
 #[test]
-fn delegated_use_binding_preserves_the_selected_owner() -> Result<(), Box<dyn std::error::Error>> {
+fn declining_probes_preserve_the_selected_production_writer()
+-> Result<(), Box<dyn std::error::Error>> {
     use crate::foundation::{ChannelId, CommandId, CommandRef, GameSessionId, WorldId};
     use crate::gameplay_transport::connection::{
         AdmittedSession, FirstEntryOutcome, SessionContinuity,
@@ -984,6 +985,22 @@ fn delegated_use_binding_preserves_the_selected_owner() -> Result<(), Box<dyn st
         ledger.bind_use_receipt(command, &wire, UseReceipt::Planting(vec![7])),
         Some(())
     );
+    // Drive the same decline operation used by each later production probe. A
+    // decline must not erase the writer selected by the planting probe.
+    assert_eq!(ledger.remember_use_wire(command, &wire), Some(()));
+    assert_eq!(ledger.remember_use_wire(command, &wire), Some(()));
+
+    // Guard the production probe order as well as the ledger primitive: the
+    // planting writer is selected before its later declining outcome.
+    let production = include_str!("item_craft/planting.rs");
+    let selected = production
+        .find("UseReceipt::Planting")
+        .ok_or("selected planting writer")?;
+    let decline = production[selected..]
+        .find("self.mark_use_receipt(command, None)")
+        .map(|offset| selected + offset)
+        .ok_or("declining production probe")?;
+    assert!(selected < decline);
     drop(stream);
     assert!(matches!(
         ledger.pending_use_receipt(admitted.game_session_id, admitted.item_fence),

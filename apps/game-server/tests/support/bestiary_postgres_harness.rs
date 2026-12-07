@@ -428,6 +428,29 @@ impl Harness {
         .await?)
     }
 
+    /// The policy revision carried by the readiness publication for this fixture's scope.
+    pub(crate) async fn readiness_world_policy_revision(&self) -> TestResult<String> {
+        let key = AdmissionAuthorityGuardKeyV1::Runtime(scope()?);
+        let publication =
+            crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(
+                self.root.clone(),
+            )
+            .load(std::slice::from_ref(&key))
+            .await
+            .map_err(debug)?
+            .pop()
+            .flatten()
+            .ok_or("runtime readiness publication")?;
+        let AdmissionAuthorityGuardStateV1::Runtime {
+            world_policy_revision,
+            ..
+        } = publication.state
+        else {
+            return Err("runtime readiness state".into());
+        };
+        Ok(world_policy_revision)
+    }
+
     pub(crate) async fn root_revision(&self) -> TestResult<String> {
         Ok(sqlx::query_scalar(
             "SELECT character_revision::text FROM game_character_roots \

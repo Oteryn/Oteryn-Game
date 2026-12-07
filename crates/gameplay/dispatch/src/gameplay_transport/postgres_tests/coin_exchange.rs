@@ -687,6 +687,21 @@ fn coin_use_scenario() -> TestResult {
                     return Err(error);
                 }
             };
+            assert_eq!(commits.overflow, 0, "round {round} commit audit overflow");
+            assert!(
+                commits
+                    .commits
+                    .iter()
+                    .any(|commit| commit.phase == "acceptance" && commit.outcome == "Committed"),
+                "round {round} did not commit acceptance: {commits:?}"
+            );
+            assert!(
+                commits
+                    .commits
+                    .iter()
+                    .any(|commit| commit.phase == "finalization" && commit.outcome == "Committed"),
+                "round {round} did not reach execution finalization: {commits:?}"
+            );
             assert_eq!(result, expected, "round {round}");
             let retained_source: Vec<u8> = sqlx::query_scalar("SELECT uuid_send(item_source) FROM game_coin_exchange_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(command_id.to_string()).fetch_one(&h.pool).await?;
@@ -724,7 +739,30 @@ fn coin_use_scenario() -> TestResult {
         assert!(owner.use_item_completion(deps.actor, UseCommand { item_fence: Some(stale), ..command }, ItemKey::Instance(id(222))).await.is_none());
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_coin_exchange_receipts WHERE command_id=9").fetch_one(&h.pool).await?, 0);
         assert_eq!(h.root.read_character_backpack(&authority, fence.character_id).await?.ok_or("stale unchanged")?, before);
-        assert!(owner.use_item_completion(deps.actor, command, ItemKey::Instance(id(222))).await.is_none());
+        let diagnostic_command = crate::foundation::CommandRef::new(
+            fence.game_session_id,
+            crate::foundation::CommandId::new(9).map_err(debug)?,
+        );
+        let (failed, commits) = crate::durability::coin_exchange::audit_commit_probe::capture(
+            &h.root,
+            diagnostic_command,
+            owner.use_item_completion(deps.actor, command, ItemKey::Instance(id(222))),
+        )
+        .await;
+        assert!(failed.is_none());
+        assert!(
+            commits
+                .commits
+                .iter()
+                .any(|commit| commit.phase == "acceptance" && commit.outcome == "Committed"),
+            "fault must leave acceptance committed: {commits:?}"
+        );
+        assert!(
+            commits.commits.iter().any(|commit| {
+                commit.phase == "finalization" && commit.outcome != "Committed"
+            }),
+            "fault must occur at execution finalization: {commits:?}"
+        );
         assert_eq!(h.root.read_character_backpack(&authority, fence.character_id).await?.ok_or("failure after")?, before);
         let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM game_coin_exchange_receipts WHERE result=0 AND command_id=9").fetch_one(&h.pool).await?;
         assert_eq!(pending, 1);
@@ -968,29 +1006,31 @@ fn converter_scenario() -> TestResult {
         assert_eq!(off.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?, ("oteryn:item.tibia.i28525".into(), 1, Some(498)));
         assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
-        // Targeted USE with a carried coin owns the same toggle receipt in both directions.
-        let targeted_on = owner.use_gold_converter(deps.actor, command(7), ItemKey::Instance(id(180)), ItemKey::Instance(id(184))).await.ok_or("targeted switch on")?.map_err(|_| "unknown targeted switch-on outcome")?;
+        // Targeted USE with a surviving carried coin owns the same toggle receipt in both directions.
+        seed_converter_bag(&h, &[(186, platinum, 1, None)]).await?;
+        let targeted_on = owner.use_gold_converter(deps.actor, command(7), ItemKey::Instance(id(180)), ItemKey::Instance(id(186))).await.ok_or("targeted switch on")?.map_err(|_| "unknown targeted switch-on outcome")?;
         assert_eq!(targeted_on.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28526");
         assert!(owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
-        let targeted_off = owner.use_gold_converter(deps.actor, command(8), ItemKey::Instance(id(180)), ItemKey::Instance(id(184))).await.ok_or("targeted switch off")?.map_err(|_| "unknown targeted switch-off outcome")?;
+        let targeted_off = owner.use_gold_converter(deps.actor, command(8), ItemKey::Instance(id(180)), ItemKey::Instance(id(186))).await.ok_or("targeted switch off")?.map_err(|_| "unknown targeted switch-off outcome")?;
         assert_eq!(targeted_off.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28525");
         assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
-        let journals: Vec<(i64, i64)> = sqlx::query_as(
-            "SELECT r.command_id::text::bigint, count(w.*) \
-             FROM game_coin_exchange_receipts r \
-             JOIN game_item_timed_state_writes w USING(transaction_id) \
-             WHERE r.command_id BETWEEN 5 AND 8 AND w.cause=9 \
-             GROUP BY r.command_id ORDER BY r.command_id",
-        )
-        .fetch_all(&h.pool)
-        .await?;
-        assert_eq!(
-            journals,
-            [(5, 1), (6, 1), (7, 1), (8, 1)],
-            "every plain and targeted direction owns exactly one toggle write"
-        );
+        for command_id in 5..=8 {
+            let transaction = crate::gameplay_transport::npc_trade_command::derived(
+                b"oteryn:magic-converter-toggle:v1",
+                session,
+                command_id,
+            );
+            let journals: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_item_timed_state_writes \
+                 WHERE transaction_id=encode($1,'hex')::uuid AND cause=9",
+            )
+            .bind(transaction.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!(journals, 1, "command {command_id} toggle journal");
+        }
         // A switch cannot alter charges outside its own arm.
         assert!(sqlx::query("UPDATE game_item_timed_states SET charges=500 WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(180).as_slice()).execute(&h.pool).await.is_err());
         eprintln!("POSTGRES_COMPLETED goldconv2");
@@ -1065,6 +1105,8 @@ fn magic_converter_plain_and_targeted_toggles_use_live_wire_handles() -> TestRes
 }
 
 fn magic_converter_wire_scenario() -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::FirstEntryOutcome;
     use oteryn_protocol_oteryn::world_object::{
         MapUseTarget, UseDisposition, UseIntent, UseTarget, encode_item_use_intent,
     };
@@ -1098,18 +1140,59 @@ fn magic_converter_wire_scenario() -> TestResult {
         let dummy = std::num::NonZeroU64::MIN;
         let plain = encode_item_use_intent(&UseIntent { target: UseTarget::Item(dummy), use_with: None, use_with_map_item: None, use_with_position: None }).map_err(debug)?;
         let targeted = encode_item_use_intent(&UseIntent { target: UseTarget::Item(dummy), use_with: None, use_with_map_item: Some(MapUseTarget::Item(dummy)), use_with_position: None }).map_err(debug)?;
+        let session = deps.admitted.game_session_id;
+        let fence = owner.current_quest_fence(session).await.map_err(|_| "fence")?.ok_or("fence")?.item_fence();
         let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.item_fence = Some(fence);
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[4, 6, 11, 15, 18, 171],
+        )
+        .ok_or("capabilities")?;
         for (command, wire, target, enabled) in [
             (1, plain.as_slice(), None, true),
             (2, plain.as_slice(), None, false),
             (3, targeted.as_slice(), Some(platinum), true),
             (4, targeted.as_slice(), Some(platinum), false),
         ] {
-            let (next, result, _) = super::rust_lottery_fixtures::exchange(
-                &owner, admitted, command, wire, Some(magic), target,
-            ).await?;
+            let (lost, actual) = crate::durability::coin_exchange::magic_toggle_fault::post_commit_unknown(
+                super::rust_lottery_fixtures::exchange_targeted_lost_ack(
+                    &owner,
+                    admitted,
+                    command,
+                    wire,
+                    Some(magic),
+                    target,
+                ),
+            )
+            .await?;
+            let last_sequence = lost.continuity.server_sequence;
+            let reference = crate::foundation::CommandRef::new(
+                session,
+                crate::foundation::CommandId::new(command).map_err(debug)?,
+            );
+            let (next, replay) = super::item_mutation_receipt::resume_replay_command(
+                &owner,
+                lost,
+                reference,
+                oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                &actual,
+                last_sequence,
+            )
+            .await?;
+            let result = oteryn_protocol_oteryn::world_object::decode_use_result(&replay)
+                .map_err(debug)?;
             assert_eq!(result, UseDisposition::Committed);
             admitted = next;
+            let expected_definition = if enabled {
+                "oteryn:item.tibia.i28526"
+            } else {
+                "oteryn:item.tibia.i28525"
+            };
+            assert_eq!(converter_row(&h, 180).await?.0, expected_definition);
+            assert_eq!(converter_row(&h, 180).await?.2, Some(500));
             assert_eq!(
                 owner.states.timed_items.magic_converters.lock().await.contains_key(&admitted.game_session_id),
                 enabled,
@@ -1117,8 +1200,15 @@ fn magic_converter_wire_scenario() -> TestResult {
             );
         }
         assert_eq!(converter_row(&h, 180).await?, ("oteryn:item.tibia.i28525".into(), 1, Some(500)));
-        let journals: Vec<(i64, i64)> = sqlx::query_as("SELECT r.command_id::text::bigint,count(w.*) FROM game_coin_exchange_receipts r JOIN game_item_timed_state_writes w USING(transaction_id) WHERE r.command_id BETWEEN 1 AND 4 AND w.cause=9 GROUP BY r.command_id ORDER BY r.command_id").fetch_all(&h.pool).await?;
-        assert_eq!(journals, [(1, 1), (2, 1), (3, 1), (4, 1)]);
+        for command_id in 1..=4 {
+            let transaction = crate::gameplay_transport::npc_trade_command::derived(
+                b"oteryn:magic-converter-toggle:v1",
+                session,
+                command_id,
+            );
+            let journals: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_timed_state_writes WHERE transaction_id=encode($1,'hex')::uuid AND cause=9").bind(transaction.as_slice()).fetch_one(&h.pool).await?;
+            assert_eq!(journals, 1, "command {command_id} toggle journal");
+        }
         assert_eq!(quantity(&h, "3035").await?, 99, "target coin is live, not consumed");
         drop(owner); drop(authority); drop(seal);
         h.cleanup().await

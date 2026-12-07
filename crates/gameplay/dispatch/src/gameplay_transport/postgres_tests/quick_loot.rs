@@ -1004,11 +1004,7 @@ async fn quick_loot_handle_click(
     items: &[[u8; 16]],
     assign: QuickLootRequest,
 ) -> TestResult {
-    use crate::gameplay_transport::item_view::{
-        ItemKey, ItemTargetObservation, SessionItemView, UseItemTarget, ViewItem,
-    };
-    use oteryn_protocol_oteryn::{item_view::ItemHandle, world_spatial::ActorPosition};
-
+    use crate::gameplay_transport::item_view::ItemKey;
     let [sibling, selected] = items else {
         return Err("expected two loot stacks".into());
     };
@@ -1020,44 +1016,6 @@ async fn quick_loot_handle_click(
         wire_requests(owner, admitted, &[(1, assign)]).await?[0].0,
         CommandStatus::Accepted
     );
-    let mut view = SessionItemView::resume(admitted.continuity.item_view);
-    let position = ActorPosition {
-        x: 7,
-        y: 0,
-        floor: 7,
-    };
-    let key = ItemKey::Instance(*selected);
-    let entries = [*sibling, *selected]
-        .into_iter()
-        .map(|item| ViewItem {
-            appearance_id: 0,
-            key: ItemKey::Instance(item),
-            item_definition_ref: std::num::NonZeroU32::MIN,
-            count: std::num::NonZeroU32::MIN,
-            sub_type: 0,
-        })
-        .collect();
-    let corpse_key = ItemKey::Instance(corpse);
-    view.open(
-        corpse_key,
-        ItemTargetObservation {
-            actor: position,
-            target: UseItemTarget::Corpse {
-                position,
-                contents: entries,
-            },
-        },
-    )
-    .map_err(debug)?;
-    let handle = view.table().handle(&key).ok_or("selected item handle")?;
-    let root = view.table().handle(&corpse_key).ok_or("corpse handle")?;
-    let unknown = ItemHandle::new(view.table().last_issued() + 1).ok_or("unknown handle")?;
-    // Send the real Click payload through dispatch, independent of the encoder.
-    let click = |handle: ItemHandle| {
-        let mut payload = vec![0x08, QuickLootAction::Click as u8, 0x12, 8];
-        payload.extend(handle.get().to_le_bytes());
-        payload
-    };
     let remaining = || {
         sqlx::query_scalar::<_, Vec<u8>>(
             "SELECT uuid_send(item_instance_id) FROM game_item_corpse_container_entries
@@ -1068,15 +1026,11 @@ async fn quick_loot_handle_click(
     };
     let before = remaining().await?;
     assert_eq!(before.len(), 2);
-    admitted.continuity.item_view = view.continuity();
-    for (command, invalid) in [(2, unknown), (3, root)] {
-        assert_eq!(
-            quick_loot_raw_wire(owner, admitted, command, &click(invalid)).await?,
-            (CommandStatus::Rejected, Vec::new())
-        );
-        assert_eq!(remaining().await?, before);
-    }
-    let (status, result) = quick_loot_raw_wire(owner, admitted, 4, &click(handle)).await?;
+    admitted.continuity.item_view.open_corpse = Some(ItemKey::Instance(corpse));
+    let (invalid, root, handle, status, result) =
+        quick_loot_live_click(owner, admitted).await?;
+    assert!(invalid.get() > handle.get());
+    assert_ne!(root, handle);
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(
         decode_quick_loot_result(&result).map_err(debug)?.items,
@@ -1085,10 +1039,11 @@ async fn quick_loot_handle_click(
             accepted: true
         }]
     );
-    admitted.continuity.item_view = Default::default();
+    assert_eq!(remaining().await?, vec![sibling.to_vec()]);
+    let click = quick_loot_click_payload(handle);
     assert_eq!(
-        quick_loot_raw_wire(owner, admitted, 4, &click(handle)).await?,
-        (CommandStatus::Accepted, result),
+        quick_loot_raw_wire(owner, admitted, 4, &click).await?,
+        (CommandStatus::DuplicateReplay, result),
         "the raw command replays after its handle leaves the view",
     );
     assert_eq!(remaining().await?, vec![sibling.to_vec()]);
@@ -1101,6 +1056,127 @@ async fn quick_loot_handle_click(
     .await?;
     assert_eq!(destination, id(71).to_vec());
     Ok(())
+}
+
+fn quick_loot_click_payload(handle: oteryn_protocol_oteryn::item_view::ItemHandle) -> Vec<u8> {
+    let mut payload = vec![0x08, QuickLootAction::Click as u8, 0x12, 8];
+    payload.extend(handle.get().to_le_bytes());
+    payload
+}
+
+async fn quick_loot_live_click(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult<(
+    oteryn_protocol_oteryn::item_view::ItemHandle,
+    oteryn_protocol_oteryn::item_view::ItemHandle,
+    oteryn_protocol_oteryn::item_view::ItemHandle,
+    CommandStatus,
+    Vec<u8>,
+)> {
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::item_view::{
+        STATE_DOMAIN_OPEN_CONTAINER, decode_open_container,
+    };
+    use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    async fn read_frame(stream: &mut tokio::io::DuplexStream) -> TestResult<Vec<u8>> {
+        let length = stream.read_u32().await? as usize;
+        let mut frame = vec![0; length];
+        stream.read_exact(&mut frame).await?;
+        Ok(frame)
+    }
+
+    let original = *admitted;
+    let generation = admitted.continuity.connection_generation;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let client_work = async {
+        let (root, selected_handle, last) = loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() != MessageType::SnapshotChunk {
+                continue;
+            }
+            let (_, domains) = oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())
+                .map_err(debug)?;
+            let Some(domain) = domains
+                .into_iter()
+                .find(|domain| domain.domain_id == STATE_DOMAIN_OPEN_CONTAINER)
+            else {
+                continue;
+            };
+            let open = decode_open_container(domain.payload).map_err(debug)?;
+            let root = open.container_handle.ok_or("live corpse handle")?;
+            let selected_handle = open
+                .entries
+                .get(1)
+                .ok_or("live selected entry")?
+                .handle;
+            let last = open
+                .entries
+                .iter()
+                .map(|entry| entry.handle)
+                .chain([root])
+                .map(|handle| handle.get())
+                .max()
+                .ok_or("live handle bound")?;
+            break (root, selected_handle, last);
+        };
+        let unknown = oteryn_protocol_oteryn::item_view::ItemHandle::new(last + 1)
+            .ok_or("unknown handle")?;
+        let commands = [(2, unknown), (3, root), (4, selected_handle)];
+        let mut accepted = None;
+        for (command_id, handle) in commands {
+            let payload = quick_loot_click_payload(handle);
+            let command = encode_client_command(
+                generation,
+                &ClientCommandValue {
+                    command_id,
+                    command_type: COMMAND_TYPE_QUICK_LOOT,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            crate::gameplay_transport::tcp_tls::write_frame(&mut client, &command).await?;
+            loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() != MessageType::CommandResult {
+                    continue;
+                }
+                let reply = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                    .map_err(debug)?;
+                if reply.command_id != command_id {
+                    continue;
+                }
+                if command_id < 4 {
+                    assert_eq!((reply.status, reply.payload), (CommandStatus::Rejected, &[][..]));
+                } else {
+                    accepted = Some((reply.status, reply.payload.to_vec()));
+                }
+                break;
+            }
+        }
+        client.shutdown().await?;
+        let (status, payload) = accepted.ok_or("live click result")?;
+        Ok::<_, Box<dyn std::error::Error>>((
+            unknown,
+            root,
+            selected_handle,
+            status,
+            payload,
+        ))
+    };
+    let server_work = serve_admitted(&mut server, original, owner, IDLE_LIVENESS);
+    let (client_result, end) = tokio::join!(client_work, server_work);
+    match end {
+        ConnectionEnd::AdmittedThenDisconnected(current)
+        | ConnectionEnd::AdmittedThenClosed(current, _) => *admitted = current,
+        other => return Err(format!("live quick loot stream ended: {other:?}").into()),
+    }
+    client_result
 }
 
 async fn quick_loot_raw_wire(

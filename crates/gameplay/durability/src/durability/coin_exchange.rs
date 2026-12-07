@@ -503,6 +503,10 @@ impl DurabilityRoot {
                 return Err(DurabilityError::InvalidStoredState);
             }
             tx.commit(deadline).await?;
+            #[cfg(any(test, feature = "test-support"))]
+            if magic_toggle_fault::armed() {
+                return Err(DurabilityError::CommitOutcomeUnknown);
+            }
             Ok(Some(after.production_key == MAGIC_CONVERTER_ACTIVE))
         })).await
     }
@@ -510,6 +514,24 @@ impl DurabilityRoot {
 
 pub const MAGIC_CONVERTER_INACTIVE: &str = "oteryn:item.tibia.i28525";
 pub const MAGIC_CONVERTER_ACTIVE: &str = "oteryn:item.tibia.i28526";
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod magic_toggle_fault {
+    use std::future::Future;
+
+    tokio::task_local! {
+        static POST_COMMIT_UNKNOWN: ();
+    }
+
+    /// Loses a successful toggle acknowledgement only after its PostgreSQL COMMIT.
+    pub async fn post_commit_unknown<F: Future>(operation: F) -> F::Output {
+        POST_COMMIT_UNKNOWN.scope((), operation).await
+    }
+
+    pub(super) fn armed() -> bool {
+        POST_COMMIT_UNKNOWN.try_with(|()| ()).is_ok()
+    }
+}
 
 async fn lock(
     tx: &mut super::item_mint_audit::Type2Transaction<'_>,

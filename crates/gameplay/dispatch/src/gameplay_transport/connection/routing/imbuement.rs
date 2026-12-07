@@ -32,7 +32,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             }
             transport::imbuement::ImbuementReply::Rejected => Dispatch::Unregistered,
             transport::imbuement::ImbuementReply::Unavailable => {
-                return None;
+                Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new())
             }
         }
     })

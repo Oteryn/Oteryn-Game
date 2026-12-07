@@ -170,7 +170,7 @@ async fn serve_attempt_kind(
 async fn task_board_lost_ack(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,
-    pool: &sqlx::PgPool,
+    harness: &Harness,
     case: LostAckCase,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
@@ -182,9 +182,40 @@ async fn task_board_lost_ack(
             1,
             wire::CAPABILITY_TASK_BOARD_V1,
             wire::full::CAPABILITY_WEEKLY_RESULTS_V1,
+            wire::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
         ],
     )
     .ok_or("task-board selection")?;
+    let token_before = if matches!(case, LostAckCase::DailyTokenClaim) {
+        let claimable = full_board(owner, &mut admitted, 4, 0, "").await?;
+        assert!(claimable.bounty.daily_reroll_at > 0);
+        assert!(!claimable.bounty.daily_bounty_claimed_for_committed_reset);
+        Some(lost_ack_token_balance(harness).await?)
+    } else {
+        None
+    };
+    if matches!(case, LostAckCase::EliteQuery) {
+        let enabled = full_command(
+            owner,
+            &mut admitted,
+            wire::full::COMMAND_ELITE_BOUNTY,
+            19,
+            1,
+        )
+        .await?;
+        assert!(enabled.bounty.elite, "elite Query starts enabled");
+    }
+    if matches!(case, LostAckCase::EliteToggle) {
+        let disabled = full_command(
+            owner,
+            &mut admitted,
+            wire::full::COMMAND_ELITE_BOUNTY,
+            4,
+            0,
+        )
+        .await?;
+        assert!(!disabled.bounty.elite, "elite Toggle starts disabled");
+    }
     let command_id = admitted.continuity.next_command_id;
     let (kind, payload) = case.wire();
     let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -214,7 +245,7 @@ async fn task_board_lost_ack(
     )
     .bind(lost.game_session_id.as_bytes().as_slice())
     .bind(command_id.to_string())
-    .fetch_one(pool)
+    .fetch_one(&harness.pool)
     .await?;
     assert_eq!(receipts, 1);
     let ingress = &owner.states.command_ingress;
@@ -233,7 +264,7 @@ async fn task_board_lost_ack(
             .await,
         crate::gameplay_transport::connection::ControlLossResult::Recorded
     );
-    let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+    let (mut resumed, replay) = super::item_mutation_receipt::resume_replay_command(
         owner,
         lost,
         reference,
@@ -244,13 +275,31 @@ async fn task_board_lost_ack(
     .await?;
     assert_eq!(resumed.continuity.next_command_id, command_id + 1);
     assert!(!ingress.pending_reconciliation(reference));
-    case.assert_reply(&replay)?;
+    case.assert_exact_reply(owner, &mut resumed, &replay).await?;
+    match case {
+        LostAckCase::EliteQuery => {
+            let reply = wire::full::decode_reply(&replay).map_err(debug)?;
+            assert!(reply.bounty.elite, "Query preserves the enabled preference");
+        }
+        LostAckCase::EliteToggle => {
+            let reply = wire::full::decode_reply(&replay).map_err(debug)?;
+            assert!(reply.bounty.elite, "Toggle changes the disabled preference");
+        }
+        LostAckCase::DailyTokenClaim => {
+            assert_eq!(
+                lost_ack_token_balance(harness).await?,
+                token_before.ok_or("daily token baseline")? + 1,
+                "the claim credits exactly one reroll token"
+            );
+        }
+        LostAckCase::Legacy | LostAckCase::Full | LostAckCase::WeeklyResults => {}
+    }
     let receipts_after: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_task_board_receipts WHERE cause_kind='command' AND cause_id=encode($1,'hex')::uuid AND cause_ordinal=$2::text::numeric",
     )
     .bind(resumed.game_session_id.as_bytes().as_slice())
     .bind(command_id.to_string())
-    .fetch_one(pool)
+    .fetch_one(&harness.pool)
     .await?;
     assert_eq!(receipts_after, 1, "the board command committed exactly once");
     eprintln!("TASK_BOARD_LOST_ACK_OK case={}", case.name());
@@ -276,9 +325,12 @@ impl LostAckCase {
                 wire::full::COMMAND_WEEKLY_RESULTS,
                 full_request(4, 0, ""),
             ),
-            Self::EliteQuery => (wire::full::COMMAND_ELITE_BOUNTY, full_request(19, 0, "")),
+            Self::EliteQuery => (wire::full::COMMAND_ELITE_BOUNTY, full_request(4, 0, "")),
             Self::EliteToggle => (wire::full::COMMAND_ELITE_BOUNTY, full_request(19, 1, "")),
-            Self::DailyTokenClaim => (wire::COMMAND_TYPE_TASK_BOARD, full_request(9, 0, "")),
+            Self::DailyTokenClaim => (
+                wire::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN,
+                full_request(wire::full::ACTION_CLAIM_DAILY_BOUNTY_TOKEN, 0, ""),
+            ),
         }
     }
 
@@ -293,14 +345,40 @@ impl LostAckCase {
         }
     }
 
-    fn assert_reply(self, reply: &[u8]) -> TestResult {
+    async fn assert_exact_reply(
+        self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        admitted: &mut AdmittedSession,
+        reply: &[u8],
+    ) -> TestResult {
         match self {
             Self::Legacy => {
-                wire::decode_task_board_reply(reply).map_err(debug)?;
+                let recovered = wire::decode_task_board_reply(reply).map_err(debug)?;
+                assert_eq!(recovered, board(owner, admitted, 0, 0).await?);
             }
-            Self::Full | Self::WeeklyResults | Self::EliteQuery | Self::EliteToggle
-            | Self::DailyTokenClaim => {
-                wire::full::decode_reply(reply).map_err(debug)?;
+            Self::Full => {
+                let recovered = wire::full::decode_reply(reply).map_err(debug)?;
+                assert_eq!(recovered, full_board(owner, admitted, 4, 0, "").await?);
+            }
+            Self::WeeklyResults => {
+                let recovered = wire::full::decode_reply(reply).map_err(debug)?;
+                assert_eq!(
+                    recovered,
+                    full_command(owner, admitted, wire::full::COMMAND_WEEKLY_RESULTS, 4, 0)
+                        .await?
+                );
+            }
+            Self::EliteQuery | Self::EliteToggle => {
+                let recovered = wire::full::decode_reply(reply).map_err(debug)?;
+                assert_eq!(
+                    recovered,
+                    full_command(owner, admitted, wire::full::COMMAND_ELITE_BOUNTY, 4, 0)
+                        .await?
+                );
+            }
+            Self::DailyTokenClaim => {
+                let recovered = wire::full::decode_reply(reply).map_err(debug)?;
+                assert_eq!(recovered, full_board(owner, admitted, 4, 0, "").await?);
             }
         }
         Ok(())
@@ -316,6 +394,38 @@ fn lost_ack_scenario(case: LostAckCase) -> TestResult {
         false,
         Some(case),
     )
+}
+
+async fn lost_ack_token_balance(harness: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar(
+        "SELECT balance FROM game_character_bounty_reroll_tokens WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(id(41).as_slice())
+    .bind(id(42).as_slice())
+    .fetch_optional(&harness.pool)
+    .await?
+    .unwrap_or(0))
+}
+
+async fn full_command(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    kind: u32,
+    action: u8,
+    selection: u16,
+) -> TestResult<wire::full::Reply> {
+    let first = admitted.continuity.next_command_id;
+    let (_, replies) = serve_attempt_kind(
+        owner,
+        admitted,
+        first,
+        &[full_request(action, selection, "")],
+        kind,
+    )
+    .await?;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].1, CommandStatus::Accepted, "{replies:?}");
+    wire::full::decode_reply(&replies[0].2).map_err(debug)
 }
 
 /// One accepted board command; returns its decoded board.
@@ -773,7 +883,7 @@ fn scenario_with_bootstrap(
             .execute(&harness.pool).await?;
 
         if let Some(case) = lost_ack {
-            task_board_lost_ack(&owner, admitted, &harness.pool, case).await?;
+            task_board_lost_ack(&owner, admitted, &harness, case).await?;
             drop(owner);
             drop(authority);
             drop(seal);

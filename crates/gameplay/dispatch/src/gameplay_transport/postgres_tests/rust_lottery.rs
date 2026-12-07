@@ -258,6 +258,17 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
             use_with_position: None,
         };
         let payload = encode_item_use_intent(&intent).map_err(debug)?;
+        let durable_intent = if rust {
+            None
+        } else {
+            Some(
+                [
+                    b"oteryn:lottery-ticket-use:v1".as_slice(),
+                    source.as_slice(),
+                ]
+                .concat(),
+            )
+        };
         if lost_ack {
             use crate::foundation::{CommandId, CommandRef};
             use crate::gameplay_transport::session_ingress::UseReceipt;
@@ -298,7 +309,30 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
                 .ok_or("one outstanding consume-transform receipt")?;
             assert_eq!(pending, reference);
             assert_eq!(original, actual);
-            assert!(matches!(receipt, UseReceipt::ConsumeTransform(ref intent) if intent == &actual));
+            let expected_receipt_intent = durable_intent.as_ref().unwrap_or(&actual);
+            assert!(matches!(receipt, UseReceipt::ConsumeTransform(ref intent) if intent == expected_receipt_intent));
+            if !rust {
+                let prizes: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
+                )
+                .bind(lost.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(prizes, 0, "a losing draw durably mints no prize");
+            }
+            if rust {
+                assert_eq!(
+                    sqlx::query_as::<_, (i64, i16)>(
+                        "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid"
+                    )
+                    .bind(id(71).as_slice())
+                    .fetch_one(&harness.pool)
+                    .await?,
+                    (0, 2),
+                    "the targeted remover is debited exactly once before recovery"
+                );
+            }
             owner.root.await_ready().await?;
             assert_eq!(
                 owner
@@ -341,6 +375,28 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
                 .await?,
                 (0, 2)
             );
+            if !rust {
+                let prizes: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
+                )
+                .bind(resumed.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(prizes, 0, "replay durably mints no losing prize");
+            }
+            if rust {
+                assert_eq!(
+                    sqlx::query_as::<_, (i64, i16)>(
+                        "SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid"
+                    )
+                    .bind(id(71).as_slice())
+                    .fetch_one(&harness.pool)
+                    .await?,
+                    (0, 2),
+                    "recovery does not debit the targeted remover again"
+                );
+            }
             assert_eq!(
                 expected.outputs.is_empty(),
                 !rust,
@@ -410,7 +466,11 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
         .bind(i64::try_from(command_id)?)
         .fetch_one(&harness.pool)
         .await?;
-        assert_eq!(receipt_intent, actual, "receipt retains its own USE intent");
+        assert_eq!(
+            receipt_intent,
+            durable_intent.as_ref().unwrap_or(&actual).as_slice(),
+            "receipt retains the durable transform intent independently of the wire request"
+        );
         assert_eq!(recipe, expected.recipe);
         assert_eq!(
             outputs.as_array().ok_or("outputs")?.len(),
@@ -503,7 +563,7 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
             if !success {
                 assert_eq!(outputs, serde_json::json!([]));
                 let prizes: i64 = sqlx::query_scalar(
-                    "SELECT count(*) FROM game_item_instances WHERE last_transaction_id=(SELECT transaction_id FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
+                    "SELECT count(*) FROM game_item_instances WHERE minted_transaction_id=(SELECT transaction_id FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
                 )
                 .bind(end.game_session_id.as_bytes().as_slice())
                 .bind(i64::try_from(command_id)?)

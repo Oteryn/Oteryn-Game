@@ -141,6 +141,12 @@ async fn run(
             requires: &[4],
         },
     ];
+    let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+        harness.root.clone(),
+    )
+    .current_session(session)
+    .await?;
+    let fence = crate::gameplay_transport::item_fence_of(current).ok_or("mining item fence")?;
     let admitted = AdmittedSession {
         game_session_id: session,
         world_id: owner.world_id,
@@ -148,8 +154,7 @@ async fn run(
         runtime_actor: Some(actor),
         first_entry: FirstEntryOutcome::Positioned,
         controller: Some(crate::gameplay_transport::connection::ControllerBinding {
-            transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[9; 16])
-                .map_err(debug)?,
+            transport: current.current_transport().ok_or("mining controller")?,
             account_id: id(40),
         }),
         continuity: SessionContinuity {
@@ -161,7 +166,7 @@ async fn run(
                 .expect("selected"),
             ..SessionContinuity::FRESH
         },
-        item_fence: Some(item_fence()?),
+        item_fence: Some(fence),
     };
     let pick = index
         .definition_ref(
@@ -212,7 +217,7 @@ async fn run(
             UseCommand {
                 game_session_id: session,
                 command_id: 1,
-                item_fence: Some(item_fence()?),
+                item_fence: Some(fence),
             },
             intent.clone(),
             Some(ItemKey::Instance(id(100))),
@@ -244,7 +249,7 @@ async fn run(
         ][..]
     };
     assert_eq!(results, expected);
-    assert_eq!(retained.continuity.next_command_id, if lost_ack { 5 } else { 6 });
+    assert_eq!(retained.continuity.next_command_id, 6);
     assert_eq!(harness.count("game_pick_refinements").await?, 1);
     if lost_ack {
         use crate::foundation::{CommandId, CommandRef};
@@ -326,7 +331,7 @@ async fn run(
             UseCommand {
                 game_session_id: session,
                 command_id: 5,
-                item_fence: Some(item_fence()?),
+                item_fence: Some(fence),
             },
             intent.clone(),
             None,
@@ -346,7 +351,7 @@ async fn run(
                 UseCommand {
                     game_session_id: session,
                     command_id: 5,
-                    item_fence: Some(item_fence()?)
+                    item_fence: Some(fence)
                 },
                 conflict,
                 None,
@@ -359,11 +364,11 @@ async fn run(
     );
     let inventory = owner
         .root
-        .read_item_use_inventory(owner.character, owner.holder, item_fence()?)
+        .read_item_use_inventory(owner.character, owner.holder, fence)
         .await
         .map_err(debug)?;
     assert_eq!(inventory.backpack.expect("backpack").entries.len(), 2);
-    let mut stale = item_fence()?;
+    let mut stale = fence;
     stale.connection_generation = crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
     assert_eq!(
         owner
@@ -407,7 +412,7 @@ async fn run(
             UseCommand {
                 game_session_id: session,
                 command_id,
-                item_fence: Some(item_fence().expect("fence")),
+                item_fence: Some(fence),
             },
             intent.clone(),
             Some(ItemKey::Instance(id(100))),

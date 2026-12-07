@@ -3,7 +3,7 @@ use super::super::{ComposedFreshAdmission, connection::UseCommand};
 use crate::foundation::ExactActorRef;
 use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
 
-pub(super) async fn after_acceptance(
+pub(in crate::gameplay_transport) async fn after_acceptance(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,

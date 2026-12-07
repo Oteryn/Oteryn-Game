@@ -173,9 +173,10 @@ async fn exchange_results(
         "an exchange may continue at the returned ordinal or replay an earlier one"
     );
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let generation = admitted.continuity.connection_generation;
     for (id, payload) in commands {
         let frame = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id: *id,
                 command_type: kind,
@@ -202,6 +203,33 @@ async fn exchange_results(
             .collect(),
         retained,
     ))
+}
+
+async fn live_item_handle(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    item: [u8; 16],
+) -> TestResult<ItemHandle> {
+    let actor = admitted.runtime_actor.ok_or("admitted actor")?;
+    let inventory = owner
+        .observe_character_inventory(actor, admitted.game_session_id)
+        .await
+        .ok_or("inventory for live item handle")?;
+    let key = ItemKey::Instance(item);
+    let offset = inventory
+        .main_backpack
+        .iter()
+        .chain(&inventory.entries)
+        .chain(inventory.equipment.iter().map(|(_, entry)| entry))
+        .position(|entry| entry.key == key)
+        .ok_or("item absent from live inventory view")?;
+    let handle = admitted
+        .continuity
+        .item_view
+        .handle_counter
+        .checked_add(u64::try_from(offset)? + 1)
+        .ok_or("item handle overflow")?;
+    ItemHandle::new(handle).ok_or_else(|| "zero item handle".into())
 }
 
 #[test]
@@ -344,10 +372,9 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             ..deps.admitted
         };
         authority::exercise(&owner, &h, admitted).await?;
-        // Inventory order is B3 (newest first): main=1, crystal=2, amulet=3, boots=4, worn=5.
         let intent = TimedItemIntent {
             action: TimedAction::Use,
-            target: ItemHandle::new(3).ok_or("handle")?,
+            target: live_item_handle(&owner, &admitted, id(100)).await?,
             expected_revision: 0,
             npc: None,
         };
@@ -449,9 +476,11 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
         assert_eq!(result.disposition, TimedDisposition::Ok);
         assert_eq!(result.charges, Some(4));
         assert_eq!(result.revision, 1);
-        // Reconstruct the runtime owner, retaining only durable state and the session.
+        // Reconstruct the runtime owner while retaining the Channel-owned command ledger.
+        let states = owner.states.clone();
         drop(owner);
         let mut owner = deps.owner(&h, &authority);
+        owner.states = states;
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
         let (replay, admitted) = exchange(&owner, admitted, &[(1, payload)]).await?;
@@ -471,7 +500,11 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
         assert_eq!(unsupported, [Vec::<u8>::new()]);
         admitted.continuity.selected_capabilities = selected;
         // Stale expected row cannot spend another charge.
-        let (stale, admitted) = exchange(&owner, admitted, &[(3, intent_bytes(intent)?)]).await?;
+        let stale_intent = TimedItemIntent {
+            target: live_item_handle(&owner, &admitted, id(100)).await?,
+            ..intent
+        };
+        let (stale, admitted) = exchange(&owner, admitted, &[(3, intent_bytes(stale_intent)?)]).await?;
         assert_eq!(
             result_value(&stale[0])?.disposition,
             TimedDisposition::Stale
@@ -489,7 +522,7 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
                 intent_bytes(TimedItemIntent {
                     action: TimedAction::Inspect,
                     target: ItemHandle::MAX,
-                    ..intent
+                    ..stale_intent
                 })?,
             )],
         )
@@ -506,15 +539,17 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             result_value(payload)?,
             TimedItemResult::refused(TimedDisposition::Stale)
         );
+        let inspect_intent = TimedItemIntent {
+            action: TimedAction::Inspect,
+            target: live_item_handle(&owner, &admitted, id(100)).await?,
+            ..intent
+        };
         let (inspected, admitted) = exchange(
             &owner,
             admitted,
             &[(
-                4,
-                intent_bytes(TimedItemIntent {
-                    action: TimedAction::Inspect,
-                    ..intent
-                })?,
+                5,
+                intent_bytes(inspect_intent)?,
             )],
         )
         .await?;
@@ -525,11 +560,13 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             .await?;
         assert_eq!(receipts_after, receipts_before, "Inspect leaves no timed command receipt");
         // Exhaust the remaining charges through command bytes, including the final durable burn.
+        let use_target = live_item_handle(&owner, &admitted, id(100)).await?;
         let commands = (1..=4)
             .map(|revision| {
                 Ok((
-                    revision + 4,
+                    revision + 5,
                     intent_bytes(TimedItemIntent {
+                        target: use_target,
                         expected_revision: revision,
                         ..intent
                     })?,

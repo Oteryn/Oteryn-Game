@@ -28,15 +28,16 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &[4, 15])
             .ok_or("use selection")?;
+    let command = admitted.continuity.next_command_id;
     let payload = oteryn_protocol_oteryn::world_object::encode_use_item_intent(
-        std::num::NonZeroU64::new(2).ok_or("handle")?,
+        live_item_handle(owner, &admitted, id(120)).await?,
     );
     sqlx::raw_sql("CREATE FUNCTION timed_use_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test timed use commit failure' USING ERRCODE='23514'; END $$; CREATE CONSTRAINT TRIGGER timed_use_fail AFTER INSERT ON game_item_timed_commands DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION timed_use_fail();").execute(&h.pool).await?;
     let (failed, retained) = exchange_kind(
             owner,
             admitted,
             oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-            &[(13, payload.clone())]
+            &[(command, payload.clone())]
         )
         .await?;
     assert!(
@@ -50,11 +51,24 @@ pub(super) async fn exercise(
     )
     .execute(&h.pool)
     .await?;
+    assert!(
+        owner.recover_pending_use_receipt(&admitted).await.is_some(),
+        "the rolled-back native USE must be reconciled before a fresh retry"
+    );
+    owner
+        .states
+        .command_ingress
+        .recover_trade_continuity(&mut admitted)
+        .ok_or("rolled-back native USE continuity")?;
+    let retry = admitted.continuity.next_command_id;
+    let payload = oteryn_protocol_oteryn::world_object::encode_use_item_intent(
+        live_item_handle(owner, &admitted, id(120)).await?,
+    );
     let (results, admitted) = exchange_kind(
         owner,
         admitted,
         oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-        &[(13, payload.clone())],
+        &[(retry, payload.clone())],
     )
     .await?;
     assert_eq!(
@@ -68,7 +82,7 @@ pub(super) async fn exercise(
             owner,
             admitted,
             oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
-            &[(13, payload)]
+            &[(retry, payload)]
         )
         .await?;
     assert_eq!(

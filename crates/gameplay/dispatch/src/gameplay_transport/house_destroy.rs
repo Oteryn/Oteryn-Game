@@ -229,6 +229,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(UseOutcome::rejected());
             }
         }
+        if !self.bind_use_receipt_owner(
+            command,
+            Some(super::session_ingress::UseReceipt::HouseDestroy(
+                std::sync::Arc::new(input.clone()),
+            )),
+        ) {
+            return Some(UseOutcome::rejected());
+        }
         let result = self
             .root
             .destroy_house_furniture(self.holder, fence, input)

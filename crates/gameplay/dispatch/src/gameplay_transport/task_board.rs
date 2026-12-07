@@ -25,7 +25,7 @@ pub(super) mod bounty_talisman;
 #[path = "task_board_projection.rs"]
 pub(super) mod projection;
 #[path = "task_board_quest_entries.rs"]
-mod quest_entries;
+pub(super) mod quest_entries;
 #[path = "task_board/soulseals.rs"]
 pub(crate) mod soulseals;
 

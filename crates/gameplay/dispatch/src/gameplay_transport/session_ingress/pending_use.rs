@@ -19,6 +19,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Forge(CurrentCharacterItemFence),
     Harvest,
     House,
+    HouseDestroy(std::sync::Arc<crate::durability::house_furniture_destroy::HouseDestroyCommand>),
     HouseCommand(
         CurrentCharacterItemFence,
         std::sync::Arc<super::super::use_receipt_recovery::HouseCommandReceipt>,
@@ -30,6 +31,9 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         transfer: [u8; 16],
     },
     Imbuement {
+        binding: [u8; 32],
+    },
+    ImbuementItem {
         binding: [u8; 32],
     },
     ItemMutation(std::sync::Arc<ItemMutationReceipt>),

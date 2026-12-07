@@ -15,15 +15,17 @@ pub(super) async fn execute(
         positive::Case::Gloothomotive | positive::Case::GloothomotiveLostAck
     );
     let lost_ack = matches!(case, positive::Case::GloothomotiveLostAck);
-    let (source, mount, achievement) = if glooth {
+    let (source, grant, mount, achievement) = if glooth {
         (
             "oteryn:item.tibia.i37397",
+            "oteryn:item-grant.mount.194",
             "oteryn:content.mount.wind_up_loco",
             "oteryn:achievement/engine_driver",
         )
     } else {
         (
             "oteryn:item.tibia.i50063",
+            "oteryn:item-grant.mount.239",
             "oteryn:content.mount.ancient_demonosaur",
             "oteryn:achievement/alpha_rider",
         )
@@ -165,7 +167,7 @@ pub(super) async fn execute(
     )
     .fetch_all(&harness.pool)
     .await?;
-    assert_eq!(grants, vec![mount.to_owned()]);
+    assert_eq!(grants, vec![grant.to_owned()]);
     let expected_source_remaining = i64::from(!glooth);
     assert_eq!(
         positive::item_quantity(harness, 71).await?,

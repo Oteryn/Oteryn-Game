@@ -44,6 +44,27 @@
 //! which re-hides every one of them.
 
 use crate::durability::db::commit_semantic_read;
+
+#[cfg(any(test, feature = "test-support"))]
+tokio::task_local! {
+    static LOSE_MAP_ITEM_MINT_COMMIT:
+        std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+/// Inject a transport failure at the custody transaction's COMMIT, after its
+/// independent work-unit charge has committed.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_map_item_mint_commit_transport_loss<F: std::future::Future>(
+    operation: F,
+) -> F::Output {
+    let armed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    LOSE_MAP_ITEM_MINT_COMMIT
+        .scope(
+            std::sync::Arc::clone(&armed),
+            super::db::with_commit_transport_loss(armed, operation),
+        )
+        .await
+}
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
@@ -547,6 +568,10 @@ impl DurabilityRoot {
                     )
                     .await?;
                     if result.is_ok() {
+                        #[cfg(any(test, feature = "test-support"))]
+                        let _ = LOSE_MAP_ITEM_MINT_COMMIT.try_with(|armed| {
+                            armed.store(true, std::sync::atomic::Ordering::Release);
+                        });
                         tx.commit(deadline).await?;
                     }
                     Ok(result)

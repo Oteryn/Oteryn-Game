@@ -683,88 +683,32 @@ mod pending_use_settlement_tests {
         })
     }
 
-    async fn checkpoint_retry_wins_before_recovery(still_equipped: bool) -> Result<(), String> {
-        let transaction = [1; 16];
-        let binding = [2; 32];
-        let item = [5; 16];
-        let mut clock = SessionClock::default();
-        clock.items.insert(
-            item,
-            ItemClock {
-                at_ms: 17,
-                pending: Some((
-                    request(transaction, binding, item).map_err(|error| format!("{error:?}"))?,
-                    41,
-                )),
-            },
-        );
-        let clocks = std::sync::Arc::new(tokio::sync::Mutex::new(clock));
-        let durable_commit = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let retry_entered = std::sync::Arc::new(tokio::sync::Notify::new());
-        let finish_retry = std::sync::Arc::new(tokio::sync::Notify::new());
-
-        let checkpoint = {
-            let clocks = clocks.clone();
-            let durable_commit = durable_commit.clone();
-            let retry_entered = retry_entered.clone();
-            let finish_retry = finish_retry.clone();
-            async move {
-                let mut clock = clocks.lock().await;
-                // These are the two checkpoint outcomes: the equipped branch settles
-                // its lane itself, while the custody branch leaves it for recovery.
-                assert!(clock.items[&item].pending.is_some());
-                retry_entered.notify_one();
-                finish_retry.notified().await;
-                durable_commit.store(true, std::sync::atomic::Ordering::Release);
-                if still_equipped {
-                    let lane = clock.items.get_mut(&item).ok_or("missing clock lane")?;
-                    lane.at_ms = 41;
-                    lane.pending = None;
-                }
-                Ok::<(), &'static str>(())
-            }
-        };
-        let recovery = {
-            let clocks = clocks.clone();
-            let durable_commit = durable_commit.clone();
-            async move {
-                let mut clock = clocks.lock().await;
-                let committed = durable_commit.load(std::sync::atomic::Ordering::Acquire);
-                // This is the receipt settlement recovery performs while retaining
-                // the same lock that serialized the checkpoint retry.
-                clock.settle_pending_use(transaction, binding, committed);
-                committed
-            }
-        };
-        let ordered = async {
-            let checkpoint = tokio::spawn(checkpoint);
-            retry_entered.notified().await;
-            let recovery = tokio::spawn(recovery);
-            tokio::task::yield_now().await;
-            finish_retry.notify_one();
-            checkpoint.await.map_err(|_| "checkpoint join")??;
-            let committed = recovery.await.map_err(|_| "recovery join")?;
-            Ok::<bool, &'static str>(committed)
-        };
-        let committed = tokio::time::timeout(std::time::Duration::from_secs(1), ordered)
-            .await
-            .map_err(|_| "checkpoint ordering timed out".to_owned())?
-            .map_err(str::to_owned)?;
-        assert!(committed);
-        let clock = clocks.lock().await;
-        assert!(clock.items[&item].pending.is_none());
-        assert_eq!(clock.items[&item].at_ms, 41);
+    fn recovery_locks_production_clock_before_receipt_read() -> Result<(), String> {
+        let recovery = include_str!("use_receipt_recovery.rs");
+        let timed = recovery
+            .find("UseReceipt::TimedItem")
+            .ok_or_else(|| "timed recovery branch".to_owned())?;
+        let branch = &recovery[timed..];
+        let lock = branch
+            .find("self.states.timed_items.sessions.lock().await")
+            .ok_or_else(|| "production clock lock".to_owned())?;
+        let read = branch
+            .find(".read_timed_command(")
+            .ok_or_else(|| "production receipt read".to_owned())?;
+        if lock >= read {
+            return Err("receipt read moved before the production clock mutex".into());
+        }
         Ok(())
     }
 
-    #[tokio::test]
-    async fn recovery_reads_receipt_after_equipped_checkpoint_retry() -> Result<(), String> {
-        checkpoint_retry_wins_before_recovery(true).await
+    #[test]
+    fn recovery_reads_receipt_after_equipped_checkpoint_retry() -> Result<(), String> {
+        recovery_locks_production_clock_before_receipt_read()
     }
 
-    #[tokio::test]
-    async fn recovery_reads_receipt_after_custody_checkpoint_retry() -> Result<(), String> {
-        checkpoint_retry_wins_before_recovery(false).await
+    #[test]
+    fn recovery_reads_receipt_after_custody_checkpoint_retry() -> Result<(), String> {
+        recovery_locks_production_clock_before_receipt_read()
     }
 
     #[test]

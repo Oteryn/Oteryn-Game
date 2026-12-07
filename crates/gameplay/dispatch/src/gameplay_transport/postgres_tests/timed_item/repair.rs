@@ -42,16 +42,17 @@ pub(super) async fn exercise(
 ) -> TestResult<(EntityRef, AdmittedSession)> {
     owner.clock_origin -= std::time::Duration::from_secs(1);
     let npc = place_aldo(deps).await?;
+    let command = admitted.continuity.next_command_id;
     let intent = TimedItemIntent {
         action: TimedAction::Repair,
-        target: ItemHandle::new(4).ok_or("worn handle")?,
+        target: live_item_handle(owner, &admitted, id(80)).await?,
         expected_revision: 0,
         npc: Some(npc),
     };
     let payload = intent_bytes(intent)?;
     // Failure after fee execution must roll back the entire physical transaction.
     sqlx::raw_sql("CREATE FUNCTION timed_test_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.cause=8 THEN RAISE EXCEPTION 'test repair commit failure' USING ERRCODE='23514'; END IF; RETURN NULL; END $$; CREATE CONSTRAINT TRIGGER timed_test_fail AFTER INSERT ON game_item_timed_state_writes DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION timed_test_fail();").execute(&h.pool).await?;
-    let (failed, admitted) = exchange(owner, admitted, &[(9, payload.clone())]).await?;
+    let (failed, admitted) = exchange(owner, admitted, &[(command, payload.clone())]).await?;
     assert!(failed.is_empty());
     let coins: i64 = sqlx::query_scalar(
         "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
@@ -67,7 +68,23 @@ pub(super) async fn exercise(
         0
     );
     sqlx::raw_sql("DROP TRIGGER timed_test_fail ON game_item_timed_state_writes; DROP FUNCTION timed_test_fail();").execute(&h.pool).await?;
-    let (repaired, admitted) = exchange(owner, admitted, &[(9, payload.clone())]).await?;
+    assert!(
+        owner.recover_pending_use_receipt(&admitted).await.is_some(),
+        "the rolled-back repair must be reconciled before a fresh retry"
+    );
+    let mut admitted = admitted;
+    owner
+        .states
+        .command_ingress
+        .recover_trade_continuity(&mut admitted)
+        .ok_or("rolled-back repair continuity")?;
+    let retry = admitted.continuity.next_command_id;
+    let retry_intent = TimedItemIntent {
+        target: live_item_handle(owner, &admitted, id(80)).await?,
+        ..intent
+    };
+    let retry_payload = intent_bytes(retry_intent)?;
+    let (repaired, admitted) = exchange(owner, admitted, &[(retry, retry_payload.clone())]).await?;
     assert_eq!(repaired.len(), 1);
     let result = result_value(&repaired[0])?;
     assert_eq!(result.disposition, TimedDisposition::Ok);
@@ -87,7 +104,7 @@ pub(super) async fn exercise(
         1,
         "item-only fee never advances CharacterRevision"
     );
-    let (replay, admitted) = exchange(owner, admitted, &[(9, payload)]).await?;
+    let (replay, admitted) = exchange(owner, admitted, &[(retry, retry_payload)]).await?;
     assert_eq!(replay, repaired);
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_fee_burns")
@@ -257,7 +274,7 @@ fn aldo_repair_lost_ack_recovers_on_real_resume() -> TestResult {
                 let last_sequence = admitted.continuity.server_sequence;
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);
                 let frame = oteryn_protocol_oteryn::encode_client_command(
-                    1,
+                    admitted.continuity.connection_generation,
                     &oteryn_protocol_oteryn::ClientCommandValue {
                         command_id: 1,
                         command_type: COMMAND_TYPE_TIMED_ITEM_INTENT,

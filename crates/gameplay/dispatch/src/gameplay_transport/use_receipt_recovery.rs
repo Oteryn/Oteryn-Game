@@ -544,6 +544,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Some(_) | None => UseDisposition::Rejected,
             };
+            if disposition == UseDisposition::Committed {
+                self.states.loop_ground.invalidate();
+            }
             return ingress.complete_item_use(reference, disposition);
         }
         if let UseReceipt::Skinning(intent) = receipt {
@@ -577,10 +580,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
                 .ok()?;
-            return ingress.complete_item_use(
-                reference,
-                result.map_or(UseDisposition::Rejected, |result| result.disposition),
-            );
+            let disposition = result.map_or(UseDisposition::Rejected, |result| result.disposition);
+            if disposition == UseDisposition::Committed {
+                self.states.loop_ground.invalidate();
+            }
+            return ingress.complete_item_use(reference, disposition);
         }
         if let UseReceipt::Catalyst(occurrence) = receipt {
             let binding = self.progression_binding(lost.game_session_id)?;
@@ -626,6 +630,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?;
             return ingress.complete_imbuement(reference, result);
+        }
+        if let UseReceipt::ImbuementItem { binding } = receipt {
+            let result = self
+                .root
+                .read_imbuement_item_command(
+                    self.character,
+                    lost.game_session_id,
+                    reference.command_id().get(),
+                    binding,
+                )
+                .await
+                .ok()?;
+            let disposition = match result {
+                Some(oteryn_protocol_oteryn::imbuement::ImbuementResult::Ok) => {
+                    UseDisposition::Committed
+                }
+                Some(_) => UseDisposition::StaleState,
+                None => UseDisposition::Rejected,
+            };
+            return ingress.complete_item_use(reference, disposition);
+        }
+        if let UseReceipt::HouseDestroy(input) = receipt {
+            let result = self
+                .root
+                .read_house_furniture_destroy_receipt(self.character, fence, (*input).clone())
+                .await
+                .ok()?;
+            let disposition = match result {
+                Some(
+                    crate::durability::house_furniture_destroy::HouseDestroyOutcome::Committed
+                    | crate::durability::house_furniture_destroy::HouseDestroyOutcome::FailedRoll,
+                ) => UseDisposition::Committed,
+                Some(crate::durability::house_furniture_destroy::HouseDestroyOutcome::NoAccess) => {
+                    UseDisposition::Rejected
+                }
+                Some(crate::durability::house_furniture_destroy::HouseDestroyOutcome::Stale) => {
+                    UseDisposition::StaleState
+                }
+                None => UseDisposition::Rejected,
+            };
+            return ingress.complete_item_use(reference, disposition);
         }
         if let UseReceipt::TimedItem {
             transaction,
@@ -803,6 +848,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             use oteryn_protocol_oteryn::task_board as task_wire;
 
             let (action, legacy) = super::task_board::decode_action(&wire)?;
+            let programme_acceptance = matches!(
+                action,
+                oteryn_gameplay_quests::quest::task_board::full::TaskBoardAction::StartWeekly { .. }
+            );
             let gameplay_fence = self
                 .current_quest_fence_durable(reference.game_session_id())
                 .await
@@ -827,6 +876,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(result) = result else {
                 return ingress.complete_task_board(reference, true, &[]);
             };
+            if programme_acceptance
+                && result.refusal.is_none()
+                && let Some(actor) = lost.runtime_actor
+            {
+                self.refresh_quest_session(lost.game_session_id, false)
+                    .await;
+                super::task_board::quest_entries::after_acceptance(
+                    self,
+                    actor,
+                    UseCommand {
+                        game_session_id: lost.game_session_id,
+                        command_id: reference.command_id().get(),
+                        item_fence: Some(fence),
+                    },
+                )
+                .await;
+            }
             let selected = &lost.continuity.selected_capabilities;
             let payload = if legacy {
                 super::task_board::projection::legacy(&result)
@@ -1057,8 +1123,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Skinning(_)
             | UseReceipt::Catalyst(_)
             | UseReceipt::Imbuement { .. }
+            | UseReceipt::ImbuementItem { .. }
             | UseReceipt::MiningPick { .. }
             | UseReceipt::HouseTransfer { .. }
+            | UseReceipt::HouseDestroy(_)
             | UseReceipt::HousePodiumSet(_)
             | UseReceipt::BankTalk
             | UseReceipt::NpcTrade(_, _)
@@ -1264,6 +1332,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if matches!(receipt, UseReceipt::CrystalPackage) && disposition == UseDisposition::Committed
         {
+            self.states.loop_ground.invalidate();
+        }
+        if matches!(receipt, UseReceipt::Craft) && disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
         }
         ingress.complete_item_use(reference, disposition)?;

@@ -2,7 +2,8 @@
 use super::*;
 
 pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
-    let harness = Harness::create(admin, "mining_wire", true).await?;
+    let harness = Harness::create_with_admission_seed(admin, "mining_wire", true, false).await?;
+    prepare_current_session(&harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -79,6 +80,14 @@ pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
     .map_err(debug)?;
     let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
     let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+    let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
+        harness.root.clone(),
+    )
+    .current_session(session)
+    .await?;
+    runtime
+        .bind_attacker_lease(actor, session, current.current_character_lease())
+        .map_err(debug)?;
     runtime
         .initialize_first_entry_position(actor)
         .map_err(debug)?;
@@ -167,4 +176,69 @@ pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
     drop(authority);
     drop(seal);
     harness.cleanup().await
+}
+
+async fn prepare_current_session(harness: &Harness) -> TestResult {
+    use crate::durability::admission_authority_guards::AdmissionGuardStore;
+    use crate::durability::fresh_admission::FreshAdmissionStore;
+    use crate::foundation::admission_authority_publication::{
+        AdmissionAuthorityGuardKeyV1, AdmissionAuthorityPublicationV1,
+    };
+    use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
+
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&harness.pool)
+            .await?;
+    let mut runtime_source = super::super::fresh_fixture::fresh::Source::new(now)?;
+    runtime_source.rows.retain(|row| {
+        matches!(
+            row.key,
+            AdmissionAuthorityGuardKeyV1::Runtime(_)
+        )
+    });
+    let runtime_publication =
+        AdmissionAuthorityPublicationV1::prepare(&runtime_source, now).map_err(debug)?;
+    harness
+        .root
+        .publish_runtime_readiness(&harness.node, &runtime_publication)
+        .await
+        .map_err(debug)?;
+
+    let now: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+            .fetch_one(&harness.pool)
+            .await?;
+    let mut source = super::super::fresh_fixture::fresh::Source::appearance_observer(
+        now,
+        crate::gameplay_transport::canonical_uuid(&id(40)),
+        crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
+    )?;
+    let runtime = source
+        .rows
+        .iter_mut()
+        .find(|row| matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)))
+        .ok_or("runtime observation")?;
+    *runtime = runtime_publication
+        .changes()
+        .first()
+        .ok_or("runtime publication")?
+        .clone();
+    let request = source.request()?;
+    source
+        .rows
+        .retain(|row| !matches!(row.key, AdmissionAuthorityGuardKeyV1::Runtime(_)));
+    let publication = AdmissionAuthorityPublicationV1::prepare(&source, now).map_err(debug)?;
+    AdmissionGuardStore::from_root(harness.root.clone())
+        .publish(&publication)
+        .await
+        .map_err(debug)?;
+    let outcome = FreshAdmissionStore::from_root(harness.root.clone())
+        .commit(&request)
+        .await
+        .map_err(debug)?;
+    if !matches!(outcome, FreshAdmissionDurableOutcomeV1::Committed(_)) {
+        return Err(format!("fresh mining admission outcome: {outcome:?}").into());
+    }
+    Ok(())
 }

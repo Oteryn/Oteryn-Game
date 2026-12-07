@@ -451,7 +451,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if !self.bind_use_receipt_owner(
             command,
-            Some(super::session_ingress::UseReceipt::Imbuement { binding }),
+            Some(super::session_ingress::UseReceipt::ImbuementItem { binding }),
         ) {
             return Some(outcome(UseDisposition::Rejected));
         }

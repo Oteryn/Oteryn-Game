@@ -40,7 +40,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(native) = self.active_generation.and_then(|g| g.native_gameplay()) else {
             return Ok(None);
         };
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        let outcome = |disposition| {
+            Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            })
+        };
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(crate::durability::DurabilityError::HolderBusy(busy)) => {
+                crate::gameplay_transport::park_command(busy);
+                return Ok(None);
+            }
+            Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+        };
         let weights = NativeItemWeights(native).for_admission(self);
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(
@@ -51,12 +64,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?,
-        };
-        let outcome = |disposition| {
-            Some(UseOutcome {
-                disposition,
-                ..UseOutcome::rejected()
-            })
         };
         if matches!(
             fence.runtime_scope,
@@ -295,13 +302,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target_definition = target.definition.clone();
             ground_source = None;
         } else {
-            let Some(target) = self
+            let target = match self
                 .root
                 .read_ground_action_source(self.character, fence, dispenser)
                 .await
-                .map_err(|_| ())?
-            else {
-                return Ok(None);
+            {
+                Ok(Some(target)) => target,
+                Ok(None) => return Ok(None),
+                Err(_) => return Ok(outcome(UseDisposition::Rejected)),
             };
             target_definition = target.definition().clone();
             ground_source = Some(target);
@@ -332,16 +340,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(room) = self.rooms().gate_ground_item_action() else {
                     return Ok(outcome(UseDisposition::NotPossible));
                 };
-                Some(
-                    crate::durability::consume_transform::GroundActionContext::from_native_owner(
-                        room,
-                        &runtime,
-                        actor,
-                        command.game_session_id,
-                        target,
-                    )
-                    .map_err(|_| ())?,
-                )
+                match crate::durability::consume_transform::GroundActionContext::from_native_owner(
+                    room,
+                    &runtime,
+                    actor,
+                    command.game_session_id,
+                    target,
+                ) {
+                    Ok(context) => Some(context),
+                    Err("ground action source is not adjacent in current scope") => {
+                        return Ok(outcome(UseDisposition::TooFar));
+                    }
+                    Err(_) => return Ok(outcome(UseDisposition::Rejected)),
+                }
             } else {
                 None
             }
