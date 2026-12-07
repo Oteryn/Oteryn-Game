@@ -81,11 +81,17 @@ struct PendingDelivery {
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
     buffered_step: bool,
-    buffered_guard: Option<u32>,
+    buffered_guard: Option<BufferedGuard>,
     entered_dispatch: bool,
     chat: bool,
     binding: RetainedCommand,
     write: WriteState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BufferedGuard {
+    command_type: u32,
+    stash_page: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -870,8 +876,11 @@ impl SessionCommandStream {
         }
     }
 
-    /// Only the common guard can prove the original is still awaiting its first dispatch.
-    pub(super) fn buffer_guard(&mut self, command_id: u64, command_type: u32) -> bool {
+    /// Record that the original is parked before its first dispatch.
+    pub(super) fn buffer_guard(
+        &mut self,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> bool {
         let Some(entry) = &self.state else {
             return false;
         };
@@ -881,24 +890,35 @@ impl SessionCommandStream {
         let Some(pending) = state.pending_delivery.as_mut() else {
             return false;
         };
-        if pending.command != command_id
+        if pending.command != command.command_id
             || pending.entered_dispatch
             || pending.proven_native.is_some()
         {
             return false;
         }
-        pending.buffered_guard = Some(command_type);
+        use oteryn_protocol_oteryn::stash::{COMMAND_TYPE_STASH_INTENT, decode_stash_query};
+        let stash_page = (command.command_type == COMMAND_TYPE_STASH_INTENT
+            && self.selected.command_selected(command.command_type))
+        .then(|| decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page));
+        pending.buffered_guard = Some(BufferedGuard {
+            command_type: command.command_type,
+            stash_page,
+        });
         true
     }
 
     pub(super) fn has_buffered_guard(&self, command_id: u64, command_type: u32) -> bool {
-        self.state.as_ref().is_some_and(|entry| {
-            entry.lock().is_ok_and(|state| {
-                state.pending_delivery.is_some_and(|pending| {
-                    pending.command == command_id && pending.buffered_guard == Some(command_type)
-                })
-            })
-        })
+        self.buffered_guard(command_id, command_type).is_some()
+    }
+
+    fn buffered_guard(&self, command_id: u64, command_type: u32) -> Option<BufferedGuard> {
+        let state = self.state.as_ref()?.lock().ok()?;
+        let pending = state
+            .pending_delivery
+            .filter(|pending| pending.command == command_id)?;
+        pending
+            .buffered_guard
+            .filter(|guard| guard.command_type == command_type)
     }
 
     pub(super) fn cancel_buffered_guard(
@@ -911,13 +931,15 @@ impl SessionCommandStream {
             .and_then(|envelope| envelope.client_command(generation))
             .ok()?;
         let pending = self.state.as_ref()?.lock().ok()?.pending_delivery?;
-        if pending.command != command.command_id
-            || pending.buffered_guard != Some(command.command_type)
-        {
+        let guard = pending.buffered_guard?;
+        if pending.command != command.command_id || guard.command_type != command.command_type {
             return None;
         }
-        let (status, payload) =
-            super::connection::discarded_guard_refusal(self.selected, command.command_type)?;
+        let (status, payload) = super::connection::discarded_guard_refusal(
+            self.selected,
+            guard.command_type,
+            guard.stash_page,
+        )?;
         self.cancel_undispatched(
             command.command_id,
             generation,

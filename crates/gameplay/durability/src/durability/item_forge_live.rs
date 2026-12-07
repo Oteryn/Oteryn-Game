@@ -1,7 +1,10 @@
 //! Live Forge adapter. Rules, native item/fee/dust owners and retained outcomes
 //! share one session-fenced Type-2 transaction; reservation fixes every random draw.
 use crate::durability::command_replay::{CommandReceipt, ReceiptKey, finish_receipt_read, receipt_read_error};
-use crate::durability::db::{begin_transaction, commit_semantic_read};
+use crate::durability::db::{
+    DB_PASS_DEADLINE, IssuedSemanticPass, begin_transaction, commit_semantic_read,
+    holder_wait_forbidden, with_issued_receipt_deadline,
+};
 use super::*;
 use crate::domain::forge::ItemTier;
 use crate::durability::item_mint::TypedDefinitionRef;
@@ -13,6 +16,7 @@ use oteryn_gameplay_items::forge::{
 };
 use oteryn_protocol_oteryn::item_forge::{Operation, RefusalReason, Request};
 use serde_json::{Value, json};
+use tokio::time::Instant as TokioInstant;
 
 #[path = "item_forge_live/actions.rs"]
 mod actions;
@@ -108,6 +112,7 @@ pub enum ForgeCommitPhase {
 #[cfg(feature = "test-support")]
 tokio::task_local! {
     static FORGE_COMMIT_FAULT: std::cell::Cell<(Option<ForgeCommitPhase>, bool)>;
+    static FORGE_EFFECT_COMMITTED: std::cell::Cell<Option<tokio::sync::oneshot::Sender<tokio::time::Instant>>>;
 }
 
 #[cfg(feature = "test-support")]
@@ -143,6 +148,20 @@ fn before_forge_receipt_read() -> NativeResult<()> {
 }
 
 impl DurabilityRoot {
+    /// Deliver a lost effects acknowledgement after a holder-woken route's cutoff.
+    #[cfg(feature = "test-support")]
+    pub async fn with_late_forge_effect_ack<F: std::future::Future>(
+        action: F,
+        committed: tokio::sync::oneshot::Sender<tokio::time::Instant>,
+    ) -> (F::Output, bool) {
+        FORGE_EFFECT_COMMITTED
+            .scope(
+                std::cell::Cell::new(Some(committed)),
+                Self::with_lost_forge_commit_ack(action),
+            )
+            .await
+    }
+
     /// Lose the acknowledgement after a real Forge effects COMMIT.
     #[cfg(feature = "test-support")]
     pub async fn with_lost_forge_commit_ack<F: std::future::Future>(
@@ -244,7 +263,10 @@ impl DurabilityRoot {
         }
         let command = key.command;
         let wire = key.payload.to_vec();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let deadline = TokioInstant::now() + DB_PASS_DEADLINE;
+        let pass = with_issued_receipt_deadline(deadline, self.checkout_forge_receipt_by(deadline))
+            .await?;
+        pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_transaction(
                 holder, deadline, Some("BEGIN ISOLATION LEVEL READ COMMITTED"),
             ).await?;
@@ -264,6 +286,33 @@ impl DurabilityRoot {
             finish_receipt_read(tx, deadline).await?;
             Ok(evidence)
         })).await
+    }
+
+    async fn checkout_forge_receipt_by(
+        &self,
+        deadline: TokioInstant,
+    ) -> NativeResult<IssuedSemanticPass> {
+        let mut waiter = None;
+        loop {
+            match self.try_issue_semantic_pass_by(deadline) {
+                Err(error) if error.is_holder_unavailable() && !holder_wait_forbidden() => {
+                    if waiter.is_none() {
+                        waiter = self.holder_waiter_by(deadline);
+                        if waiter.is_none() && !self.has_holder_waiter() {
+                            return Err(error);
+                        }
+                    }
+                    let now = TokioInstant::now();
+                    // The live ticket may have expired. Bound the backoff even
+                    // when the holder returns before this wait sees contention.
+                    let retry = (now + std::time::Duration::from_millis(50)).min(deadline);
+                    if !self.wait_holder_turn(now, retry).await {
+                        self.await_ready().await?;
+                    }
+                }
+                result => return result,
+            }
+        }
     }
 
     /// Read original command evidence while serializing with its effect COMMIT.
@@ -435,7 +484,6 @@ impl DurabilityRoot {
                     command_type: oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_ITEM_FORGE,
                     payload: &intent,
                 };
-                self.await_ready().await.map_err(|_| DurabilityError::CommitOutcomeUnknown)?;
                 match self.read_issued_forge(key, fence).await {
                     Ok(Some(IssuedForgeReceipt::Prepared(reservation))) => *reservation,
                     Ok(Some(IssuedForgeReceipt::Reply(reply))) => return Ok(reply),
@@ -579,7 +627,16 @@ impl DurabilityRoot {
                     };
                     tx.commit(deadline).await?;
                     #[cfg(feature = "test-support")]
-                    after_forge_commit(ForgeCommitPhase::Effects)?;
+                    {
+                        if let Ok(Some(committed)) =
+                            FORGE_EFFECT_COMMITTED.try_with(std::cell::Cell::take)
+                            && let Some(cutoff) = crate::durability::db::holder_deadline()
+                        {
+                            let _ = committed.send(cutoff);
+                            tokio::time::sleep_until(cutoff).await;
+                        }
+                        after_forge_commit(ForgeCommitPhase::Effects)?;
+                    }
                     Ok(Ok(result))
                 })
             })

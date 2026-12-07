@@ -7,7 +7,13 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let recovering_move = matches!(
         case,
         Case::ContainerMove(Some(_), _)
-            | Case::ContainerMove(None, MoveCheck::ReceiptReadFailed | MoveCheck::ProbeBusyEof)
+            | Case::ContainerMove(
+                None,
+                MoveCheck::ReceiptReadFailed
+                    | MoveCheck::EquipmentReceiptReadFailed
+                    | MoveCheck::ProbeBusyEof
+                    | MoveCheck::GuardParkedReceiptReadFailed,
+            )
             | Case::ResidentEquip(Some(_))
     );
     let (before_key, after_key) = match case {

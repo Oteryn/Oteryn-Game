@@ -158,14 +158,14 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
     } else {
         "Select a quest to read its missions.".into()
     };
-    let status = if panel.pending_query.is_some() || panel.pending_missions.is_some() {
-        "Waiting for server confirmation…".into()
-    } else if panel.state.refusal.is_some() {
+    let status = if panel.request_busy || panel.state.refusal.is_some() {
         quest_log::panel_text(panel)
             .lines()
             .nth(1)
             .unwrap_or("Quest request refused; refresh the list.")
             .to_owned()
+    } else if panel.pending_query.is_some() || panel.pending_missions.is_some() {
+        "Waiting for server confirmation…".into()
     } else {
         let tracked = if panel.state.mission_tracking {
             format!("{} missions tracked", panel.state.log.tracked.len())

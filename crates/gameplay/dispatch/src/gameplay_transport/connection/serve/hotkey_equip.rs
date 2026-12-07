@@ -117,6 +117,7 @@ where
                 if let Some((status, payload)) = super::discarded_guard_refusal(
                     session.selected_capabilities,
                     COMMAND_TYPE_HOTKEY_EQUIP,
+                    None,
                 ) {
                     let _ = outbound::reject_parked_or_unavailable(
                         &mut tokio::io::sink(),

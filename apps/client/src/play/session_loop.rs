@@ -250,6 +250,16 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 match result {
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());
+                    if command.capability == oteryn_client_runtime::cyclopedia_map::CAPABILITY_CYCLOPEDIA_MAP_V1
+                        && command.kind == oteryn_client_runtime::cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY
+                    {
+                        // This read ends at its reply. Apply all preceding position
+                        // and scope events before displaying the sampled speed.
+                        if !publish(&mut session, &outbox, &mut held) {
+                            feature_result::apply_feature_result(&outbox, &command, &result);
+                        }
+                        continue;
+                    }
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
                     match command.capability {
                         502 if !mount_accepted => outbox.mount_result(result.status),
@@ -366,6 +376,13 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
             Ok(PlayCommand::QuestLog(payload)) => match session.quest_log(&payload).await {
                 Ok(result) => {
+                    use oteryn_client_runtime::quest_log::{QuestLogQuery, decode_quest_log_query};
+                    let list_only = decode_quest_log_query(&payload) == Ok(QuestLogQuery::ListOnly);
+                    // ListOnly carries the list in its reply and reads no trailing
+                    // delta. Publish earlier lines before installing the newer list.
+                    if list_only && publish(&mut session, &outbox, &mut held) {
+                        continue;
+                    }
                     outbox.quest_result(&result);
                     let query=oteryn_session::server_info::Query::Quests;
                     if let Some(info_command)=outbox.server_info_command(query.clone()) {

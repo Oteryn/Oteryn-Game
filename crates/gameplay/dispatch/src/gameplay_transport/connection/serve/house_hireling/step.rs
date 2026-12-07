@@ -160,7 +160,7 @@ mod tests {
             due,
             now,
             now + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-            true,
+            FrameAdmission::new(now, now, false),
         );
         let period = std::time::Duration::from_secs(1);
         let mut cadence = tokio::time::interval_at(due + period, period);
@@ -212,7 +212,7 @@ mod tests {
                     due,
                     received_at,
                     received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-                    true,
+                    FrameAdmission::new(received_at, received_at, false),
                 );
                 for id in 2..=65 {
                     write_frame(&mut client, &frame(id)?).await?;
@@ -283,6 +283,7 @@ impl HeldFrame {
             arrived_while_buffered: self.arrived_while_buffered,
             received_at: self.received_at,
             buffered_original: false,
+            admission: None,
             dispatched_at,
             deadline: dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
             holder_waiter: None,
@@ -334,7 +335,7 @@ impl Queue {
         due: tokio::time::Instant,
         received_at: tokio::time::Instant,
         deadline: tokio::time::Instant,
-        paced: bool,
+        admission: FrameAdmission,
     ) {
         self.buffered = Some(BufferedStep {
             frame,
@@ -343,8 +344,9 @@ impl Queue {
             deadline,
             holder_waiter: None,
             write: crate::gameplay_transport::WriteState::not_issued(),
-            paced,
-            eof_recovery: paced,
+            admission: Box::new(admission),
+            paced: true,
+            eof_recovery: true,
         });
     }
 
@@ -448,17 +450,7 @@ impl Queue {
             PodiumWalk(ParkWake),
         }
         loop {
-            let mut due = self.buffered.as_ref().map(|step| {
-                Box::pin(async move {
-                    if step.paced {
-                        tokio::time::sleep_until(step.due).await;
-                        ParkWake::Paced
-                    } else {
-                        wait_parked(root, step.holder_waiter.as_ref(), step.due, step.deadline)
-                            .await
-                    }
-                })
-            });
+            let mut due = self.buffered.as_ref().map(|step| Box::pin(step.wait(root)));
             let mut podium = self.podium.as_ref().map(|due| {
                 Box::pin(async move {
                     match due {
@@ -531,6 +523,7 @@ impl Queue {
                         frame: step.frame,
                         arrived_while_buffered: false,
                         buffered_original: true,
+                        admission: Some(step.admission),
                         received_at: step.received_at,
                         dispatched_at,
                         deadline,

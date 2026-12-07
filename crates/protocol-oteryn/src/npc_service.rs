@@ -20,7 +20,8 @@ use crate::charm_wire::{
     read_result_enum, read_uint32, read_varint, set_once,
 };
 pub use crate::trade_details::{
-    CAPABILITY_NPC_PACKED_QUOTES_V1, NPC_SHOPPING_BAG_PRICE, NpcQuoteDetails,
+    CAPABILITY_NPC_PACKED_QUOTES_V1, CAPABILITY_TRADE_DETAILS_V1, NPC_SHOPPING_BAG_PRICE,
+    NpcQuoteDetails,
 };
 use crate::world_spatial_entities::{ENTITY_IDENTITY_BYTES, EntityRef};
 

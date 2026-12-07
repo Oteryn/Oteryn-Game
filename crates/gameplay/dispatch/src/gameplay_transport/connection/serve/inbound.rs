@@ -8,6 +8,7 @@ pub(super) struct Input {
     pub(super) frame: Vec<u8>,
     pub(super) arrived_while_buffered: bool,
     pub(super) buffered_original: bool,
+    pub(super) admission: Option<Box<FrameAdmission>>,
     pub(super) received_at: tokio::time::Instant,
     pub(super) dispatched_at: tokio::time::Instant,
     pub(super) deadline: tokio::time::Instant,
@@ -113,7 +114,7 @@ where
         }
     }
     let buffered_original = matches!(&next, Next::StepDue(_));
-    let (frame, arrived_while_buffered, received_at, timing, holder_waiter, park, write) =
+    let (frame, arrived_while_buffered, received_at, timing, holder_waiter, park, write, admission) =
         match next {
             // SPEED-1: the buffered step is due; its frame runs now, before any frame held
             // behind it.
@@ -132,6 +133,7 @@ where
                         step.holder_waiter,
                         Some(wake),
                         step.write,
+                        Some(step.admission),
                     )
                 }
                 None => return Ok(None),
@@ -151,6 +153,7 @@ where
                     None,
                     None,
                     crate::gameplay_transport::WriteState::not_issued(),
+                    None,
                 )
             }
             Next::ServerMessage => {
@@ -257,6 +260,7 @@ where
                     None,
                     None,
                     crate::gameplay_transport::WriteState::not_issued(),
+                    None,
                 )
             }
             Next::Frame(Err(_)) => {
@@ -329,6 +333,7 @@ where
         frame,
         arrived_while_buffered,
         buffered_original,
+        admission,
         received_at,
         dispatched_at,
         deadline,

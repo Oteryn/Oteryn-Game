@@ -77,19 +77,7 @@ pub(super) async fn next_with_held<
         let reading = session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
         let mut step_due = std::pin::pin!(async {
             match buffered {
-                Some(step) if step.paced => {
-                    tokio::time::sleep_until(step.due).await;
-                    ParkWake::Paced
-                }
-                Some(step) => {
-                    wait_parked(
-                        authority.item_move_holder_root(),
-                        step.holder_waiter.as_ref(),
-                        step.due,
-                        step.deadline,
-                    )
-                    .await
-                }
+                Some(step) => step.wait(authority.item_move_holder_root()).await,
                 None => std::future::pending().await,
             }
         });
