@@ -152,6 +152,7 @@ pub(super) async fn assert_combat(
         let mut damage = false;
         let mut mana_drain = false;
         let mut invisible = false;
+        let mut was_hidden = false;
         let mut revealed_by_attack = false;
         let mut paralyze = false;
         for _ in 0..26 {
@@ -186,7 +187,8 @@ pub(super) async fn assert_combat(
                 .actor_conditions(opponent, None)
                 .map_err(debug)?
                 .invisible_at(now);
-            revealed_by_attack |= invisible && !hidden && hit;
+            revealed_by_attack |= was_hidden && !hidden && hit;
+            was_hidden = hidden;
             invisible |= hidden;
             paralyze |= states
                 .get(&runtime, player, session)
@@ -264,10 +266,8 @@ pub(super) async fn assert_combat(
             );
         }
         if role == DromeCreatureRole::Scissorion {
-            assert!(
-                invisible && revealed_by_attack,
-                "Scissorion did not hide and reveal on attack"
-            );
+            assert!(invisible, "Scissorion did not become invisible in combat");
+            assert!(revealed_by_attack, "Scissorion's attack did not reveal it");
         }
         if role == DromeCreatureRole::Murmillion {
             assert!(

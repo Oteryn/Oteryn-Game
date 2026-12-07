@@ -824,7 +824,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 continue;
             };
-            let _ = runtime.begin_due_drome_invisibility(*actor, target, now.get());
             let _ = states.apply_drome_murmillion_paralyze(
                 &mut runtime,
                 target,
@@ -1174,6 +1173,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     });
                     attack.record_hit_taken(&runtime, player, session, semantic_now);
                 }
+            }
+        }
+        // Start Scissorion's concealment after this turn's attacks. A melee
+        // selected on the same turn must leave time for the next attack to reveal it.
+        for actor in &thought_actors {
+            if let Some(target) = melee_owner
+                .creature_ai
+                .state(*actor)
+                .and_then(|state| state.target())
+            {
+                let _ = runtime.begin_due_drome_invisibility(*actor, target, now.get());
             }
         }
         states.monster_melee = melee_owner;
