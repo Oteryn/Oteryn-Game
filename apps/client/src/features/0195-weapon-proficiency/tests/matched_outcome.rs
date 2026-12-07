@@ -2,14 +2,26 @@ use super::*;
 
 #[test]
 fn proficiency_matched_outcome_survives_resets_until_panel_opens() -> TestResult {
+    check_matched_outcome_after_reset(&["disconnect", "logout", "scope"], false)
+}
+
+#[test]
+fn proficiency_matched_outcome_survives_houses_query_with_trailing_space() -> TestResult {
+    check_matched_outcome_after_reset(&["scope"], true)
+}
+
+fn check_matched_outcome_after_reset(
+    resets: &'static [&'static str],
+    query_house: bool,
+) -> TestResult {
     use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
     use oteryn_client_runtime::weapon_proficiency::{SelectPerkReply, SelectPerkResult};
     use oteryn_platform_client::native_login::PublicClass;
 
-    proficiency_recovery_thread(|| {
+    proficiency_recovery_thread(move || {
         tokio::runtime::Builder::new_current_thread().build()?.block_on(async {
             let mut outcomes = Vec::new();
-            for reset in ["disconnect", "logout", "scope"] {
+            for &reset in resets {
                 for (kind, payload, reply, expected) in [
                     (
                         378,
@@ -35,7 +47,7 @@ fn proficiency_matched_outcome_survives_resets_until_panel_opens() -> TestResult
                         "Modification: Accepted; slot: None",
                     ),
                 ] {
-                    let character = format!("matched-{reset}-{kind}");
+                    let character = format!("matched-{reset}-{kind}-{query_house}");
                     let queries = Arc::new(Mutex::new(Vec::new()));
                     let mut peer = Peer {
                         paid: Arc::default(),
@@ -96,6 +108,23 @@ fn proficiency_matched_outcome_survives_resets_until_panel_opens() -> TestResult
                     assert!(receipt::recover(&mut peer, &outbox, &mut admission).await?);
                     assert!(link.weapon_proficiency_panel().result.is_none());
                     outbox.weapon_proficiency_initialize(true);
+                    if query_house {
+                        link.bevy_house_list_fixture();
+                        link.house_world(WORLD_A);
+                        link.test_proficiency_after_houses_world_edit(
+                            &format!("{WORLD_A} "),
+                            "Query",
+                            false,
+                        )?;
+                        let world = oteryn_platform_client::native_login::parse_uuid_v7(WORLD_A)
+                            .ok_or("receipt fixture WorldId")?;
+                        let expected_query =
+                            oteryn_client_runtime::house::query(world, &link.house_panel().fields[1], None)?;
+                        assert!(matches!(
+                            commands.try_recv()?,
+                            crate::combat_input::PlayCommand::Feature(command) if command == expected_query
+                        ));
+                    }
                     let labels = link.test_proficiency_open_text()?;
                     let visible = labels.iter().flat_map(|label| label.lines()).any(|line| line == expected);
                     outcomes.push((reset, kind, visible));

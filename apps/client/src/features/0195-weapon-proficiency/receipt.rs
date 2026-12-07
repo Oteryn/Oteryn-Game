@@ -159,8 +159,7 @@ impl crate::play::PlayLink {
 
 pub(in crate::play) struct Admission {
     character: Option<Character>,
-    device_generation: u64,
-    lookup_sent: bool,
+    lookup_sent: Option<[u8; 41]>,
 }
 
 impl Admission {
@@ -168,8 +167,7 @@ impl Admission {
         let character = character(&lock(&outbox.0));
         Self {
             character,
-            device_generation: device_generation(&pending()),
-            lookup_sent: false,
+            lookup_sent: None,
         }
     }
 }
@@ -295,20 +293,18 @@ pub(in crate::play) async fn recover<T: Stepper>(
     let Some(character) = admission.character.as_ref() else {
         return Ok(true);
     };
-    if admission.lookup_sent
-        || !session.feature_selected(GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY)
-    {
+    if !session.feature_selected(GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY) {
         return Ok(true);
     }
 
-    let outstanding = {
+    let (outstanding, lookup_generation) = {
         let retained = pending();
-        if admission.device_generation != device_generation(&retained) {
-            return Ok(true);
-        }
         let Some(outstanding) = retained.keys.get(character).copied() else {
             return Ok(true);
         };
+        if admission.lookup_sent == Some(outstanding.key) {
+            return Ok(true);
+        }
         let mut mailbox = lock(&outbox.0);
         let panel = &mut mailbox.weapon_proficiency;
         if panel.pending {
@@ -317,8 +313,9 @@ pub(in crate::play) async fn recover<T: Stepper>(
         panel.pending = true;
         panel.command_kind = outstanding.kind;
         panel.weapon = outstanding.weapon;
-        admission.lookup_sent = true;
-        outstanding
+        // A later handoff can interrupt a fresh mutation on the same admission.
+        admission.lookup_sent = Some(outstanding.key);
+        (outstanding, device_generation(&retained))
     };
 
     let result = session
@@ -341,7 +338,7 @@ pub(in crate::play) async fn recover<T: Stepper>(
 
     lock(&outbox.0).weapon_proficiency.pending = false;
     let mut retained = pending();
-    if admission.device_generation == device_generation(&retained)
+    if lookup_generation == device_generation(&retained)
         && let Entry::Occupied(mut entry) = retained.keys.entry(character.clone())
         && entry.get().key == outstanding.key
     {

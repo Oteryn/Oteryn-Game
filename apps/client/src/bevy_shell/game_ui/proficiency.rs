@@ -90,8 +90,10 @@ fn project(
             }
             play.link.weapon_proficiency_panel_for_presentation()
         });
-    if state.key.generation != owner.generation() || panel.is_none() {
+    if state.key.generation != owner.generation() {
         state.recovery_notice = None;
+    }
+    if state.key.generation != owner.generation() || panel.is_none() {
         state.search.clear();
         state.filters = default();
     } else if let Ok(field) = fields.single()

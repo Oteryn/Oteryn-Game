@@ -123,8 +123,8 @@ pub(super) fn perform(
             d.ask_close = false;
             if panel.pending {
                 d.feedback = tr!("Waiting for the server").into();
-            } else {
-                send_next(link, d, panel);
+            } else if send_next(link, d, panel) {
+                state.recovery_notice = None;
             }
         }
         Kind::Reset | Kind::CancelClose => {
@@ -137,7 +137,9 @@ pub(super) fn perform(
         Kind::Close if !d.choices.is_empty() => d.ask_close = true,
         Kind::DiscardClose | Kind::Close => {
             *d = Draft::default();
-            link.weapon_proficiency_action_bound(panel, ModelAction::Close);
+            if link.weapon_proficiency_action_bound(panel, ModelAction::Close) {
+                state.recovery_notice = None;
+            }
         }
         Kind::Slot(_) | Kind::Offer(_) | Kind::Modify(_) | Kind::Shape(_)
             if !d.choices.is_empty() =>
@@ -169,7 +171,8 @@ pub(super) fn perform(
         }
     }
 }
-fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficiencyPanel) {
+/// Returns whether the requested close succeeded after applying the draft.
+fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficiencyPanel) -> bool {
     if let Some((&level, &perk)) = d.choices.first_key_value() {
         if link.weapon_proficiency_action_bound(panel, ModelAction::Perk(level, perk)) {
             d.waiting = Some((level, perk));
@@ -180,14 +183,13 @@ fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficie
                 "The server observation no longer permits this draft. Reset and review it again."
                     .into();
         }
+        false
     } else {
         d.applying = false;
         d.base = None;
         d.feedback = "Draft confirmed by the server.".into();
-        if d.close {
-            link.weapon_proficiency_action_bound(panel, ModelAction::Close);
-        }
-        d.close = false;
+        std::mem::take(&mut d.close)
+            && link.weapon_proficiency_action_bound(panel, ModelAction::Close)
     }
 }
 fn same_catalogue(
@@ -257,7 +259,9 @@ pub(super) fn advance(
         }
         d.choices.remove(&level);
     }
-    send_next(&play.link, d, panel);
+    if send_next(&play.link, d, panel) {
+        state.recovery_notice = None;
+    }
 }
 pub(super) fn render(
     commands: &mut Commands,

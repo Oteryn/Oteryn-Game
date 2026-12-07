@@ -50,6 +50,8 @@ enum LookupReply {
     Rejected,
     Malformed,
     Handoff,
+    #[cfg(bevy_shell)]
+    AutomaticReturn(tokio::sync::oneshot::Receiver<()>),
     Timeout,
 }
 
@@ -143,6 +145,10 @@ impl Stepper for Peer {
                         peer.response = Some(LookupReply::Decoded(Reply::NotFound));
                         return Err(SessionError::ActivityScopeChanged);
                     }
+                    #[cfg(bevy_shell)]
+                    Some(LookupReply::AutomaticReturn(_)) => {
+                        return Err(SessionError::SessionUnusable);
+                    }
                     None => return Err(SessionError::SessionUnusable),
                 }
             }
@@ -179,6 +185,15 @@ impl Stepper for Peer {
         Err(SessionError::SessionUnusable)
     }
     async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+        #[cfg(bevy_shell)]
+        if let Some(peer) = &mut self.receipt
+            && let Some(LookupReply::AutomaticReturn(signal)) = &mut peer.response
+            && signal.try_recv().is_ok()
+        {
+            peer.session = 9;
+            peer.response = None;
+            return Err(SessionError::ActivityScopeChanged);
+        }
         if let Some(ready) = self.receipt.as_mut().and_then(|peer| peer.ready.take()) {
             let _ = ready.send(());
         }
@@ -894,5 +909,13 @@ mod houses_world {
     include!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/src/features/0195-weapon-proficiency/tests/houses_world.rs"
+    ));
+}
+
+#[cfg(bevy_shell)]
+mod notice_handoff {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/features/0195-weapon-proficiency/tests/notice_handoff.rs"
     ));
 }

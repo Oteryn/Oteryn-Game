@@ -952,3 +952,6 @@ mod parity_tests;
 
 #[path = "houses_world_tests.rs"]
 mod houses_world_tests;
+
+#[path = "notice_handoff_tests.rs"]
+mod notice_handoff_tests;

@@ -667,50 +667,101 @@ fn proficiency_device_options_stay_logged_in_retires_receipt_before_readmission(
 }
 
 #[cfg(test)]
-fn check_proficiency_options_surviving_admission(remember: bool) -> ReceiptForgetTestResult {
-    crate::play::Outbox::test_proficiency_options_surviving_admission(remember, move |link| {
-        let folder = tempfile::tempdir()?;
-        let mut owner = HostOwner::new(Some(folder.path().join("preferences.json")))
-            .map_err(|error| error.to_string())?;
-        owner.phase = Phase::Playing;
-        owner.play = Some(ActivePlay {
-            link,
-            view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])
-                .map_err(|error| error.to_string())?,
-        });
-        let options = &mut owner.settings.preferences.miscellaneous;
-        options.remember_device = true;
-        options.stay_logged_in = true;
-        owner.open_graphics();
-        owner.edit_preferences(|draft| {
-            if remember {
-                draft.miscellaneous.remember_device = false;
-            } else {
-                draft.miscellaneous.stay_logged_in = false;
+fn check_proficiency_options_surviving_admission(
+    remember: bool,
+    later_handoff: bool,
+    preference_failure: bool,
+) -> ReceiptForgetTestResult {
+    crate::play::Outbox::test_proficiency_options_surviving_admission(
+        remember,
+        later_handoff,
+        preference_failure,
+        move |link| {
+            let folder = tempfile::tempdir()?;
+            let mut owner = HostOwner::new(Some(folder.path().join("preferences.json")))
+                .map_err(|error| error.to_string())?;
+            let fence = folder.path().join("revoke.pending");
+            if preference_failure {
+                std::fs::create_dir(
+                    folder
+                        .path()
+                        .join("preferences.session-options.json.opt-out"),
+                )?;
+                let config =
+                    Reentry::device_test_config(folder.path().into(), "https://localhost:1")
+                        .map_err(|error| error.to_string())?;
+                assert!(owner.entry.as_mut().ok_or("entry")?.configure(config));
             }
-        });
-        owner.apply(true);
-        assert!(owner.forget_intent.is_some());
-        owner.finish_forget_intent();
-        assert!(!owner.settings.preferences.miscellaneous.remember_device);
-        let mut play = owner.play.take().ok_or("surviving play")?;
-        play.view
-            .tick(&play.link)
-            .map_err(|error| format!("{error:?}"))?;
-        Ok(play.link)
-    })
+            owner.phase = Phase::Playing;
+            owner.play = Some(ActivePlay {
+                link,
+                view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])
+                    .map_err(|error| error.to_string())?,
+            });
+            let options = &mut owner.settings.preferences.miscellaneous;
+            options.remember_device = true;
+            options.stay_logged_in = true;
+            owner.open_graphics();
+            owner.edit_preferences(|draft| {
+                if remember {
+                    draft.miscellaneous.remember_device = false;
+                } else {
+                    draft.miscellaneous.stay_logged_in = false;
+                }
+            });
+            owner.apply(true);
+            assert!(owner.forget_intent.is_some());
+            owner.finish_forget_intent();
+            if preference_failure {
+                assert!(fence.is_file());
+                assert!(
+                    owner
+                        .settings
+                        .feedback
+                        .contains("Could not record device sign-out")
+                );
+                owner.cancel();
+                assert_eq!(owner.phase, Phase::Playing);
+            } else {
+                assert!(!owner.settings.preferences.miscellaneous.remember_device);
+            }
+            let mut play = owner.play.take().ok_or("surviving play")?;
+            play.view
+                .tick(&play.link)
+                .map_err(|error| format!("{error:?}"))?;
+            Ok(play.link)
+        },
+    )
 }
 
 #[cfg(test)]
 #[test]
 fn proficiency_remember_device_forget_survives_refused_logout() -> ReceiptForgetTestResult {
-    check_proficiency_options_surviving_admission(true)
+    check_proficiency_options_surviving_admission(true, false, false)
 }
 
 #[cfg(test)]
 #[test]
 fn proficiency_stay_logged_in_forget_survives_handoff() -> ReceiptForgetTestResult {
-    check_proficiency_options_surviving_admission(false)
+    check_proficiency_options_surviving_admission(false, false, false)
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_options_recovers_fresh_mutation_after_later_handoff() -> ReceiptForgetTestResult {
+    for remember in [true, false] {
+        check_proficiency_options_surviving_admission(remember, true, false)?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_options_marker_failure_keeps_surviving_mutations() -> ReceiptForgetTestResult {
+    for remember in [true, false] {
+        check_proficiency_options_surviving_admission(remember, false, true)?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

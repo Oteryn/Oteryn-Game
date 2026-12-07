@@ -7,6 +7,7 @@ struct OptionsPeer {
         tokio::sync::oneshot::Sender<()>,
         tokio::sync::oneshot::Receiver<()>,
     )>,
+    interrupt_mutation: Option<FeatureCommand>,
     wire: tokio::sync::mpsc::UnboundedSender<FeatureCommand>,
 }
 
@@ -42,6 +43,18 @@ impl Stepper for OptionsPeer {
             self.wire
                 .send(command.clone())
                 .map_err(|_| SessionError::SessionUnusable)?;
+            if self.interrupt_mutation.as_ref() == Some(command) {
+                self.interrupt_mutation = None;
+                let receipt = self
+                    .peer
+                    .receipt
+                    .as_mut()
+                    .ok_or(SessionError::SessionUnusable)?;
+                receipt.next_command_id += 1;
+                receipt.session = 10;
+                receipt.response = Some(LookupReply::Decoded(Reply::NotFound));
+                return Err(SessionError::ActivityScopeChanged);
+            }
             if GatedCommandResult::is_proficiency_mutation(command.kind) {
                 return Ok(GatedCommandResult {
                     command_id: 42,
@@ -76,6 +89,8 @@ impl Stepper for OptionsPeer {
 impl crate::play::Outbox {
     pub(crate) fn test_proficiency_options_surviving_admission(
         remember: bool,
+        later_handoff: bool,
+        preference_failure: bool,
         forget: impl FnOnce(crate::play::PlayLink) -> TestResult<crate::play::PlayLink> + Send + 'static,
     ) -> TestResult {
         use crate::combat_input::PlayCommand;
@@ -88,19 +103,21 @@ impl crate::play::Outbox {
                 .build()?
                 .block_on(async move {
                     tokio::time::timeout(Duration::from_secs(5), async move {
-                        let character = if remember {
-                            "refused-options-logout"
-                        } else {
-                            "handoff-options-logout"
-                        };
+                        let character = format!("options-{remember}-{later_handoff}-{preference_failure}");
                         let world = oteryn_platform_client::native_login::parse_uuid_v7(WORLD_A)
                             .ok_or("receipt fixture WorldId")?;
                         let (link, commands, outbox) =
-                            crate::play::PlayLink::admitted_play_channel(WORLD_A, character);
+                            crate::play::PlayLink::admitted_play_channel(WORLD_A, &character);
                         link.house_world(WORLD_A);
                         let (started, probing) = tokio::sync::oneshot::channel();
                         let (release, resume) = tokio::sync::oneshot::channel();
                         let (wire, mut sent) = tokio::sync::mpsc::unbounded_channel();
+                        let select = FeatureCommand {
+                            capability: 195,
+                            kind: 378,
+                            payload: vec![0, 0, 1, 2, 0, 1],
+                        };
+                        let queries = Arc::new(Mutex::new(Vec::new()));
                         let task = tokio::spawn(run_session(
                             OptionsPeer {
                                 peer: Peer {
@@ -110,22 +127,18 @@ impl crate::play::Outbox {
                                         next_command_id: 31,
                                         response: None,
                                         selected: true,
-                                        queries: Arc::default(),
+                                        queries: queries.clone(),
                                         ready: None,
                                     }),
                                 },
-                                handoff: !remember,
+                                handoff: !remember && !preference_failure,
+                                interrupt_mutation: later_handoff.then(|| select.clone()),
                                 probe: Some((started, resume)),
                                 wire,
                             },
                             commands,
                             outbox.clone(),
                         ));
-                        let select = FeatureCommand {
-                            capability: 195,
-                            kind: 378,
-                            payload: vec![0, 0, 1, 2, 0, 1],
-                        };
                         let old = FeatureCommand {
                             payload: vec![0, 0, 1, 2, 0, 0],
                             ..select.clone()
@@ -135,12 +148,14 @@ impl crate::play::Outbox {
                             .map_err(|_| "queue old select")?;
                         probing.await?;
                         let link =
-                            receipt::with_device_forget_fixture((world, character.into()), || {
+                            receipt::with_device_forget_fixture((world, character.clone()), || {
                                 forget(link)
                             })?;
-                        assert!(link.logout_pending(), "Options must queue logout");
+                        assert_eq!(link.logout_pending(), !preference_failure);
                         release.send(()).map_err(|_| "release placement probe")?;
-                        if remember {
+                        if preference_failure {
+                            assert!(!outbox.scope_waiting());
+                        } else if remember {
                             loop {
                                 if let Some(PlayEvent::LogoutRefused(result)) = link.poll() {
                                     assert!(matches!(result, Some(LogoutResult::InFight { .. })));
@@ -154,6 +169,20 @@ impl crate::play::Outbox {
                             }
                             assert!(!link.logout_pending());
                             link.scope_presented(receipt_session(9));
+                            while outbox.scope_waiting() {
+                                tokio::task::yield_now().await;
+                            }
+                        }
+
+                        if later_handoff {
+                            link.commands
+                                .send(PlayCommand::Feature(select.clone()))
+                                .map_err(|_| "queue interrupted select")?;
+                            assert_eq!(sent.recv().await.ok_or("interrupted mutation")?, select);
+                            while !outbox.scope_waiting() {
+                                tokio::task::yield_now().await;
+                            }
+                            link.scope_presented(receipt_session(10));
                             while outbox.scope_waiting() {
                                 tokio::task::yield_now().await;
                             }
@@ -199,11 +228,29 @@ impl crate::play::Outbox {
                             }
                             mutations.push(command);
                         }
+                        let lookups = queries.lock().map_err(|_| "receipt queries lock")?.clone();
+                        if later_handoff {
+                            let session = if remember { 1 } else { 9 };
+                            assert_eq!(
+                                lookups,
+                                [Request {
+                                    actor_placement: [42; 16],
+                                    original_session: oteryn_protocol_oteryn::GameSessionId::decode(
+                                        &receipt_session(session),
+                                    )?,
+                                    original_command_id: std::num::NonZeroU64::new(33).ok_or("mutation id")?,
+                                    submission: Submission::Select,
+                                }],
+                                "the surviving admission must look up the interrupted post-forget mutation",
+                            );
+                        } else {
+                            assert!(lookups.is_empty());
+                        }
                         assert_eq!(mutations, fresh, "only fresh mutations must reach the wire");
                         drop(link);
                         task.await?;
                         let (lookups, _) = proficiency_readmit(
-                            character,
+                            &character,
                             WORLD_A,
                             3,
                             LookupReply::Decoded(Reply::NotFound),
