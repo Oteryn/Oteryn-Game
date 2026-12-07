@@ -460,6 +460,10 @@ impl crate::play::Outbox {
         self.store_initialize(true, false);
         lock(&self.0).discovery.history.selected = true;
     }
+    pub(crate) fn bevy_store_home_initialize(&self) {
+        self.bevy_store_initialize();
+        self.store_extensions_initialize(true, false);
+    }
     pub(crate) fn bevy_store_reply(
         &self,
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
