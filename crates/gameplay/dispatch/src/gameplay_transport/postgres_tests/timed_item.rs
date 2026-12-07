@@ -207,6 +207,11 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let recovery = if lost_ack {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+        } else {
+            None
+        };
         let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         let (controller, pin) =
             crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
@@ -246,6 +251,9 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
         let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
         let session = deps.admitted.game_session_id;

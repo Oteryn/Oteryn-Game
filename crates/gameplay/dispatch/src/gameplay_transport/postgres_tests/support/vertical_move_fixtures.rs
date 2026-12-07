@@ -144,6 +144,11 @@ async fn run(
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
+    let recovery = if tool.is_some_and(|(_, _, action)| action == RopeUse::PullLostAck) {
+        Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+    } else {
+        None
+    };
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = production_generation_with_source(
         world,
@@ -264,6 +269,9 @@ async fn run(
         None
     };
     let mut owner = deps.owner(&h, &authority);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+    }
     owner.active_generation = Some(active);
     owner.premium_coordinator = premium.as_ref();
     owner.movement_cells = (room.movement_cells()).into();

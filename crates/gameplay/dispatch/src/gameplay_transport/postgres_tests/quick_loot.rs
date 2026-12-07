@@ -126,7 +126,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
     let featherweight = cutoff || matches!(scenario, LootScenario::Featherweight);
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "quick_loot", true, false).await?;
-        let _recovery = if matches!(scenario, LootScenario::LostAck) {
+        let recovery = if matches!(scenario, LootScenario::LostAck) {
             Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
         } else {
             None
@@ -183,6 +183,9 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
                 Some(harness.root.clone()),
             );
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(generation);
         deps.initialize(&owner).await;
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(

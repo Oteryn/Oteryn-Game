@@ -405,6 +405,11 @@ fn scenario_with_bootstrap(
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let recovery = if lost_ack {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let world = WorldId::decode(&id(42)).map_err(debug)?;
         let channel = ChannelId::decode(&id(43)).map_err(debug)?;
         let session = GameSessionId::decode(&id(50)).map_err(debug)?;
@@ -573,6 +578,9 @@ fn scenario_with_bootstrap(
             imported_charms: &charms,
             room: &room,
         }.build();
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
         owner.clock_origin = std::time::Instant::now()

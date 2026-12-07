@@ -79,6 +79,11 @@ pub(super) fn scenario(
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let recovery = if lost_ack {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let mut deps = Dependencies::new()?;
         let (controller, pin) =
             crate::content::native_gameplay::test_support::activated_with_loot_tables(
@@ -202,6 +207,9 @@ pub(super) fn scenario(
                 Some(harness.root.clone()),
             );
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         if catalogue {
             owner.premium_coordinator = Some(&premium);
             owner.admit_premium(id(40), deps.admitted.game_session_id);

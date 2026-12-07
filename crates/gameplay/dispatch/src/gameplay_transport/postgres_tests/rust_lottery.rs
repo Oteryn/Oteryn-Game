@@ -68,6 +68,11 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let recovery = if lost_ack {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let mut deps = Dependencies::new()?;
         let (controller, pin) =
             crate::content::native_gameplay::test_support::activated_with_loot_tables(
@@ -156,6 +161,9 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         deps.initialize(&owner).await;

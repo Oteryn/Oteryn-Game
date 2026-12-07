@@ -147,7 +147,11 @@ async fn run(
         channel_id: owner.channel_id,
         runtime_actor: Some(actor),
         first_entry: FirstEntryOutcome::Positioned,
-        controller: None,
+        controller: Some(crate::gameplay_transport::connection::ControllerBinding {
+            transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[9; 16])
+                .map_err(debug)?,
+            account_id: id(40),
+        }),
         continuity: SessionContinuity {
             selected_capabilities:
                 crate::gameplay_transport::capabilities::SelectedCapabilities::select(

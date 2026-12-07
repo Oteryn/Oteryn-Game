@@ -9,6 +9,11 @@ pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
+    let recovery = if lost_ack {
+        Some(super::super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+    } else {
+        None
+    };
     let fence = item_fence()?;
     let world = WorldId::decode(&id(42)).map_err(debug)?;
     let channel = ChannelId::decode(&id(43)).map_err(debug)?;
@@ -109,7 +114,7 @@ pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
         root: &harness.root,
         character: &authority,
         holder: &harness.node,
-        evidence: &evidence,
+        evidence: recovery.as_ref().map_or(&evidence, |source| &source.evidence),
         world_id: world,
         channel_id: channel,
         // Gameplay-only fixture: it never admits through this owner, so the ADMIT0 binding
