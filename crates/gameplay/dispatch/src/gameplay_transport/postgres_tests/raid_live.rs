@@ -3,6 +3,8 @@
 //! delays, creatures and end policy are the unmodified source selection.
 #[path = "raid_live/cake.rs"]
 mod cake;
+#[path = "raid_live/operator_trigger.rs"]
+mod operator_trigger;
 
 use super::fixture::{Harness, debug, id};
 use super::{Dependencies, TestResult, prepare_current_session};
@@ -82,6 +84,7 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
                         expected,
                         boss,
                         name == "nbhold_raid_publication",
+                        name == operator_trigger::CASE,
                     )
                     .await;
                     let cleanup = harness.cleanup().await;
@@ -106,6 +109,23 @@ async fn seed(
     firing: [u8; 16],
     digest: [u8; 32],
 ) -> TestResult {
+    seed_reset(harness, owner, digest).await?;
+    sqlx::query("INSERT INTO game_world_raid_schedules VALUES(encode($1,'hex')::uuid,$2,2,1,1,2,60000,0,NULL,false)")
+        .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).execute(&harness.pool).await?;
+    sqlx::query("INSERT INTO game_world_raid_firings VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid,1,0,$4,$5,1)")
+        .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).bind(firing.as_slice())
+        .bind(i64::from(selected.definition.waves.iter().map(|wave| wave.delay_ms).max().ok_or("wave")?)
+            + i64::from(selected.definition.despawn_after_ms.unwrap_or(0))).bind(digest.as_slice()).execute(&harness.pool).await?;
+    sqlx::query("INSERT INTO game_world_raid_targets VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
+        .bind(firing.as_slice()).bind(owner.channel_id.as_bytes().as_slice()).execute(&harness.pool).await?;
+    Ok(())
+}
+
+async fn seed_reset(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    digest: [u8; 32],
+) -> TestResult {
     let content = owner.runtime.lock().await.content_pin().clone();
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
         .bind(owner.world_id.as_bytes().as_slice())
@@ -119,14 +139,6 @@ async fn seed(
         .bind(owner.world_id.as_bytes().as_slice())
         .execute(&harness.pool)
         .await?;
-    sqlx::query("INSERT INTO game_world_raid_schedules VALUES(encode($1,'hex')::uuid,$2,2,1,1,2,60000,0,NULL,false)")
-        .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).execute(&harness.pool).await?;
-    sqlx::query("INSERT INTO game_world_raid_firings VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid,1,0,$4,$5,1)")
-        .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).bind(firing.as_slice())
-        .bind(i64::from(selected.definition.waves.iter().map(|wave| wave.delay_ms).max().ok_or("wave")?)
-            + i64::from(selected.definition.despawn_after_ms.unwrap_or(0))).bind(digest.as_slice()).execute(&harness.pool).await?;
-    sqlx::query("INSERT INTO game_world_raid_targets VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
-        .bind(firing.as_slice()).bind(owner.channel_id.as_bytes().as_slice()).execute(&harness.pool).await?;
     Ok(())
 }
 
@@ -136,6 +148,7 @@ async fn scenario(
     expected: usize,
     boss: bool,
     contention: bool,
+    operator_trigger: bool,
 ) -> TestResult {
     prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -277,6 +290,11 @@ async fn scenario(
         super::questpc7_tokens_fixtures::prepare_earned_journey(&owner, harness).await?;
     }
     owner.reset_epoch = 1;
+    if operator_trigger {
+        return operator_trigger::commit_and_observe(
+            harness, &owner, &key, &catalogue, &selected, firing, bundle_digest,
+        ).await;
+    }
     seed(harness, &owner, &key, &selected, firing, bundle_digest).await?;
     if contention {
         use crate::durability::DurabilityRoot;

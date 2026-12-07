@@ -49,7 +49,12 @@ after the operation-specific prefix. Key syntax grants no catalog access.
 
 Trigger commits one native firing and its channel targets within the signed
 command window. The result confirms admission of the firing. The existing
-raid runner owns waves, announcements and terminal firing state.
+raid runner owns waves, announcements and terminal firing state. The native
+trigger currently supports active legacy XML raids without a world-change
+prerequisite. It shares the automatic scheduler's global margin, exclusion,
+once-per-epoch checks and advance-warning delay. It requires a current
+initialized raid schedule and refuses a world with more than 32 assigned
+channels or an unavailable target channel.
 
 Schedule commits one immutable reservation and the ADM receipt within the
 signed command window. The scheduled start must be in the future and within
@@ -147,8 +152,14 @@ after resolution under the shared Platform rules.
 [Fixtures](fixtures/adm-g13/) contain deterministic test-only signatures for
 the execution examples, refusal alternatives and raid previews, with their
 closed candidate body schemas. The fixture preview binding uses JCS SHA-256 of the named fields
-above. Schema, mode and signature tests cover structure. The tests do not
+above. Schema, mode and signature tests cover structure. The wire tests do not
 establish live authority, timing, stale previews, durable effects or replay.
+The native trigger prepares a firing and its frozen channel targets in the
+caller’s transaction. The mounted `adm_raid_trigger_commit_makes_a_catalog_wave_visible_to_the_channel_runner`
+case tests rollback, a stale channel generation, committed wave handoff and
+native step replay through the production durability and runner calls.
+The dispatch case `adm_raid_trigger_spawns_catalog_creatures_through_the_live_raid_driver`
+checks actual creature actors in the Channel after a committed native trigger.
 A production-caller suite must demonstrate success, refusal, bad input,
 exact replay, conflicting reuse, expiry, stale preview and both receipt loss
 and current-owner changes. The spawn case must also prove batch atomicity and

@@ -6,6 +6,7 @@ mod calendar;
 mod claustrophobic;
 mod feroxa;
 mod lua;
+mod operator_trigger;
 mod scheduler;
 mod storage;
 
@@ -16,6 +17,9 @@ pub use activity::{MAX_RAID_ACTIVITY_PLAYERS, RaidActivityPlayer, RaidActivitySn
 pub use calendar::CalendarRaidScheduleCandidate;
 pub use claustrophobic::ClaustrophobicRaidStart;
 pub use lua::LuaRaidScheduleCandidate;
+pub use operator_trigger::{
+    OperatorRaidTarget, OperatorRaidTrigger, OperatorRaidTriggerError, PreparedOperatorRaid,
+};
 pub use scheduler::{RaidScheduleCandidate, RaidSchedulerCheck, RaidSchedulerOutcome};
 
 use super::{
