@@ -5,7 +5,7 @@
   "error": null,
   "result": {
     "display_look": {
-      "outfit_key": "citizen",
+      "outfit_key": "oteryn:outfit.citizen",
       "colours": [
         1,
         2,
@@ -27,5 +27,5 @@
   "completed_at": "2026-11-05T12:00:01Z",
   "agent_id": "agent-staging-01",
   "agent_build": "0.1.0",
-  "signature": "64Vx0FiQbR4qIOs16jmF7_LIhSmvnJrIT7_K9Ygn8Kl9j4QEoLJiT099ugKRGoHg6lNcW-xyKfeJYpnMNo5LBA"
+  "signature": "7OYy_KYzgTwl_Hv5oImSPHIyw5XAmy4PdQaJUJwn_I_6yGVymSySFtQJKnoUHeVXOnnd7GF0syK6A5XRwV4LBA"
 }

@@ -21,7 +21,7 @@
   "operation": "character.outfit.correct",
   "operation_version": 1,
   "params": {
-    "outfit_key": "citizen",
+    "outfit_key": "oteryn:outfit.citizen",
     "colours": [
       1,
       2,
@@ -42,12 +42,12 @@
   },
   "request_id": "019a5620-0000-7000-8000-000000000035",
   "risk_class": "R2",
-  "signature": "Wr41b4HBACbtOL-BvNHCqLAIXVDrIyIxtcw9OHNnPEpSOvOqTwZc6PAtvN8WaDCJMMqlX7ilnuHTKeJmt8EtAg",
   "signer_key_id": "platform-admin-signer-1",
   "target": {
     "account_ref": "019a0000-0000-7000-8000-000000000302",
     "character_id": "019a0000-0000-7000-8000-000000000301",
     "node_id": null,
     "world_id": "019a0000-0000-7000-8000-000000000303"
-  }
+  },
+  "signature": "Rm2T52V4hvfntDLplccUgQqicKLVHz7807jR7LwvAR-qrRjTTZZUOmycLO3pZiyBdZVMngqIULsHgeCX1zERAw"
 }

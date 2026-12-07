@@ -1,5 +1,6 @@
 mod analytics;
 mod channel;
+mod gpo_8;
 mod ops;
 mod postgres;
 mod verifier;

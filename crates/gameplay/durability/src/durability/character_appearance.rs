@@ -5,6 +5,7 @@
 //! The stored companion owns historical reads/recovery; this registered native writer
 //! compiles unconditionally. Production runtime composition remains a separate owner boundary.
 
+pub mod admin_correction;
 mod command_replay;
 pub mod stored;
 
@@ -239,29 +240,7 @@ impl DurabilityRoot {
             if let Err(rejection) = validate_selection(&request.after, sex, &content, &unlocks) {
                 return Ok(Err(AppearanceWriteError::Rejected(rejection)));
             }
-            let next = root.revision.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
-            for query in [
-                "UPDATE game_character_roots SET character_revision=$2::text::numeric(20,0) WHERE character_id=encode($1,'hex')::uuid AND character_revision=$3::text::numeric(20,0)",
-                "UPDATE game_character_progression_state SET character_revision=$2::text::numeric(20,0) WHERE character_id=encode($1,'hex')::uuid AND character_revision=$3::text::numeric(20,0)",
-            ] {
-                if sqlx::query(query).bind(fence.character_id.as_bytes().as_slice()).bind(next.to_string()).bind(root.revision.to_string()).execute(&mut *tx).await?.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
-            }
-            let before = request.before.as_ref();
-            let before_colours = before.map(|before| before.selection.colours.map(i32::from).to_vec());
-            let after_colours = request.after.colours.map(i32::from).to_vec();
-            let inserted = sqlx::query("INSERT INTO game_character_appearance_receipts(appearance_occurrence_id,command_binding,character_id,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,outfit_before,colours_before,addons_before,mount_before,content_before,selection_revision_before,outfit_after,colours_after,addons_after,mount_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at) SELECT encode($1,'hex')::uuid,$2,s.character_id,$3::text::numeric(20,0),$4::text::numeric(20,0),s.level,s.level,s.total_experience,s.total_experience,$5,$6,$7,$8,$9,$10::text::numeric(20,0),$11,$12,$13,$14,s.profile_revision,s.ruleset_revision,s.content_revision,s.simulation_revision,s.evidence_revision,s.declaration_revision,s.policy_revision,s.reward_revision,floor(extract(epoch FROM statement_timestamp())*1000)::bigint FROM game_character_progression_state s WHERE s.character_id=encode($15,'hex')::uuid")
-                .bind(request.occurrence.0.as_slice()).bind(&binding).bind(root.revision.to_string()).bind(next.to_string())
-                .bind(before.map(|b| b.selection.outfit_key.as_str())).bind(before_colours).bind(before.map(|b| i16::from(b.selection.addons)))
-                .bind(before.and_then(|b| b.selection.mount_key.as_deref())).bind(before.map(|b| b.content_revision.as_str()))
-                .bind(before.map(|b| b.committed_character_revision.get().to_string()))
-                .bind(&request.after.outfit_key).bind(&after_colours).bind(i16::from(request.after.addons)).bind(request.after.mount_key.as_deref())
-                .bind(fence.character_id.as_bytes().as_slice()).execute(&mut *tx).await?;
-            if inserted.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
-            let updated = sqlx::query("INSERT INTO game_character_appearance(character_id,outfit_key,colours,addons,mount_key,content_revision,committed_character_revision,last_appearance_occurrence_id) VALUES(encode($1,'hex')::uuid,$2,$3,$4,$5,$6,$7::text::numeric(20,0),encode($8,'hex')::uuid) ON CONFLICT(character_id) DO UPDATE SET outfit_key=EXCLUDED.outfit_key,colours=EXCLUDED.colours,addons=EXCLUDED.addons,mount_key=EXCLUDED.mount_key,content_revision=EXCLUDED.content_revision,committed_character_revision=EXCLUDED.committed_character_revision,last_appearance_occurrence_id=EXCLUDED.last_appearance_occurrence_id")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(&request.after.outfit_key).bind(after_colours).bind(i16::from(request.after.addons))
-                .bind(request.after.mount_key.as_deref()).bind(&request.content_revision).bind(next.to_string()).bind(request.occurrence.0.as_slice())
-                .execute(&mut *tx).await?;
-            if updated.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
+            let next = store_selection(&mut tx, fence.character_id, root.revision, &request, &binding).await?;
             if let Some(fallback) = content.projection_fallback(sex) {
                 let shown = crate::domain::appearance::displayed_look(
                     &request.after, &fallback, sex, &content, &unlocks);
@@ -482,4 +461,40 @@ fn decode_appearance_receipt(row: &PgRow) -> Result<CommittedCharacterAppearance
         content_revision,
         binding,
     })
+}
+
+
+/// Shared native receipt and selection writer. Both callers hold the complete Character fence
+/// and have checked progression context, the current selection and entitlement eligibility.
+async fn store_selection(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character_id: CharacterId,
+    original_revision: u64,
+    request: &AppearanceChangeRequest,
+    binding: &[u8],
+) -> Result<u64, DurabilityError> {
+    let next = original_revision.checked_add(1).ok_or(DurabilityError::InvalidStoredState)?;
+    for query in [
+        "UPDATE game_character_roots SET character_revision=$2::text::numeric(20,0) WHERE character_id=encode($1,'hex')::uuid AND character_revision=$3::text::numeric(20,0)",
+        "UPDATE game_character_progression_state SET character_revision=$2::text::numeric(20,0) WHERE character_id=encode($1,'hex')::uuid AND character_revision=$3::text::numeric(20,0)",
+    ] {
+        if sqlx::query(query).bind(character_id.as_bytes().as_slice()).bind(next.to_string()).bind(original_revision.to_string()).execute(&mut **tx).await?.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
+    }
+    let before = request.before.as_ref();
+    let before_colours = before.map(|before| before.selection.colours.map(i32::from).to_vec());
+    let after_colours = request.after.colours.map(i32::from).to_vec();
+    let inserted = sqlx::query("INSERT INTO game_character_appearance_receipts(appearance_occurrence_id,command_binding,character_id,original_character_revision,committed_character_revision,level_before,level_after,experience_before,experience_after,outfit_before,colours_before,addons_before,mount_before,content_before,selection_revision_before,outfit_after,colours_after,addons_after,mount_after,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at) SELECT encode($1,'hex')::uuid,$2,s.character_id,$3::text::numeric(20,0),$4::text::numeric(20,0),s.level,s.level,s.total_experience,s.total_experience,$5,$6,$7,$8,$9,$10::text::numeric(20,0),$11,$12,$13,$14,s.profile_revision,s.ruleset_revision,s.content_revision,s.simulation_revision,s.evidence_revision,s.declaration_revision,s.policy_revision,s.reward_revision,floor(extract(epoch FROM statement_timestamp())*1000)::bigint FROM game_character_progression_state s WHERE s.character_id=encode($15,'hex')::uuid")
+        .bind(request.occurrence.0.as_slice()).bind(binding).bind(original_revision.to_string()).bind(next.to_string())
+        .bind(before.map(|b| b.selection.outfit_key.as_str())).bind(before_colours).bind(before.map(|b| i16::from(b.selection.addons)))
+        .bind(before.and_then(|b| b.selection.mount_key.as_deref())).bind(before.map(|b| b.content_revision.as_str()))
+        .bind(before.map(|b| b.committed_character_revision.get().to_string()))
+        .bind(&request.after.outfit_key).bind(&after_colours).bind(i16::from(request.after.addons)).bind(request.after.mount_key.as_deref())
+        .bind(character_id.as_bytes().as_slice()).execute(&mut **tx).await?;
+    if inserted.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
+    let updated = sqlx::query("INSERT INTO game_character_appearance(character_id,outfit_key,colours,addons,mount_key,content_revision,committed_character_revision,last_appearance_occurrence_id) VALUES(encode($1,'hex')::uuid,$2,$3,$4,$5,$6,$7::text::numeric(20,0),encode($8,'hex')::uuid) ON CONFLICT(character_id) DO UPDATE SET outfit_key=EXCLUDED.outfit_key,colours=EXCLUDED.colours,addons=EXCLUDED.addons,mount_key=EXCLUDED.mount_key,content_revision=EXCLUDED.content_revision,committed_character_revision=EXCLUDED.committed_character_revision,last_appearance_occurrence_id=EXCLUDED.last_appearance_occurrence_id")
+        .bind(character_id.as_bytes().as_slice()).bind(&request.after.outfit_key).bind(after_colours).bind(i16::from(request.after.addons))
+        .bind(request.after.mount_key.as_deref()).bind(&request.content_revision).bind(next.to_string()).bind(request.occurrence.0.as_slice())
+        .execute(&mut **tx).await?;
+    if updated.rows_affected() != 1 { return Err(DurabilityError::InvalidStoredState); }
+    Ok(next)
 }
