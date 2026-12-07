@@ -146,6 +146,9 @@ pub(super) async fn execute(
     if q.id == "gold_sources_sinks" {
         return gold_sources_sinks(conn, world_id, &q, params, context).await;
     }
+    if q.id == KILLS_BY_CREATURE {
+        return super::adm_g14::execute(conn, world_id, params, context).await;
+    }
     let bucket: String = sqlx::query_scalar("SELECT to_char(date_trunc($1::text,transaction_timestamp()) AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"') LIMIT 1")
         .bind(&q.grain).fetch_one(&mut *conn).await.map_err(db_error)?;
     let current = ["gold_supply", "item_supply_by_type", "top_wealth"].contains(&q.id.as_str());

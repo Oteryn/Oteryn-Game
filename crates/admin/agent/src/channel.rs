@@ -227,6 +227,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
+        if op == Operation::AnalyticsQuery {
+            crate::read::adm_g14::check_request(r, &self.config)?;
+        }
         if op == Operation::PlayerKick && r.operation_version != 2 {
             return Err(E::AdmPreconditionFailed.into());
         }

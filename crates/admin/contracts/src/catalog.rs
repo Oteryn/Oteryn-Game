@@ -10,8 +10,11 @@ macro_rules! closed {
         pub struct $name { $($(#[$meta])* pub $field: $ty),* }
     };
 }
+#[path = "adm_g14.rs"]
+mod adm_g14;
 #[path = "phase2.rs"]
 mod phase2;
+pub use adm_g14::*;
 pub use phase2::*;
 
 closed!(ReadParams { preview_digest: Option<String> });
@@ -132,7 +135,10 @@ macro_rules! operations {
 
             pub(crate) fn insert_schemas(out: &mut std::collections::BTreeMap<String, String>) -> Result<(), WireError> {
                 $(crate::schema::insert_pair::<$params, $result>(out, $name)?;)+
-                economy_schemas(out)
+                economy_schemas(out)?;
+                crate::schema::insert_pair::<KillsByCreatureParams, KillsByCreatureResult>(
+                    out, "analytics.query.kills_by_creature",
+                )
             }
         }
 

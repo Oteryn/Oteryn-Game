@@ -7,6 +7,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | Path | SHA-256 |
 |---|---|
 | `README.md` | `b795b75a42d127344019bee4ff53d63315135a4a4f10a188747b94003e30c824` |
+| `adm-g14.md` | `79c9ccb8176d678d8bd873ca56e8df5e127b8dd9e95b0caa94c6c4cbe83d26d7` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -22,20 +23,25 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `analytics.query.gold_supply.result.schema.json` | `dcc5f018b36bacef5eabdd48b4db8dc45713fe197f5453f69b298ee35e51b9cc` |
 | `analytics.query.item_supply_by_type.params.schema.json` | `183a57f0b60484900ab5be55c3910dfac2a820dbe21ceaeffa7ebdeb255840de` |
 | `analytics.query.item_supply_by_type.result.schema.json` | `079cd652ea263625662386539ac4efacd66801ca22f9bd6ba344862e017b141b` |
+| `analytics.query.kills_by_creature.params.schema.json` | `75eaebbf894d2bc6e562cb7a645625be536924f9ffbc875304615277fca72e4d` |
+| `analytics.query.kills_by_creature.result.schema.json` | `1811c141644acf37efecbc48e16f804339de6c10d6edbac8ca0d4e51d6c77cdb` |
 | `analytics.query.market_price_series.params.schema.json` | `e82595684bbefc8a593407c77ec50c8c96787733b4a1ed19804ec63eb16317db` |
 | `analytics.query.market_price_series.result.schema.json` | `eb860cff601b7127304a64579ade626643581a16883a306ab657fb74d22beae5` |
 | `analytics.query.market_volume.params.schema.json` | `84b50ab2eea01087573a09f45402b8f40e2cc656d0c9fc8c1b671ec5e44f3c14` |
 | `analytics.query.market_volume.result.schema.json` | `6b6d7dc4877bb694671135cf8b4b72532a6b9a47c863d785726cec25b4041ce5` |
 | `analytics.query.npc_trade_flow.params.schema.json` | `0e03b6bd79c11df8c5d5f666de45c4feab1206277aef2a0c9fdd221ede690668` |
 | `analytics.query.npc_trade_flow.result.schema.json` | `7447b8e128b11d97c79d39a0fb8e9da347c46d5ef5b153d826581c03ef7b8c72` |
-| `analytics.query.params.schema.json` | `5ccf6364db297aded2bcc5a453433ffcc2b007eecfc307cb6bd1d942b75881a0` |
-| `analytics.query.result.schema.json` | `e149845fefcfe7eaccfc84aacf714750560fa05cf59bab16ba7d169bc401e765` |
+| `analytics.query.params.schema.json` | `4973828c669b912d8568faef6f0a9bc34c879bf79891f7e7eec6662284216863` |
+| `analytics.query.result.schema.json` | `27af9f060ed3dabaac5c2a5319c1e32c30a44142deadf4ef6c787eba940b7861` |
 | `analytics.query.top_wealth.params.schema.json` | `993619629f152e80c859ec33af9b1a23e30c13f4040c50b6a1b72b85748b8c95` |
 | `analytics.query.top_wealth.result.schema.json` | `ac6fc69fa4d345fa87fbdc5a2ce715fd519b4fba03c788ba3d8f947b24a19583` |
 | `db.migrations.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
+| `fixtures/adm-g14/kills_by_creature.invalid-params.json` | `a27b795a31d06f580448a4649b06ff779c9780a65a101bf8a1e47bff6a75c5b2` |
+| `fixtures/adm-g14/kills_by_creature.params.json` | `51f95a6a1d384b30dade190a45238f1b64a020ee8c8f5db92f7edf189737cfa8` |
+| `fixtures/adm-g14/kills_by_creature.result.json` | `dc711715d3586aee243c85ed33277de8e94abcf0dd745c6c4e8afa91789263e4` |
 | `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
 | `node-admin.reply.schema.json` | `5995b18c2e464d064230d61d2be0c6c8e3d91605ba5522f5c589c819ba78c2ed` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
@@ -71,7 +77,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.teleport.result.schema.json` | `253fa30f73c8664b4c6af6ce26c1811885b5ab9fb36bba8061ae14c654925dc3` |
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
-| `result.schema.json` | `e5d18caabc84ec01836ce2fee706999658a248e3ac4eb03106e9965500d6832d` |
+| `result.schema.json` | `eae48969f029f49bd51a434dc67843814185e6b67bb74ab3bd8ef36992653985` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
