@@ -138,22 +138,28 @@ CREATE FUNCTION game_admin_resolve_local_effect(
     p_request jsonb, p_agent text, p_epoch bigint, p_not_issued_reason text
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
+    active boolean;
+    delivery_id uuid;
+    legacy_binding text;
     command public.admin_effect_commands;
     prior public.admin_effect_attempts;
 BEGIN
-    IF NOT EXISTS (SELECT FROM public.admin_effect_authority WHERE singleton AND revision > 0) THEN
-        RETURN '{"legacy":true}'::jsonb;
+    IF pg_input_is_valid(p_request->>'request_id', 'uuid') IS NOT TRUE THEN
+        RETURN '{"no_attempt":true}'::jsonb;
     END IF;
-    SELECT * INTO prior FROM public.admin_effect_attempts WHERE request_id = (p_request->>'request_id')::uuid;
-    IF NOT FOUND THEN
+    delivery_id := (p_request->>'request_id')::uuid;
+    SELECT EXISTS (SELECT FROM public.admin_effect_authority WHERE singleton AND revision > 0)
+    INTO active;
+    IF active THEN
+        SELECT * INTO prior FROM public.admin_effect_attempts WHERE request_id = delivery_id;
+    END IF;
+    IF prior.request_id IS NULL THEN
         -- A delivery journaled while authority was disabled can still recover
-        -- from its original receipt. Unjournaled refusals need no attempt.
-        IF EXISTS (
-            SELECT FROM public.admin_result_delivery d
-            WHERE d.agent_id = p_agent AND d.request_id = (p_request->>'request_id')::uuid
-              AND d.request = p_request
-        ) THEN
-            RETURN '{"legacy":true}'::jsonb;
+        -- from its original receipt. Bind recovery to the exact old envelope.
+        SELECT d.binding INTO legacy_binding FROM public.admin_result_delivery d
+        WHERE d.agent_id = p_agent AND d.request_id = delivery_id AND d.request = p_request;
+        IF FOUND OR NOT active THEN
+            RETURN jsonb_build_object('legacy', true, 'binding', legacy_binding);
         END IF;
         RETURN '{"no_attempt":true}'::jsonb;
     END IF;

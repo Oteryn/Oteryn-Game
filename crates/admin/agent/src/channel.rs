@@ -516,10 +516,30 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 | FinishError::NotIssued(E::AdmAgentSuperseded),
             ) => Err(E::AdmAgentSuperseded),
             Err(failure @ (FinishError::Rejected(error) | FinishError::NotIssued(error))) => {
-                if request.kind == Kind::Command {
+                let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
+                if has_delivery_id && request.kind == Kind::Command {
                     let not_issued = matches!(failure, FinishError::NotIssued(_)).then_some(error);
                     match self.reconcile_local_effect(request, not_issued).await? {
-                        StoredEffect::Legacy | StoredEffect::NoAttempt => {}
+                        StoredEffect::Legacy(Some(binding)) => {
+                            let receipt = tokio::time::timeout(
+                                DATABASE_REPLY_BUDGET,
+                                self.recover_receipt(request, &binding),
+                            )
+                            .await
+                            .map_err(|_| E::AdmTargetUnavailable)??;
+                            if let Some(response) = receipt {
+                                return Ok(response);
+                            }
+                            // A replay or expiry says nothing about the earlier
+                            // delivery. Leave its journal available for recovery.
+                            if matches!(
+                                failure,
+                                FinishError::Rejected(E::AdmReplay | E::AdmExpired)
+                            ) {
+                                return Err(E::AdmTargetUnavailable);
+                            }
+                        }
+                        StoredEffect::Legacy(None) | StoredEffect::NoAttempt => {}
                         StoredEffect::Unknown => return Err(E::AdmTargetUnavailable),
                         StoredEffect::Evidence(proof) => {
                             return self.proof_response(request, &proof);
@@ -531,15 +551,17 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 // If the DB itself is unavailable, report no ledger id rather than
                 // claiming an audit row that could not be persisted.
                 let params_digest = digest(&request.params).unwrap_or_default();
-                if !matches!(
-                    tokio::time::timeout(
-                        DATABASE_REPLY_BUDGET,
-                        self.store
-                            .audit(request, &params_digest, &response, self.clock.now()),
+                if !has_delivery_id
+                    || !matches!(
+                        tokio::time::timeout(
+                            DATABASE_REPLY_BUDGET,
+                            self.store
+                                .audit(request, &params_digest, &response, self.clock.now()),
+                        )
+                        .await,
+                        Ok(Ok(()))
                     )
-                    .await,
-                    Ok(Ok(()))
-                ) {
+                {
                     response.game_ledger_id = None;
                 }
                 response.signature =
@@ -612,24 +634,33 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if !self.result_can_be_published(request, body) {
             return Ok(());
         }
-        let stored = tokio::time::timeout(
-            DATABASE_REPLY_BUDGET,
-            self.store.save_delivery(
-                &self.config.agent_id,
-                self.config.owner_epoch,
-                request,
-                body,
-            ),
-        )
-        .await;
-        let Ok(Ok(stored)) = stored else {
-            return Ok(());
+        // An invalid delivery id cannot address a journal or an attempt.
+        // Its signed refusal still belongs in the result stream.
+        let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
+        let stored = if has_delivery_id {
+            let stored = tokio::time::timeout(
+                DATABASE_REPLY_BUDGET,
+                self.store.save_delivery(
+                    &self.config.agent_id,
+                    self.config.owner_epoch,
+                    request,
+                    body,
+                ),
+            )
+            .await;
+            let Ok(Ok(stored)) = stored else {
+                return Ok(());
+            };
+            stored
+        } else {
+            body.clone()
         };
         // The journal may already hold a different envelope. Verify what we send.
         if !self.result_can_be_published(request, &stored) {
             return Ok(());
         }
-        if request.kind == Kind::Command
+        if has_delivery_id
+            && request.kind == Kind::Command
             && !matches!(
                 tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,
@@ -646,7 +677,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             return Ok(());
         }
         match self.transport.post("results", stored).await {
-            Ok(ack) if ack == json!({"status":"recorded"}) => {
+            Ok(ack) if has_delivery_id && ack == json!({"status":"recorded"}) => {
                 let _ = tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,
                     self.store.acknowledge(&self.config.agent_id, request),
@@ -746,33 +777,48 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     async fn recover(&mut self, request: &Request, binding: &str) -> Option<Response> {
         if request.kind == Kind::Command {
             match self.reconcile_local_effect(request, None).await.ok()? {
-                StoredEffect::Legacy => {}
+                StoredEffect::Legacy(_) => {}
                 StoredEffect::NoAttempt | StoredEffect::Unknown => return None,
                 StoredEffect::Evidence(proof) => return self.proof_response(request, &proof).ok(),
             }
         }
 
-        let op = Operation::parse(&request.operation)?;
+        self.recover_receipt(request, binding).await.ok().flatten()
+    }
+
+    async fn recover_receipt(
+        &mut self,
+        request: &Request,
+        binding: &str,
+    ) -> Result<Option<Response>, E> {
+        let Some(op) = Operation::parse(&request.operation) else {
+            return Ok(None);
+        };
         if ACTIVE_NODE_OPERATIONS.contains(&op) {
-            let receipt = self.store.node_receipt(request, binding).await.ok()??;
+            let Some(receipt) = self.store.node_receipt(request, binding).await? else {
+                return Ok(None);
+            };
             if receipt.request_id != request.request_id
                 || receipt.operation_id != request.admin_operation_id
                 || receipt.result.operation() != op
                 || receipt.preview.is_some() != request.dry_run
             {
-                return None;
+                return Ok(None);
             }
-            return self.node_response(op, request, receipt).ok();
+            return self
+                .node_response(op, request, receipt)
+                .map(Some)
+                .map_err(|_| E::AdmTargetUnavailable);
         }
-        let (recorded_binding, response) = self
-            .store
-            .lookup(&request.admin_operation_id)
-            .await
-            .ok()??;
-        (recorded_binding == binding
+        let Some((recorded_binding, response)) =
+            self.store.lookup(&request.admin_operation_id).await?
+        else {
+            return Ok(None);
+        };
+        Ok((recorded_binding == binding
             && response.admin_operation_id == request.admin_operation_id
             && response.request_id == request.request_id)
-            .then_some(response)
+            .then_some(response))
     }
 
     /// Heartbeats run independently during both polling and batch processing.

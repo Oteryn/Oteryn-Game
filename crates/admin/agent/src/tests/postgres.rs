@@ -138,7 +138,7 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
             .finish(&r, "changed", &value, NOW, store_deadline())
             .await
             .err(),
-        Some(FinishError::Rejected(ErrorCode::AdmIdempotencyConflict))
+        Some(FinishError::NotIssued(ErrorCode::AdmIdempotencyConflict))
     );
     let prior = store
         .lookup(&r.admin_operation_id)

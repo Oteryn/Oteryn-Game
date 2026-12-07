@@ -414,6 +414,40 @@ fn postgres_activated_prejournal_refusal_reaches_platform_without_an_attempt() -
 }
 
 #[test]
+fn postgres_activated_malformed_delivery_id_posts_the_verifier_refusal() -> Result<(), WireError> {
+    run_optional(async |pool| {
+        let mut agent = setup(pool).await?;
+        let mut request = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+        activate(pool, &agent.config.agent_id, json!([])).await?;
+        request.request_id = "invalid-delivery-id".into();
+        resign(&mut request)?;
+
+        agent.deliver(json!([&request])).await.map_err(code)?;
+
+        let posts = agent.transport.take_results().map_err(code)?;
+        assert_eq!(posts.len(), 1);
+        assert_eq!(posts[0]["request_id"], request.request_id);
+        assert_eq!(posts[0]["error"]["code"], "ADM_INVALID_PARAMS");
+        assert!(posts[0]["game_ledger_id"].is_null());
+        verify_signature(
+            &posts[0],
+            posts[0]["signature"].as_str().ok_or("missing refusal signature")?,
+            &agent.signing_key.verifying_key(),
+        )?;
+        let counts: (i64, i64, i64, i64) = sqlx::query_as(
+            "SELECT (SELECT count(*) FROM admin_effect_commands),
+                    (SELECT count(*) FROM admin_effect_attempts),
+                    (SELECT count(*) FROM admin_result_delivery),
+                    (SELECT count(*) FROM admin_command_ledger)",
+        )
+        .fetch_one(pool)
+        .await?;
+        assert_eq!(counts, (0, 0, 0, 0));
+        Ok(())
+    })
+}
+
+#[test]
 fn postgres_activated_refusals_and_expiry_post_terminal_ledger_receipts() -> Result<(), WireError> {
     run_optional(async |pool| {
         use crate::config::NodeAdminConfig;
@@ -433,10 +467,16 @@ fn postgres_activated_refusals_and_expiry_post_terminal_ledger_receipts() -> Res
         assert_terminal(pool, &agent.transport.take_results().map_err(code)?, &busy, "ADM_BUSY").await?;
 
         let conflict = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
-        sqlx::query("INSERT INTO admin_idempotency VALUES ($1::uuid,'legacy-binding','{}')")
-            .bind(&conflict.admin_operation_id)
-            .execute(pool)
-            .await?;
+        let mut legacy = conflict.clone();
+        refresh_delivery(&mut legacy);
+        sqlx::query(
+            "INSERT INTO admin_idempotency(admin_operation_id,params_digest,result)
+             VALUES ($1::uuid,'legacy-binding',$2)",
+        )
+        .bind(&conflict.admin_operation_id)
+        .bind(serde_json::to_value(response(&legacy))?)
+        .execute(pool)
+        .await?;
         agent.deliver(json!([&conflict])).await.map_err(code)?;
         assert_terminal(pool, &agent.transport.take_results().map_err(code)?, &conflict, "ADM_IDEMPOTENCY_CONFLICT").await?;
 
@@ -554,6 +594,31 @@ fn postgres_first_activation_preserves_legacy_receipt_without_saved_body() -> Re
 #[test]
 fn postgres_first_activation_preserves_legacy_receipt_with_saved_body() -> Result<(), WireError> {
     run_optional(async |pool| legacy_delivery_across_activation(pool, true).await)
+}
+
+#[test]
+fn postgres_live_redelivery_after_activation_posts_the_bodyless_legacy_receipt() -> Result<(), WireError> {
+    run_optional(async |pool| {
+        let mut agent = setup(pool).await?;
+        let request = timed_ban(pool, &mut agent.clock, &mut agent.policy).await?;
+        let response = agent.process(&request).await.map_err(code)?;
+        assert_eq!(response.status, Status::Succeeded, "{:?}", response.error);
+        let body_missing: bool = sqlx::query_scalar(
+            "SELECT body IS NULL FROM admin_result_delivery WHERE agent_id=$1 AND request_id=$2::uuid",
+        )
+        .bind(&agent.config.agent_id)
+        .bind(&request.request_id)
+        .fetch_one(pool)
+        .await?;
+        assert!(body_missing);
+        activate(pool, &agent.config.agent_id, json!([])).await?;
+
+        agent.deliver(json!([&request])).await.map_err(code)?;
+
+        assert_eq!(agent.transport.take_results().map_err(code)?, [serde_json::to_value(response)?]);
+        assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM admin_result_delivery").fetch_one(pool).await?, 0);
+        Ok(())
+    })
 }
 
 async fn legacy_delivery_across_activation(pool: &sqlx::PgPool, save_body: bool) -> Result<(), WireError> {

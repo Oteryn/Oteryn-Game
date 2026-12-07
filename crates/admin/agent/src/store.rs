@@ -56,7 +56,8 @@ impl From<E> for FinishError {
 }
 
 pub enum StoredEffect {
-    Legacy,
+    /// A journaled legacy delivery carries the binding for its exact envelope.
+    Legacy(Option<String>),
     NoAttempt,
     Unknown,
     Evidence(Box<EffectLedgerEvidence>),
@@ -70,7 +71,7 @@ pub trait IdempotencyStore {
         _owner_epoch: u64,
         _close: Option<E>,
     ) -> impl Future<Output = Result<StoredEffect, E>> + Send {
-        std::future::ready(Ok(StoredEffect::Legacy))
+        std::future::ready(Ok(StoredEffect::Legacy(None)))
     }
 
     /// A store without transactional alert ownership cannot acknowledge an alert.
@@ -394,7 +395,9 @@ async fn resolve_attempt(
         return Ok(StoredEffect::Unknown);
     };
     if proof["legacy"] == true {
-        return Ok(StoredEffect::Legacy);
+        return Ok(StoredEffect::Legacy(
+            proof["binding"].as_str().map(str::to_owned),
+        ));
     }
     if proof["no_attempt"] == true {
         return Ok(StoredEffect::NoAttempt);

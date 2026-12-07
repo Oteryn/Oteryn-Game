@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},
     config::Config,
-    store::{FinishError, IdempotencyStore, NonceStore, PendingResult},
+    store::{FinishError, IdempotencyStore, NonceStore, PendingResult, StoredEffect},
 };
 use ErrorCode as E;
 use std::{
@@ -50,6 +50,24 @@ impl NonceStore for MemoryStore {
     }
 }
 impl IdempotencyStore for MemoryStore {
+    async fn reconcile_local_effect(
+        &self,
+        request: &Request,
+        _: &str,
+        _: u64,
+        _: Option<E>,
+    ) -> Result<StoredEffect, E> {
+        let envelope = serde_json::to_value(request).map_err(|_| E::AdmInternal)?;
+        let binding = self
+            .pending
+            .get(&request.request_id)
+            .filter(|entry| {
+                serde_json::to_value(&entry.request).is_ok_and(|stored| stored == envelope)
+            })
+            .map(|entry| entry.binding.clone());
+        Ok(StoredEffect::Legacy(binding))
+    }
+
     async fn finish_ack(
         &mut self,
         commit: crate::store::CommandCommit<'_>,
@@ -1424,5 +1442,63 @@ async fn check_r4_preview_dispatch() -> Result<(), WireError> {
         tokio::try_join!(deliver, owner)
     })
     .await??;
+    Ok(())
+}
+
+#[tokio::test]
+async fn malformed_delivery_id_posts_a_signed_refusal_without_a_ledger() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let mut request = alert_ack_request(&mut agent)?;
+    request.request_id = "invalid-delivery-id".into();
+    resign(&mut request)?;
+
+    agent
+        .deliver(json!([&request]))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0]["request_id"], request.request_id);
+    assert_eq!(posts[0]["error"]["code"], "ADM_INVALID_PARAMS");
+    assert!(posts[0]["game_ledger_id"].is_null());
+    verify_signature(
+        &posts[0],
+        posts[0]["signature"]
+            .as_str()
+            .ok_or("missing refusal signature")?,
+        &agent.signing_key.verifying_key(),
+    )?;
+    assert_eq!(agent.store.rejected_audits, 0);
+    assert!(agent.store.pending.is_empty());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn live_redelivery_recovers_the_bodyless_legacy_receipt() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let request = alert_ack_request(&mut agent)?;
+    agent.store.delay_ack_reply = true;
+    let committed = agent
+        .process(&request)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(committed.status, Status::Succeeded);
+    assert!(agent.store.pending[&request.request_id].body.is_none());
+
+    agent
+        .deliver(json!([&request]))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(posts, [serde_json::to_value(committed)?]);
+    assert!(agent.store.pending.is_empty());
     Ok(())
 }
