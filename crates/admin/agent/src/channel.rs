@@ -50,11 +50,15 @@ impl HttpsTransport {
         let ca = reqwest::Certificate::from_pem(&std::fs::read(&config.mtls_ca_path)?)?;
         let client = reqwest::Client::builder()
             .identity(identity)
-            .add_root_certificate(ca)
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30))
-            .build()?;
+            .timeout(Duration::from_secs(30));
+        let client = if config.environment_trust.is_some() {
+            client.tls_certs_only([ca])
+        } else {
+            client.add_root_certificate(ca)
+        }
+        .build()?;
         Ok(Self {
             client,
             origin: config.platform_endpoint.trim_end_matches('/').into(),
@@ -130,6 +134,25 @@ pub struct Agent<T, S, C> {
     pub signing_key: SigningKey,
 }
 impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> Agent<T, S, C> {
+    fn check_environment_trust(&self) -> Result<(), E> {
+        match &self.config.environment_trust {
+            None if self.policy.environment.is_none() => Ok(()),
+            Some(trust)
+                if self.policy.environment == Some(trust.environment)
+                    && trust.contains(self.clock.now())
+                    && trust.public_key == self.signing_key.verifying_key()
+                    && !self
+                        .policy
+                        .signers
+                        .iter()
+                        .any(|s| s.key() == Some(trust.public_key)) =>
+            {
+                Ok(())
+            }
+            _ => Err(E::AdmSignerUntrusted),
+        }
+    }
+
     fn clock_text(&self) -> Result<String, E> {
         OffsetDateTime::from_unix_timestamp(self.clock.now())
             .map_err(|_| E::AdmInternal)?
@@ -155,6 +178,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     pub async fn hello(&self) -> Result<(), E> {
+        self.check_environment_trust()?;
         let operations = self.operations();
         self.transport.post("hello", json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
@@ -274,6 +298,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .world_id
             .as_ref()
             .is_some_and(|world| !self.config.worlds.contains(world))
+            || (self.config.environment_trust.is_some()
+                && r.target
+                    .node_id
+                    .as_ref()
+                    .is_some_and(|node| !self.config.nodes.contains(node)))
         {
             return Err(E::AdmTargetNotFound.into());
         }
@@ -461,6 +490,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     pub async fn process(&mut self, request: &Request) -> Result<Response, E> {
+        self.check_environment_trust()?;
         match self.process_inner(request).await {
             Ok(response) => Ok(response),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
@@ -504,7 +534,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 Err(error) => return Err(error),
             };
             if let Ok(body) = self.wire(&request, response).await {
-                self.publish(&request.request_id, &body).await?;
+                self.publish(&request, &body).await?;
             }
         }
         Ok(())
@@ -525,12 +555,36 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             None => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
         };
         if close_read_body(op, &mut body) {
+            if self.config.environment_trust.is_some() {
+                return Err(E::AdmInvalidParams);
+            }
             body["signature"] = json!(sign(&body, &self.signing_key).map_err(|_| E::AdmInternal)?);
         }
         Ok(body)
     }
 
-    async fn publish(&mut self, request_id: &str, body: &Value) -> Result<(), E> {
+    fn result_can_be_published(&self, request: &Request, body: &Value) -> bool {
+        let Some(trust) = &self.config.environment_trust else {
+            return true;
+        };
+        trust.contains(self.clock.now())
+            && body["agent_id"] == self.config.agent_id
+            && body["request_id"] == request.request_id
+            && body["admin_operation_id"] == request.admin_operation_id
+            && body["completed_at"]
+                .as_str()
+                .and_then(crate::policy::timestamp)
+                .is_some_and(|completed| trust.contains(completed))
+            && body["signature"]
+                .as_str()
+                .is_some_and(|sig| verify_signature(body, sig, &trust.public_key).is_ok())
+    }
+
+    async fn publish(&mut self, request: &Request, body: &Value) -> Result<(), E> {
+        if !self.result_can_be_published(request, body) {
+            return Ok(());
+        }
+        let request_id = &request.request_id;
         let stored = tokio::time::timeout(
             DATABASE_REPLY_BUDGET,
             self.store
@@ -540,8 +594,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let Ok(Ok(stored)) = stored else {
             return Ok(());
         };
+        // The journal may already hold a different envelope. Verify what we send.
+        if !self.result_can_be_published(request, &stored) {
+            return Ok(());
+        }
         match self.transport.post("results", stored).await {
-            Ok(_) => {
+            Ok(ack) if ack == json!({"status":"recorded"}) => {
                 let _ = tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,
                     self.store.acknowledge(&self.config.agent_id, request_id),
@@ -549,12 +607,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .await;
             }
             Err(E::AdmAgentSuperseded) => return Err(E::AdmAgentSuperseded),
-            Err(_) => {} // Leave the signed body in the journal for another delivery attempt.
+            Ok(_) | Err(_) => {} // Keep the signed body until the peer records it.
         }
         Ok(())
     }
 
     pub(crate) async fn reconcile(&mut self) -> Result<(), E> {
+        self.check_environment_trust()?;
         let due =
             tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.due(&self.config.agent_id))
                 .await;
@@ -579,7 +638,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 };
                 body
             };
-            self.publish(&request.request_id, &body).await?;
+            self.publish(&request, &body).await?;
         }
         Ok(())
     }
@@ -637,6 +696,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             let mut retry = tokio::time::interval(Duration::from_secs(5));
             retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
+                self.check_environment_trust()?;
                 let body = json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"wait_seconds":25,"limit":32});
                 let mut poll = std::pin::pin!(transport.post("channel", body));
                 let batch = loop {
