@@ -92,13 +92,14 @@ pub trait IdempotencyStore {
         std::future::ready(Err(E::AdmTargetUnavailable.into()))
     }
 
+    /// Returns true when the exact command envelope was journaled at authority revision zero.
     fn journal(
         &mut self,
         agent: &str,
         owner_epoch: u64,
         request: &Request,
         binding: &str,
-    ) -> impl Future<Output = Result<(), E>> + Send;
+    ) -> impl Future<Output = Result<bool, E>> + Send;
     fn due(
         &mut self,
         agent: &str,
@@ -222,7 +223,7 @@ impl IdempotencyStore for PostgresStore {
         owner_epoch: u64,
         request: &Request,
         binding: &str,
-    ) -> Result<(), E> {
+    ) -> Result<bool, E> {
         Self::journal(self, agent, owner_epoch, request, binding).await
     }
 

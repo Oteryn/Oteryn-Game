@@ -270,7 +270,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
         Ok(response)
     }
-    async fn process_inner(&mut self, r: &Request) -> Result<Response, FinishError> {
+    async fn process_inner(
+        &mut self,
+        r: &Request,
+        legacy_delivery: &mut bool,
+    ) -> Result<Response, FinishError> {
         let now = self.clock.now();
         let op = verifier::authenticate(r, &self.policy, &self.operations(), now)?;
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
@@ -360,7 +364,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
         if r.kind == Kind::Command {
-            self.journal(r, &replay_digest, deadline).await?;
+            *legacy_delivery = self.journal(r, &replay_digest, deadline).await?;
         }
         let retained = tokio::time::timeout_at(
             deadline,
@@ -475,8 +479,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         request: &Request,
         binding: &str,
         deadline: tokio::time::Instant,
-    ) -> Result<(), FinishError> {
-        tokio::time::timeout_at(
+    ) -> Result<bool, FinishError> {
+        let legacy_delivery = tokio::time::timeout_at(
             deadline.min(tokio::time::Instant::now() + DATABASE_REPLY_BUDGET),
             self.store.journal(
                 &self.config.agent_id,
@@ -487,7 +491,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         )
         .await
         .map_err(|_| E::AdmTargetUnavailable)??;
-        crate::read::check_deadline(deadline).map_err(FinishError::NotIssued)
+        crate::read::check_deadline(deadline).map_err(FinishError::NotIssued)?;
+        Ok(legacy_delivery)
     }
     async fn process_node(
         &self,
@@ -583,9 +588,16 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     pub async fn process(&mut self, request: &Request) -> Result<Response, E> {
+        self.process_delivery(request)
+            .await
+            .map(|(response, _)| response)
+    }
+
+    async fn process_delivery(&mut self, request: &Request) -> Result<(Response, bool), E> {
         self.check_environment_trust()?;
-        match self.process_inner(request).await {
-            Ok(response) => Ok(response),
+        let mut legacy_delivery = false;
+        match self.process_inner(request, &mut legacy_delivery).await {
+            Ok(response) => Ok((response, legacy_delivery)),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
             Err(
                 FinishError::CommitUnknown | FinishError::IssuedUnknown | FinishError::ReadFailed,
@@ -596,10 +608,16 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ) => Err(E::AdmAgentSuperseded),
             Err(failure @ (FinishError::Rejected(error) | FinishError::NotIssued(error))) => {
                 let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
+                // The Platform channel binds the exact envelope to the delivery ID.
+                // A bad signature on that envelope stops it before nonce claim or execution.
+                let bad_signature = matches!(failure, FinishError::Rejected(E::AdmBadSignature))
+                    && verifier::is_canonical_v7(&request.admin_operation_id);
+                let not_issued = matches!(failure, FinishError::NotIssued(_)).then_some(error);
+                let mut publish_without_writer =
+                    bad_signature || (legacy_delivery && not_issued.is_some());
                 if has_delivery_id && request.kind == Kind::Command {
-                    let not_issued = matches!(failure, FinishError::NotIssued(_)).then_some(error);
-                    match self.reconcile_local_effect(request, not_issued).await? {
-                        StoredEffect::Legacy(Some(binding)) => {
+                    match self.reconcile_local_effect(request, not_issued).await {
+                        Ok(StoredEffect::Legacy(Some(binding))) => {
                             let receipt = tokio::time::timeout(
                                 DATABASE_REPLY_BUDGET,
                                 self.recover_receipt(request, &binding),
@@ -607,7 +625,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                             .await
                             .map_err(|_| E::AdmTargetUnavailable)??;
                             if let Some(response) = receipt {
-                                return Ok(response);
+                                return Ok((response, true));
                             }
                             // A replay or expiry says nothing about the earlier
                             // delivery. Leave its journal available for recovery.
@@ -617,11 +635,16 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                             ) {
                                 return Err(E::AdmTargetUnavailable);
                             }
+                            publish_without_writer = true;
                         }
-                        StoredEffect::Legacy(None) | StoredEffect::NoAttempt => {}
-                        StoredEffect::Unknown => return Err(E::AdmTargetUnavailable),
-                        StoredEffect::Evidence(proof) => {
-                            return self.proof_response(request, &proof);
+                        Ok(StoredEffect::Legacy(None) | StoredEffect::NoAttempt) => {}
+                        Err(E::AdmTargetUnavailable) if publish_without_writer => {}
+                        Err(error) => return Err(error),
+                        Ok(StoredEffect::Unknown) => return Err(E::AdmTargetUnavailable),
+                        Ok(StoredEffect::Evidence(proof)) => {
+                            return self
+                                .proof_response(request, &proof)
+                                .map(|response| (response, false));
                         }
                     }
                 }
@@ -645,7 +668,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 response.signature =
                     sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
-                Ok(response)
+                Ok((response, publish_without_writer))
             }
         }
     }
@@ -657,13 +680,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         for value in requests {
             let request: Request =
                 serde_json::from_value(value.clone()).map_err(|_| E::AdmInvalidParams)?;
-            let response = match self.process(&request).await {
-                Ok(response) => response,
+            let (response, publish_without_writer) = match self.process_delivery(&request).await {
+                Ok(result) => result,
                 Err(E::AdmTargetUnavailable) => continue,
                 Err(error) => return Err(error),
             };
             if let Ok(body) = self.wire(&request, response).await {
-                self.publish(&request, &body).await?;
+                self.publish(&request, &body, publish_without_writer)
+                    .await?;
             }
         }
         Ok(())
@@ -711,7 +735,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .is_some_and(|sig| verify_signature(body, sig, &trust.public_key).is_ok())
     }
 
-    async fn publish(&mut self, request: &Request, body: &Value) -> Result<(), E> {
+    async fn publish(
+        &mut self,
+        request: &Request,
+        body: &Value,
+        publish_without_writer: bool,
+    ) -> Result<(), E> {
         // An invalid delivery id cannot address a journal or an attempt.
         // Its signed refusal still belongs in the result stream.
         let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
@@ -747,22 +776,25 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if !self.result_can_be_published(request, &stored) {
             return Ok(());
         }
-        if has_delivery_id
-            && request.kind == Kind::Command
-            && !matches!(
-                tokio::time::timeout(
-                    DATABASE_REPLY_BUDGET,
-                    self.store.can_publish_attempt(
-                        request,
-                        &self.config.agent_id,
-                        self.config.owner_epoch
-                    ),
-                )
-                .await,
-                Ok(Ok(true))
+        if has_delivery_id && request.kind == Kind::Command {
+            match tokio::time::timeout(
+                DATABASE_REPLY_BUDGET,
+                self.store.can_publish_attempt(
+                    request,
+                    &self.config.agent_id,
+                    self.config.owner_epoch,
+                ),
             )
-        {
-            return Ok(());
+            .await
+            {
+                Ok(Ok(true)) => {}
+                Err(_) | Ok(Err(E::AdmTargetUnavailable))
+                    if publish_without_writer
+                        && stored["agent_id"] == self.config.agent_id
+                        && stored["request_id"] == request.request_id
+                        && stored["admin_operation_id"] == request.admin_operation_id => {}
+                _ => return Ok(()),
+            }
         }
         let outcome = self.transport.post("results", stored).await;
         let close = match outcome {
@@ -815,7 +847,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 };
                 body
             };
-            self.publish(&request, &body).await?;
+            self.publish(&request, &body, false).await?;
         }
         Ok(())
     }
