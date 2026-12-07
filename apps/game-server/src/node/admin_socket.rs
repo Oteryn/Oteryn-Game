@@ -6,7 +6,7 @@ use super::{
     uuid_text,
 };
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
-use crate::durability::{CheckoutOutcome, DurabilityRoot};
+use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use oteryn_admin_contracts::{
     Effect, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME, NodeAdminReply as Reply,
     NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation, Preview, WorldState,
@@ -218,7 +218,12 @@ async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminReques
     let mut holder = match root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(holder) => holder,
         CheckoutOutcome::Busy(_) => return Reply::NotIssued { code: E::AdmBusy },
-        CheckoutOutcome::Failed(_) => return Reply::ReadFailed,
+        CheckoutOutcome::Failed(error) => {
+            return refused(match error {
+                DurabilityError::RootTaskFailed => E::AdmTargetUnavailable,
+                _ => E::AdmInternal,
+            });
+        }
     };
     match prepare(&mut holder, scope, input).await {
         Ok(Prepared::Recorded(receipt)) => Reply::Completed {
