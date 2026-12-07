@@ -12,7 +12,9 @@ use crate::durability::raid_schedule::RaidWrite;
 use crate::foundation::{ChannelRuntimeV1, NodeId, ScopeOwnershipGeneration};
 use crate::map::boot::BundleCollisionIndexExt;
 use oteryn_gameplay_content::content::ProductionKey;
-use oteryn_gameplay_encounter_rules::raid::{RaidCatalogue, RaidPosition, SelectedRaid};
+use oteryn_gameplay_encounter_rules::raid::{
+    CHECK_INTERVAL_MS, RaidCatalogue, RaidPosition, SelectedRaid,
+};
 use oteryn_gameplay_entities::carrier::RaidSpawnOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
@@ -105,6 +107,7 @@ async fn seed(
     selected: &SelectedRaid,
     firing: [u8; 16],
     digest: [u8; 32],
+    contention: bool,
 ) -> TestResult {
     let content = owner.runtime.lock().await.content_pin().clone();
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
@@ -121,10 +124,32 @@ async fn seed(
         .await?;
     sqlx::query("INSERT INTO game_world_raid_schedules VALUES(encode($1,'hex')::uuid,$2,2,1,1,2,60000,0,NULL,false)")
         .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).execute(&harness.pool).await?;
-    sqlx::query("INSERT INTO game_world_raid_firings VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid,1,0,$4,$5,1)")
-        .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).bind(firing.as_slice())
-        .bind(i64::from(selected.definition.waves.iter().map(|wave| wave.delay_ms).max().ok_or("wave")?)
-            + i64::from(selected.definition.despawn_after_ms.unwrap_or(0))).bind(digest.as_slice()).execute(&harness.pool).await?;
+    let raid_duration_ms = i64::from(
+        selected
+            .definition
+            .waves
+            .iter()
+            .map(|wave| wave.delay_ms)
+            .max()
+            .ok_or("wave")?,
+    ) + i64::from(selected.definition.despawn_after_ms.unwrap_or(0));
+    let (fired_at_ms, claim_window_ms) = if contention {
+        // The worker reads this clock. Give its holder retries time to claim
+        // without changing the native wave delay or the probe deadline.
+        let now = crate::world_clock::now_utc_ms().ok_or("raid worker clock")?;
+        (i64::try_from(now)?, raid_duration_ms.max(CHECK_INTERVAL_MS))
+    } else {
+        (0, raid_duration_ms)
+    };
+    sqlx::query("INSERT INTO game_world_raid_firings VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid,1,$4,$5,$6,1)")
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(key.as_str())
+        .bind(firing.as_slice())
+        .bind(fired_at_ms)
+        .bind(fired_at_ms + claim_window_ms)
+        .bind(digest.as_slice())
+        .execute(&harness.pool)
+        .await?;
     sqlx::query("INSERT INTO game_world_raid_targets VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
         .bind(firing.as_slice()).bind(owner.channel_id.as_bytes().as_slice()).execute(&harness.pool).await?;
     Ok(())
@@ -277,7 +302,10 @@ async fn scenario(
         super::questpc7_tokens_fixtures::prepare_earned_journey(&owner, harness).await?;
     }
     owner.reset_epoch = 1;
-    seed(harness, &owner, &key, &selected, firing, bundle_digest).await?;
+    seed(
+        harness, &owner, &key, &selected, firing, bundle_digest, contention,
+    )
+    .await?;
     if contention {
         use crate::durability::DurabilityRoot;
         let foreground = harness.root.foreground_demand()?;
@@ -342,6 +370,23 @@ async fn scenario(
     }
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
     let now = i64::from(selected.definition.waves.first().ok_or("wave")?.delay_ms);
+    if token_raid || key.as_str() == "raid:badger" {
+        // These persistent raids have a single wave due at the claim cutoff.
+        assert!(
+            harness
+                .root
+                .advance_raid_run(
+                    &harness.node,
+                    firing,
+                    owner.channel_id,
+                    generation,
+                    selected.definition.clone(),
+                    0,
+                )
+                .await?
+                .is_none()
+        );
+    }
     if key.as_str() == "raid:porthope.stampede" {
         let announcement = harness.root.advance_raid_run(
             &harness.node, firing, owner.channel_id, generation, selected.definition.clone(), 1_000,
