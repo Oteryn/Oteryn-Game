@@ -40,6 +40,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (76, &[93], &[]),
         (81, &[97], &[]),
         (82, &[98], &[]),
+        (93, &[109], &[]),
         // P-C03 routes the existing character-info and raid-schedule commands.
         (97, &[113], &[]),
         (149, &[171, 172, 173], &[]),

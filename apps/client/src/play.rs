@@ -123,6 +123,7 @@ mod session_initialize;
 mod session_loop;
 mod session_stepper;
 mod stepper;
+mod subarea;
 mod tick;
 pub use feature_0233_touch_controls::promoted::is_touch_promoted;
 pub use feature_0233_touch_controls::state::Phase as TouchPhase;

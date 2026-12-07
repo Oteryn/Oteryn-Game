@@ -242,5 +242,8 @@
  "Item #{item}",
  "{} × {} (equipped backpack)",
  "{} × {}",
- "{} · Levels lost {} · Progress lost {}"
+ "{} · Levels lost {} · Progress lost {}",
+ "Subarea {} (region {})",
+ "Players online: {}",
+ "Boosted creature: {} · Boosted boss: {}"
 ]

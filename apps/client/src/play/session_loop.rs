@@ -242,11 +242,25 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 } else { Ok(true) };
                 #[cfg(not(bevy_shell))]
                 let preflight = Ok(true);
-                let (command, result) = match preflight {
+                let (command, mut result) = match preflight {
                     Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,
                     Ok(false) => { publish(&mut session, &outbox, &mut held); continue; }
                     Err(error) => (command, Err(error)),
                 };
+                if command.capability == oteryn_session::CAPABILITY_SUBAREA_V1
+                    && let Ok(reply) = &result
+                {
+                    match super::subarea::describe(&mut session, reply).await {
+                        Ok(text) => {
+                            outbox.performance_command_result(started.elapsed());
+                            if !publish(&mut session, &outbox, &mut held) {
+                                outbox.subarea_result(text);
+                            }
+                            continue;
+                        }
+                        Err(error) => result = Err(error),
+                    }
+                }
                 match result {
                 Ok(result) => {
                     outbox.performance_command_result(started.elapsed());
