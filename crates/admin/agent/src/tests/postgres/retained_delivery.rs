@@ -9,10 +9,7 @@ use serde_json::Value;
 
 #[test]
 fn postgres_strict_fresh_delivery_resolves_retained_adm4_results() -> Result<(), WireError> {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    run_on_thread(retained_deliveries)
+    run_optional(retained_deliveries)
 }
 
 async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
@@ -25,7 +22,7 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
         environment: Environment::Test,
         public_key,
         not_before: NOW,
-        not_after: NOW + 60,
+        not_after: NOW + 120,
     });
     agent.policy.operations.insert(
         OpsAlertsAck.name().into(),
@@ -146,6 +143,8 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
         let mut retry = original.clone();
         refresh_delivery(&mut retry);
         resign(&mut retry)?;
+        let expires_at =
+            crate::policy::timestamp(&retry.expires_at).ok_or("invalid test expiry")?;
         agent.transport.result_ack = Some(json!({"status":"accepted"}));
         agent.deliver(json!([&retry])).await.map_err(code)?;
         let body: Value =
@@ -159,7 +158,7 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
             "{} pinned the original receipt to the fresh journal",
             op.name()
         );
-        let assert_disposition = |posts: Vec<Value>| -> Result<(), WireError> {
+        let assert_disposition = |posts: Vec<Value>, expired: bool| -> Result<(), WireError> {
             assert_eq!(
                 posts.len(),
                 1,
@@ -170,11 +169,26 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
             validate_schema(&schema, &schema, post);
             assert_eq!(post["request_id"], retry.request_id);
             assert_eq!(post["admin_operation_id"], original.admin_operation_id);
-            assert_eq!(post["status"], "rejected");
-            assert_eq!(post["error"]["code"], "ADM_IDEMPOTENCY_CONFLICT");
+            let (status, error) = if expired {
+                ("expired", "ADM_EXPIRED")
+            } else {
+                ("rejected", "ADM_IDEMPOTENCY_CONFLICT")
+            };
+            assert_eq!(
+                post["status"],
+                status,
+                "{} fresh delivery: {post}",
+                op.name()
+            );
+            assert_eq!(post["error"]["code"], error);
             assert_eq!(post["error"]["retryable"], false);
             assert!(post["result"].is_null());
             assert!(post["game_ledger_id"].is_null());
+            let completed_at = post["completed_at"]
+                .as_str()
+                .and_then(crate::policy::timestamp)
+                .ok_or("missing completion time")?;
+            assert_eq!(completed_at >= expires_at, expired);
             verify_signature(
                 post,
                 post["signature"].as_str().ok_or("missing signature")?,
@@ -182,11 +196,18 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
             )?;
             Ok(())
         };
-        assert_disposition(agent.transport.take_results().map_err(code)?)?;
+        assert_disposition(agent.transport.take_results().map_err(code)?, false)?;
 
-        // Exercise a saved disposition, a crash before saving, and a journal
-        // poisoned by an older agent. No replay of the original command is needed.
-        for saved in [Some(&body), None, Some(&receipt)] {
+        // A saved conflict still replays after expiry. A missing or mismatched
+        // body needs a disposition with the time at which it is first rebuilt.
+        for (saved, now, expired) in [
+            (Some(&body), expires_at + 1, false),
+            (None, NOW, false),
+            (Some(&receipt), NOW, false),
+            (None, expires_at + 1, true),
+            (Some(&receipt), expires_at, true),
+        ] {
+            agent.clock.0 = now;
             sqlx::query(
                 "UPDATE admin_result_delivery SET body=$2,retry_at=clock_timestamp()
                          WHERE request_id=$1::uuid",
@@ -196,7 +217,7 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
             .execute(pool)
             .await?;
             agent.reconcile().await.map_err(code)?;
-            assert_disposition(agent.transport.take_results().map_err(code)?)?;
+            assert_disposition(agent.transport.take_results().map_err(code)?, expired)?;
             let stored: Value = sqlx::query_scalar(
                 "SELECT body FROM admin_result_delivery WHERE request_id=$1::uuid",
             )
@@ -215,7 +236,7 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
         .execute(pool)
         .await?;
         agent.reconcile().await.map_err(code)?;
-        assert_disposition(agent.transport.take_results().map_err(code)?)?;
+        assert_disposition(agent.transport.take_results().map_err(code)?, true)?;
         let pending: bool = sqlx::query_scalar(
             "SELECT EXISTS(SELECT FROM admin_result_delivery WHERE request_id=$1::uuid)",
         )
@@ -224,8 +245,9 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
         .await?;
         assert!(!pending);
         assert_eq!(historical_evidence(pool, &original).await?, evidence);
+        agent.clock.0 = NOW;
         eprintln!(
-            "strict fresh delivery and reconciliation: {} ({status})",
+            "strict fresh delivery and reconciliation before and after expiry: {} ({status})",
             op.name()
         );
     }
