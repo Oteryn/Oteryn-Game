@@ -824,7 +824,7 @@ async fn wardrobe(
         .map_err(|_| "fence")?
         .ok_or("fence")?;
     {
-        let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let result = slot
             .commit_world_callback(
@@ -881,7 +881,7 @@ async fn wardrobe(
         .map_err(|_| "fence")?
         .ok_or("fence")?;
     {
-        let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         let result = slot
             .commit_world_callback(

@@ -249,6 +249,7 @@ pub(super) async fn remember_claim(root: &DurabilityRoot, intent: &DeliveryInten
         intent.entitlement_id.clone(),
     )
     .await
+    .inspect_err(super::flag_claim_checkout)
     .ok()
 }
 

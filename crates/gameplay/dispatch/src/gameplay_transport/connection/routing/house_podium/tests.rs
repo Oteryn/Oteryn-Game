@@ -16,6 +16,7 @@ impl FreshAdmissionAuthority for Authority {
         &self,
         _: AdmittedSession,
         request: crate::gameplay_transport::house_podium::Request,
+        _: ReceiptKey<'_>,
     ) -> Option<Vec<u8>> {
         let crate::gameplay_transport::house_podium::Request::Preview(request) = request else {
             return None;

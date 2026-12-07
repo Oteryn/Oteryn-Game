@@ -61,7 +61,8 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let inside = owner
         .house_transfer(source, 1, &body)
         .await
-        .and_then(|(inside, _)| inside)
+        .into_result().map_err(|_| "House handoff outcome")?
+        .0
         .ok_or("House handoff")?;
     let actor = inside.runtime_actor.ok_or("House actor")?;
 
@@ -378,7 +379,8 @@ async fn check_stale_transport(
     let outside = owner
         .house_transfer(replacement, 1, &exit)
         .await
-        .and_then(|(destination, _)| destination)
+        .into_result().map_err(|_| "House exit outcome")?
+        .0
         .ok_or("House exit")?;
     let session = outside.game_session_id;
     let latest = recover(

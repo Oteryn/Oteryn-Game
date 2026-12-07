@@ -20,7 +20,7 @@ impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
         _: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
         if self.guard_deferred {
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         } else {
             Ok(())
         }
@@ -81,6 +81,10 @@ fn original_bank_command_precedes_replacement_text_npc_and_command_type()
             (
                 oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
                 b"replacement use".as_slice(),
+            ),
+            (
+                oteryn_protocol_oteryn::forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN,
+                b"malformed replacement Forge request".as_slice(),
             ),
             (999, b"".as_slice()),
         ] {

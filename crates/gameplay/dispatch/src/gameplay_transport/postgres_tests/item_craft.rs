@@ -20,6 +20,11 @@ fn item_craft_cooking_wire_atomic_replay_restart_and_refusals() -> TestResult {
 }
 
 #[test]
+fn cooking_receipt_checkout_parks_on_a_busy_holder() -> TestResult {
+    run_scenario_with_busy_assertion(None, true)
+}
+
+#[test]
 fn cach1_baking_cookies_counts_one_tray() -> TestResult {
     run_scenario(Some((
         "oteryn:item.tibia.i8020",
@@ -42,12 +47,16 @@ fn cach1_baking_plain_cake_counts_one_cake() -> TestResult {
 type BakingAward = (&'static str, &'static str, &'static str, i64);
 
 fn run_scenario(award: Option<BakingAward>) -> TestResult {
+    run_scenario_with_busy_assertion(award, false)
+}
+
+fn run_scenario_with_busy_assertion(award: Option<BakingAward>, check_busy: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(move || scenario(award, None).map_err(|e| e.to_string()))?
+        .spawn(move || scenario(award, None, check_busy).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "craft e2e panic")??;
     Ok(())
@@ -68,11 +77,11 @@ fn cake_case(dough: &'static str, cake: &'static str) -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("slice-two-baking", move || {
-        scenario(None, Some((dough, cake)))
+        scenario(None, Some((dough, cake)), false)
     })
 }
 
-fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str)>) -> TestResult {
+fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str)>, check_busy: bool) -> TestResult {
     run(async move |admin| {
         let harness = Harness::create_with_admission_seed(admin, "item_craft", true, false).await?;
         super::reset();
@@ -266,6 +275,13 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
             barrier.wait().await;
             holder
         };
+        let probing = async {
+            if check_busy {
+                crate::gameplay_transport::detect_parked_command(probing).await
+            } else {
+                Ok(probing.await)
+            }
+        };
         let (probe, holder) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             super::fixture::join_two(probing, holding),
@@ -277,10 +293,11 @@ fn scenario(award: Option<BakingAward>, cake: Option<(&'static str, &'static str
                 std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
             )
             .await;
-        assert!(
-            probe.is_none(),
-            "a failed craft receipt read must stay pending"
-        );
+        if check_busy {
+            assert!(probe.is_err(), "the refused receipt checkout must park USE");
+        } else {
+            assert!(probe.map_err(debug)?.is_none(), "a failed craft receipt read must stay pending");
+        }
 
         let (end, result, payload) = exchange(&owner, admitted, 1, &payload, reference(dough)).await?;
         assert_eq!(result, UseDisposition::Committed);

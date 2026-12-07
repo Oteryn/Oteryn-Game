@@ -192,6 +192,7 @@ pub(super) enum Case {
     Carried,
     Lantern {
         equipped: bool,
+        lost_ack: bool,
         placed: bool,
         definition: bool,
         source: u32,

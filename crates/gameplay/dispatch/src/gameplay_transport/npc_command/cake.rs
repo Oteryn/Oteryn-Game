@@ -144,7 +144,7 @@ pub(super) async fn apply(
     ) else {
         return rejected();
     };
-    let Some(permit) = admission.spell_lane_permit().await else {
+    let Some(permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
     if !admission
@@ -338,7 +338,7 @@ pub(in crate::gameplay_transport) async fn resume(
         unknown: true,
         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
     };
-    let Some(permit) = admission.spell_lane_permit().await else {
+    let Some(permit) = admission.optional_spell_lane_permit().await else {
         return Some(unknown());
     };
     let Ok(Some(current)) = admission.current_quest_fence(command.game_session_id).await else {

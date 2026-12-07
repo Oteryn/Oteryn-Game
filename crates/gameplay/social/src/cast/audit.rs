@@ -118,9 +118,7 @@ impl CastOwner {
                 .await
             {
                 Ok(receipt) => self.audit.ack(receipt),
-                Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
-                    if Instant::now() < retry_deadline =>
-                {
+                Err(error) if error.is_holder_unavailable() && Instant::now() < retry_deadline => {
                     let now = Instant::now();
                     root.wait_holder_retry(
                         now + Duration::from_millis(2),

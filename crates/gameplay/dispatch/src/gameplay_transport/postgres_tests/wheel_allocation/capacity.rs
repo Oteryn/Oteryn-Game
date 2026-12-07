@@ -100,7 +100,7 @@ pub(super) async fn incoming_transfer(
     assert_eq!(send(owner, admitted, &save).await?, reply(false, 1, points)?);
     let mut frozen = h.root.freeze_item_transfer(owner.character, owner.holder, fence, incoming, &paid_weights)
         .await.map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("capacity transfer lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("capacity transfer lane")?;
     assert!(matches!(h.root.commit_item_transfer(&permit, owner.character, owner.holder, fence, &mut frozen, &free_weights).await,
         Err(ItemTransferError::Refused(ItemTransferRefusal::Overweight))),
         "losing Premium between freeze and commit removes the capacity bonus");

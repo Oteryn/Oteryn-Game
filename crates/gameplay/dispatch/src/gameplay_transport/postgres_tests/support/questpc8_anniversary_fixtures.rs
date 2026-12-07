@@ -258,7 +258,7 @@ async fn collect_rag(
         )
         .await
         .map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     owner
         .root
         .commit_item_transfer(

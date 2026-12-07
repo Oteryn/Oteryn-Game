@@ -144,7 +144,7 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
             return;
         };
         if !proof.publication_pending() {
-            let Some(_permit) = self.spell_lane_permit().await else {
+            let Some(_permit) = self.optional_spell_lane_permit().await else {
                 return;
             };
             self.acknowledge_bak_first_think(&claim, proof, prefix.as_ref())
@@ -163,10 +163,10 @@ impl super::super::super::ComposedFreshAdmission<'_, '_, '_> {
         let source = self.runtime_view(&registered);
         // Source Channel tag1 precedes destination Instance tag2, for lanes
         // and physical owners alike. No fabricated source Character authority.
-        let Some(_source_permit) = source.spell_lane_permit().await else {
+        let Some(_source_permit) = source.optional_spell_lane_permit().await else {
             return;
         };
-        let Some(_instance_permit) = self.spell_lane_permit().await else {
+        let Some(_instance_permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         let publication = {

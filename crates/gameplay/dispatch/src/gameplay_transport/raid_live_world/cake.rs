@@ -13,7 +13,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.cake_machine_turn(firing).await
     }
     async fn cake_machine_turn(&self, firing: [u8; 16]) -> Result<Vec<RaidSpawnIdentity>, ()> {
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let mut runtime = self.runtime.lock().await;
         let room = self.rooms.gate_monster_ai().ok_or(())?;
         let binding = runtime.binding();

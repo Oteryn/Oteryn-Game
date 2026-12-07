@@ -2221,7 +2221,7 @@ async fn step_behind_pending_door(
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     assert!(matches!(
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
 
     if contention == DoorContention::TradeCheckout {
@@ -2236,7 +2236,7 @@ async fn step_behind_pending_door(
             matches!(
                 DurabilityRoot::with_holder_owner(async { crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) })
                     .await,
-                Err(DurabilityError::RootUnavailable)
+                Err(DurabilityError::RootNotReady)
             ),
             "a later holder caller took the queued STEP's turn during checkout"
         );

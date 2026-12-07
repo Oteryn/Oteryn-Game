@@ -20,11 +20,11 @@ pub(super) async fn current(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     session: crate::foundation::GameSessionId,
 ) -> TestResult<CurrentCharacterGameplayFence> {
-    use crate::durability::DurabilityError::{CommitOutcomeUnknown, RootUnavailable};
+    use crate::durability::DurabilityError::{CommitOutcomeUnknown, RootNotReady};
     use crate::gameplay_transport::character_gameplay_fence::current_once;
 
     let read = match current_once(owner, session, false).await {
-        Err(CommitOutcomeUnknown | RootUnavailable) => {
+        Err(CommitOutcomeUnknown | RootNotReady) => {
             owner.root.await_ready().await?;
             current_once(owner, session, false).await
         }

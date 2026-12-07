@@ -3,6 +3,7 @@ use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
 use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
 use crate::foundation::{CommandId, CommandRef, CommandStatus, GameSessionId};
+use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure};
 use oteryn_protocol_oteryn::{
     ClientCommandView, house_rotation, item_forge,
     world_object::{
@@ -76,88 +77,104 @@ pub(in crate::gameplay_transport::connection) async fn probe(
         authority.replay_or_fence(admitted, command),
     )
     .await
-    .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+    .map_err(|_| crate::durability::DurabilityError::RootPassDeadlineExceeded)?
 }
 
-pub(in crate::gameplay_transport::connection) async fn replay(
-    authority: &impl FreshAdmissionAuthority,
-    admitted: &AdmittedSession,
-    command: ClientCommandView<'_>,
-) -> Option<Dispatch> {
-    let selected = admitted.continuity.selected_capabilities;
-    if !ReceiptKey::covers(command.command_type) || !selected.command_selected(command.command_type)
-    {
-        return None;
-    }
-    let result = probe(authority, *admitted, command).await;
-    if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT {
-        use crate::gameplay_transport::stash::{receipt_reply, rejected_reply};
-        use oteryn_protocol_oteryn::stash::decode_stash_query;
-
-        let page = decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page);
-        // Early replay carries only the immutable conversion, never a live stash page.
-        let reply = match result {
-            Ok(Some(CommandReceipt::Stash(receipt))) => receipt_reply(page, receipt),
-            Ok(Some(_)) => rejected_reply(page),
-            Err(_) => {
-                // This is a fresh probe. Issued commands use the same probe
-                // without converting its read error to a command result.
-                rejected_reply(page)
-            }
-            Ok(None) => return None,
-        };
-        return Some(Dispatch::Stash(reply));
-    }
-    match result {
-        Ok(Some(CommandReceipt::Stale)) => Some(match command.command_type {
-            item_forge::COMMAND_TYPE_ITEM_FORGE =>
-                super::item_forge::refusal(admitted, item_forge::RefusalReason::SessionStale),
-            house_rotation::COMMAND => Dispatch::Reply(
-                CommandStatus::Accepted,
-                house_rotation::Reply::Applied(UseDisposition::StaleState).encode().unwrap_or_default(),
-            ),
-            oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
-            | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => Dispatch::Reply(
-                CommandStatus::Accepted,
-                oteryn_protocol_oteryn::world_object::encode_use_result(UseDisposition::StaleState).unwrap_or_default(),
-            ),
-            _ => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
-        }),
-        Ok(Some(CommandReceipt::Forge(result))) => Some(match result {
-            Ok(result) => super::item_forge::reply(
-                crate::gameplay_transport::item_forge::result_bytes(admitted, result),
-            ),
-            Err(reason) => super::item_forge::refusal(admitted, reason),
-        }),
-        Ok(Some(CommandReceipt::Payload(payload))) => {
-            Some(Dispatch::Reply(CommandStatus::Accepted, payload))
+// Keep the authority's receipt future out of the Channel and House poll frames.
+#[inline(never)]
+pub(in crate::gameplay_transport::connection) fn replay<'a>(
+    authority: &'a impl FreshAdmissionAuthority,
+    admitted: &'a AdmittedSession,
+    command: ClientCommandView<'a>,
+) -> std::pin::Pin<Box<impl Future<Output = ReceiptOutcome<Dispatch>> + 'a>> {
+    Box::pin(async move {
+        let selected = admitted.continuity.selected_capabilities;
+        if !ReceiptKey::covers(command.command_type)
+            || !selected.command_selected(command.command_type)
+        {
+            return ReceiptOutcome::not_issued();
         }
-        Ok(Some(_)) if command.command_type == house_rotation::COMMAND => {
-            Some(Dispatch::Reply(
-                CommandStatus::Accepted,
-                house_rotation::Reply::Applied(UseDisposition::Committed).encode().unwrap_or_default(),
-            ))
-        }
-        Ok(Some(receipt)) => {
-            let utterance = match receipt {
-                CommandReceipt::ConditionPotion(potion)
-                    if selected.contains(CAPABILITY_POTION_UTTERANCE_V1) =>
-                {
-                    Some(crate::gameplay_transport::item_use::condition_potion_utterance(potion))
-                }
-                _ => None,
+        let result = probe(authority, *admitted, command).await;
+        if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT {
+            use crate::gameplay_transport::stash::{receipt_reply, rejected_reply};
+            use oteryn_protocol_oteryn::stash::decode_stash_query;
+            let page = decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page);
+            return match result {
+                Ok(Some(CommandReceipt::Stash(receipt))) =>
+                    ReceiptOutcome::Committed(Dispatch::Stash(receipt_reply(page, receipt))),
+                Ok(Some(_)) => ReceiptOutcome::Committed(Dispatch::Stash(rejected_reply(page))),
+                Ok(None) => ReceiptOutcome::not_issued(),
+                Err(error) => ReceiptOutcome::ReceiptReadFailed(read_failure(&error)),
             };
-            Some(Dispatch::Reply(
-                CommandStatus::Accepted,
-                encode_use_result_with_utterance(UseDisposition::Committed, None, utterance)
-                    .unwrap_or_default(),
-            ))
         }
-        Ok(None) => None,
-        Err(_) => Some(super::super::serve::integrity::refusal(
-            &selected,
-            command.command_type,
-        )),
+        match result {
+            Ok(Some(CommandReceipt::Stale)) => match command.command_type {
+                item_forge::COMMAND_TYPE_ITEM_FORGE => ReceiptOutcome::Committed(
+                    super::item_forge::refusal(admitted, item_forge::RefusalReason::SessionStale),
+                ),
+                house_rotation::COMMAND => encoded_receipt(
+                    house_rotation::Reply::Applied(UseDisposition::StaleState)
+                        .encode()
+                        .ok_or(ReceiptReadFailure::Unavailable),
+                ),
+                oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+                | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
+                    encoded_receipt(oteryn_protocol_oteryn::world_object::encode_use_result(
+                        UseDisposition::StaleState,
+                    ))
+                }
+                _ => {
+                    ReceiptOutcome::Committed(Dispatch::Reply(CommandStatus::Rejected, Vec::new()))
+                }
+            },
+            Ok(Some(CommandReceipt::Forge(result))) => ReceiptOutcome::Committed(match result {
+                Ok(result) => super::item_forge::reply(
+                    crate::gameplay_transport::item_forge::result_bytes(admitted, result),
+                ),
+                Err(reason) => super::item_forge::refusal(admitted, reason),
+            }),
+            Ok(Some(CommandReceipt::Payload(payload))) => {
+                ReceiptOutcome::Committed(Dispatch::Reply(CommandStatus::Accepted, payload))
+            }
+            Ok(Some(_)) if command.command_type == house_rotation::COMMAND => encoded_receipt(
+                house_rotation::Reply::Applied(UseDisposition::Committed)
+                    .encode()
+                    .ok_or(ReceiptReadFailure::Unavailable),
+            ),
+            Ok(Some(receipt)) => {
+                let utterance = match receipt {
+                    CommandReceipt::ConditionPotion(potion)
+                        if selected.contains(CAPABILITY_POTION_UTTERANCE_V1) =>
+                    {
+                        Some(
+                            crate::gameplay_transport::item_use::condition_potion_utterance(potion),
+                        )
+                    }
+                    _ => None,
+                };
+                encoded_receipt(encode_use_result_with_utterance(
+                    UseDisposition::Committed,
+                    None,
+                    utterance,
+                ))
+            }
+            Ok(None) => ReceiptOutcome::not_issued(),
+            Err(error) => ReceiptOutcome::ReceiptReadFailed(read_failure(&error)),
+        }
+    })
+}
+
+fn read_failure(error: &crate::durability::DurabilityError) -> ReceiptReadFailure {
+    match error {
+        crate::durability::DurabilityError::RootPassDeadlineExceeded => ReceiptReadFailure::Deadline,
+        _ => ReceiptReadFailure::Unavailable,
+    }
+}
+
+fn encoded_receipt<E>(payload: Result<Vec<u8>, E>) -> ReceiptOutcome<Dispatch> {
+    match payload {
+        Ok(payload) => ReceiptOutcome::Committed(Dispatch::Reply(CommandStatus::Accepted, payload)),
+        Err(_) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
     }
 }
 

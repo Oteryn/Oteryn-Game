@@ -182,7 +182,7 @@ pub(super) async fn execute(
         return refused(RefusalReason::SessionStale);
     };
     // The item mutation lane precedes Channel and database locks.
-    let Some(permit) = owner.spell_lane_permit().await else {
+    let Some(permit) = owner.optional_spell_lane_permit().await else {
         return refused(RefusalReason::Busy);
     };
     {
@@ -301,7 +301,7 @@ pub(super) async fn recover_pending(
 ) -> Option<()> {
     let ingress = &owner.states.command_ingress;
     let Some((command, wire, UseReceipt::Forge(fence))) =
-        ingress.pending_use_receipt(lost.game_session_id)?
+        ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)?
     else {
         return Some(());
     };

@@ -94,7 +94,7 @@ async fn sea_serpent_mint_schedules_source_decay(h: &Harness) -> TestResult {
         )
         .await
         .map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("corpse mint lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("corpse mint lane")?;
     let result = h
         .root
         .commit_corpse_mint(&permit, &authority, &h.node, &mut candidate, id(41))

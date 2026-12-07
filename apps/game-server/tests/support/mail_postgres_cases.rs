@@ -317,7 +317,7 @@ fn run_text_retirement(
         let h = native_items::Harness::create(admin, tag).await?;
         let result = async {
             require_mail_migration(&h.pool).await?;
-            let mut connection = (match h.root.checkout_ready().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), }).map_err(native_items::debug)?;
+            let mut connection = (match h.root.checkout_ready().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), }).map_err(native_items::debug)?;
             sqlx::query("SET ROLE oteryn_game_runtime")
                 .execute(&mut *connection)
                 .await?;
@@ -519,8 +519,8 @@ fn text_history_binding(request: &ItemTextWriteRequest) -> TestResult<FrozenItem
 async fn text_history_runtime_root(root: &DurabilityRoot) -> TestResult {
     let mut connection = (match root.checkout_ready().checkout_outcome() {
         oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-            Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+            Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
         }
         oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
     })
@@ -538,8 +538,8 @@ async fn text_history_runtime_root(root: &DurabilityRoot) -> TestResult {
 async fn text_history_snapshot_fixture(root: &DurabilityRoot, isolation: &str) -> TestResult {
     let mut connection = (match root.checkout_ready().checkout_outcome() {
         oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-            Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+        oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+            Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
         }
         oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
     })

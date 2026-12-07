@@ -48,6 +48,7 @@ mod chat_intent;
 mod chat_relay;
 mod coin_use;
 mod combat_lock_fact;
+mod command_write;
 mod composed_admission;
 #[cfg(any(test, feature = "test-support"))]
 pub mod composed_test_owner;
@@ -331,6 +332,11 @@ use crate::foundation::{
     ControlLossFlowV1, ControlLossHistoryV1, ControlLossMark, ControlLossObservationV1,
     ControlLossOutcomeV1, ControlLossSourceV1, ReconnectDurabilityErrorV1,
     RecoveryProtectionContinuityV1, RecoveryProtectionRearmV1, RecoveryProtectionUseV1,
+};
+pub use command_write::{PendingCommand, ReceiptOutcome, ReceiptReadFailure};
+pub(crate) use command_write::{
+    WriteState, current_write, record_committed, record_unresolved, unresolved_write,
+    with_command_identity, with_command_write, with_wire_identity,
 };
 use connection::{
     AccountAchievementsReply, AdmissionRefusal, AdmittedSession, ConnectionIdentifiers,
@@ -1547,6 +1553,15 @@ fn operation_deadline(window: Duration) -> tokio::time::Instant {
     crate::durability::holder_deadline().unwrap_or_else(|| tokio::time::Instant::now() + window)
 }
 
+async fn with_fresh_house_command_window<F: std::future::Future>(operation: F) -> F::Output {
+    let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+    crate::durability::outside_holder_deadline(crate::durability::with_holder_deadline(
+        deadline,
+        crate::durability::with_pass_issuance_deadline(deadline, operation),
+    ))
+    .await
+}
+
 async fn within_operation<F: std::future::Future>(
     deadline: tokio::time::Instant,
     operation: F,
@@ -1555,40 +1570,86 @@ async fn within_operation<F: std::future::Future>(
         .await
 }
 
+struct HolderAttempt {
+    guarded: bool,
+    busy: std::cell::Cell<Option<HolderBusy>>,
+}
+
 tokio::task_local! {
-    /// Guarded writer phases must return to their owner before waiting on FIFO.
-    static NO_HOLDER_WAIT: std::cell::Cell<bool>;
-    static PARK_COMMAND: std::cell::Cell<Option<HolderBusy>>;
+    static PARK_COMMAND: HolderAttempt;
 }
 
 pub(super) use crate::durability::{CheckoutOutcome, CheckoutResult, HolderBusy};
 
 fn park_command(busy: HolderBusy) {
-    let _ = PARK_COMMAND.try_with(|parked| parked.set(Some(busy)));
+    let _ = PARK_COMMAND.try_with(|attempt| attempt.busy.set(Some(busy)));
+}
+
+fn holder_wait_guarded() -> bool {
+    PARK_COMMAND
+        .try_with(|attempt| attempt.guarded)
+        .unwrap_or(false)
+}
+
+fn pending_holder_busy() -> bool {
+    PARK_COMMAND
+        .try_with(|attempt| attempt.busy.get().is_some())
+        .unwrap_or(false)
+}
+
+fn park_step(busy: HolderBusy) -> (StepOutcome, Option<Duration>) {
+    park_command(busy);
+    (StepOutcome::rejected(), None)
+}
+
+/// Follow-up work owns its own busy verdict once the command's result is known.
+async fn without_command_parking<F: std::future::Future>(follow_up: F) -> F::Output {
+    PARK_COMMAND
+        .scope(
+            HolderAttempt {
+                guarded: holder_wait_guarded(),
+                busy: std::cell::Cell::new(None),
+            },
+            follow_up,
+        )
+        .await
 }
 
 async fn detect_parked_command<T>(
     attempt: impl std::future::Future<Output = T>,
 ) -> Result<T, HolderBusy> {
+    holder_attempt(false, attempt).await
+}
+
+async fn holder_attempt<T>(
+    guarded: bool,
+    attempt: impl std::future::Future<Output = T>,
+) -> Result<T, HolderBusy> {
     PARK_COMMAND
-        .scope(std::cell::Cell::new(None), async {
-            let result = attempt.await;
-            match PARK_COMMAND.with(std::cell::Cell::get) {
-                Some(busy) => Err(busy),
-                None => Ok(result),
-            }
-        })
+        .scope(
+            HolderAttempt {
+                guarded,
+                busy: std::cell::Cell::new(None),
+            },
+            async {
+                let result = attempt.await;
+                match PARK_COMMAND.with(|attempt| attempt.busy.get()) {
+                    Some(busy) => Err(busy),
+                    None => Ok(result),
+                }
+            },
+        )
         .await
 }
 
 /// The one mapping of a holder checkout error. A refused checkout
-/// (`RootUnavailable`) issued nothing, so at every exit that has committed
+/// (`RootNotReady`) issued nothing, so at every exit that has committed
 /// nothing it is [`HolderBusy`], never a retry, refusal or unknown outcome.
 /// `holder_fifo_checkout_errors_map_only_through_checkout_outcome` (in
 /// `holder_fifo_contract_tests`) keeps every other site on the busy-holder
 /// paths routed through here.
 pub(super) fn checkout_outcome(error: &crate::durability::DurabilityError) -> Option<HolderBusy> {
-    matches!(error, crate::durability::DurabilityError::RootUnavailable).then_some(HolderBusy)
+    crate::durability::classify_checkout_error(error)
 }
 
 #[derive(Debug)]
@@ -1597,7 +1658,17 @@ enum LaneStepError {
     Unavailable,
 }
 
+impl From<()> for LaneStepError {
+    fn from((): ()) -> Self {
+        Self::Unavailable
+    }
+}
+
 impl LaneStepError {
+    fn classify(error: &crate::durability::DurabilityError) -> Self {
+        checkout_outcome(error).map_or(Self::Unavailable, Self::Busy)
+    }
+
     fn classify_spell_item(
         error: crate::durability::spell_item_transaction::SpellItemError,
     ) -> Self {
@@ -1643,17 +1714,21 @@ fn flag_lane_checkout<T>(outcome: CheckoutOutcome<T>) -> Option<T> {
 }
 
 /// [`checkout_outcome`] for a lane-held read whose caller sees no error: a busy
-/// holder flags the enclosing attempt ([`NO_HOLDER_WAIT`]), which then retries
+/// holder flags the enclosing attempt, which then retries
 /// outside the lane through the holder FIFO instead of reading it as absent.
 pub(super) fn flag_checkout(error: crate::durability::DurabilityError) {
-    if let Some(busy) = checkout_outcome(&error) {
+    flag_checkout_ref(&error);
+}
+
+fn flag_checkout_ref(error: &crate::durability::DurabilityError) {
+    if let Some(busy) = checkout_outcome(error) {
         flag_busy(busy);
     }
 }
 
 /// Reports a busy holder met by a lane-held read to [`without_holder_wait`].
-pub(super) fn flag_busy(HolderBusy: HolderBusy) {
-    let _ = NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true));
+pub(super) fn flag_busy(busy: HolderBusy) {
+    park_command(busy);
 }
 
 #[track_caller]
@@ -1670,33 +1745,32 @@ fn fixture_checkout<T>(
 ) -> Result<T, crate::durability::DurabilityError> {
     match checkout.checkout_outcome() {
         CheckoutOutcome::Acquired(value) => Ok(value),
-        CheckoutOutcome::Busy(HolderBusy) => {
-            Err(crate::durability::DurabilityError::RootUnavailable)
-        }
+        CheckoutOutcome::Busy(_) => Err(crate::durability::DurabilityError::RootNotReady),
         CheckoutOutcome::Failed(error) => Err(error),
     }
 }
 
 /// Runs one lane-held attempt and reports whether any read in it met a busy
-/// holder, including reads that signal through [`NO_HOLDER_WAIT`].
+/// holder, including reads that signal through [`flag_busy`].
 async fn without_holder_wait<T>(
     attempt: impl std::future::Future<Output = Result<T, HolderBusy>>,
 ) -> Result<T, HolderBusy> {
-    let (result, flagged) = NO_HOLDER_WAIT
-        .scope(std::cell::Cell::new(false), async {
-            let result = attempt.await;
-            (result, NO_HOLDER_WAIT.with(std::cell::Cell::get))
-        })
-        .await;
-    if flagged {
-        return Err(HolderBusy);
-    }
-    result
+    holder_attempt(true, attempt).await?
 }
 
 #[cfg(test)]
 tokio::task_local! {
     static HOLDER_TICKET_REGISTERED: std::sync::Arc<tokio::sync::Notify>;
+}
+
+tokio::task_local! {
+    static SQL_RETRY_UNTIL: tokio::time::Instant;
+}
+
+fn item_command_retry_deadline() -> tokio::time::Instant {
+    SQL_RETRY_UNTIL
+        .try_with(|deadline| *deadline)
+        .unwrap_or_else(|_| operation_deadline(COMMAND_HOLDER_WINDOW))
 }
 
 impl<'r> AdmissionRetryBudget<'r> {
@@ -1724,6 +1798,13 @@ impl<'r> AdmissionRetryBudget<'r> {
             root: Some(root),
             _foreground: root.foreground_demand().ok(),
             waiter: std::sync::OnceLock::new(),
+        }
+    }
+
+    fn for_item_command(root: &'r DurabilityRoot) -> Self {
+        Self {
+            deadline: item_command_retry_deadline(),
+            ..Self::for_command(root)
         }
     }
 
@@ -1815,8 +1896,10 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
         if refusal == AdmissionRefusal::Unavailable {
-            let guarded_attempt = NO_HOLDER_WAIT.try_with(|blocked| blocked.set(true)).is_ok();
-            if guarded_attempt || crate::durability::holder_wait_forbidden() {
+            if holder_wait_guarded() {
+                return false;
+            }
+            if crate::durability::holder_wait_forbidden() {
                 return false;
             }
         }
@@ -1869,6 +1952,10 @@ impl<'r> AdmissionRetryBudget<'r> {
         if crate::durability::holder_wait_forbidden() {
             return false;
         }
+        self.retries_observation().await
+    }
+
+    async fn retries_observation(&self) -> bool {
         if let Some(Some(waiter)) = self.waiter.get() {
             waiter.stop_waiting();
         }
@@ -1909,17 +1996,19 @@ impl<'r> AdmissionRetryBudget<'r> {
         loop {
             attempts += 1;
             match step().await {
-                Err(
-                    error @ (crate::durability::DurabilityError::RootUnavailable
-                    | crate::durability::DurabilityError::RootPassDeadlineExceeded),
-                ) => {
-                    let retry =
-                        if matches!(error, crate::durability::DurabilityError::RootUnavailable) {
-                            self.retries_unavailable(AdmissionRefusal::Unavailable)
-                                .await
-                        } else {
-                            self.retries_changed_snapshot().await
-                        };
+                Err(error)
+                    if error.is_holder_unavailable()
+                        || matches!(
+                            error,
+                            crate::durability::DurabilityError::RootPassDeadlineExceeded
+                        ) =>
+                {
+                    let retry = if error.is_holder_unavailable() {
+                        self.retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                    } else {
+                        self.retries_changed_snapshot().await
+                    };
                     if !retry {
                         return Err(error);
                     }
@@ -1951,7 +2040,7 @@ impl<'r> AdmissionRetryBudget<'r> {
             .retry_command_guard(async || match step().await {
                 Err(DurabilityError::CommitOutcomeUnknown) => {
                     outcome_unknown = true;
-                    Err(DurabilityError::RootUnavailable)
+                    Err(DurabilityError::RootNotReady)
                 }
                 result => result,
             })
@@ -2003,7 +2092,7 @@ impl<'r> AdmissionRetryBudget<'r> {
 
 fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
     match error {
-        crate::durability::DurabilityError::RootUnavailable => AdmissionRefusal::Unavailable,
+        error if error.is_holder_unavailable() => AdmissionRefusal::Unavailable,
         _ => AdmissionRefusal::Rejected,
     }
 }

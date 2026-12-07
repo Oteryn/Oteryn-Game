@@ -369,9 +369,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         Ok(Some(fence)) => fence,
                         Ok(None) if refence => return Ok(TrainingSave::FencedOut),
                         Ok(None) => return Ok(TrainingSave::Unknown),
-                        Err(error)
-                            if !refence || matches!(error, DurabilityError::RootUnavailable) =>
-                        {
+                        Err(error) if !refence || error.is_holder_unavailable() => {
                             return Err(error);
                         }
                         Err(_) => return Ok(TrainingSave::FencedOut),

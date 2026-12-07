@@ -717,7 +717,7 @@ pub(super) async fn apply(
     });
     let trade_permit = if changes_inventory {
         // The offer owner and this writer share the lane, including the commit.
-        let Some(permit) = admission.spell_lane_permit().await else {
+        let Some(permit) = admission.optional_spell_lane_permit().await else {
             return rejected();
         };
         Some(permit)

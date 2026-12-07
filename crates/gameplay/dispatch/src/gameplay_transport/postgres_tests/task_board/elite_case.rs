@@ -442,7 +442,7 @@ async fn settle_kill(
     let binding = owner
         .progression_binding(admitted.game_session_id)
         .ok_or("progression")?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let mut tx = harness.pool.begin().await?;
     sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
         .execute(&mut *tx)

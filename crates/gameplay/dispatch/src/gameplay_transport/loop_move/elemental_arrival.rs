@@ -39,7 +39,7 @@ pub(super) fn corpse_facts(
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[cfg(test)]
     pub(in crate::gameplay_transport) async fn drain_elemental_altar_bosses(&self) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         self.realize_elemental_altar_bosses(&permit).await;
@@ -53,7 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let index = self.background_start("source-altar-realizations", rules.len());
         self.background_unit("source-altar-realizations", index + 1, async {
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = self.optional_spell_lane_permit().await else {
                 return;
             };
             self.realize_elemental_altar_bosses_selected(&permit, Some(rules[index].key))

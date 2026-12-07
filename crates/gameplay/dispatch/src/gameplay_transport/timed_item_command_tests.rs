@@ -67,7 +67,7 @@ impl TimedCommandStore for Owner<'_> {
         self.backpack_reads.set(self.backpack_reads.get() + 1);
         match self.read {
             Read::BackpackUnavailable => Err(ItemTransferError::Unavailable(
-                DurabilityError::RootUnavailable,
+                DurabilityError::RootNotReady,
             )),
             _ => Ok(Some(self.backpack.clone())),
         }
@@ -81,9 +81,9 @@ impl TimedCommandStore for Owner<'_> {
         assert_eq!(item, id(6));
         self.revision_reads.set(self.revision_reads.get() + 1);
         match self.read {
-            Read::RevisionUnavailable => Err(TimedWriteError::Unavailable(
-                DurabilityError::RootUnavailable,
-            )),
+            Read::RevisionUnavailable => {
+                Err(TimedWriteError::Unavailable(DurabilityError::RootNotReady))
+            }
             Read::StoredRevision => Ok(Some(STORED_REVISION)),
             Read::BackpackUnavailable | Read::NoRevision => Ok(None),
         }

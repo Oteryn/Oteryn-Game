@@ -10,7 +10,9 @@ use super::{
 };
 
 pub(super) enum Dispatch {
-    Retry(super::super::HolderBusy),
+    /// Incomplete command execution must pass through the shared sequenced exit.
+    Retry(crate::gameplay_transport::HolderBusy),
+    Interrupted(crate::gameplay_transport::WriteState),
     /// A complete command result with no subsequent mechanic-specific effects.
     Reply(crate::foundation::CommandStatus, Vec<u8>),
     /// A rule callback may acknowledge a committed release or close on uncertainty.
@@ -73,4 +75,35 @@ pub(super) enum Dispatch {
     NoLogout,
     House(Option<Vec<u8>>),
     Unregistered,
+}
+
+impl Dispatch {
+    pub(super) fn logout(
+        reply: super::LogoutReply,
+        original: crate::gameplay_transport::PendingCommand,
+    ) -> Self {
+        match reply {
+            super::LogoutReply::NoLogout => Self::NoLogout,
+            super::LogoutReply::Result(result) => Self::Logout(result),
+            super::LogoutReply::Unknown => Self::Interrupted(
+                crate::gameplay_transport::WriteState::IssuedUnknown(original),
+            ),
+        }
+    }
+}
+
+impl crate::gameplay_transport::ReceiptOutcome<Dispatch> {
+    pub(super) fn route_if_not_issued(self) -> Option<Dispatch> {
+        use crate::gameplay_transport::{ReceiptOutcome, WriteState};
+        match self {
+            ReceiptOutcome::NotIssued => None,
+            ReceiptOutcome::ReceiptReadFailed(error) => {
+                Some(Dispatch::Interrupted(WriteState::ReceiptReadFailed(error)))
+            }
+            ReceiptOutcome::IssuedUnknown(command) => {
+                Some(Dispatch::Interrupted(WriteState::IssuedUnknown(command)))
+            }
+            ReceiptOutcome::Committed(reply) => Some(reply),
+        }
+    }
 }

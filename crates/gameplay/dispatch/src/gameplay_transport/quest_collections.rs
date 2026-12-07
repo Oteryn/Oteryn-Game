@@ -4,13 +4,15 @@ use crate::foundation::{ExactActorRef, RuntimeScopeRefV1};
 use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
 use std::sync::Arc;
 
-use crate::durability::quest_state::QuestTransitionOutcome;
 use crate::durability::quest_state::collect_outcome::{
     CollectProbe, CollectProbeStage, CollectTrackGuard, RecoverableCollectReceipt,
     with_collect_probe,
 };
+use crate::durability::{DurabilityError, quest_state::QuestTransitionOutcome};
 
-pub(super) use after_inventory_change as after_reward;
+pub(super) async fn after_reward(owner: &ComposedFreshAdmission<'_, '_, '_>, command: UseCommand) {
+    let _ = after_inventory_change(owner, command, false).await;
+}
 
 pub(super) fn collect_probe(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
@@ -67,11 +69,13 @@ pub(super) async fn finish_replayed_move(
     actor: ExactActorRef,
     command: UseCommand,
     receipt: RecoverableCollectReceipt,
-) -> bool {
+    park_on_busy: bool,
+) -> Result<(), DurabilityError> {
     if let Some(probe) = collect_probe(owner, &command)
         && let Some(fence) = command.item_fence
         && let Ok(id) = crate::foundation::CommandId::new(command.command_id)
-        && with_collect_probe(
+    {
+        with_collect_probe(
             Some(probe),
             owner.root.probe_recovered_quest_collect(
                 owner.character,
@@ -82,11 +86,14 @@ pub(super) async fn finish_replayed_move(
             ),
         )
         .await
-        .is_err()
-    {
-        return false;
+        .map_err(super::kill_reward::progression_failure)
+        .inspect_err(|error| {
+            super::operator_event(&format!(
+                "quest_collect_receipt_recovery_deferred reason={error:?}"
+            ));
+        })?;
     }
-    after_move(owner, actor, command).await
+    after_move_inner(owner, actor, command, park_on_busy).await
 }
 
 pub(super) async fn after_move(
@@ -94,6 +101,15 @@ pub(super) async fn after_move(
     actor: ExactActorRef,
     command: UseCommand,
 ) -> bool {
+    after_move_inner(owner, actor, command, false).await.is_ok()
+}
+
+async fn after_move_inner(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    park_on_busy: bool,
+) -> Result<(), DurabilityError> {
     // Named Houses use an Instance fence, but retain the original Channel actor.
     // Their durable item receipts cannot drive the non-House quest writer.
     // The matching resident and lease remain available during receipt recovery.
@@ -112,41 +128,60 @@ pub(super) async fn after_move(
                     && state.lease.character_id().as_bytes() == fence.character_id.as_bytes()
             })
     {
-        return true;
+        return Ok(());
     }
-    after_inventory_change(owner, actor, command).await
+    after_inventory_change(owner, command, park_on_busy).await
 }
 
 pub(super) async fn after_inventory_change(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    _actor: ExactActorRef,
     command: UseCommand,
-) -> bool {
+    park_on_busy: bool,
+) -> Result<(), DurabilityError> {
     let Some(item_fence) = command.item_fence else {
-        return true;
+        return Ok(());
     };
-    let origin = crate::foundation::CommandRef::new(
-        command.game_session_id,
-        match crate::foundation::CommandId::new(command.command_id) {
-            Ok(command) => command,
-            Err(_) => return true,
-        },
-    );
-    // The custody transaction is already committed.  Settlement is a
-    // command-scoped, retryable tail and must never turn that success into a
-    // wire failure (nor drain an older command for the Character).
-    if !settle_owed_collects_inner(owner, command.game_session_id, Some((item_fence, origin))).await
+    let Ok(command_id) = crate::foundation::CommandId::new(command.command_id) else {
+        return Ok(());
+    };
+    let origin = crate::foundation::CommandRef::new(command.game_session_id, command_id);
+    // Custody is already committed. Settle only this command's rows and leave
+    // deferred payments to the owner cadence. Live receipt replay can park on checkout.
+    match settle_owed_collects_inner(owner, command.game_session_id, Some((item_fence, origin)))
+        .await
     {
-        owner.schedule_quest_refresh(command.game_session_id);
+        Ok(true) => {}
+        Ok(false) => owner.schedule_quest_refresh(command.game_session_id),
+        Err(error) => {
+            defer_payment(owner, command.game_session_id, &error);
+            if park_on_busy && error.is_holder_unavailable() {
+                return Err(error);
+            }
+        }
     }
-    true
+    Ok(())
 }
 
 pub(super) async fn settle_owed_collects(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     session: crate::foundation::GameSessionId,
 ) -> bool {
-    settle_owed_collects_inner(owner, session, None).await
+    match settle_owed_collects_inner(owner, session, None).await {
+        Ok(settled) => settled,
+        Err(error) => {
+            defer_payment(owner, session, &error);
+            false
+        }
+    }
+}
+
+fn defer_payment(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    error: &DurabilityError,
+) {
+    super::operator_event(&format!("quest_collect_owed_kept reason={error:?}"));
+    owner.schedule_quest_refresh(session);
 }
 
 async fn settle_owed_collects_inner(
@@ -156,27 +191,22 @@ async fn settle_owed_collects_inner(
         crate::durability::item_transfer::CurrentCharacterItemFence,
         crate::foundation::CommandRef,
     )>,
-) -> bool {
+) -> Result<bool, DurabilityError> {
     let Some(catalogue) = owner.quest_catalogue.as_ref() else {
-        return true;
+        return Ok(true);
     };
-    let fence = match owner.current_quest_fence_durable(session).await {
-        Ok(Some(fence)) => fence,
-        Ok(None) => return true,
-        Err(_) => {
-            owner.schedule_quest_refresh(session);
-            return false;
-        }
+    let Some(fence) = owner.current_quest_fence_durable(session).await? else {
+        return Ok(true);
     };
     if let Some((item_fence, _)) = command
         && fence.item_fence() != item_fence
     {
-        return false;
+        return Ok(false);
     }
     if matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) {
-        return true;
+        return Ok(true);
     }
-    let owed_result = match command {
+    let owed = match command {
         Some((item_fence, origin)) => {
             owner
                 .root
@@ -189,14 +219,7 @@ async fn settle_owed_collects_inner(
                 .read_owed_quest_collects(fence.character_id, 64)
                 .await
         }
-    };
-    let owed = match owed_result {
-        Ok(owed) => owed,
-        Err(_) => {
-            owner.schedule_quest_refresh(session);
-            return false;
-        }
-    };
+    }?;
     let mut paid = false;
     for row in &owed {
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
@@ -213,19 +236,14 @@ async fn settle_owed_collects_inner(
             )
             .await;
         drop(slot);
-        match outcome {
-            Ok(
-                QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
-            ) => paid = true,
-            Ok(QuestTransitionOutcome::Refused(_)) => {}
-            Ok(QuestTransitionOutcome::ObligationClosed) => {
-                owner.schedule_quest_refresh(session);
-                return false;
+        match outcome.map_err(super::kill_reward::progression_failure)? {
+            QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_) => {
+                paid = true;
             }
-            Err(error) => {
-                super::operator_event(&format!("quest_collect_owed_kept reason={error:?}"));
+            QuestTransitionOutcome::Refused(_) => {}
+            QuestTransitionOutcome::ObligationClosed => {
                 owner.schedule_quest_refresh(session);
-                return false;
+                return Ok(false);
             }
         }
     }
@@ -235,5 +253,5 @@ async fn settle_owed_collects_inner(
     if owed.len() == 64 {
         owner.schedule_quest_refresh(session);
     }
-    true
+    Ok(true)
 }

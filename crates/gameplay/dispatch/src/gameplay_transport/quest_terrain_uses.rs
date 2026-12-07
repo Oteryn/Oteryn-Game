@@ -77,5 +77,5 @@ pub(super) async fn after_tool(
             .refresh_quest_session(command.game_session_id, false)
             .await;
     }
-    super::quest_stage_events::commit_keys(owner, actor, command, keys).await
+    super::quest_stage_events::commit_keys(owner, actor, command, keys, false).await
 }

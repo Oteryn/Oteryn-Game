@@ -188,7 +188,7 @@ fn expired_background_grant_yields_the_holder_to_the_fifo_head_postgres() -> Tes
                 assert!(!root.background_holder_ready());
                 assert!(matches!(
                     crate::gameplay_transport::fixture_checkout(root.checkout_semantic_pass()),
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    Err(crate::durability::DurabilityError::RootNotReady)
                 ));
                 complete.send(()).map_err(|_| "background refused")?;
                 Ok::<_, Box<dyn std::error::Error>>(())

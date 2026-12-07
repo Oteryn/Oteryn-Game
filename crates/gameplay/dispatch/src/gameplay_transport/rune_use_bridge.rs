@@ -681,7 +681,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             NativeCastDispatch::NotApplicable => Some(outcome(UseDisposition::NothingToUse)),
             NativeCastDispatch::Outcome(cast) => {
                 if cast.disposition == SpellCastDisposition::Cast {
-                    let _ = self.drain_kill_rewards(command.game_session_id).await;
+                    self.drain_committed_cast_rewards(command.game_session_id)
+                        .await;
                 }
                 let disposition = spell_disposition(cast.disposition);
                 Some(outcome(disposition))

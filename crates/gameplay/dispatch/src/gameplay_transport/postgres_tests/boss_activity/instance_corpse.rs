@@ -95,7 +95,7 @@ pub(super) async fn qualify(
     let charged: i16 = sqlx::query_scalar("SELECT work_units_used FROM game_item_mint_reservations WHERE item_instance_id=encode($1,'hex')::uuid")
         .bind(candidate.item_instance_id().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(charged, 0, "foreign permits cannot charge the logical MINT");
-    let permit = owner.spell_lane_permit().await.ok_or("Instance lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("Instance lane")?;
     let first = owner
         .root
         .commit_corpse_mint(

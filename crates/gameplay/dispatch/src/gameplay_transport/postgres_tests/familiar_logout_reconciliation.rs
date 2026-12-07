@@ -337,7 +337,7 @@ fn scenario(committed: bool, finish: Finish) -> TestResult {
                 holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
                 assert!(h.root.holder_contended(), "returned holder must be reserved for logout");
                 assert!(matches!(crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
-                    Err(crate::durability::DurabilityError::RootUnavailable)));
+                    Err(crate::durability::DurabilityError::RootNotReady)));
                 assert_eq!(finishing.await, ControlLossResult::Terminal);
                 eprintln!("FAMILIAR_KEPT_LOGOUT_FIFO POSTGRES_CASE_COMPLETED");
             }

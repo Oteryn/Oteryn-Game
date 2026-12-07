@@ -454,6 +454,31 @@ pub(super) async fn resume_same_session(
     Ok(admitted)
 }
 
+/// Verify the resident stayed on the production ENTRY destination.
+pub(super) async fn assert_on_house_entry_threshold(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("House resident")?;
+    let state = owner
+        .runtime
+        .lock()
+        .await
+        .house_actor_state(actor, admitted.game_session_id)
+        .map_err(debug)?;
+    assert_eq!((state.position.x, state.position.y, state.position.floor), (32309, 32804, 7));
+    let cells = owner.movement_cells();
+    assert_eq!(
+        cells.index().lookup(
+            cells.scope(),
+            crate::content::LogicalCell { x: 32309, y: 32804, z: 7 },
+        ),
+        Ok(crate::content::CollisionClass::Blocked),
+        "the real entry threshold must be closed to normal movement"
+    );
+    Ok(())
+}
+
 pub(super) struct RecoveryIdentifiers(pub(super) u8);
 impl crate::gameplay_transport::connection::ConnectionIdentifiers for RecoveryIdentifiers {
     fn game_session_id(&self) -> Option<crate::foundation::GameSessionId> {

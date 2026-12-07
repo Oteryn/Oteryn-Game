@@ -1,0 +1,236 @@
+//! Terminal resolution shared by Channel and House command reservations.
+use super::*;
+use crate::gameplay_transport::WriteState;
+use oteryn_protocol_oteryn::{
+    ClientCommandView,
+    chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition},
+    forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN,
+    hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP,
+    house_transfer::{COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal},
+    item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+    logout::COMMAND_TYPE_LOGOUT_INTENT,
+    pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+};
+
+pub(crate) enum ParkedCommandExit {
+    Reply(CommandStatus, Vec<u8>),
+    Step(StepOutcome),
+    Moved,
+    RecoverReceipt,
+    Unregistered,
+}
+
+/// The shared guard can park every incoming command. Commands with a mechanic
+/// refusal use its codec; all other IDs have a Foundation rejection.
+pub(crate) fn reject_parked_command(
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    state: WriteState,
+    channel_step_expiry: bool,
+) -> Result<ParkedCommandExit, &'static str> {
+    let selected = admitted.continuity.selected_capabilities;
+    let command_type = command.command_type;
+    match state {
+        // A receipt or an acknowledged writer establishes Moved before
+        // projection and other post-commit work can time out.
+        WriteState::Committed(())
+            if matches!(
+                command_type,
+                COMMAND_TYPE_ITEM_MOVE_INTENT | COMMAND_TYPE_HOTKEY_EQUIP
+            ) =>
+        {
+            return Ok(ParkedCommandExit::Moved);
+        }
+        WriteState::IssuedUnknown(pending) => {
+            if !pending.matches(admitted.game_session_id, command) {
+                return Err("command_receipt_identity_mismatch");
+            }
+            return Ok(ParkedCommandExit::RecoverReceipt);
+        }
+        WriteState::Committed(()) => {
+            // The protocol has no terminal status for an uncertain write.
+            return Ok(ParkedCommandExit::RecoverReceipt);
+        }
+        WriteState::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::RetainedOwner,
+        ) => {
+            return Ok(ParkedCommandExit::RecoverReceipt);
+        }
+        WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}
+    }
+    if routing::npc_trade::packed_command(&selected, command) {
+        let (status, payload) = packed_trade_rejection();
+        return Ok(ParkedCommandExit::Reply(status, payload));
+    }
+    if command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
+        return Ok(
+            match routing::forge_world_open::refusal_status(*admitted, command.payload) {
+                Some(status) => {
+                    ParkedCommandExit::Reply(CommandStatus::Accepted, status.encode().to_vec())
+                }
+                None => ParkedCommandExit::Unregistered,
+            },
+        );
+    }
+    unissued_refusal(selected, command_type, channel_step_expiry)
+}
+
+fn unissued_refusal(
+    selected: SelectedCapabilities,
+    command_type: u32,
+    channel_step_expiry: bool,
+) -> Result<ParkedCommandExit, &'static str> {
+    use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY};
+    if !selected.command_selected(command_type) && command_type != COMMAND_TYPE_HOUSE_TRANSFER {
+        return Ok(ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            Vec::new(),
+        ));
+    }
+    Ok(match command_type {
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT if channel_step_expiry => {
+            ParkedCommandExit::Step(StepOutcome::too_early())
+        }
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => ParkedCommandExit::Step(StepOutcome::rejected()),
+        COMMAND_TYPE_ITEM_MOVE_INTENT | COMMAND_TYPE_HOTKEY_EQUIP => {
+            let payload = oteryn_protocol_oteryn::item_view::encode_item_move_result_for(
+                ItemMoveOutcome::Rejected,
+                ItemMoveSelection {
+                    equip_drop: selected.contains(CAPABILITY_ITEM_EQUIP_DROP_V1),
+                    world_interaction: selected.contains(CAPABILITY_WORLD_INTERACTION_V1),
+                    ..ItemMoveSelection::default()
+                },
+            )
+            .map_err(|_| "item_move_refusal_encoding")?;
+            ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
+        }
+        COMMAND_TYPE_HOUSE_TRANSFER => ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            if selected.command_selected(command_type) {
+                HouseTransferRefusal::Unavailable
+            } else {
+                HouseTransferRefusal::CapabilityRequired
+            }
+            .encode()
+            .to_vec(),
+        ),
+        COMMAND_QUERY | COMMAND_PROJECTION => {
+            ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
+        }
+        command_type
+            if crate::durability::command_replay::ReceiptKey::covers(command_type)
+                || crate::gameplay_transport::item_forge::is_command(command_type) =>
+        {
+            match integrity::refusal(&selected, command_type) {
+                Dispatch::Reply(status, payload) => ParkedCommandExit::Reply(status, payload),
+                _ => ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new()),
+            }
+        }
+        COMMAND_TYPE_LOGOUT_INTENT => ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            encode_logout_result(LogoutResult::Busy).map_err(|_| "logout_refusal_encoding")?,
+        ),
+        COMMAND_TYPE_CHAT_INTENT => ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::chat::encode_chat_intent_result(&ChatIntentResult {
+                disposition: ChatDisposition::Rejected,
+                wait_seconds: 0,
+            })
+            .map_err(|_| "chat_refusal_encoding")?,
+        ),
+        COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => ParkedCommandExit::Reply(
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::attack::encode_attack_intent_result(
+                oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected,
+            ),
+        ),
+        oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+        | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
+            ParkedCommandExit::Reply(
+                CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+            )
+        }
+        _ => ParkedCommandExit::Unregistered,
+    })
+}
+
+pub(crate) fn discarded_guard_refusal(
+    selected: SelectedCapabilities,
+    command_type: u32,
+) -> Option<(CommandStatus, Vec<u8>)> {
+    match unissued_refusal(selected, command_type, false) {
+        Ok(ParkedCommandExit::Reply(status, payload)) => Some((status, payload)),
+        Ok(ParkedCommandExit::Unregistered) => Some((CommandStatus::Rejected, Vec::new())),
+        Ok(_) | Err(_) => None,
+    }
+}
+
+pub(super) fn resolve(
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    state: WriteState,
+    channel_step_expiry: bool,
+    item_view: Option<&mut SessionItemView>,
+) -> Result<Dispatch, ServeEnd> {
+    if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT
+        && matches!(
+            state,
+            WriteState::NotIssued
+                | WriteState::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable
+                        | crate::gameplay_transport::ReceiptReadFailure::Deadline
+                )
+        )
+        && admitted
+            .continuity
+            .selected_capabilities
+            .command_selected(command.command_type)
+    {
+        let page = oteryn_protocol_oteryn::stash::decode_stash_query(command.payload)
+            .map_or(0, |(intent, _)| intent.page);
+        return Ok(Dispatch::Stash(
+            crate::gameplay_transport::stash::rejected_reply(page),
+        ));
+    }
+    let exit = super::reject_parked_command(admitted, command, state, channel_step_expiry)
+        .map_err(ServeEnd::ControlLost)?;
+    Ok(match exit {
+        ParkedCommandExit::Reply(status, payload) => Dispatch::Reply(status, payload),
+        ParkedCommandExit::Step(step) => Dispatch::Step(step, 0),
+        ParkedCommandExit::Moved => {
+            if let Some(view) = item_view {
+                view.defer_move_projection();
+            }
+            Dispatch::ItemMove(ItemMoveOutcome::Moved, Vec::new(), None)
+        }
+        ParkedCommandExit::RecoverReceipt => {
+            return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
+        }
+        ParkedCommandExit::Unregistered => Dispatch::Unregistered,
+    })
+}
+
+/// Normalize a route that preserved the command but could not finish its
+/// current turn. Both serve loops send the result through their usual sequence.
+pub(super) fn finish(
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+    result: Dispatch,
+    write: WriteState,
+    item_view: Option<&mut SessionItemView>,
+) -> Result<Dispatch, ServeEnd> {
+    match result {
+        Dispatch::Interrupted(state) => {
+            resolve(admitted, command, write.observe(state), false, item_view)
+        }
+        // A redispatch can hit a stale source or a preflight refusal before it
+        // can establish the pickup receipt. Keep the original reservation.
+        _ if command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT
+            && matches!(write, WriteState::IssuedUnknown(_)) =>
+        {
+            resolve(admitted, command, write, false, item_view)
+        }
+        result => Ok(result),
+    }
+}

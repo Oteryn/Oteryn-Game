@@ -235,7 +235,7 @@ fn utility_rune(rune_id: u32) -> TestResult {
         if rune_id == 3178 {
             // Prepare the source-map fixture through its real fenced initialization owner.
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("map initialization lane")?;
             let runtime = deps.runtime.lock().await;

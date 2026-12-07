@@ -179,7 +179,7 @@ fn scenario(protected: bool, fail_refresh: bool) -> TestResult {
         )
         .await;
         if fail_refresh {
-            assert!(matches!(moved, ItemMoveStep::Disconnect), "{moved:?}");
+            assert!(matches!(moved, ItemMoveStep::IssuedUnknown), "{moved:?}");
         } else {
             assert!(
                 matches!(moved, ItemMoveStep::Result(ItemMoveOutcome::Moved, _)),

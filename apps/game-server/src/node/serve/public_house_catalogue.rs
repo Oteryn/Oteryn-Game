@@ -392,7 +392,7 @@ epoch_fence_file = "/missing/public.fence"
                     let seal = h.recovery.seal_current().map_err(debug)?;
                     let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
                     let assignment = h.root.read_runtime_scope_assignment(scope()?).await.map_err(debug)?.ok_or("assignment")?;
-                    let held = if fail_capture { None } else { Some((match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?) };
+                    let held = if fail_capture { None } else { Some((match h.root.checkout_semantic_pass().checkout_outcome() { oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value), oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy)), oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error), })?) };
                     let mut worker = Box::pin(capture(&h.root, &authority, &h.node, &material, &assignment, 0, None));
                     // Start under contention. The trigger counters below independently
                     // prove the worker reached a failing SQL attempt and retried it.

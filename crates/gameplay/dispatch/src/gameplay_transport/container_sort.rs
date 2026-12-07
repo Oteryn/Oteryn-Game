@@ -107,7 +107,7 @@ pub(super) async fn execute(
     {
         return Some(found);
     }
-    let permit = owner.spell_lane_permit().await?;
+    let permit = owner.optional_spell_lane_permit().await?;
     // Sorting a containing bag also changes the binding of any offered descendant.
     // Service exclusion rejects either participant while a physical offer is active.
     if !owner

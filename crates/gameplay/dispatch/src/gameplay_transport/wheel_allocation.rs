@@ -99,11 +99,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::durability::character_progression::CharacterProgressionError::InvalidInput
                 | crate::durability::character_progression::CharacterProgressionError::AuthorityRejected
                 | crate::durability::character_progression::CharacterProgressionError::ConflictingOccurrence
-                | crate::durability::character_progression::CharacterProgressionError::MissingProgressionState
-                | crate::durability::character_progression::CharacterProgressionError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable,
-                ),
+                | crate::durability::character_progression::CharacterProgressionError::MissingProgressionState,
             ) => FencedWheelChange::Rejected,
+            Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(error))
+                if error.is_holder_unavailable() => FencedWheelChange::Rejected,
             _ => FencedWheelChange::Unavailable,
         }
     }
@@ -125,7 +124,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return WheelAllocationReply::Rejected;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return WheelAllocationReply::Rejected;
         };
         let Some(item_fence) = self.wheel_change_gate(admitted, request.action != 0).await else {

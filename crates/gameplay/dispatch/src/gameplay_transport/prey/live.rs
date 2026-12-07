@@ -216,7 +216,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         self.flush_prey_under_lane_with_budget(session, &permit, budget).await

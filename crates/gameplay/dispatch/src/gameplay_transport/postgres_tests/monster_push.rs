@@ -321,7 +321,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
             .bind(pin.identity().client_artifact_digest().as_slice())
             .bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
         let permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("map initialization lane")?;
         let runtime = deps.runtime.lock().await;
@@ -409,7 +409,7 @@ async fn scenario(harness: &Harness, case: Case) -> TestResult {
         Case::MergeStack | Case::NonstackableMerge | Case::IncorrectStackMaximum
     );
     if case == Case::Replay || merge {
-        let permit = owner.spell_lane_permit().await.ok_or("movement lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("movement lane")?;
         let runtime = deps.runtime.lock().await;
         let binding = runtime.binding();
         let target =

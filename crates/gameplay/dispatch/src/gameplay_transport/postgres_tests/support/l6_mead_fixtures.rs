@@ -192,7 +192,7 @@ pub(super) async fn exercise(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let map = owner.bundle_map().ok_or("map")?;
     let (content_revision, placement_context, context) = {
         let runtime = owner.runtime.lock().await;
@@ -601,7 +601,7 @@ pub(super) async fn exercise(
         oteryn_protocol_oteryn::world_object::decode_use_result(&reply).map_err(debug)?,
         UseDisposition::Rejected
     );
-    let permit = owner.spell_lane_permit().await.ok_or("replay lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("replay lane")?;
     let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
     let replay = slot
         .commit_world_callback_with_items(

@@ -208,7 +208,7 @@ async fn assert_corpse_drag(
             content_revision,
             placement_context,
         };
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         let mut tx = h.pool.begin().await?;
         let authority = item_tx::assert_spell_item_authority_in_transaction(
             &mut tx,
@@ -264,7 +264,7 @@ async fn assert_corpse_drag(
             6000,
         )
         .await?;
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         let mut tx = h.pool.begin().await?;
         let authority = item_tx::assert_spell_item_scope_in_transaction(
             &mut tx,
@@ -370,7 +370,7 @@ async fn assert_corpse_drag(
             },
         ))
         .await,
-        Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved),
+        crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved),
     );
     assert!(
         owner
@@ -478,7 +478,7 @@ async fn assert_corpse_drag(
         drag(60008, destination(corpse.position)?).await,
         LoopMoveResult::Refused(LoopMoveRefusal::Blocked),
     );
-    let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
     let retired = h
         .root
         .commit_decay_retire(
@@ -506,8 +506,8 @@ async fn drag_with_busy_corpse_publication(
 ) -> TestResult {
     use crate::durability::DurabilityRoot;
     use crate::gameplay_transport::{
-        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED, HolderBusy, detect_parked_command,
-        item_move::{LoopMoveReplay, LoopMoveResult},
+        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED, detect_parked_command,
+        item_move::LoopMoveResult,
         loop_move::{BEFORE_FRESH_CORPSE_PUBLICATION, committed_loop_move, move_loop_item},
     };
     use std::sync::Arc;
@@ -517,7 +517,10 @@ async fn drag_with_busy_corpse_publication(
     let registered = Arc::new(Notify::new());
     // Keep the command state out of the nested task-local and select frames.
     let moving = Box::pin(move_loop_item(owner, actor, command, request));
-    let moving = Box::pin(detect_parked_command(moving));
+    let moving = Box::pin(crate::gameplay_transport::with_command_write(
+        crate::gameplay_transport::WriteState::not_issued(),
+        detect_parked_command(moving),
+    ));
     let mut moving = Box::pin(DurabilityRoot::with_holder_owner(
         HOLDER_TICKET_REGISTERED.scope(
             Arc::clone(&registered),
@@ -560,19 +563,18 @@ async fn drag_with_busy_corpse_publication(
             .ok_or("corpse publication queued while holding the Channel lane")?,
     );
     if exhaust_budget {
-        assert!(matches!(
-            tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving).await?,
-            Err(HolderBusy)
-        ));
+        let (result, write) = tokio::time::timeout(COMMAND_HOLDER_WINDOW * 2, moving).await?;
+        assert!(result.is_err());
+        assert_eq!(write, crate::gameplay_transport::WriteState::Committed(()));
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert_eq!(
             Box::pin(committed_loop_move(owner, command)).await,
-            Some(LoopMoveReplay::Moved)
+            crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
         );
     } else {
         holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
         assert_eq!(
-            tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?,
+            tokio::time::timeout(COMMAND_HOLDER_WINDOW, moving).await?.0,
             Ok(LoopMoveResult::Committed),
         );
     }

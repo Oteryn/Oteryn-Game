@@ -432,7 +432,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let CommittedRaidAction::Announcement { text, advance } = &step.action else {
             return Err(());
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let runtime = self.runtime.lock().await;
         runtime.owner_fence().map_err(|_| ())?;
         let binding = runtime.binding();

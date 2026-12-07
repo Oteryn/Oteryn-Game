@@ -229,7 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match self.refresh_pvp_locks_result(actor, session, None).await {
             Ok(()) => {}
-            Err(crate::durability::DurabilityError::RootUnavailable) => {
+            Err(error) if error.is_holder_unavailable() => {
                 // This preflight only reads. A missed checkout cannot have
                 // released the Character or changed the combat lock.
                 operator_event("event=logout_busy stage=pvp_refresh");
@@ -697,7 +697,7 @@ impl AdmissionRetryBudget<'_> {
                 Ok(value) => return Ok(value),
                 Err(error) => {
                     #[cfg(test)]
-                    if matches!(error, DurabilityError::RootUnavailable)
+                    if error.is_holder_unavailable()
                         && let Ok(Some(barrier)) =
                             DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
                                 if *target == stage {
@@ -710,10 +710,10 @@ impl AdmissionRetryBudget<'_> {
                         barrier.0.notify_one();
                         barrier.1.notified().await;
                     }
-                    if !self.retry_holder && matches!(error, DurabilityError::RootUnavailable) {
+                    if !self.retry_holder && error.is_holder_unavailable() {
                         return Err(error);
                     }
-                    if matches!(error, DurabilityError::RootUnavailable)
+                    if error.is_holder_unavailable()
                         && self
                             .retries_unavailable(AdmissionRefusal::Unavailable)
                             .await
@@ -721,7 +721,9 @@ impl AdmissionRetryBudget<'_> {
                         continue;
                     }
                     let kind = match &error {
-                        DurabilityError::RootUnavailable => "holder_busy",
+                        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) => {
+                            "holder_busy"
+                        }
                         DurabilityError::Database(_)
                         | DurabilityError::Migration(_)
                         | DurabilityError::SchemaIncompatible(_) => "storage",

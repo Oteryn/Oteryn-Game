@@ -11,12 +11,14 @@ pub(in super::super) fn reply(status: Status) -> Dispatch {
 }
 
 pub(in super::super) fn refusal(admitted: AdmittedSession, payload: &[u8]) -> Dispatch {
+    refusal_status(admitted, payload).map_or(Dispatch::Unregistered, reply)
+}
+
+pub(in super::super) fn refusal_status(admitted: AdmittedSession, payload: &[u8]) -> Option<Status> {
     if !selected(&admitted.continuity.selected_capabilities) {
-        reply(Status::Unavailable)
-    } else if Request::decode(payload).is_some() {
-        reply(Status::Busy)
+        Some(Status::Unavailable)
     } else {
-        Dispatch::Unregistered
+        Request::decode(payload).map(|_| Status::Busy)
     }
 }
 

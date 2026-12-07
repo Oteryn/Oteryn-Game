@@ -36,6 +36,11 @@ fn srx3_soul_war_sanity_completed_handoff_retry_completes_original_ingress_postg
     sanity_use_case(Some(RecoveryPoint::Handoff))
 }
 
+#[test]
+fn srx3_sanity_issued_source_remains_pending_when_holder_expires_postgres() -> TestResult {
+    sanity_use_case(Some(RecoveryPoint::BusyUntilExpiry))
+}
+
 fn sanity_use_case(recovery: Option<RecoveryPoint>) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());

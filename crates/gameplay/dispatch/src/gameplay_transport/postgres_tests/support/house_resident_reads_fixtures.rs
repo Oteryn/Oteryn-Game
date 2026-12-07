@@ -1279,7 +1279,7 @@ pub(super) async fn recover_equipment_move(
     if receipt_eof {
         use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
         assert!(matches!(
-            owner.states.command_ingress.pending_use_receipt(lost.game_session_id),
+            owner.states.command_ingress.pending_use_receipt(lost.game_session_id, lost.item_fence),
             Some(Some((pending, wire, UseReceipt::ItemMutation(receipt))))
                 if pending == reference && wire == payload
                     && matches!(receipt.as_ref(), ItemMutationReceipt::UnissuedMove)

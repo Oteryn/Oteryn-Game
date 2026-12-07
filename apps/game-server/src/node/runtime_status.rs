@@ -2,10 +2,12 @@
 //! (`oteryn-game-native-runtime-status-v1` §8). Nothing here gates boot,
 //! serving or shutdown.
 
+#[cfg(test)]
+use crate::durability::DurabilityError;
+use crate::durability::DurabilityRoot;
 use crate::durability::runtime_scope_assignment::{
     AssignmentError, AssignmentState, NodeRegistrationFact, RuntimeScopeAssignment,
 };
-use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::RuntimeScopeRefV1;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardStateV1, AdmissionAuthorityPublicationV1,
@@ -54,7 +56,7 @@ pub(super) fn classify(
             Probe::Current
         }
         Ok(_) => Probe::Lost,
-        Err(AssignmentError::Unavailable(DurabilityError::RootUnavailable)) => Probe::Busy,
+        Err(AssignmentError::Unavailable(error)) if error.is_holder_unavailable() => Probe::Busy,
         Err(_) => Probe::NotReady,
     }
 }
@@ -442,7 +444,7 @@ mod tests {
         assert_eq!(with(|a| a.state = AssignmentState::Revoked), Probe::Lost);
         assert_eq!(classify(Ok(None), fact, 3), Probe::Lost);
         assert_eq!(
-            classify(Err(DurabilityError::RootUnavailable.into()), fact, 3),
+            classify(Err(DurabilityError::RootNotReady.into()), fact, 3),
             Probe::Busy
         );
         assert_eq!(

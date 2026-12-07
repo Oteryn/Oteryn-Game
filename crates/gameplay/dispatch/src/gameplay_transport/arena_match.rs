@@ -438,7 +438,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = if let Some(permit) = native_permit {
             permit
         } else {
-            owned_permit = self.spell_lane_permit().await?;
+            owned_permit = self.optional_spell_lane_permit().await?;
             &owned_permit
         };
         drop(arena_command_gate(&self.states.arena_matches.command, matches!(cause, durable::MatchCause::Step { .. })).await?);

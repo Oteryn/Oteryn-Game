@@ -80,7 +80,7 @@ fn srx3_source_names_zero_match_requires_current_negative_admission_postgres() -
                     .map_err(|_| "capture actual negative-name admission")?
             };
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("actual Node scope lane")?;
             let zero = owner
@@ -131,7 +131,7 @@ fn srx3_source_names_zero_match_requires_current_negative_admission_postgres() -
                 );
             }
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("retained Node scope lane")?;
             eprintln!("SRX3_SOURCE_NAMES_ACTUAL_NEGATIVE_ADMISSION_REVOKED");

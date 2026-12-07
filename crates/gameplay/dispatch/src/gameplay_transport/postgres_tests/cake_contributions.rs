@@ -138,7 +138,7 @@ fn scenario(equipped: bool, tiny: bool) -> TestResult {
             .ok_or("Cake starts February21")?;
         assert_eq!((progress.substances, progress.golems), (0, 0));
         let permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("current physical permit")?;
         let request = ConsumeTransformRequest {

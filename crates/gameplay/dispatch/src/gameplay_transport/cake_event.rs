@@ -523,7 +523,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !candidate {
             return None;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Ok(permit) = self.spell_lane_permit().await else {
             return Some(outcome(UseDisposition::Exhausted));
         };
         let (at, generation) = {

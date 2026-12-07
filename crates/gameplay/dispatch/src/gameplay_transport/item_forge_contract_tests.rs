@@ -66,7 +66,7 @@ fn forge_pair_rejection_distinguishes_repeated_selection_from_expired_handles()
 fn forge_guard_keeps_ambiguous_input_pending() -> Result<(), &'static str> {
     let serve = include_str!("connection/serve/command.rs");
     let (_, guard) = serve.split_once("async fn guards").ok_or("serve guard")?;
-    assert!(guard.contains("DurabilityError::RootUnavailable"));
+    assert!(guard.contains("error.is_holder_unavailable()"));
     assert!(guard.contains("DurabilityError::RootPassDeadlineExceeded"));
     assert!(!guard.contains("DurabilityError::InvalidStoredState"));
 

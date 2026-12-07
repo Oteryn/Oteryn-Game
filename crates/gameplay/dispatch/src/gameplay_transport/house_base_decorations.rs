@@ -369,7 +369,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             wire
         };
         let map = self.bundle_map()?;
-        let Some(_lane) = self.spell_lane_permit().await else {
+        let Ok(_lane) = self.spell_lane_permit().await else {
             return outcome(UseDisposition::Exhausted);
         };
         let (context, generation) = {

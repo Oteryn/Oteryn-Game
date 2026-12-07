@@ -9,7 +9,7 @@ use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAttempt, IDLE_LIVENESS, SessionContinuity, serve_admitted,
 };
 use crate::gameplay_transport::item_view::{
-    InventoryItems, ItemTargetObservation, ItemViewSnapshotDomain, UseItemTarget,
+    InventoryItems, ItemTargetObservation, ItemViewSnapshotDomain, UseItemTarget, ViewItem,
 };
 use crate::gameplay_transport::world_map::{MapUpdate, MapViewError, SessionMapView};
 use crate::gameplay_transport::world_spatial::{ActorPosition, WorldSpatialObservation};
@@ -37,7 +37,7 @@ use oteryn_protocol_oteryn::{
 };
 use std::cell::Cell;
 use std::error::Error;
-use std::num::NonZeroU64;
+use std::num::{NonZeroU32, NonZeroU64};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -48,12 +48,15 @@ enum Failure {
     MapToolProbe,
     CubeWriteUnknown,
     WorldMachine,
+    FluidFallback,
 }
 
 struct Authority {
     failure: Failure,
     hits: Cell<u32>,
     machine: Option<Machine>,
+    imbuement_checked: Cell<bool>,
+    key_checked: Cell<bool>,
 }
 
 impl FreshAdmissionAuthority for Authority {
@@ -76,7 +79,11 @@ impl FreshAdmissionAuthority for Authority {
         _: ExactActorRef,
         _: GameSessionId,
     ) -> Option<InventoryItems> {
-        Some(InventoryItems::default())
+        Some(if self.failure == Failure::FluidFallback {
+            fluid_inventory()
+        } else {
+            InventoryItems::default()
+        })
     }
 
     async fn observe_item_target(
@@ -157,6 +164,55 @@ impl FreshAdmissionAuthority for Authority {
         Ok(None)
     }
 
+    async fn use_imbuement_item(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: UseIntent,
+        source: Option<ItemKey>,
+        _: Option<ItemKey>,
+    ) -> Option<UseOutcome> {
+        if self.failure == Failure::FluidFallback {
+            assert_eq!(source, Some(fluid_source()));
+            self.imbuement_checked.set(true);
+        }
+        None
+    }
+
+    async fn use_key_on_door(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        source: ItemKey,
+        _: WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        if self.failure == Failure::FluidFallback {
+            assert_eq!(source, fluid_source());
+            self.key_checked.set(true);
+        }
+        None
+    }
+
+    async fn use_fluid_on_map(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        source: ItemKey,
+        _: WorldObjectTarget,
+    ) -> Option<UseOutcome> {
+        if self.failure != Failure::FluidFallback {
+            return None;
+        }
+        assert_eq!(source, fluid_source());
+        assert!(self.imbuement_checked.get(), "imbuement handler before fluid");
+        assert!(self.key_checked.get(), "key handler before fluid");
+        self.hits.set(self.hits.get() + 1);
+        Some(UseOutcome {
+            disposition: UseDisposition::Committed,
+            ..UseOutcome::rejected()
+        })
+    }
+
     fn is_mount_taming_machine(&self, _: &UseIntent) -> bool {
         self.machine.is_some()
     }
@@ -217,12 +273,43 @@ fn id(tag: u8) -> [u8; 16] {
     id
 }
 
+fn fluid_source() -> ItemKey {
+    ItemKey::Instance(id(6))
+}
+
+fn fluid_inventory() -> InventoryItems {
+    let item = |key| ViewItem {
+        appearance_id: 0,
+        key,
+        item_definition_ref: NonZeroU32::MIN,
+        count: NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    InventoryItems {
+        main_backpack: Some(item(ItemKey::Instance(id(5)))),
+        entries: vec![item(fluid_source())],
+        equipment: Vec::new(),
+    }
+}
+
+pub(super) fn run_fluid_fallback_case() -> Result<(), String> {
+    run_wire_case(
+        Failure::FluidFallback,
+        Some(WorldObjectTarget {
+            placement: b"fluid-target".to_vec(),
+            expected_revision: 0,
+        }),
+    )
+}
+
 #[test]
 fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn Error>> {
     let authority = Authority {
         failure: Failure::CubeReceiptUnavailable,
         hits: Cell::new(0),
         machine: None,
+        imbuement_checked: Cell::default(),
+        key_checked: Cell::default(),
     };
     let world_id = WorldId::decode(&id(1))?;
     let channel_id = ChannelId::decode(&id(2))?;
@@ -295,7 +382,7 @@ fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn
     assert_eq!(authority.hits.get(), 0, "corpse USE probed a carried receipt");
     assert!(matches!(
         dispatch,
-        Some(Dispatch::UseItem(OpenDecision::Open, Some(_)))
+        Ok(Dispatch::UseItem(OpenDecision::Open, Some(_)))
     ));
     Ok(())
 }
@@ -328,6 +415,8 @@ async fn drive_use(
         failure,
         hits: Cell::new(0),
         machine: None,
+        imbuement_checked: Cell::default(),
+        key_checked: Cell::default(),
     };
     let world_id = WorldId::decode(&id(1))?;
     let channel_id = ChannelId::decode(&id(2))?;
@@ -359,8 +448,16 @@ async fn drive_use(
         },
         item_fence: None,
     };
+    let handle = if failure == Failure::FluidFallback {
+        let mut view = SessionItemView::resume(Default::default());
+        view.snapshot(fluid_inventory(), None)
+            .map_err(|error| format!("{error:?}"))?;
+        view.table().handle(&fluid_source()).ok_or("fluid source handle")?
+    } else {
+        NonZeroU64::MIN
+    };
     let payload = encode_item_use_intent(&UseIntent {
-        target: UseTarget::Item(NonZeroU64::MIN),
+        target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: target.map(MapUseTarget::Object),
         use_with_position: None,
@@ -413,15 +510,18 @@ async fn drive_use(
         };
         assert_eq!(retained.continuity.next_command_id, 1);
     } else {
-        assert_eq!(
-            results,
-            [1, 2].map(|id| (
-                id,
-                CommandStatus::Rejected,
-                Ok(UseDisposition::Rejected),
-                Some(RefusalDetail::NotPossible),
-            ))
+        let rejected = |id| (
+            id,
+            CommandStatus::Rejected,
+            Ok(UseDisposition::Rejected),
+            Some(RefusalDetail::NotPossible),
         );
+        let first = if failure == Failure::FluidFallback {
+            (1, CommandStatus::Accepted, Ok(UseDisposition::Committed), None)
+        } else {
+            rejected(1)
+        };
+        assert_eq!(results, [first, rejected(2)]);
     }
     Ok(())
 }
@@ -636,6 +736,8 @@ async fn drive_world_machine_taming() -> Result<(), Box<dyn Error>> {
     let authority = Authority {
         failure: Failure::WorldMachine,
         hits: Cell::new(0),
+        imbuement_checked: Cell::default(),
+        key_checked: Cell::default(),
         machine: Some(Machine {
             map,
             index,
@@ -694,7 +796,7 @@ async fn drive_world_machine_taming() -> Result<(), Box<dyn Error>> {
         )
         .await;
         assert_eq!(authority.hits.get(), 1, "dispatch must reach taming");
-        let Some(Dispatch::Use(use_outcome)) = dispatch else {
+        let Ok(Dispatch::Use(use_outcome)) = dispatch else {
             return Err("missing USE outcome".into());
         };
         assert_eq!(use_outcome.disposition, expected, "{source} at {pos:?}");

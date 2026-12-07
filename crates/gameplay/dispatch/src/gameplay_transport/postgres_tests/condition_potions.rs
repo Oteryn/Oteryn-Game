@@ -368,7 +368,7 @@ fn scenario(
             assert!(deps.runtime.lock().await.actor_spell_reserved(deps.actor));
             assert_eq!(progress(&h, potion).await?, 99);
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("resolve definite absence")?;
             drop(permit);
@@ -417,7 +417,7 @@ fn scenario(
                 original.connection_generation.get(),
             )
             .await?;
-            drop(permit.ok_or("resolve committed receipt with the Character root locked")?);
+            drop(permit.map_err(debug)?);
             assert!(!deps.runtime.lock().await.actor_spell_reserved(deps.actor));
             assert_effect(&owner, deps.actor, admitted.game_session_id, potion, &h).await?;
             assert_eq!(

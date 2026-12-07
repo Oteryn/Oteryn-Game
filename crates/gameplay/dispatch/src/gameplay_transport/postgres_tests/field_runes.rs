@@ -1628,7 +1628,7 @@ async fn field_scenario_inner(
                 .map_err(debug)?;
             drop(
                 owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("field removal reconciliation")?,
             );
@@ -2088,7 +2088,7 @@ async fn field_scenario_inner(
             }
             drop(
                 owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("periodic reconciliation")?,
             );
@@ -2200,7 +2200,7 @@ async fn field_scenario_inner(
         let fence = read_field_setup_fence(&owner, victim_session)
             .await?
             .item_fence();
-        let permit = owner.spell_lane_permit().await.ok_or("proof permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("proof permit")?;
         let target_actor = target.ok_or("proof victim")?;
         let position = owner
             .runtime
@@ -2535,7 +2535,7 @@ async fn step_creature_on_field(
         assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
     };
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("creature field lane")?;
     let mut runtime = owner.runtime.lock().await;
@@ -2551,7 +2551,7 @@ async fn step_creature_on_field(
         loop {
             match crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) {
                 Ok(pass) => break Ok(pass),
-                Err(crate::durability::DurabilityError::RootUnavailable) => {
+                Err(crate::durability::DurabilityError::RootNotReady) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await
                 }
                 Err(error) => break Err(debug(error)),
@@ -2925,7 +2925,7 @@ async fn drive_gift_field_entry(
         );
         drop(
             owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("field STEP recovery")?,
         );
@@ -3039,7 +3039,7 @@ async fn drive_player_field(
     }
     if scenario == Scenario::HolderBusy {
         use std::time::{Duration, Instant};
-        let mut permit = owner.spell_lane_permit().await.ok_or("field lane")?;
+        let mut permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
         let origin = owner
             .runtime
             .lock()
@@ -3143,7 +3143,7 @@ async fn drive_player_field(
         }
         let pass = owner.acquire_field_step_pass().await.map_err(debug)?;
         let mut turn = Some(FieldStepTurn {
-            permit: owner.spell_lane_permit().await.ok_or("resumed lane")?,
+            permit: owner.optional_spell_lane_permit().await.ok_or("resumed lane")?,
             runtime: owner.runtime.lock().await,
             states: owner.states.spell_states.lock().await,
             objects: Some(owner.door.lock().await),
@@ -3246,7 +3246,7 @@ async fn drive_player_field(
             // A concurrent field owner retains the lane and its sole ready SQL
             // holder. STEP must wait for that turn before any preflight read.
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("contended field lane")?;
             let pass = owner
@@ -3393,7 +3393,7 @@ async fn drive_player_field(
             );
             drop(
                 owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("player field reconciliation")?,
             );
@@ -3500,7 +3500,7 @@ async fn qualify_barrier_consumers(
         assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
     };
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("barrier consumer lane")?;
     let runtime = owner.runtime.lock().await;
@@ -3516,7 +3516,7 @@ async fn qualify_barrier_consumers(
         loop {
             match crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass()) {
                 Ok(pass) => break Ok(pass),
-                Err(crate::durability::DurabilityError::RootUnavailable) => {
+                Err(crate::durability::DurabilityError::RootNotReady) => {
                     tokio::time::sleep(std::time::Duration::from_millis(5)).await
                 }
                 Err(error) => break Err(debug(error)),

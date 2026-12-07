@@ -31,7 +31,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(unavailable)?;
         let fence = self
             .current_quest_fence_durable(session)
-            .await?
+            .await
+            .inspect_err(|error| {
+                if let Some(busy) = super::checkout_outcome(error) {
+                    super::flag_busy(busy);
+                }
+            })?
             .ok_or(DurabilityError::Unavailable)?;
         let command = CommandRef::new(
             session,
@@ -41,7 +46,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?;
@@ -81,7 +86,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         mut modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
-        let permit = self.queued_spell_lane().await?;
+        let permit = match self.try_spell_lane_permit().await.checkout_outcome() {
+            super::CheckoutOutcome::Acquired(permit) => permit,
+            super::CheckoutOutcome::Busy(busy) => {
+                super::flag_busy(busy);
+                return Err(DurabilityError::RootNotReady);
+            }
+            super::CheckoutOutcome::Failed(error) => return Err(error),
+        };
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         if states.get(&runtime, actor, session).is_none() {
@@ -123,7 +135,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<ExpertFightModes> {
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         states.get(&runtime, actor, session)?;

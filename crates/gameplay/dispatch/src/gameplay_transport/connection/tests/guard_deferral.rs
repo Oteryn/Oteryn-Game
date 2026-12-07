@@ -416,7 +416,7 @@ fn house_transfer_guard_deadline_defers_and_replay_never_executes() -> Result<()
 fn house_transfer_guard_unavailable_defers_and_replay_never_executes() -> Result<(), Box<dyn Error>>
 {
     guard_case(
-        || DurabilityError::RootUnavailable,
+        || DurabilityError::RootNotReady,
         true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
@@ -438,7 +438,7 @@ fn house_transfer_guard_fence_mismatch_disconnects() -> Result<(), Box<dyn Error
 #[test]
 fn selected_chat_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
-        || DurabilityError::RootUnavailable,
+        || DurabilityError::RootNotReady,
         true,
         COMMAND_TYPE_CHAT_INTENT,
         &[CAPABILITY_CHAT_V1],
@@ -449,14 +449,14 @@ fn selected_chat_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn 
 #[test]
 fn unselected_chat_and_unknown_command_keep_empty_guard_rejection() -> Result<(), Box<dyn Error>> {
     guard_case(
-        || DurabilityError::RootUnavailable,
+        || DurabilityError::RootNotReady,
         true,
         COMMAND_TYPE_CHAT_INTENT,
         &[],
         false,
     )?;
     guard_case(
-        || DurabilityError::RootUnavailable,
+        || DurabilityError::RootNotReady,
         true,
         999,
         &[CAPABILITY_CHAT_V1],
@@ -474,7 +474,7 @@ fn house_scope_step_guard_defers_and_replay_never_executes() -> Result<(), Box<d
         true,
     )?;
     guard_case(
-        || DurabilityError::RootUnavailable,
+        || DurabilityError::RootNotReady,
         true,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
         &[],
@@ -513,7 +513,7 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
                         steps: RefCell::new(Vec::new()),
                         tutorial_notices: Default::default(),
                     },
-                    failure: Cell::new(Some(|| DurabilityError::RootUnavailable)),
+                    failure: Cell::new(Some(|| DurabilityError::RootNotReady)),
                     activity: false,
                     retry: false,
                     commands: Default::default(),
@@ -584,7 +584,7 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
 fn selected_expert_mode_guard_deferral_returns_retryable_refusal() -> Result<(), Box<dyn Error>> {
     use oteryn_protocol_oteryn::{attack::CAPABILITY_ATTACK_V1, pvp_expert::*};
     guard_case(
-        || DurabilityError::RootUnavailable,
+        || DurabilityError::RootNotReady,
         true,
         COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
         &[
@@ -607,8 +607,8 @@ fn accepted_charm_query_logs_the_recovered_guard_failure() -> Result<(), Box<dyn
                 (
                     false,
                     "house_transfer_input",
-                    "RootUnavailable",
-                    (|| DurabilityError::RootUnavailable) as fn() -> DurabilityError,
+                    "RootNotReady",
+                    (|| DurabilityError::RootNotReady) as fn() -> DurabilityError,
                 ),
                 (
                     true,
@@ -693,7 +693,7 @@ fn forge_guard_contention_gets_a_typed_sequenced_refusal() -> Result<(), Box<dyn
         for capabilities in [&[4, 6, 12, 14, 66, 152][..], &[4, 6, 12, 14, 152][..]] {
             for house in [false, true] {
                 for failure in [
-                    (|| DurabilityError::RootUnavailable) as fn() -> DurabilityError,
+                    (|| DurabilityError::RootNotReady) as fn() -> DurabilityError,
                     || DurabilityError::RootPassDeadlineExceeded,
                     || DurabilityError::Unavailable,
                 ] {

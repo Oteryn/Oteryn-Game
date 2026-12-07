@@ -116,7 +116,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let encoded = encode_item_use_intent(&intent).map_err(|_| UseDisposition::Rejected)?;
         let binding: [u8; 32] = Sha256::digest(&encoded).into();
         let _permit = self
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or(UseDisposition::Rejected)?;
         {

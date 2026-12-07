@@ -38,7 +38,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let definitions =
             super::super::tutorial_vocation::newhaven_kit_definitions(native, build.vocation())
                 .ok_or(crate::durability::DurabilityError::InvalidStoredState)?;
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return Err(crate::durability::DurabilityError::Unavailable);
         };
         let outcome = self
