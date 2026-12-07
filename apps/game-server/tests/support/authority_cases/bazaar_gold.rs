@@ -116,7 +116,7 @@ fn receipt(decision: &Decision, code: &str) -> TestResult<serde_json::Value> {
     Ok(serde_json::from_slice(receipt)?)
 }
 
-async fn run_gold(h: &native::Harness) -> TestResult {
+pub(super) async fn run_gold(h: &native::Harness) -> TestResult {
     let sealed = h.recovery.seal_current().map_err(native::debug)?;
     let authority = h
         .root

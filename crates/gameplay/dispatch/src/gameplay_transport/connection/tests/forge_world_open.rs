@@ -54,6 +54,7 @@ struct ForgeAuthority {
     at: ActorPosition,
     tiles: [ComposedTile; 3],
     holder_busy: bool,
+    input_denied: bool,
     commands: SessionCommands,
     input_calls: Cell<usize>,
     calls: Cell<usize>,
@@ -85,7 +86,7 @@ impl FreshAdmissionAuthority for ForgeAuthority {
 
     async fn enter_input(&self, _: GameSessionId) -> Option<InputPermit<'_>> {
         self.input_calls.set(self.input_calls.get() + 1);
-        Some(InputPermit::ungated())
+        (!self.input_denied).then(InputPermit::ungated)
     }
 
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
@@ -248,23 +249,25 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                 };
                 let distance_two = payload(farther, 1, FORGE)?;
                 let wrong_floor = payload(other_floor, 1, FORGE)?;
-                for (supported, payload, busy, expected, calls) in [
-                    (FULL, &valid[..], false, Some(0), 1),
-                    (FULL, &chest[..], false, Some(1), 1),
-                    (FULL, &forged_index[..], false, Some(1), 1),
-                    (FULL, &distance_two[..], false, Some(2), 1),
-                    (FULL, &wrong_floor[..], false, Some(2), 1),
-                    (FULL, &valid[..], true, Some(3), 0),
-                    (&FULL[..5], &valid[..], false, Some(4), 0),
-                    (&FULL[..5], &valid[..7], false, Some(4), 0),
+                for (supported, payload, busy, input_denied, expected, calls) in [
+                    (FULL, &valid[..], false, false, Some(0), 1),
+                    (FULL, &chest[..], false, false, Some(1), 1),
+                    (FULL, &forged_index[..], false, false, Some(1), 1),
+                    (FULL, &distance_two[..], false, false, Some(2), 1),
+                    (FULL, &wrong_floor[..], false, false, Some(2), 1),
+                    (FULL, &valid[..], true, false, Some(3), 0),
+                    (FULL, &valid[..], false, true, Some(3), 0),
+                    (&FULL[..5], &valid[..], false, false, Some(4), 0),
+                    (&FULL[..5], &valid[..7], false, false, Some(4), 0),
                     (
                         &[4, 6, 12, 14, CAPABILITY_FORGE_WORLD_OPEN_V1],
                         &valid[..],
                         false,
+                        false,
                         Some(4),
                         0,
                     ),
-                    (FULL, &valid[..7], false, None, 0),
+                    (FULL, &valid[..7], false, false, None, 0),
                 ] {
                     let authority = ForgeAuthority {
                         at: ActorPosition {
@@ -274,6 +277,7 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                         },
                         tiles: [tile(FORGE_POS)?, tile(other_floor)?, tile(farther)?],
                         holder_busy: busy,
+                        input_denied,
                         commands: SessionCommands::default(),
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
@@ -367,6 +371,7 @@ fn resumed_forge_refusal(
                         },
                         tiles: [tile(FORGE_POS)?, tile(FORGE_POS)?, tile(FORGE_POS)?],
                         holder_busy: false,
+                        input_denied: false,
                         commands: SessionCommands::default(),
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),
@@ -519,6 +524,7 @@ fn forge_world_open_cancels_target_walk() -> Result<(), Box<dyn Error + Send + S
                         at,
                         tiles: [tile(FORGE_POS)?, tile(FORGE_POS)?, tile(FORGE_POS)?],
                         holder_busy: false,
+                        input_denied: false,
                         commands: SessionCommands::default(),
                         input_calls: Cell::new(0),
                         calls: Cell::new(0),

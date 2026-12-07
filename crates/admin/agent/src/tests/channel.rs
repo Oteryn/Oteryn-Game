@@ -1,3 +1,7 @@
+mod abuse;
+
+#[path = "character_deletion_status.rs"]
+mod character_deletion_status;
 use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},
@@ -7,7 +11,10 @@ use crate::{
 use ErrorCode as E;
 use std::{
     collections::{BTreeMap, VecDeque},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, AtomicUsize, Ordering},
+    },
 };
 #[derive(Clone, Copy, Default)]
 enum CommitFault {
@@ -21,18 +28,29 @@ enum CommitFault {
     LookupStalled,
 }
 
-#[derive(Default)]
+struct PendingDelivery {
+    row: PendingResult,
+    retry_at: tokio::time::Instant,
+}
+
+type RetainedResults = BTreeMap<String, (String, Response)>;
+
+#[derive(Clone, Default)]
 pub struct MemoryStore {
     nonces: BTreeMap<String, i64>,
-    results: BTreeMap<String, (String, Response)>,
+    results: Arc<Mutex<RetainedResults>>,
     delay_ack_reply: bool,
     commit_fault: CommitFault,
-    commit_attempted: bool,
-    recovery_reads: usize,
+    commit_attempted: Arc<AtomicBool>,
+    recovery_reads: Arc<AtomicUsize>,
     rejected_audits: usize,
     original_wire: Option<serde_json::Value>,
-    pending: BTreeMap<String, PendingResult>,
+    pending: Arc<Mutex<BTreeMap<String, PendingDelivery>>>,
+    fail_save_delivery: bool,
+    stall_next_due: bool,
+    stall_node_receipt: bool,
     node_receipt: Option<(String, NodeReceipt)>,
+    node_receipt_delay: std::time::Duration,
     stall_nonce: bool,
     stall_audit: bool,
 }
@@ -71,32 +89,82 @@ impl IdempotencyStore for MemoryStore {
         response
     }
 
-    async fn journal(&mut self, _: &str, request: &Request, binding: &str) -> Result<(), E> {
+    async fn journal(
+        &mut self,
+        _: &str,
+        epoch: i64,
+        request: &Request,
+        binding: &str,
+    ) -> Result<(), E> {
         self.pending
+            .lock()
+            .map_err(|_| E::AdmInternal)?
             .entry(request.request_id.clone())
-            .or_insert_with(|| PendingResult {
-                request: request.clone(),
-                binding: binding.into(),
-                body: None,
+            .or_insert_with(|| PendingDelivery {
+                row: PendingResult {
+                    owner_epoch: epoch,
+                    request: request.clone(),
+                    binding: binding.into(),
+                    body: None,
+                },
+                retry_at: tokio::time::Instant::now(),
             });
         Ok(())
     }
-    async fn due(&mut self, _: &str) -> Result<Vec<PendingResult>, E> {
-        Ok(self.pending.values().take(8).cloned().collect())
+    async fn due(&mut self, _: &str, epoch: i64, now: i64) -> Result<Option<PendingResult>, E> {
+        if std::mem::take(&mut self.stall_next_due) {
+            return std::future::pending().await;
+        }
+        let mut pending = self.pending.lock().map_err(|_| E::AdmInternal)?;
+        pending.retain(|_, item| {
+            item.row.owner_epoch > epoch
+                || (item.row.owner_epoch == epoch
+                    && crate::policy::timestamp(&item.row.request.expires_at).is_some_and(
+                        |expiry| now < expiry + crate::store::JOURNAL_LATE_GRACE_SECONDS,
+                    ))
+        });
+        let tick = tokio::time::Instant::now();
+        Ok(pending
+            .values_mut()
+            .find(|item| item.row.owner_epoch == epoch && item.retry_at <= tick)
+            .map(|item| {
+                item.retry_at = tick + std::time::Duration::from_secs(10);
+                item.row.clone()
+            }))
     }
     async fn save_delivery(
         &mut self,
         _: &str,
+        epoch: i64,
         request_id: &str,
         body: &serde_json::Value,
     ) -> Result<serde_json::Value, E> {
-        Ok(self.pending.get_mut(request_id).map_or_else(
-            || body.clone(),
-            |item| item.body.get_or_insert_with(|| body.clone()).clone(),
-        ))
+        if self.fail_save_delivery {
+            return Err(E::AdmTargetUnavailable);
+        }
+        Ok(self
+            .pending
+            .lock()
+            .map_err(|_| E::AdmInternal)?
+            .get_mut(request_id)
+            .filter(|item| item.row.owner_epoch == epoch)
+            .map_or_else(
+                || body.clone(),
+                |item| {
+                    item.retry_at =
+                        tokio::time::Instant::now() + std::time::Duration::from_secs(10);
+                    item.row.body.get_or_insert_with(|| body.clone()).clone()
+                },
+            ))
     }
-    async fn acknowledge(&mut self, _: &str, request_id: &str) -> Result<(), E> {
-        self.pending.remove(request_id);
+    async fn close_delivery(&mut self, _: &str, epoch: i64, request_id: &str) -> Result<(), E> {
+        let mut pending = self.pending.lock().map_err(|_| E::AdmInternal)?;
+        if pending
+            .get(request_id)
+            .is_some_and(|item| item.row.owner_epoch == epoch)
+        {
+            pending.remove(request_id);
+        }
         Ok(())
     }
     async fn node_receipt(
@@ -104,6 +172,12 @@ impl IdempotencyStore for MemoryStore {
         request: &Request,
         binding: &str,
     ) -> Result<Option<NodeReceipt>, E> {
+        if self.stall_node_receipt {
+            return std::future::pending().await;
+        }
+        if !self.node_receipt_delay.is_zero() {
+            tokio::time::sleep(self.node_receipt_delay).await;
+        }
         Ok(self
             .node_receipt
             .as_ref()
@@ -122,16 +196,23 @@ impl IdempotencyStore for MemoryStore {
     }
 
     async fn lookup(&mut self, id: &str) -> Result<Option<(String, Response)>, E> {
-        if self.commit_attempted && !matches!(self.commit_fault, CommitFault::None) {
-            self.recovery_reads += 1;
+        if self.commit_attempted.load(Ordering::Relaxed)
+            && !matches!(self.commit_fault, CommitFault::None)
+        {
+            let reads = self.recovery_reads.fetch_add(1, Ordering::Relaxed) + 1;
             match self.commit_fault {
                 CommitFault::Unavailable => return Err(E::AdmTargetUnavailable),
-                CommitFault::VisibleOnRetry if self.recovery_reads == 1 => return Ok(None),
+                CommitFault::VisibleOnRetry if reads == 1 => return Ok(None),
                 CommitFault::LookupStalled => return std::future::pending().await,
                 _ => {}
             }
         }
-        Ok(self.results.get(id).cloned())
+        Ok(self
+            .results
+            .lock()
+            .map_err(|_| E::AdmInternal)?
+            .get(id)
+            .cloned())
     }
     async fn lookup_claim(
         &mut self,
@@ -162,21 +243,22 @@ impl IdempotencyStore for MemoryStore {
         _: i64,
         _: tokio::time::Instant,
     ) -> Result<Response, FinishError> {
-        if let Some((prior, value)) = self.results.get(&r.admin_operation_id) {
+        let mut results = self.results.lock().map_err(|_| E::AdmInternal)?;
+        if let Some((prior, value)) = results.get(&r.admin_operation_id) {
             return if prior == d {
                 Ok(value.clone())
             } else {
                 Err(E::AdmIdempotencyConflict.into())
             };
         }
-        self.commit_attempted = true;
+        self.commit_attempted.store(true, Ordering::Relaxed);
         if !matches!(self.commit_fault, CommitFault::NotYetVisible) {
             let binding = if matches!(self.commit_fault, CommitFault::ForeignBinding) {
                 "other-operation-binding"
             } else {
                 d
             };
-            self.results.insert(
+            results.insert(
                 r.admin_operation_id.clone(),
                 (binding.into(), response.clone()),
             );
@@ -190,14 +272,19 @@ impl IdempotencyStore for MemoryStore {
 }
 #[derive(Clone, Default)]
 pub(super) struct FakeTransport {
-    calls: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
+    pub(super) calls: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
     batches: Arc<Mutex<VecDeque<serde_json::Value>>>,
     superseded: bool,
     slow_results: bool,
     reject_first_result: bool,
+    pub(super) superseded_result: Option<String>,
+    stalled_result: Option<String>,
+    long_poll: bool,
 }
 impl Transport for FakeTransport {
     async fn post(&self, endpoint: &str, body: serde_json::Value) -> Result<serde_json::Value, E> {
+        let request_id = body["request_id"].as_str().map(str::to_owned);
+        let started = tokio::time::Instant::now();
         self.calls
             .lock()
             .map_err(|_| E::AdmInternal)?
@@ -208,6 +295,12 @@ impl Transport for FakeTransport {
         if endpoint == "channel" {
             let batch = self.batches.lock().map_err(|_| E::AdmInternal)?.pop_front();
             if let Some(batch) = batch {
+                if self.long_poll {
+                    tokio::time::sleep(std::time::Duration::from_secs(25)).await;
+                    if started.elapsed() >= std::time::Duration::from_secs(30) {
+                        return Err(E::AdmTargetUnavailable);
+                    }
+                }
                 return Ok(batch);
             }
             return std::future::pending().await;
@@ -224,6 +317,15 @@ impl Transport for FakeTransport {
                 == 1
         {
             return Err(E::AdmTargetUnavailable);
+        }
+        if endpoint == "results" && request_id.is_some() {
+            if request_id == self.superseded_result {
+                return Err(E::AdmAgentSuperseded);
+            }
+            if request_id == self.stalled_result {
+                tokio::time::sleep(std::time::Duration::from_secs(30)).await;
+                return Err(E::AdmTargetUnavailable);
+            }
         }
         if endpoint == "results" && self.slow_results {
             tokio::time::sleep(std::time::Duration::from_secs(21)).await;
@@ -451,7 +553,7 @@ async fn executor_rejection_is_not_retained() -> Result<(), WireError> {
         response.error.map(|e| e.code),
         Some(E::AdmTargetUnavailable)
     );
-    assert!(a.store.results.is_empty());
+    assert!(a.store.results.lock().map_err(|_| "poisoned")?.is_empty());
     Ok(())
 }
 
@@ -510,7 +612,7 @@ async fn committed_alert_ack_reply_survives_request_deadline() -> Result<(), Wir
     let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
     let delivered: Response =
         serde_json::from_value(calls.first().ok_or("no delivery")?.1.clone())?;
-    assert_eq!(a.store.results.len(), 1);
+    assert_eq!(a.store.results.lock().map_err(|_| "poisoned")?.len(), 1);
     assert_eq!(delivered.status, Status::Succeeded);
     assert_eq!(a.store.rejected_audits, 0);
     verify_signature(&delivered, &delivered.signature, &key().verifying_key())?;
@@ -567,14 +669,11 @@ async fn assert_retained_result_after_lost_commit(
     let (endpoint, delivered) = calls.first().ok_or("no delivery")?;
     assert_eq!(endpoint, "results");
     assert_eq!(delivered["status"], "succeeded");
-    let (_, retained) = a
-        .store
-        .results
-        .get(&r.admin_operation_id)
-        .ok_or("no retention")?;
+    let results = a.store.results.lock().map_err(|_| "poisoned")?;
+    let (_, retained) = results.get(&r.admin_operation_id).ok_or("no retention")?;
     assert_eq!(delivered, &serde_json::to_value(retained)?);
     assert_eq!(calls.len(), 1);
-    assert_eq!(a.store.recovery_reads, 1);
+    assert_eq!(a.store.recovery_reads.load(Ordering::Relaxed), 1);
     assert_eq!(a.store.rejected_audits, 0);
     verify_signature(retained, &retained.signature, &key().verifying_key())?;
     Ok(())
@@ -597,8 +696,8 @@ async fn unresolved_commit_sends_no_result_and_appends_no_rejection() -> Result<
                 request()?
             };
             assert_eq!(a.deliver(json!([r])).await, Ok(()));
-            assert!(a.store.commit_attempted);
-            assert_eq!(a.store.recovery_reads, 1);
+            assert!(a.store.commit_attempted.load(Ordering::Relaxed));
+            assert_eq!(a.store.recovery_reads.load(Ordering::Relaxed), 1);
             assert_eq!(a.store.rejected_audits, 0);
             assert!(a.transport.calls.lock().map_err(|_| "poisoned")?.is_empty());
         }
@@ -615,7 +714,7 @@ async fn known_precommit_error_still_sends_one_rejection() -> Result<(), WireErr
     assert_eq!(calls.len(), 1);
     assert_eq!(calls[0].1["status"], "rejected");
     assert_eq!(a.store.rejected_audits, 1);
-    assert!(!a.store.commit_attempted);
+    assert!(!a.store.commit_attempted.load(Ordering::Relaxed));
     Ok(())
 }
 
@@ -676,6 +775,8 @@ async fn retained_wealth_with_public_identity_binding_is_refused() -> Result<(),
     retained.signature = sign(&retained, &key())?;
     a.store
         .results
+        .lock()
+        .map_err(|_| "poisoned")?
         .insert(r.admin_operation_id.clone(), (binding, retained));
 
     let result = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
@@ -701,7 +802,7 @@ async fn stalled_nonce_and_rejection_audit_cannot_hold_delivery() -> Result<(), 
     );
     assert!(result.game_ledger_id.is_none());
     assert_eq!(a.store.rejected_audits, 1);
-    assert!(!a.store.commit_attempted);
+    assert!(!a.store.commit_attempted.load(Ordering::Relaxed));
     Ok(())
 }
 
@@ -767,6 +868,7 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
         operation_id: r.admin_operation_id.clone(),
         completed_at: r.issued_at.clone(),
         preview: None,
+        preview_revision: None,
         result: NodeResult::PlayerKick(KickResult {
             fenced_session_generation: SessionGeneration::try_from("2".to_string())?,
         }),
@@ -850,6 +952,14 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
             }
             // Simulate the receipt becoming readable after the socket reply was lost.
             agent.store.node_receipt = Some((node_command_binding(&r)?, receipt.clone()));
+            agent
+                .store
+                .pending
+                .lock()
+                .map_err(|_| "poisoned")?
+                .get_mut(&r.request_id)
+                .ok_or("missing delivery")?
+                .retry_at = tokio::time::Instant::now();
             agent.reconcile().await.map_err(|e| format!("{e:?}"))?;
             let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
             let (endpoint, body) = calls.last().ok_or("missing late result")?;
@@ -858,7 +968,14 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
             assert_eq!(body["status"], "succeeded");
             assert_eq!(body["game_ledger_id"], ledger);
             assert_eq!(body["completed_at"], receipt.completed_at);
-            assert!(!agent.store.pending.contains_key(&r.request_id));
+            assert!(
+                !agent
+                    .store
+                    .pending
+                    .lock()
+                    .map_err(|_| "poisoned")?
+                    .contains_key(&r.request_id)
+            );
             continue;
         }
         let (served, result) = tokio::join!(serve, agent.process(&r));
@@ -878,6 +995,7 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
                     .as_ref()
                     .ok_or("missing kick preview")?;
                 assert_eq!(preview.effects[0].id, session);
+                super::assert_platform_preview(&serde_json::to_value(&response)?, "2");
                 verify_signature(&response, &response.signature, &key().verifying_key())?;
             }
             _ => {
@@ -891,7 +1009,7 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
             }
         }
     }
-    assert_eq!(agent.store.results.len(), 1);
+    assert_eq!(agent.store.results.lock().map_err(|_| "poisoned")?.len(), 1);
     assert_eq!(agent.store.rejected_audits, 0);
     Ok(())
 }
@@ -940,6 +1058,8 @@ async fn delivery_preserves_retained_signed_world_json() -> Result<(), WireError
         agent
             .store
             .results
+            .lock()
+            .map_err(|_| "poisoned")?
             .insert(r.admin_operation_id.clone(), (binding.clone(), typed));
         agent.store.original_wire = Some(original.clone());
         agent
@@ -1054,6 +1174,316 @@ async fn a_rejected_result_post_keeps_polling_and_retries_the_same_signed_body()
         .collect();
     assert_eq!(bodies.len(), 2);
     assert_eq!(bodies[0], bodies[1]);
-    assert!(agent.store.pending.is_empty());
+    assert!(
+        agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn previews_carry_the_revision_platform_approval_requires() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let mut request = request()?;
+    request.operation = Operation::WorldStateSet.name().into();
+    request.dry_run = true;
+    let revision = uuid::Uuid::now_v7().to_string();
+    for (prior, captures_sessions) in [(None, false), (Some(revision.as_str()), true)] {
+        request.request_id = uuid::Uuid::now_v7().to_string();
+        request.admin_operation_id = uuid::Uuid::now_v7().to_string();
+        let mut effects = vec![Effect {
+            aggregate: "world_admission".into(),
+            id: "world".into(),
+            before_revision: prior.map(str::to_owned),
+            after_revision: None,
+        }];
+        if captures_sessions {
+            effects.push(Effect {
+                aggregate: "world_session_fence".into(),
+                id: "world".into(),
+                before_revision: None,
+                after_revision: None,
+            });
+        }
+        let receipt = serde_json::from_value(json!({
+            "operation_id":request.admin_operation_id, "request_id":request.request_id,
+            "ledger_id":uuid::Uuid::now_v7().to_string(), "completed_at":request.issued_at,
+            "preview":{"digest":digest(&effects)?,"effects":effects},
+            "preview_revision":prior.unwrap_or("0"),
+            "result":{"operation":"world.state.set","result":{
+                "previous_state":"open","state":"closed","sessions_kicked":u32::from(captures_sessions)
+            }}
+        }))?;
+        agent.store.node_receipt = Some(("world-preview".into(), receipt));
+        agent
+            .store
+            .journal("test-agent", 1, &request, "world-preview")
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        agent.reconcile().await.map_err(|e| format!("{e:?}"))?;
+        let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+        let (endpoint, body) = calls.last().ok_or("missing preview result")?;
+        assert_eq!(endpoint, "results");
+        super::assert_platform_preview(body, prior.unwrap_or("0"));
+    }
+    request.operation = Operation::PlayerKick.name().into();
+    request.operation_version = 2;
+    request.params =
+        json!({"expected_session_generation":"2","expected_game_session_id":"session"});
+    let kick = agent
+        .kick_preview_response(
+            &request,
+            "2".into(),
+            Preview {
+                digest: digest(&request.params)?,
+                effects: vec![Effect {
+                    aggregate: "session_fence".into(),
+                    id: "session".into(),
+                    before_revision: Some("2".into()),
+                    after_revision: None,
+                }],
+            },
+        )
+        .map_err(|e| format!("{e:?}"))?;
+    super::assert_platform_preview(&serde_json::to_value(kick)?, "2");
+
+    use oteryn_gameplay_durability::durability::platform_streams::enforcement::{
+        AdminDecision, AdminProfile,
+    };
+    request.operation = Operation::SanctionBanAccount.name().into();
+    let execute = uuid::Uuid::now_v7().to_string();
+    let stream = uuid::Uuid::now_v7().to_string();
+    request.params =
+        json!({"operation_id":execute,"sanction_stream_id":stream,"decision_revision":1});
+    let decision = AdminDecision {
+        operation: &execute,
+        stream: &stream,
+        revision: 1,
+        prior: None,
+        profile: AdminProfile::BanAccount,
+        account: Some("account"),
+        character: None,
+        worlds: &[],
+        start: None,
+        end: None,
+        mute: None,
+        binding_digest: "test",
+    };
+    let mut ban = response(&request);
+    ban.result = Some(OperationResult::SanctionBanAccount(serde_json::from_value(
+        json!({
+            "operation_id":execute,"sanction_stream_id":stream,"decision_revision":1,
+            "profile":"ban_account","sanction_state":"active","runtime_effect":"online_applied",
+        }),
+    )?));
+    crate::store::finish_sanction_projection(&request, &decision, &mut ban, vec!["session".into()])
+        .map_err(|e| format!("{e:?}"))?;
+    super::assert_platform_preview(&serde_json::to_value(ban)?, "0");
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn replacement_retires_old_epoch_results_without_stopping() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let request = request()?;
+    agent
+        .store
+        .journal("test-agent", 1, &request, "old")
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    agent
+        .store
+        .save_delivery(
+            "test-agent",
+            1,
+            &request.request_id,
+            &json!({"request_id": request.request_id}),
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    agent.config.owner_epoch += 1;
+    agent.transport.superseded_result = Some(request.request_id);
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(6), agent.run())
+            .await
+            .is_err()
+    );
+    assert!(
+        agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .is_empty()
+    );
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    assert!(!calls.iter().any(|(endpoint, _)| endpoint == "results"));
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_reconciliation_keeps_the_channel_poll_live() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let mut old = request()?;
+    old.request_id = uuid::Uuid::now_v7().to_string();
+    agent
+        .store
+        .journal("test-agent", 1, &old, "stalled")
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    agent
+        .store
+        .save_delivery(
+            "test-agent",
+            1,
+            &old.request_id,
+            &json!({"request_id": old.request_id}),
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    agent.transport.stalled_result = Some(old.request_id.clone());
+    agent.transport.long_poll = true;
+    let request = request()?;
+    agent
+        .transport
+        .batches
+        .lock()
+        .map_err(|_| "poisoned")?
+        .push_back(json!([request]));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(40), agent.run())
+            .await
+            .is_err()
+    );
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    for id in [&old.request_id, &request.request_id] {
+        assert!(
+            calls
+                .iter()
+                .any(|(endpoint, body)| endpoint == "results" && body["request_id"] == *id)
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn slow_receipt_read_still_delivers_the_committed_world_result() -> Result<(), WireError> {
+    use std::time::Duration;
+
+    let mut agent = agent()?;
+    let mut request = request()?;
+    request.operation = Operation::WorldStateSet.name().into();
+    let receipt = NodeReceipt {
+        ledger_id: uuid::Uuid::now_v7().to_string(),
+        request_id: request.request_id.clone(),
+        operation_id: request.admin_operation_id.clone(),
+        completed_at: request.issued_at.clone(),
+        preview: None,
+        preview_revision: None,
+        result: NodeResult::WorldStateSet(WorldStateResult {
+            previous_state: WorldState::Open,
+            state: WorldState::Closed,
+            sessions_kicked: 0,
+        }),
+    };
+    agent
+        .store
+        .journal("test-agent", 1, &request, "committed-world")
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    agent.store.node_receipt_delay = Duration::from_millis(4_500);
+    agent.store.node_receipt = Some(("committed-world".into(), receipt.clone()));
+
+    assert!(
+        tokio::time::timeout(Duration::from_secs(7), agent.run())
+            .await
+            .is_err()
+    );
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    let (_, posted) = calls
+        .iter()
+        .find(|(endpoint, _)| endpoint == "results")
+        .ok_or("the committed World result never reached Platform")?;
+    assert_eq!(posted["request_id"], receipt.request_id);
+    assert_eq!(posted["game_ledger_id"], receipt.ledger_id);
+    assert_eq!(posted["status"], "succeeded");
+    assert!(
+        agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_journal_queries_allow_later_passes_to_deliver() -> Result<(), WireError> {
+    use std::time::Duration;
+
+    let mut agent = agent()?;
+    let mut unresolved = request()?;
+    unresolved.operation = Operation::WorldStateSet.name().into();
+    let mut ready = request()?;
+    ready.request_id = uuid::Uuid::now_v7().to_string();
+    for request in [&unresolved, &ready] {
+        agent
+            .store
+            .journal("test-agent", 1, request, "recovery")
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+    }
+    // Saving the second row makes it due after the first two reconciliation ticks.
+    agent
+        .store
+        .save_delivery(
+            "test-agent",
+            1,
+            &ready.request_id,
+            &json!({"request_id": ready.request_id}),
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    agent.store.stall_next_due = true;
+    agent.store.stall_node_receipt = true;
+
+    assert!(
+        tokio::time::timeout(Duration::from_secs(14), agent.run())
+            .await
+            .is_err()
+    );
+    let pending = agent.store.pending.lock().map_err(|_| "poisoned")?;
+    assert!(pending.contains_key(&unresolved.request_id));
+    assert!(
+        !pending.contains_key(&ready.request_id),
+        "stalled queries prevented a later pass from delivering the ready row"
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn definitive_result_is_posted_when_the_journal_save_fails() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    agent.store.fail_save_delivery = true;
+    let r = request()?;
+    agent
+        .deliver(json!([r]))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    let (endpoint, body) = calls.first().ok_or("definitive result was dropped")?;
+    assert_eq!(endpoint, "results");
+    assert_eq!(body["request_id"], r.request_id);
+    assert_eq!(body["status"], "succeeded");
+    verify_signature(
+        body,
+        body["signature"].as_str().ok_or("missing signature")?,
+        &key().verifying_key(),
+    )?;
     Ok(())
 }

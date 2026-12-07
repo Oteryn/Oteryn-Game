@@ -352,6 +352,7 @@ pub(super) enum ShopScenario {
     PackedBuyHolderBusy,
     EquippedSale,
     EquippedSaleBusy,
+    EquippedSaleLostAck,
 }
 
 pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
@@ -386,7 +387,8 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
     );
     let packed = matches!(case, ShopScenario::PackedBuy | ShopScenario::PackedBuyCommitTimeout)
         || packed_multiple || packed_refusal.is_some();
-    let equipped = matches!(case, ShopScenario::EquippedSale | ShopScenario::EquippedSaleBusy);
+    let lost_equipped_ack = matches!(case, ShopScenario::EquippedSaleLostAck);
+    let equipped = lost_equipped_ack || matches!(case, ShopScenario::EquippedSale | ShopScenario::EquippedSaleBusy);
     let busy_after_sale = matches!(case, ShopScenario::EquippedSaleBusy);
     let bulk = matches!(case, ShopScenario::Bulk) || packed;
     let suspended = matches!(case, ShopScenario::SuspendedCapacity);
@@ -1350,7 +1352,21 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
             let sale = exchange_with_scope(
                 &owner, &mut admitted, Some((7, 8)), 9, &sell_all, true,
             );
-            let (status, included) = if busy_after_sale {
+            let included = if lost_equipped_ack {
+                let (outcome, lost_ack) =
+                    crate::durability::npc_trade::with_lost_npc_trade_ack(sale).await;
+                assert!(lost_ack, "the real SELL_ALL write reached PostgreSQL COMMIT");
+                let error = outcome.err().ok_or("SELL_ALL must leave its ordinal unanswered")?;
+                assert!(error.to_string().contains("early eof"), "{error}");
+                super::maintain_ready(owner.root).await?;
+                let reference = crate::foundation::CommandRef::new(
+                    admitted.game_session_id,
+                    crate::foundation::CommandId::new(9).map_err(debug)?,
+                );
+                let (recovered, payload) = super::item_mutation_receipt::recover(&owner, admitted, reference).await?;
+                admitted = recovered;
+                decode_npc_shop_result(&payload).map_err(debug)?
+            } else if busy_after_sale {
                 use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, npc_trade_command::EQUIPMENT_SALE_RECEIPT};
                 use tokio::sync::Notify;
                 let barrier = Arc::new((Notify::new(), Notify::new()));
@@ -1366,11 +1382,14 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                     tokio::join!(sale, contention)
                 }).await?;
                 contention?;
-                sale?
+                let (status, included) = sale?;
+                assert_eq!(status, CommandStatus::Accepted);
+                included
             } else {
-                sale.await?
+                let (status, included) = sale.await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                included
             };
-            assert_eq!(status, CommandStatus::Accepted);
             assert_eq!((included.disposition, included.sold_units, included.total_gold_units),
                 (NpcIntentDisposition::Ok, 3, 12));
             let after: (i64, i64) = sqlx::query_as("SELECT i.quantity,s.revision::bigint
@@ -1691,17 +1710,27 @@ async fn bulk_exchange(
     }
     if matches!(delivery, Delivery::PackedReplay) {
         owner.states.npc_conversations.forget(admitted.game_session_id);
-        let outcome = crate::gameplay_transport::connection::route_npc_trade_fixture(
-            owner,
-            admitted,
-            oteryn_protocol_oteryn::ClientCommandView {
-                command_id: first + 2,
-                command_type: wire::COMMAND_TYPE_NPC_TRADE_INTENT,
-                payload: &payload,
-            },
-        )
-        .await;
-        assert_eq!(outcome, Some(NpcIntentDisposition::Ok));
+        // The live loop already terminalized this ordinal. Recheck it at the
+        // receipt owner so the replay proves that it works without an open shop.
+        let actor = admitted.runtime_actor.ok_or("packed replay needs the admitted actor")?;
+        let (intent, packed) = wire::decode_npc_trade_intent_for(&payload, true).map_err(debug)?;
+        assert!(packed);
+        let outcome = owner
+            .npc_trade_with_delivery(
+                actor,
+                UseCommand {
+                    game_session_id: admitted.game_session_id,
+                    command_id: first + 2,
+                    item_fence: admitted.item_fence,
+                },
+                intent,
+                packed,
+            )
+            .await;
+        assert!(matches!(
+            outcome,
+            crate::gameplay_transport::npc_trade_command::NpcTradeStep::Traded
+        ));
     }
     Ok((window, inventory))
 }

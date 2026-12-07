@@ -123,7 +123,7 @@ where
     use crate::gameplay_transport::session_ingress::CommandAction;
     match session
         .commands
-        .begin_command(command, session.generation, session.sequence, false)
+        .begin_command(command, &session.admitted, session.sequence, false)
     {
         Ok(CommandAction::Execute) => {}
         _ => return Err(ServeEnd::Disconnected),

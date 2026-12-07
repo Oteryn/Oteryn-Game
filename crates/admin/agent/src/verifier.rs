@@ -91,6 +91,7 @@ pub fn authorize(
         || !uuid7(&r.admin_operation_id)
         || r.kind != op.kind()
         || (r.kind == Kind::Query && r.admin_operation_id != r.request_id)
+        || (op == Operation::DbBackupList && r.dry_run)
     {
         return Err(E::AdmInvalidParams);
     }

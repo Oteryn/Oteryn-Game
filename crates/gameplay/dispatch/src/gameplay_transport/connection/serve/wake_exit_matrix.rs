@@ -638,7 +638,7 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
                         ids.insert(u32::try_from(data["id"].as_u64().ok_or("command id")?)?);
                     }
                 }
-                assert_eq!(ids.len(), 244);
+                assert_eq!(ids.len(), 245);
                 assert!(selected.command_selected(
                     oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                 ));
@@ -825,6 +825,7 @@ fn assert_opaque_house_failure(
                             .ok_or("replacement stream")?;
                         let Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(
                             frame,
+                            _,
                         )) = stream.begin(1, 2, resumed.continuity.server_sequence, false)
                         else {
                             return Err("replacement did not retain the receipt result".into());
@@ -1264,7 +1265,7 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
                 lost.continuity.connection_generation = 2;
                 let mut successor = SessionCommandStream::open(Some(&authority.commands), &lost)
                     .ok_or("open replacement stream")?;
-                let Ok(CommandAction::Replay(frame)) =
+                let Ok(CommandAction::Replay(frame, _)) =
                     successor.begin(1, 2, lost.continuity.server_sequence, false)
                 else {
                     return Err("the abandoned command did not replay its refusal".into());

@@ -76,28 +76,9 @@ impl PostgresStore {
                 });
             }
         }
+        finish_sanction_projection(r, &decision, &mut response, fenced)?;
         if r.dry_run {
             response.game_ledger_id = None;
-            if let Some(result) = response.result.take() {
-                let mut effects = vec![Effect {
-                    aggregate: "sanction_stream".into(),
-                    id: decision.stream.into(),
-                    before_revision: decision.prior.map(|revision| revision.to_string()),
-                    after_revision: Some(decision.revision.to_string()),
-                }];
-                effects.extend(fenced.into_iter().map(|id| Effect {
-                    aggregate: "session_fence".into(),
-                    id,
-                    before_revision: None,
-                    after_revision: None,
-                }));
-                let preview_digest = digest(&(&r.target, &r.params, result, &effects))
-                    .map_err(|_| E::AdmInternal)?;
-                response.dry_run_preview = Some(Preview {
-                    effects,
-                    digest: preview_digest,
-                });
-            }
             tx.rollback().await.map_err(ack_error)?;
             response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
             return Ok((None, response));
@@ -132,6 +113,47 @@ impl PostgresStore {
         .await?;
         Ok((Some(tx), response))
     }
+}
+
+pub(crate) fn finish_sanction_projection(
+    r: &Request,
+    decision: &AdminDecision<'_>,
+    response: &mut Response,
+    fenced: Vec<String>,
+) -> Result<(), E> {
+    if let Some(result) = response.result.as_ref()
+        && (r.dry_run || r.params.get("preview_digest").is_some())
+    {
+        let mut effects = vec![Effect {
+            aggregate: "sanction_stream".into(),
+            id: decision.stream.into(),
+            before_revision: decision.prior.map(|revision| revision.to_string()),
+            after_revision: Some(decision.revision.to_string()),
+        }];
+        effects.extend(fenced.into_iter().map(|id| Effect {
+            aggregate: "session_fence".into(),
+            id,
+            before_revision: None,
+            after_revision: None,
+        }));
+        let mut params = r.params.as_object().ok_or(E::AdmInvalidParams)?.clone();
+        let approved = params.remove("preview_digest");
+        let preview_digest =
+            digest(&(&r.target, params, result, &effects)).map_err(|_| E::AdmInternal)?;
+        if r.dry_run {
+            // On success the locked stream matched prior (or was absent for an apply).
+            response.finish_preview(
+                decision.prior.unwrap_or(0).to_string(),
+                Preview {
+                    effects,
+                    digest: preview_digest,
+                },
+            )?;
+        } else if approved.as_ref().and_then(Value::as_str) != Some(preview_digest.as_str()) {
+            return Err(E::AdmPreviewStale);
+        }
+    }
+    Ok(())
 }
 
 fn mute_command(op: Operation, params: &Value) -> Result<Option<Command>, E> {

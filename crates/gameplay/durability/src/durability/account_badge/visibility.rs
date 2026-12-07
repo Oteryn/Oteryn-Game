@@ -37,8 +37,9 @@ impl DurabilityRoot {
                 _=>fence.character_id,
             };
             // Match the accepted Cyclopedia character disclosure rule, including target consent.
-            let allowed: bool=sqlx::query_scalar("SELECT $1=$2 OR EXISTS(SELECT 1 FROM game_vip_consents c JOIN game_character_roots v ON v.account_id=c.account_id AND v.world_id=c.world_id WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid AND c.consent=2)")
-                .bind(fence.character_id.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+            let allowed = super::super::cyclopedia_character::character_visible(
+                &mut tx, fence.character_id, target,
+            ).await?;
             if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
             if let wire::Request::Set { badge, public }=request {
                 sqlx::query("SELECT 1 FROM game_character_account_guards WHERE account_id=(SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid) FOR UPDATE")
