@@ -21,6 +21,7 @@ enum ElementalMeleeCase {
     ImmuneTraining,
     SecondaryImmuneTraining,
     DamageHealing,
+    MagnoliaDeathHealing,
     WandDamageHealing,
     AlphaProficiency,
     SplitCritical,
@@ -80,6 +81,11 @@ fn crystal_equipment_secondary_immunity_preserves_damage_but_awards_no_tries_pos
 #[test]
 fn crystal_equipment_elemental_melee_heals_mounted_thorn_knight_postgres() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::DamageHealing)))
+}
+
+#[test]
+fn moonsnow_magnolia_heals_from_incoming_death_weapon_damage_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(false, Some(ElementalMeleeCase::MagnoliaDeathHealing)))
 }
 
 #[test]
@@ -251,6 +257,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             Some(Case::BestiaryProficiency { .. } | Case::BossProficiency { .. }) => "oteryn:creature.lizard_chosen",
             Some(Case::SplitLethalAttribution) => "oteryn:creature.rat",
             Some(ElementalMeleeCase::DamageHealing) => "oteryn:creature.mounted_thorn_knight",
+            Some(Case::MagnoliaDeathHealing) => "oteryn:creature.the_moonsnow_magnolia",
             Some(ElementalMeleeCase::WandDamageHealing) => "oteryn:creature.lava_lurker",
             Some(ElementalMeleeCase::ProficiencyAttackPoints) => "oteryn:creature.magma_crystal",
             _ => "oteryn:creature.rat",
@@ -419,7 +426,7 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             let formula = native.training_formula().ok_or("training formula")?;
             let now = owner.owner_now();
             let starting_health = match case {
-                ElementalMeleeCase::DamageHealing | ElementalMeleeCase::WandDamageHealing => i64::try_from(maximum_health / 2)?,
+                Case::DamageHealing | Case::MagnoliaDeathHealing | Case::WandDamageHealing => i64::try_from(maximum_health / 2)?,
                 ElementalMeleeCase::SecondaryImmuneTraining | ElementalMeleeCase::ProficiencyAttackPoints
                 | ElementalMeleeCase::SplitCritical | ElementalMeleeCase::AlphaProficiency => {
                     i64::try_from(maximum_health)?
@@ -569,6 +576,9 @@ fn scenario(hand_defence_only: bool, elemental_melee: Option<ElementalMeleeCase>
             }
             if case == ElementalMeleeCase::DamageHealing {
                 assert!(health > starting_health, "the incoming death component heals the creature");
+            }
+            if case == Case::MagnoliaDeathHealing {
+                assert!(health > starting_health, "the Moonsnow Magnolia gains health from the Death component of the landed hit");
             }
             if case == ElementalMeleeCase::WandDamageHealing {
                 let states = owner.states.spell_states.lock().await;
@@ -1053,7 +1063,7 @@ async fn seed(h: &Harness, hand_defence_only: bool, elemental: Option<ElementalM
             Case::SplitLethalAttribution => "oteryn:item.tibia.i49523",
             // The Flail's physical attack floor guarantees a nonzero roll through the same
             // healing path and leaves a physical component to settle after the source heal.
-            Case::DamageHealing | Case::ResistedSecondaryTraining => "oteryn:item.tibia.i49525",
+            Case::DamageHealing | Case::MagnoliaDeathHealing | Case::ResistedSecondaryTraining => "oteryn:item.tibia.i49525",
             ElementalMeleeCase::WandDamageHealing => "oteryn:item.tibia.i3071",
             _ => "oteryn:item.tibia.i47368",
         };
