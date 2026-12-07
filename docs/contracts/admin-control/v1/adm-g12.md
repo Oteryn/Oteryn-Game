@@ -1,7 +1,8 @@
 # ADM-G12 moderation profiles
 
-This branch defines the `market.offer.cancel` v1 wire profile. The operation
-requires GPO-0 and the Market owner integration before the agent can advertise it.
+This branch defines the `market.offer.cancel` v1 wire profile and a private
+Market cancellation entry point. The agent can advertise the operation
+after the socket supplies the GPO-0 commit-time authorization.
 The ADM-01 catalog and ADR-0023 govern the profile. Cancellation uses the
 Game effect authorization boundary. ADM-03 governs host lifecycle commands.
 
@@ -81,14 +82,34 @@ using the original operation ID and never sends the operation again.
 the outcome unreadable. `IssuedUnknown` means an effect may have committed.
 `Committed` carries the immutable receipt.
 
+### Market owner transaction
+
+Migration 3657 installs `game_market_staff_cancel`. It derives cancellation
+from the installed Market writer and keeps the player and job entry point's
+session and expiry checks. The staff path takes the Character root, Market
+book, offer and custody locks used at settlement. The Market occurrence, Bank
+or Inbox settlement and domain outbox event commit together. The event carries
+`source: "ADMIN"` and the original `admin_operation_id`. An exact historical
+read of the native receipt returns the original amounts even after the signed
+execution window or held-credit release.
+
+The private preview returns the locked impact and rolls back planning writes.
+Execution can compare that plan against the preview authenticated by GPO-0.
+A changed plan refuses before settlement. The private owner maps SQLSTATE
+`22023` to invalid input and `OM901` through `OM905` to target absent,
+expired, conflicting binding, failed precondition and stale preview,
+respectively. The production socket must translate those refusals only
+after the enclosing transaction establishes that no effect committed.
+
 ## Activation and remaining profiles
 
 Keep the operation off by default. The published GPO-0 revision covers
 environment trust, result framing and key rotation. Activation also requires
 GPO-0 node-side verification, the commit-time permission, scope and revocation
 fence, preview digest and raised-tier approval evidence, the effect ledger
-and delivery attempts. The Market owner needs a staff cancellation entry
-point and production-caller tests of the transaction and reconciliation.
+and delivery attempts. A socket adapter must authorize the request and
+append the ADM receipt in the same transaction as the Market owner call.
+The migration keeps this call private to its database owner.
 Game and Platform must ratify the operation's version and payloads before
 environment policy enables it for explicitly allowed Worlds.
 [Game wire ratification](https://github.com/Oteryn/Oteryn-Game/blob/93af12f7eb64e447d3363afd650d732a1935e59b/docs/contracts/ADMIN_CONTROL_AGENT_WIRE_RATIFICATION.md)
