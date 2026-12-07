@@ -2749,6 +2749,105 @@
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "progress": {
+            "properties": {
+              "text": {
+                "const": "Platform account enforcement applies"
+              }
+            },
+            "required": [
+              "text"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "progress"
+        ]
+      },
+      "then": {
+        "properties": {
+          "completed_at": {
+            "type": "null"
+          },
+          "dry_run_preview": {
+            "type": "null"
+          },
+          "error": {
+            "type": "null"
+          },
+          "game_ledger_id": {
+            "type": "string"
+          },
+          "progress": {
+            "properties": {
+              "of": {
+                "const": 2
+              },
+              "step": {
+                "const": 1
+              }
+            }
+          },
+          "result": {
+            "type": "null"
+          },
+          "status": {
+            "const": "in_progress"
+          }
+        },
+        "required": [
+          "status",
+          "result",
+          "error",
+          "dry_run_preview",
+          "completed_at",
+          "game_ledger_id"
+        ]
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "result": {
+            "required": [
+              "staff_result"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "then": {
+        "properties": {
+          "completed_at": {
+            "type": "string"
+          },
+          "dry_run_preview": {
+            "type": "null"
+          },
+          "error": {
+            "type": "null"
+          },
+          "status": {
+            "const": "succeeded"
+          }
+        },
+        "required": [
+          "status",
+          "error",
+          "dry_run_preview",
+          "completed_at"
+        ]
+      }
+    }
+  ],
   "properties": {
     "admin_operation_id": {
       "type": "string"

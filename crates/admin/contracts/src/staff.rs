@@ -2,6 +2,7 @@
 use crate::{Operation, RiskClass, WireError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Value, json};
 
 #[derive(Debug, Default)]
 pub enum StaffExpiry {
@@ -110,4 +111,63 @@ impl StaffResult {
         }
         Ok(())
     }
+}
+
+pub(crate) fn extend_result_schema(schema: &mut Value) -> Result<(), WireError> {
+    let mut staff = serde_json::to_value(schemars::schema_for!(StaffResult))?;
+    let staff_definitions = staff
+        .as_object_mut()
+        .ok_or("invalid staff schema")?
+        .remove("$defs")
+        .and_then(|definitions| definitions.as_object().cloned())
+        .ok_or("missing staff definitions")?;
+    let definitions = schema["$defs"]
+        .as_object_mut()
+        .ok_or("missing result definitions")?;
+    definitions.extend(staff_definitions);
+    staff
+        .as_object_mut()
+        .ok_or("invalid staff schema")?
+        .remove("$schema");
+    definitions.insert("StaffResult".into(), staff);
+    definitions
+        .get_mut("OperationResult")
+        .ok_or("missing result union")?["anyOf"]
+        .as_array_mut()
+        .ok_or("invalid result union")?
+        .push(json!({"$ref":"#/$defs/StaffResult"}));
+    schema["allOf"] = json!([
+        {
+            "if": {
+                "required": ["progress"],
+                "properties": {"progress": {
+                    "type": "object", "required": ["text"],
+                    "properties": {"text": {"const": crate::PLATFORM_ACCOUNT_ENFORCEMENT}}
+                }}
+            },
+            "then": {
+                "required": ["status", "result", "error", "dry_run_preview", "completed_at", "game_ledger_id"],
+                "properties": {
+                    "status": {"const": "in_progress"}, "result": {"type": "null"},
+                    "error": {"type": "null"}, "dry_run_preview": {"type": "null"},
+                    "completed_at": {"type": "null"}, "game_ledger_id": {"type": "string"},
+                    "progress": {"properties": {"step": {"const": 1}, "of": {"const": 2}}}
+                }
+            }
+        },
+        {
+            "if": {
+                "required": ["result"],
+                "properties": {"result": {"type": "object", "required": ["staff_result"]}}
+            },
+            "then": {
+                "required": ["status", "error", "dry_run_preview", "completed_at"],
+                "properties": {
+                    "status": {"const": "succeeded"}, "error": {"type": "null"},
+                    "dry_run_preview": {"type": "null"}, "completed_at": {"type": "string"}
+                }
+            }
+        }
+    ]);
+    Ok(())
 }

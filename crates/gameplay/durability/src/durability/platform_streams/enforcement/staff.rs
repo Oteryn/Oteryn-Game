@@ -1,6 +1,6 @@
 //! Game-owned effects of signed ADM staff decisions. The ADM transaction owner
 //! authorizes the attempt and records its signed result before committing.
-use super::{CommandIdentity, Tx, digest, lock_decision, stream, uuid7};
+use super::{CommandIdentity, StreamState, Tx, digest, lock_decision, stream, uuid7};
 use crate::durability::DurabilityError;
 use oteryn_gameplay_social_rules::staff::MAX_STAFF_NOTICE_BYTES;
 use serde::Serialize;
@@ -321,6 +321,11 @@ async fn decide_inner(
         }
         if prior.revision >= input.sanction_revision {
             return Err(StaffDecisionError::Stale);
+        }
+        if pending.restricts_character()
+            && matches!(prior.state, StreamState::Revoked | StreamState::Expired)
+        {
+            return Err(StaffDecisionError::Conflict);
         }
     }
     let now: i64 = sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()")

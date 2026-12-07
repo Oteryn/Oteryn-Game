@@ -246,6 +246,12 @@ ALTER TABLE game_platform_enforcement_streams
         END
     );
 
+-- Historical ADM rows remain readable. Any writer running across the
+-- cutover must use the pending handoff for a new Platform account decision.
+ALTER TABLE game_platform_enforcement_streams
+    ADD CONSTRAINT game_enforcement_no_legacy_account_write
+    CHECK (profile <> 'BAN_ACCOUNT') NOT VALID;
+
 CREATE UNIQUE INDEX game_enforcement_staff_account_revision
     ON game_platform_enforcement_streams(account_id, decision_revision)
     WHERE admin_staff_action IN ('warning','notation','namelock','ban','unban');
@@ -402,3 +408,8 @@ FROM public.game_platform_enforcement_streams e
 LEFT JOIN admin_read.character_roots r ON r.character_id = e.character_id AND r.account_id = e.account_id
 WHERE e.admin_origin AND e.profile NOT IN ('ACCOUNT_BAN_REQUEST', 'BAN_ACCOUNT')
   AND e.profile <> 'STAFF_WARNING' AND (e.character_id IS NULL OR r.character_id IS NOT NULL);
+
+
+-- Keep the Platform account-ban cut in the existing revocation journal.
+CREATE INDEX game_security_revocations_account_ban
+    ON game_security_revocations(account_id, effective_at_ms DESC) WHERE cause = 3;

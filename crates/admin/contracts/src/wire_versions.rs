@@ -116,14 +116,20 @@ impl ResultSchemaRevision {
     }
 
     /// Verify the exact wire frame before deserializing the closed envelope.
-    pub fn decode(self, mut body: Value, key: &VerifyingKey) -> Result<Response, WireError> {
-        if Self::from_envelope(&body)? != self {
-            return Err("unexpected ADM result schema revision".into());
-        }
+    pub fn decode(self, body: Value, key: &VerifyingKey) -> Result<Response, WireError> {
         let signature = body["signature"]
             .as_str()
             .ok_or("missing result signature")?;
         verify_signature(&body, signature, key)?;
+        self.parse_retained(body)
+    }
+
+    /// Decode trusted journal storage after the caller has established its
+    /// provenance. The returned signature still covers the original frame.
+    pub fn parse_retained(self, mut body: Value) -> Result<Response, WireError> {
+        if Self::from_envelope(&body)? != self {
+            return Err("unexpected ADM result schema revision".into());
+        }
         self.validate_payload(&body)?;
         body.as_object_mut()
             .ok_or("result must be an object")?
@@ -133,12 +139,13 @@ impl ResultSchemaRevision {
 
     fn validate_payload(self, body: &Value) -> Result<(), WireError> {
         let staff = body["result"].get("staff_result").is_some();
-        let account_pending = is_platform_account_pending(body);
+        let account_pending = body["progress"]["text"] == PLATFORM_ACCOUNT_ENFORCEMENT;
         if self == Self::V1 && (staff || account_pending) {
             return Err("staff results require ADM result revision 2".into());
         }
         if account_pending
             && (body["status"] != "in_progress"
+                || !is_platform_account_pending(body)
                 || !body["result"].is_null()
                 || !body["error"].is_null()
                 || !body["dry_run_preview"].is_null()
@@ -156,6 +163,32 @@ impl ResultSchemaRevision {
             return Err("invalid completed staff receipt".into());
         }
         Ok(())
+    }
+}
+
+/// A closed revision 2 result nested unchanged in the effect ledger proof.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(try_from = "Value", into = "Value")]
+pub struct RevisionTwoReceipt(Value);
+
+impl RevisionTwoReceipt {
+    pub fn response(&self) -> Result<Response, WireError> {
+        ResultSchemaRevision::V2.parse_retained(self.0.clone())
+    }
+}
+
+impl TryFrom<Value> for RevisionTwoReceipt {
+    type Error = WireError;
+
+    fn try_from(body: Value) -> Result<Self, Self::Error> {
+        ResultSchemaRevision::V2.parse_retained(body.clone())?;
+        Ok(Self(body))
+    }
+}
+
+impl From<RevisionTwoReceipt> for Value {
+    fn from(receipt: RevisionTwoReceipt) -> Self {
+        receipt.0
     }
 }
 

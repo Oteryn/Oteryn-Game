@@ -640,6 +640,11 @@ fn implemented_operations_are_advertised() {
             "sanction.notation.add",
             "sanction.revoke",
             "sanction.unmute",
+            "staff.ban",
+            "staff.namelock",
+            "staff.notation",
+            "staff.unban",
+            "staff.warning",
             "world.get",
             "world.list",
         ]
@@ -1262,6 +1267,52 @@ fn negotiated_versions_gate_dispatch_and_sign_the_result_revision() -> Result<()
         })?
         .join()
         .map_err(|_| "negotiated agent channel worker failed")?
+}
+
+#[tokio::test]
+async fn negotiated_staff_requires_revision_two_before_nonce_claim() -> Result<(), WireError> {
+    let mut a = agent()?;
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[23; 32]);
+    enable_environment_trust(&mut a, "staging", &result_key, NOW - 10, NOW + 60)?;
+    a.config.negotiate_wire_versions = true;
+    let op = Operation::StaffWarning;
+    a.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: RiskClass::R3,
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: a.config.worlds.iter().cloned().collect(),
+        },
+    );
+    a.transport.hello_reply = json!({
+        "operations": [{"operation": op.name(), "version": 1}],
+        "result_schema_revisions": [1],
+    });
+    let mut r = request()?;
+    r.operation = op.name().into();
+    r.kind = Kind::Command;
+    r.risk_class = RiskClass::R3;
+    r.target.account_ref = Some("019a5620-0000-7000-8000-000000000041".into());
+    r.actor.permission = op.permission().into();
+    r.actor.step_up_at = Some(r.issued_at.clone());
+    r.reason = Some(Reason {
+        code: "RULE01".into(),
+        text: "Please follow the rules.".into(),
+        ticket_ref: None,
+    });
+    r.params = json!({"sanction_id": "first-warning", "sanction_revision": 1, "evidence_refs": []});
+    resign(&mut r)?;
+
+    assert_eq!(a.hello().await, Ok(()));
+    let refused = a.process(&r).await.map_err(|e| format!("{e:?}"))?;
+    assert_eq!(refused.error.map(|e| e.code), Some(E::AdmUnknownOperation));
+    assert!(a.store.nonces.is_empty());
+
+    a.transport.hello_reply["result_schema_revisions"] = json!([1, 2]);
+    assert_eq!(a.hello().await, Ok(()));
+    let _ = a.process(&r).await;
+    assert!(a.store.nonces.contains_key(&r.nonce));
+    Ok(())
 }
 
 async fn check_negotiated_dispatch_and_retry() -> Result<(), WireError> {

@@ -722,6 +722,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             None => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
         };
         let revision = self.result_schema_revision()?;
+        if ResultSchemaRevision::from_envelope(&body).map_err(|_| E::AdmInvalidParams)?
+            == ResultSchemaRevision::V2
+        {
+            revision
+                .decode(body.clone(), &self.signing_key.verifying_key())
+                .map_err(|_| E::AdmInvalidParams)?;
+            return Ok(body);
+        }
         if close_read_body(op, &mut body) {
             if self.config.environment_trust.is_some() || revision == ResultSchemaRevision::V2 {
                 return Err(E::AdmInvalidParams);
@@ -874,6 +882,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         match (proof.status, &proof.receipt) {
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Agent(receipt))) => {
                 Ok((**receipt).clone())
+            }
+            (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::RevisionTwo(receipt))) => {
+                receipt.response().map_err(|_| E::AdmTargetUnavailable)
             }
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Node(receipt))) => {
                 let op = Operation::parse(&request.operation).ok_or(E::AdmUnknownOperation)?;

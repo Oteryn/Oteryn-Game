@@ -11,7 +11,7 @@ pub mod enforcement_transport;
 pub mod enforcement_wire;
 pub mod profile_b_store;
 pub mod profile_b_wire;
-mod security_revocation;
+pub(super) mod security_revocation;
 
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::{DurabilityError, DurabilityRoot};
@@ -256,6 +256,13 @@ impl DurabilityRoot {
                     let mut counts = PageCounts::default();
                     match &page {
                         StreamPage::SecurityRevocations(items) => {
+                            if !security_revocation::contiguous_page(
+                                after.as_deref(),
+                                next.as_deref(),
+                                items.len(),
+                            ) {
+                                return Err(DurabilityError::InvalidStoredState);
+                            }
                             for item in items {
                                 counts.count(security_revocation::apply(&mut tx, item).await?)?;
                             }

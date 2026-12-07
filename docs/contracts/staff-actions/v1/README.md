@@ -10,21 +10,18 @@ dopuszczalnej nieaktualności danych przy niedostępności Platform.
 
 ## Game activation on 2026-12-07
 
-The owner decision fixes R3 for warning, notation, namelock, temporary ban
-and unban, and R4 for permanent ban. Platform owns account ban decisions.
-Game owns character ban, namelock, mute and jail enforcement. The Game
-contract for this request profile is [Game enforcement and replay](GAME_ENFORCEMENT_PATHS.md)
-and [ADM result schema revision 2](../../admin-control/v1/revisions/2/result.schema.json).
-The historical profile and pinned Platform fixtures below record the earlier
-proposal.
+The owner decision and Game implementation apply to the existing ADM
+command profile. The Game agent and Platform peer enable these commands
+through authenticated hello when both support ADM result revision 2.
+Platform deployment must opt in. [Game authority, snapshot and replay](GAME_ENFORCEMENT_PATHS.md)
+[ADM result revision 2](../../admin-control/v1/revisions/2/result.schema.json)
 
 ## Authority and binding
-Joint design pending Game and Platform acceptance. Normative base:
-[ADR-0023](../../../architecture/ADR-0023-admin-control-plane-and-analytics-console.md),
-[ADM-01](../../../architecture/ADM-01_ADMIN_CONTROL_PLANE_CONTRACT.md) and
-[admin-control/v1](../../admin-control/v1/README.md).
-This profile proposes new operation names; it does not advertise or enable them.
-Existing `sanction.*`/enforcement contracts must be mapped jointly before rollout.
+
+The command uses the existing signed ADM request and result transports.
+[ADR-0023](../../../architecture/ADR-0023-admin-control-plane-and-analytics-console.md)
+[ADM-01](../../../architecture/ADM-01_ADMIN_CONTROL_PLANE_CONTRACT.md)
+[ADM wire contract](../../admin-control/v1/README.md)
 
 One staff action is one ADM request: `kind=command`, `operation_version=1`,
 operation `staff.ban`, `staff.unban`, `staff.namelock`, `staff.warning` or
@@ -45,29 +42,24 @@ operation ID, timestamp or environment appears in params.
 | Target | `target.account_ref` (Platform account UUID string), `target.character_id` |
 | Reason | `reason.code`, `reason.text`, `reason.ticket_ref` |
 
-ADM-01 §3 makes `admin_operation_id`, not `request_id`, the command idempotency
-key. Retries use fresh nonce/request evidence under ADM while preserving command
-identity and canonical intent; conflicting params return ADM_IDEMPOTENCY_CONFLICT.
-Do not bypass ADM verification order, JCS/Ed25519 signatures or key retention.
-
-The ADM envelope signs `signer_key_id`, but the current ADM contract does not
-explicitly mandate environment-scoped keys/trust lists. Therefore environment
-binding is NOT guaranteed by the envelope alone. No environment field is added
-to params: deployment must enforce disjoint trusted signer keys per environment,
-validate the serving agent/target route and reject cross-environment signers.
-This is a rollout prerequisite, not an assertion that signer naming ensures it.
+ADM-01 §3 binds command idempotency to `admin_operation_id` and immutable
+canonical intent. Platform dispatches each operation ID once. Game retries
+its durable result under the original request identity. Conflicting reuse
+returns `ADM_IDEMPOTENCY_CONFLICT`. ADM signature verification and trust
+lists bind the Platform signer, Game result key and serving route to the
+deployment environment.
 
 ## Ownership, permissions and controls
-Platform owns account bans, namelocks, appeals, sanction state/revisions and the
-existing `audit_log` / ADM-P2C evidence. Game owns world enforcement, all-session
-kick on ban, character jail/teleport/notation and live reports. Game adds no
-separate audit store. Existing ADM `admin_command_ledger` remains required by
-ADM-01 §9 for durable effect/idempotency evidence; it is not Platform audit truth.
+
+Platform owns account bans, appeals, sanction revisions and Platform audit.
+Game owns character ban, namelock, mute and jail enforcement. Game's
+Enforcement store holds restrictions and pending account requests. The ADM
+ledger retains Game effect, idempotency and approval evidence.
 
 | Operation | actor.permission | Minimum risk |
 | --- | --- | --- |
-| staff.warning / staff.notation | game.sanction.write | R1 |
-| staff.namelock | game.sanction.ban | R2 |
+| staff.warning / staff.notation | game.sanction.write | R3 |
+| staff.namelock | game.sanction.ban | R3 |
 | staff.ban temporary / staff.unban | game.sanction.ban | R3 |
 | staff.ban permanent | game.sanction.ban | R4 |
 | World actions (existing separate operations) | game.player.moderate | ADM operation policy |
@@ -94,57 +86,39 @@ Namelock targets a character (`target.character_id` required); notation may targ
 is player-visible; notation is staff-only. Platform approves replacement names.
 
 Platform commits decision, audit and delivery evidence atomically before dispatch.
-Push uses existing ADM control delivery. Game hello resumes the durable delivery
-watermark; reconcile on startup, reconnect and at least every 30 seconds using
-the same control channel. Delivery watermark and per-account sanction_revision
-are distinct. Gaps halt acknowledgement pending replay. Expired cursor requires
-a consistent Platform snapshot/watermark. Snapshot/replay framing must be agreed
-in ADM-P2C before enabling these commands; do not invent a separate endpoint.
+The Game effect owner checks current authority against the resolved
+World and account or character. Character ban and namelock capture the
+affected session generations and block admission until lift or expiry.
+Platform applies account ban through its access guard and existing
+security-revocation stream. See the [Game replay and freshness cut](GAME_ENFORCEMENT_PATHS.md).
 
-Game installs the account revision barrier before disconnecting every live session
-on every owning node with StaffKick/PLATFORM_SECURITY. Offline accounts still get
-a barrier. Admission/login/resume/channel transfer check current Platform ban
-state and the barrier under existing session-generation fencing. Older revisions
-cannot undo newer state; identical revision with different intent is rejected.
-Partial node failure remains pending, retried, never reported as applied.
-Unban permits fresh admission, never resurrects sessions. Namelock disconnects
-and blocks affected characters until lift/approved rename. Warning delivery is
-idempotent, deferred to admission when offline; notation has no player effect.
-World actions retain separate WorldId/ChannelId and session-generation fences.
-
-After 30 seconds without fresh authoritative state, refuse new login/resume/
-transfer; preserve existing sessions and enforce known restrictions. Expiry uses
-Platform authoritative state; delayed messages cannot revive an expired ban.
-Persist consumer receipts/cursors in existing ADM durability. Crash after effects
-before results must recover without duplicate warning or repeated world effects.
+A warning uses the signed reason text as the private player message.
+The text may contain up to 255 UTF-8 bytes and excludes control
+characters. Game delivers the warning via server modal on the current
+session or a later admission and records its acknowledgement. Notation
+stays staff-only. World and Channel identities remain distinct.
 
 ## Results, audit and abuse prevention
-`result.schema.json` describes only the operation-specific ADM `result` payload:
-`sanction_id`, `sanction_revision`, `enforcement`, optional `evidence_refs`.
-Request/command correlation, status, timestamps, signature, effective_revision,
-audit_event_ids and game_ledger_id belong solely to the ADM result envelope.
-Map pending to accepted/in-progress and applied to final success; errors use ADM
-error/status fields. There is no `rejected` enforcement value: a refused, stale or
-superseded command (for example an older `sanction_revision`) is reported only
-through ADM error/status, never as a successful result. Carry the result as a signed existing ADM results envelope
-following hello, never a separate ban-applied endpoint. The current closed ADM
-OperationResult union must be extended jointly before advertising staff commands.
 
-Every accepted, denied, failed, rate-limited and retried action is evidenced in
-Platform audit_log and ADM-P2C with actor, approvals, reason, target, revisions,
-canonical request digest, signature/key reference and signed Game results.
-Use existing retention/access rules. Existing ADM ledger/effect transaction and
-result retries preserve evidence across crashes; never claim a persisted audit
-row when storage failed. Platform audit failure blocks dispatch.
-Enforce token buckets of 10/minute/actor and 100/minute/environment before effects,
-including bulk submissions; replay retries do not repeat effects. No emergency
-or permanent-ban approval bypass. Recheck approvals after any intent edit.
+`result.schema.json` references the closed revision 2 operation payload.
+A successful Game decision carries the typed `staff_result`, sanction
+ID, revision, `enforcement: applied` and `evidence_refs`. A successful
+warning means Game recorded it for delivery. The player can acknowledge
+that warning on a subsequent admission. Account ban and lift return a
+signed `in_progress` receipt with the Platform account-enforcement code
+and a null result. Dry runs carry a typed preview digest and null result.
+Errors use the existing ADM status and error fields.
+
+Platform owns admission rate limits of 10 actions per minute per actor
+and 100 per minute per environment. Platform records actor, approval,
+reason, target, canonical request and signed Game result evidence using
+the existing audit retention and access rules. Game's authorization,
+decision, retained signed result and effect-ledger receipt commit in one
+transaction. Revision 1 result envelopes and payloads remain frozen.
 
 ## Phased implementation and tests
-1. Joint: accept profile, register staff operations and risk/permission policies,
-   extend ADM result union/catalog, confirm environment trust separation and
-   ADM-P2C snapshot/replay. Test signatures, replay, conflicting idempotency,
-   cross-environment keys, R4 preview mismatch and self/stale approval rejection.
+1. Contract: negotiate the result revision, register the staff operation pairs
+   and cover signatures, replay, conflicting idempotency and approval evidence.
 2. Platform: `portal-rs/crates/admin/src/control/` (store, signer, canonical,
    controls, http), `portal-rs/crates/admin/src/console/{approvals,audit}.rs`,
    `portal-rs/crates/support/src/sanctions/`,
@@ -167,4 +141,4 @@ commands: signature and R4 preview digest are explicit test placeholders. Valida
 each against action.schema.json and admin-control/v1/request.schema.json with
 Draft 2020-12 and format checks. Cryptographic executable vectors belong to the
 ADM agent suite when implementations land; schema acceptance is not authorization.
-Validate result.schema.json as a schema; its ADM union integration is phase 1.
+Validate result.schema.json against the revision 2 result definition.

@@ -83,8 +83,9 @@ retains their historical rows and original ADM receipts.
 
 ## Snapshot and replay framing
 
-The negotiated ADM hello selects the version and the result journal retains
-the original signed frame under its request ID and owner epoch. Game
+The negotiated ADM hello selects the version. Game commits the exact signed
+revision 2 frame in the existing result journal and effect ledger with
+its request ID and owner epoch. Game
 retries that frame byte for byte until Platform returns
 `{"status":"recorded"}`. Platform dispatches each operation ID once and
 reconciles lost replies from the authenticated Game effect ledger. The
@@ -96,7 +97,11 @@ The account security cut is Platform's existing, ordered mTLS revocation
 journal. Game resumes `oteryn.security_revocation_stream_page.v1` from the
 durable `v1:<position>` cursor. The cursor is independent of the signed
 staff sanction revision and of the native security generation. Receipt,
-generation floor and cursor advance in one transaction. After losing a
+generation floor and cursor advance in one transaction. A page whose
+cursor skips a committed position leaves the previous cut in place. For an account
+ban, admission compares the signed grant's issuance time with the
+Platform event time. This covers pre-ban credentials whose security
+generation stayed the same and permits fresh grants issued after lift. After losing a
 cursor, Game can replay the retained journal from the null origin. Event
 identity and the committed payload make replay safe. A missing authoritative
 read makes new admission and resume unavailable under the existing 30-second

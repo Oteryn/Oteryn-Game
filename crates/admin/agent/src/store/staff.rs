@@ -61,7 +61,7 @@ impl PostgresStore {
             },
         )
         .map_err(|_| E::AdmInternal)?;
-        let response = if request.dry_run {
+        let mut response = if request.dry_run {
             let digest = preview.digest().map_err(|_| E::AdmInternal)?;
             store_effect_preview(
                 &mut tx,
@@ -83,7 +83,13 @@ impl PostgresStore {
             intent.result(commit, &applied)?
         };
 
-        let receipt = serde_json::to_value(&response).map_err(|_| E::AdmInternal)?;
+        let receipt = ResultSchemaRevision::V2
+            .encode(
+                serde_json::to_value(&response).map_err(|_| E::AdmInternal)?,
+                commit.signing_key,
+            )
+            .map_err(|_| E::AdmInternal)?;
+        response.signature = receipt["signature"].as_str().ok_or(E::AdmInternal)?.into();
         let inserted = sqlx::query(
             "INSERT INTO admin_idempotency(admin_operation_id,params_digest,result)
              VALUES($1::uuid,$2,$3) ON CONFLICT DO NOTHING",

@@ -392,9 +392,21 @@ impl FreshAdmissionStore {
         {
             return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority);
         }
-        let minimum: Option<i64> = sqlx::query_scalar("SELECT native_security_generation FROM game_security_revocation_floors WHERE account_id=$1::text::uuid")
-            .bind(&b.account_id).fetch_optional(&mut *tx).await?;
-        if minimum.is_some_and(|minimum| u128::from(b.signed_security_generation) < minimum as u128) {
+        let (minimum, account_ban_at): (Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT (SELECT native_security_generation FROM game_security_revocation_floors WHERE account_id=$1::uuid),
+                    (SELECT effective_at_ms FROM game_security_revocations WHERE account_id=$1::uuid AND cause=3
+                     ORDER BY effective_at_ms DESC LIMIT 1)",
+        )
+        .bind(&b.account_id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if minimum.is_some_and(|minimum| u128::from(b.signed_security_generation) < minimum as u128)
+            || account_ban_at.is_some_and(|banned_at| {
+                super::platform_streams::security_revocation::account_ban_covers_grant(
+                    Some(b.credential_times.0), banned_at,
+                )
+            })
+        {
             return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority);
         }
         // All relation protection and conflict/history observations precede L.

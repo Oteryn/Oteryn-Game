@@ -2,6 +2,43 @@
 use super::*;
 use sqlx::Row;
 
+/// The Platform counter and the page cursor advance once per record.
+pub(super) fn contiguous_page(after: Option<&str>, next: Option<&str>, count: usize) -> bool {
+    let start = match after {
+        None => 0,
+        Some(cursor) => match cursor_position(cursor) {
+            Some(position) => position,
+            None => return false,
+        },
+    };
+    if count == 0 {
+        return next.is_none();
+    }
+    u64::try_from(count)
+        .ok()
+        .and_then(|count| start.checked_add(count))
+        .zip(next.and_then(cursor_position))
+        .is_some_and(|(expected, received)| expected == received)
+}
+
+fn cursor_position(cursor: &str) -> Option<u64> {
+    let position = cursor.strip_prefix("v1:")?;
+    let number = position.parse::<i64>().ok()?;
+    (number > 0 && number.to_string() == position).then_some(number as u64)
+}
+
+#[cfg(test)]
+#[test]
+fn account_security_replay_requires_contiguous_page_positions() {
+    assert!(contiguous_page(None, Some("v1:2"), 2));
+    assert!(contiguous_page(Some("v1:2"), Some("v1:3"), 1));
+    assert!(contiguous_page(Some("v1:3"), None, 0));
+    assert!(!contiguous_page(Some("v1:2"), Some("v1:4"), 1));
+    assert!(!contiguous_page(Some("v1:2"), Some("v1:2"), 1));
+    assert!(!contiguous_page(Some("v1:2"), Some("v1:3"), 0));
+    assert!(!contiguous_page(Some("v1:02"), None, 0));
+}
+
 pub(super) async fn apply(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     item: &SecurityRevocation,
@@ -38,12 +75,45 @@ pub(super) async fn apply(
     }
     for row in rows {
         let generation = admission_generation(&row)?;
-        let revoked = item.cause == 3
-            || generation.is_none_or(|g| u128::from(g) < item.native_security_generation as u128);
+        let revoked = generation
+            .is_none_or(|g| u128::from(g) < item.native_security_generation as u128)
+            || (item.cause == 3
+                && account_ban_covers_grant(admission_issued_at(&row)?, item.effective_at_ms));
         sqlx::query("UPDATE game_durability_reconnect_sessions SET admission_security_generation=$2::text::numeric,security_revoked=security_revoked OR $3 WHERE game_session_id=$1::text::uuid")
             .bind(row.try_get::<String,_>("game_session_id")?).bind(generation.map(|g| g.to_string())).bind(revoked).execute(&mut **tx).await?;
     }
     Ok(1)
+}
+
+/// A Platform account ban leaves the native generation unchanged. Its
+/// publication time fences immutable grants issued before it. New grants
+/// issued after a lift can carry that same generation.
+pub(in crate::durability) fn account_ban_covers_grant(
+    issued_at: Option<i64>,
+    banned_at_ms: i64,
+) -> bool {
+    issued_at.is_none_or(|issued_at| i128::from(issued_at) * 1000 <= i128::from(banned_at_ms))
+}
+
+fn admission_issued_at(row: &sqlx::postgres::PgRow) -> Result<Option<i64>, DurabilityError> {
+    row.try_get::<Option<String>, _>("operation_json")?
+        .map(|encoded| {
+            super::super::fresh_admission::decode_operation(
+                &encoded,
+                super::super::MAX_FRESH_OPERATION_BYTES,
+            )
+            .map(|operation| operation.authorization.credential_times.0)
+        })
+        .transpose()
+}
+
+#[cfg(test)]
+#[test]
+fn account_ban_fences_same_generation_preban_grants_only() {
+    assert!(account_ban_covers_grant(None, 19_001));
+    assert!(account_ban_covers_grant(Some(18), 19_001));
+    assert!(account_ban_covers_grant(Some(19), 19_001));
+    assert!(!account_ban_covers_grant(Some(20), 19_001));
 }
 
 /// `None` when the session carries no admission-generation evidence (a session written before

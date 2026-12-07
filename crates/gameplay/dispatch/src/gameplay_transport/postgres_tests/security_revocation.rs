@@ -61,7 +61,8 @@ fn revocation_generation_cause_replay_and_terminal_reconnect_postgres() -> TestR
                         // A session that predates migration 2827 is backfilled from its actual signed admission receipt.
                         sqlx::query("UPDATE game_durability_reconnect_sessions SET admission_security_generation=NULL WHERE game_session_id=encode($1,'hex')::uuid").bind(session.as_bytes().as_slice()).execute(&h.pool).await?;
                     }
-                    let item = SecurityRevocation { revocation_id:id(91), account_id:id(40), native_security_generation:generation, cause, effective_at_ms:1_700_000_000_000 };
+                    let effective_at_ms = fixed_now * 1000;
+                    let item = SecurityRevocation { revocation_id:id(91), account_id:id(40), native_security_generation:generation, cause, effective_at_ms };
                     let page = StreamPage::SecurityRevocations(vec![item]);
                     assert_eq!(h.root.apply_platform_stream_page(None,page.clone(),Some("v1:1".into())).await.map_err(debug)?,PageOutcome::Advanced(PageCounts { applied:1, ..Default::default() }));
                     assert_eq!(h.root.security_session_revoked(session).await.map_err(debug)?,terminal);
@@ -90,20 +91,40 @@ fn revocation_generation_cause_replay_and_terminal_reconnect_postgres() -> TestR
                         assert!(matches!(refusal,Err(AdmissionRefusal::Rejected)));
                         use crate::durability::admission_authority_guards::AdmissionGuardStore;
                         use crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1;
-                        let now=fixed_now;
-                        let mut next=super::fresh_fixture::fresh::Source::new(now)?;
-                        next.security_generation=2;
+                        let mut next=super::fresh_fixture::fresh::Source::new(fixed_now)?;
+                        next.security_generation=if cause == 3 { 1 } else { 2 };
                         let store=FreshAdmissionStore::from_root(h.root.clone());
                         next.current.character_lease_generation=store.current_session(session).await?.current_character_lease().generation();
                         let keys=next.rows.iter().map(|row|row.key.clone()).collect::<Vec<_>>();
                         next.rows=AdmissionGuardStore::from_root(h.root.clone()).load(&keys).await?.into_iter().collect::<Option<Vec<_>>>().ok_or("released authority")?;
-                        let request=next.request_with_nonce(crate::foundation::GameSessionId::decode(&id(120)).map_err(debug)?,crate::foundation::AuthenticatedTransportRefV1::decode(&[120;16]).map_err(debug)?,Some((&crate::gameplay_transport::canonical_uuid(&id(40)),&crate::gameplay_transport::canonical_uuid(&id(41)))),now,Some([120;32]))?;
+                        let account=crate::gameplay_transport::canonical_uuid(&id(40));
+                        let character=crate::gameplay_transport::canonical_uuid(&id(41));
+                        let request = |tag, now| next.request_with_nonce(
+                            crate::foundation::GameSessionId::decode(&id(tag)).map_err(debug)?,
+                            crate::foundation::AuthenticatedTransportRefV1::decode(&[tag;16]).map_err(debug)?,
+                            Some((&account,&character)),now,Some([tag;32]),
+                        );
+                        let now = if cause == 3 {
+                            let old = request(119, fixed_now)?;
+                            assert_eq!(store.commit(&old).await?, FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority,
+                                "Platform account ban must reject a grant issued before the event even at the same security generation");
+                            sqlx::query("UPDATE preadm_clock.instant SET value=$1")
+                                .bind(fixed_now + 1).execute(&h.pool).await?;
+                            fixed_now + 1
+                        } else {
+                            fixed_now
+                        };
+                        let request = request(120, now)?;
                         assert!(matches!(store.commit(&request).await?,FreshAdmissionDurableOutcomeV1::Committed(_)));
                         // Old duplicate must not capture this newer, independently authorized session.
-                        let cursor=h.root.platform_stream_cursor(PlatformStream::SecurityRevocations).await.map_err(debug)?;
-                        h.root.apply_platform_stream_page(cursor,StreamPage::SecurityRevocations(vec![SecurityRevocation { revocation_id:id(91), account_id:id(40), native_security_generation:generation,cause,effective_at_ms:1_700_000_000_000 }]),Some("v1:1".into())).await.map_err(debug)?;
+                        assert_eq!(h.root.apply_platform_stream_page(None,StreamPage::SecurityRevocations(vec![SecurityRevocation { revocation_id:id(91), account_id:id(40), native_security_generation:generation,cause,effective_at_ms }]),Some("v1:1".into())).await.map_err(debug)?,PageOutcome::Superseded);
                         assert_eq!(store.current_session(crate::foundation::GameSessionId::decode(&id(120)).map_err(debug)?).await?.session_state(),GameSessionState::Active);
-                        h.root.apply_platform_stream_page(Some("v1:1".into()),StreamPage::SecurityRevocations(vec![SecurityRevocation { revocation_id:id(92), account_id:id(40),native_security_generation:generation,cause:1,effective_at_ms:1_700_000_000_001 }]),Some("v1:2".into())).await.map_err(debug)?;
+                        let next_page = StreamPage::SecurityRevocations(vec![SecurityRevocation {
+                            revocation_id:id(92), account_id:id(40),native_security_generation:generation,cause,effective_at_ms:effective_at_ms-1
+                        }]);
+                        assert!(h.root.apply_platform_stream_page(Some("v1:1".into()),next_page.clone(),Some("v1:3".into())).await.is_err());
+                        assert_eq!(h.root.platform_stream_cursor(PlatformStream::SecurityRevocations).await.map_err(debug)?.as_deref(),Some("v1:1"));
+                        h.root.apply_platform_stream_page(Some("v1:1".into()),next_page,Some("v1:2".into())).await.map_err(debug)?;
                         assert!(!h.root.security_session_revoked(crate::foundation::GameSessionId::decode(&id(120)).map_err(debug)?).await.map_err(debug)?);
 
                     } else {

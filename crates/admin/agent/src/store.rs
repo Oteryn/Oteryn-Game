@@ -1,6 +1,6 @@
 use oteryn_admin_contracts::{
-    EffectLedgerEvidence, ErrorCode as E, Request, Response, SignedEffectLedger, Target, digest,
-    signed_bytes,
+    EffectLedgerEvidence, ErrorCode as E, Request, Response, ResultSchemaRevision,
+    SignedEffectLedger, Target, digest, signed_bytes,
 };
 use oteryn_gameplay_durability::admin_effects::{
     Attempt, AttemptError, AuthorityError, EffectLedgerRead, authority_deadline_elapsed,
@@ -304,10 +304,7 @@ impl IdempotencyStore for PostgresStore {
         row.map(|r| {
             let digest = r.try_get("params_digest").map_err(|_| E::AdmInternal)?;
             let result: serde_json::Value = r.try_get("result").map_err(|_| E::AdmInternal)?;
-            Ok((
-                digest,
-                serde_json::from_value(result).map_err(|_| E::AdmInternal)?,
-            ))
+            Ok((digest, retained_response(result)?))
         })
         .transpose()
     }
@@ -334,9 +331,7 @@ impl IdempotencyStore for PostgresStore {
         if prior != binding || node_command != result.is_none() {
             return Err(E::AdmIdempotencyConflict);
         }
-        result
-            .map(|body| serde_json::from_value(body).map_err(|_| E::AdmInternal))
-            .transpose()
+        result.map(retained_response).transpose()
     }
     async fn trusted_effect_preview(&self, request: &Request) -> Result<Option<String>, E> {
         let Some(digest) = request
@@ -382,6 +377,12 @@ impl IdempotencyStore for PostgresStore {
         )
         .await
     }
+}
+
+fn retained_response(body: serde_json::Value) -> Result<Response, E> {
+    ResultSchemaRevision::from_envelope(&body)
+        .and_then(|revision| revision.parse_retained(body))
+        .map_err(|_| E::AdmInternal)
 }
 
 async fn finish_prepared(

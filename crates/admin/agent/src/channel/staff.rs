@@ -24,9 +24,12 @@ pub(super) fn receipt_time(
         && body["game_ledger_id"].is_string()
         && body["completed_at"].is_null()
     {
-        // Pending frames have no completion time. The journal supplies the
-        // original signed request, whose signer and lifetime were checked at admission.
-        return timestamp(&request.issued_at);
+        // The signed Game ledger UUIDv7 records when this receipt was created.
+        let ledger = uuid::Uuid::parse_str(body["game_ledger_id"].as_str()?).ok()?;
+        if ledger.get_version_num() != 7 {
+            return None;
+        }
+        return i64::try_from(ledger.get_timestamp()?.to_unix().0).ok();
     }
     body["completed_at"].as_str().and_then(timestamp)
 }
