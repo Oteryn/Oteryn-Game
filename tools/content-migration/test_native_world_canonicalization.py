@@ -656,7 +656,7 @@ class NativeWorldCompletion(unittest.TestCase):
             "head": "1" * 40,
             "workspace": str(self.repo),
             "variant": prebuilt.VARIANT,
-            "toolchain": "1.100.0",
+            "toolchain": "1.100.1",
             "profile": "dev",
         }
         manifest = dict(binding, executables={})

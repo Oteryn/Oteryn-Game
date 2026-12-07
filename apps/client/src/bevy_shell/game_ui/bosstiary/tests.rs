@@ -13,7 +13,7 @@ fn bosstiary_activation_is_fenced_by_foreground_map_modal() -> Result<(), Box<dy
         view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
     });
     let mut app = App::new();
-    app.insert_non_send(owner);
+    app.init_resource::<Snapshot>().insert_non_send(owner);
     let entity = app
         .world_mut()
         .spawn((

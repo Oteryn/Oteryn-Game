@@ -20,7 +20,7 @@ class WorldCompilerArtifact(unittest.TestCase):
         self.root = Path(self.temporary.name)
         self.shared, self.prebuilt = compiler.dependencies()
         self.binding = {"head": "1" * 40, "workspace": str(self.root), "variant": "world-compiler",
-                        "toolchain": "1.100.0", "features": [], "profile": "release"}
+                        "toolchain": "1.100.1", "features": [], "profile": "release"}
         identity = patch.object(self.prebuilt, "identity", return_value=self.binding)
         identity.start()
         self.addCleanup(identity.stop)

@@ -40,8 +40,8 @@ jobs:
       - name: Fetch locked dependencies
         if: steps.deps.outputs.cache-hit != 'true'
         run: |
-          rustup toolchain install 1.100.0 --profile minimal
-          cargo +1.100.0 fetch --locked
+          rustup toolchain install 1.100.1 --profile minimal
+          cargo +1.100.1 fetch --locked
 
       - name: Save Cargo dependency cache
         if: steps.deps.outputs.cache-hit != 'true'

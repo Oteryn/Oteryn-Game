@@ -105,6 +105,23 @@ fn valid(owner: &HostOwner, state: &State) -> bool {
         })
 }
 fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
+    if matches!(kind, Kind::Previous | Kind::Next) {
+        if state.amount.is_none()
+            && !owner.modal_active()
+            && owner.generation() == state.generation
+            && let (Some(play), Some(displayed)) = (&owner.play, &state.panel)
+            && !play.view.gameplay_input_blocked(&play.link)
+            && !matches!(displayed.container_stow, ContainerStow::Quoted { .. })
+        {
+            let intent = if kind == Kind::Next {
+                Intent::Next
+            } else {
+                Intent::Previous
+            };
+            play.link.stash_page(displayed, intent);
+        }
+        return;
+    }
     if !valid(owner, state) {
         return;
     }
@@ -282,8 +299,6 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
         }
         Kind::Reverse if state.amount.is_none() => play.link.stash_reverse(),
         Kind::Sort if state.amount.is_none() => play.link.stash_sort(),
-        Kind::Previous if state.amount.is_none() => play.link.stash_request(Intent::Previous),
-        Kind::Next if state.amount.is_none() => play.link.stash_request(Intent::Next),
         Kind::Refresh if state.amount.is_none() => play.link.stash_request(Intent::Refresh),
         _ => {
             return;

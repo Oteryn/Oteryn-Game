@@ -863,3 +863,61 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     ));
     Ok(false)
 }
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod consumable_recovery_tests {
+    #[test]
+    fn kooldown_receipt_is_ordered_and_keeps_the_spell_lane_until_reset() {
+        let durability = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../durability/src/durability/item_use/concoction/kooldown_aid.rs"
+        ));
+        let (_, current) = durability
+            .split_once("async fn find_kooldown_aid_receipt")
+            .unwrap_or_default();
+        let (current, _) = current
+            .split_once("pub async fn commit_kooldown_aid")
+            .unwrap_or_default();
+        let (_, locked) = current
+            .split_once("match assert_item_only_fence(")
+            .unwrap_or_default();
+        assert!(locked.contains("let result = read_receipt("));
+        assert!(
+            !current
+                .split_once("match assert_item_only_fence(")
+                .is_some_and(|(before, _)| before.contains("read_receipt("))
+        );
+
+        let owner = include_str!("../../drome_cube_use/kooldown_aid.rs");
+        let (_, recovery) = owner
+            .split_once("Err(error) if item_use_commit_unknown(&error)")
+            .unwrap_or_default();
+        let (recovery, _) = recovery
+            .split_once("Err(ItemUseError::Unavailable(_))")
+            .unwrap_or_default();
+        assert!(recovery.contains("current_kooldown_aid_receipt("));
+        assert!(!recovery.contains("drop(permit"));
+    }
+
+    #[test]
+    fn issued_consumables_preserve_the_use_ordinal_for_receipt_recovery() {
+        let item_use = include_str!("../../item_use.rs");
+        let (wealth, fluid) = item_use
+            .split_once("async fn commit_fluid_at")
+            .unwrap_or_default();
+        let aid = include_str!("../../drome_cube_use/kooldown_aid.rs");
+        for owner in [wealth, fluid, aid] {
+            assert!(
+                owner.contains("ConsumableSettlement::IssuedUnknown"),
+                "issued consumables must leave the ordinal pending when receipt reads fail"
+            );
+        }
+        let channel = include_str!("command.rs");
+        let (_, channel) = channel
+            .split_once("fn check_pending_use_receipt")
+            .unwrap_or_default();
+        let (guard, _) = channel.split_once("fn guards").unwrap_or_default();
+        assert!(guard.contains("ledger.awaiting_use_receipt("));
+        assert!(include_str!("house_transfer.rs").contains("check_pending_use_receipt("));
+    }
+}

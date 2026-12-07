@@ -340,7 +340,12 @@ fn widget_button(
     };
     match button {
         WidgetButton::Minimise => widget.minimised = !widget.minimised,
-        WidgetButton::Blessings => widget.blessings = !widget.blessings,
+        WidgetButton::Blessings => {
+            widget.blessings = !widget.blessings;
+            if let Some(play) = &owner.play {
+                play.link.blessings_set_open(widget.blessings);
+            }
+        }
         WidgetButton::Purse => {
             if let Some(play) = &owner.play {
                 play.link.store_inbox_set_open(true);

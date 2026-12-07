@@ -14,7 +14,7 @@ mod portraits;
 pub(in crate::play) fn cooldown_form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     use crate::play::feature_0115_mail::view::form::Form;
     Form {
-        title: "Boss cooldown tracker",
+        title: crate::play::FeatureForm::COOLDOWN_TRACKER_TITLE,
         labels: &[],
         buttons: &["Refresh", "Next page"],
         snapshot: |mailbox| {

@@ -74,6 +74,32 @@ fn character_services_v2_golden_bytes_and_closed_schema() {
         assert!(decode(kind(name), &fixture(name)).is_err(), "{name}");
     }
 }
+
+#[test]
+fn character_authority_binding_fixtures_round_trip_exact_bytes() {
+    const ROOT: &str = "../../../docs/contracts/fixtures/character-authority-commands-v2/";
+    for (name, receipt) in [
+        ("cancel-before-finalization-intent", false),
+        ("cancel-before-finalization-receipt", true),
+        ("post-finalization-intent", false),
+        ("post-finalization-refused-receipt", true),
+    ] {
+        let bytes = std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join(ROOT)
+                .join(format!("{name}.json")),
+        )
+        .unwrap_or_default();
+        assert!(!bytes.is_empty(), "missing or empty binding fixture {name}");
+        println!("round-tripping {name}.json ({} bytes)", bytes.len());
+        let encoded = if receipt {
+            PublishCharacterCommandReceiptV2::decode(&bytes).and_then(|value| value.encode())
+        } else {
+            CharacterCommandIntentV2::decode(&bytes).and_then(|value| value.encode())
+        };
+        assert_eq!(encoded.ok().as_deref(), Some(bytes.as_slice()), "{name}");
+    }
+}
 #[test]
 fn character_services_v2_types_ttl_unicode_and_bounds() {
     let original = String::from_utf8(fixture("rename")).unwrap_or_default();

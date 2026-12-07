@@ -15,7 +15,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Option<crate::durability::command_replay::CommandReceipt>,
         crate::durability::DurabilityError,
     > {
-        use crate::durability::command_replay::ReceiptKey;
+        use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
         let (Some(fence), Ok(id)) = (
             admitted.item_fence,
             crate::foundation::CommandId::new(command.command_id),
@@ -38,7 +38,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 payload.map(crate::durability::command_replay::CommandReceipt::Payload)
             });
         }
-        self.root
+        let receipt = self
+            .root
             .replay_or_fence(
                 ReceiptKey {
                     command: reference,
@@ -47,7 +48,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 },
                 fence,
             )
-            .await
+            .await?;
+        if let Some(CommandReceipt::KooldownAid) = receipt
+            && let Some(actor) = admitted.runtime_actor
+            && self.pending_kooldown_aid(actor, reference).await
+        {
+            return Ok(None);
+        }
+        Ok(receipt)
     }
 
     async fn repair_pending_spells(&self, admitted: AdmittedSession) -> bool {

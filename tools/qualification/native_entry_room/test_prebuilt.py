@@ -30,7 +30,7 @@ class NativeEntryPrebuilt(unittest.TestCase):
         self.write_stub()
         self.binding = {"head": "1" * 40, "workspace": str(self.root),
                         "target": prebuilt.TARGET, "profile": "test", "features": [],
-                        "toolchain": "1.100.0"}
+                        "toolchain": "1.100.1"}
         self.manifest = dict(self.binding, sha256=self.digest(), tests=sorted(prebuilt.TESTS),
                              ignored=sorted(prebuilt.IGNORED),
                              selection={"mode": "packages", "packages": ["oteryn-game-server"]},

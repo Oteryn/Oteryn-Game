@@ -5,12 +5,23 @@ pub(super) fn initialize_admission<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
-    initialize_scope(session, outbox)?;
+    mailbox::lock(&outbox.0).scope_initialize = true;
+    initialize_scope_state(session, outbox)?;
     outbox.spell_bar_initialize(session.actor_cooldown_snapshot());
+    outbox.scope_initialized();
     Ok(())
 }
 
 pub(super) fn initialize_scope<T: Stepper>(
+    session: &T,
+    outbox: &Outbox,
+) -> Result<(), oteryn_session::SessionError> {
+    initialize_scope_state(session, outbox)?;
+    outbox.scope_initialized();
+    Ok(())
+}
+
+fn initialize_scope_state<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
