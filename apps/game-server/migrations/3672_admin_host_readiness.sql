@@ -33,3 +33,28 @@ $$;
 
 REVOKE ALL ON FUNCTION admin_read.host_start_readiness(text, uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION admin_read.host_start_readiness(text, uuid, uuid) TO oteryn_game_admin_read;
+
+-- Hold the same row lock as registration and revocation until enqueue is
+-- acknowledged. Read revocation in a separate statement under READ COMMITTED
+-- so it sees a revocation committed before the row lock was acquired.
+CREATE FUNCTION admin_read.lock_host_start_launch(p_launch_binding text)
+RETURNS boolean
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $$
+DECLARE
+    v_digest bytea;
+BEGIN
+    SELECT authorization_digest INTO v_digest
+      FROM public.game_node_bootstrap_authorizations
+     WHERE launch_binding = p_launch_binding AND consumed_node_id IS NULL
+       FOR UPDATE NOWAIT;
+    RETURN FOUND AND NOT EXISTS (
+        SELECT 1 FROM public.game_node_bootstrap_authorization_revocations
+         WHERE authorization_digest = v_digest
+    );
+END;
+$$;
+
+REVOKE ALL ON FUNCTION admin_read.lock_host_start_launch(text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION admin_read.lock_host_start_launch(text) TO oteryn_game_admin_read;

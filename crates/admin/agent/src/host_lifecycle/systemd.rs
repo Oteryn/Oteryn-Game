@@ -16,12 +16,11 @@ pub(super) enum UnitVerb {
 }
 
 impl UnitVerb {
-    fn args(self) -> [&'static str; 3] {
-        let verb = match self {
-            Self::Start => "start",
-            Self::Stop => "stop",
-        };
-        ["--job-mode=fail", verb, GAME_UNIT]
+    fn args(self) -> &'static [&'static str] {
+        match self {
+            Self::Start => &["--job-mode=fail", "--no-block", "start", GAME_UNIT],
+            Self::Stop => &["--job-mode=fail", "stop", GAME_UNIT],
+        }
     }
 }
 const QUERY_BUDGET: Duration = Duration::from_secs(3);
@@ -43,7 +42,8 @@ impl UnitState {
 pub(super) enum UnitCall {
     NotIssued,
     IssuedUnknown,
-    JobCompleted,
+    // Start acknowledges enqueue. Stop waits for the job to finish.
+    Acknowledged,
 }
 
 fn configure(command: &mut Command) -> &mut Command {
@@ -142,7 +142,7 @@ pub(super) async fn invoke(verb: UnitVerb, deadline: Instant, use_sudo: bool) ->
         return UnitCall::NotIssued;
     };
     match timeout_at(deadline, child.wait()).await {
-        Ok(Ok(status)) if status.success() => UnitCall::JobCompleted,
+        Ok(Ok(status)) if status.success() => UnitCall::Acknowledged,
         // A nonzero exit or a timeout can follow an accepted systemd job.
         _ => UnitCall::IssuedUnknown,
     }

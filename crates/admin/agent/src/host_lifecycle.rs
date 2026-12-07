@@ -35,6 +35,7 @@ use uuid::Uuid;
 
 const READ_BUDGET: Duration = Duration::from_secs(5);
 const START_BUDGET: Duration = Duration::from_secs(60);
+const READINESS_INTERVAL: Duration = Duration::from_millis(250);
 
 /// Errors at the local agent boundary. ADM-03 v1 receipts have a closed and
 /// separate HostError enum.
@@ -363,9 +364,10 @@ impl ExecutorState {
         emit(&in_progress);
         let deadline = Instant::now() + START_BUDGET;
         let effect = match machine.start(deadline).await {
-            UnitCall::NotIssued => Effect::NotIssued(HostError::TargetUnavailable),
-            UnitCall::IssuedUnknown => Effect::IssuedUnknown,
-            UnitCall::JobCompleted => wait_for_readiness(machine, deadline).await,
+            Err(error) => Effect::NotIssued(error),
+            Ok(UnitCall::NotIssued) => Effect::NotIssued(HostError::TargetUnavailable),
+            Ok(UnitCall::IssuedUnknown) => Effect::IssuedUnknown,
+            Ok(UnitCall::Acknowledged) => wait_for_readiness(machine, deadline).await,
         };
         Ok((effect, None))
     }
@@ -445,8 +447,18 @@ fn observed(unit: UnitState, launch: Launch, reconciling: bool) -> Effect {
 }
 
 async fn wait_for_readiness(machine: &impl Machine, deadline: Instant) -> Effect {
-    let Ok(UnitState::Running(invocation)) = machine.unit(deadline).await else {
-        return Effect::IssuedUnknown;
+    let invocation = loop {
+        if Instant::now() >= deadline {
+            return Effect::IssuedUnknown;
+        }
+        match machine.unit(deadline).await {
+            Ok(UnitState::Running(invocation)) => break invocation,
+            Ok(_) => {
+                sleep(READINESS_INTERVAL.min(deadline.saturating_duration_since(Instant::now())))
+                    .await;
+            }
+            Err(()) => return Effect::IssuedUnknown,
+        }
     };
     loop {
         if Instant::now() >= deadline {
@@ -471,10 +483,9 @@ async fn wait_for_readiness(machine: &impl Machine, deadline: Instant) -> Effect
             Ok(Launch::Unavailable) => return Effect::IssuedUnknown,
             Err(()) => return Effect::IssuedUnknown,
         }
-        sleep(Duration::from_millis(250).min(deadline.saturating_duration_since(Instant::now())))
-            .await;
+        sleep(READINESS_INTERVAL.min(deadline.saturating_duration_since(Instant::now()))).await;
     }
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

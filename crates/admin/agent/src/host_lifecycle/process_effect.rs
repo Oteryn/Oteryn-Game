@@ -54,7 +54,7 @@ async fn stop_with(
     match issue(deadline).await {
         UnitCall::NotIssued => StopOutcome::NotIssued(StopRefusal::SupervisorUnavailable),
         UnitCall::IssuedUnknown => StopOutcome::IssuedUnknown,
-        UnitCall::JobCompleted => match observe(deadline).await {
+        UnitCall::Acknowledged => match observe(deadline).await {
             Ok(UnitState::Stopped) => StopOutcome::Committed {
                 stopped_invocation: invocation,
             },
@@ -77,7 +77,7 @@ mod tests {
             async |_| Ok(UnitState::Running("replacement".into())),
             async |_| {
                 issued.set(true);
-                UnitCall::JobCompleted
+                UnitCall::Acknowledged
             },
         )
         .await;
@@ -104,7 +104,7 @@ mod tests {
                 },
                 async |_| {
                     issued.set(true);
-                    UnitCall::JobCompleted
+                    UnitCall::Acknowledged
                 },
             )
             .await
