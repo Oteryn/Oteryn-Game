@@ -7,6 +7,7 @@ use super::{
 use bevy::{input_focus::InputFocus, prelude::*, text::EditableText, ui_widgets::Activate};
 use oteryn_client_ui::npc_shop::{LiveShop, NpcTradeSide, Quote};
 use oteryn_client_ui_bevy as source;
+mod amount;
 mod conversation;
 mod sales;
 mod submission;
@@ -290,6 +291,7 @@ fn project(
     mut text: Query<&mut Text, Without<widgets::OptionCaption>>,
     mut options: Query<(&widgets::OptionCaption, &mut Text)>,
     controls: Query<(Entity, &Action)>,
+    mut quantity: amount::Projection,
 ) {
     let current = owner
         .play
@@ -442,6 +444,13 @@ fn project(
             rows,
         });
     }
+    let limit = amount::limit(&owner, &state, &panel);
+    quantity.update(
+        &mut commands,
+        widgets.amount,
+        limit,
+        oteryn_client_ui::npc_shop::parse_amount(&amount),
+    );
     for (entity, action) in &controls {
         // The query still sees controls whose despawn was queued above.
         if action.generation != generation

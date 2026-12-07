@@ -39,6 +39,7 @@ pub(super) enum Filter {
     Party,
     Guild,
     Summons,
+    Vocation(u8),
 }
 /// The size of a filter button and of the creature icon.
 const FILTER: f32 = 20.;
@@ -325,6 +326,14 @@ pub(super) fn project(
         })
         .id();
     commands.entity(regions.battle).add_child(filters);
+    let vocation_filter = |family, key, abbreviation, label| {
+        (
+            Command::BattleFilter(Filter::Vocation(family)),
+            key,
+            current.is_some_and(|list| list.hidden_vocations.contains(&family)),
+            Some((abbreviation, label)),
+        )
+    };
     for (command, key, on, caption) in [
         (
             Command::BattleFilter(Filter::Players),
@@ -371,6 +380,11 @@ pub(super) fn project(
             current.is_some_and(|list| list.hide_summons),
             Some((tr!("Summon filter abbreviation"), tr!("Hide summons"))),
         ),
+        vocation_filter(1, "battle-filter-sorcerer", "S", "Hide sorcerers"),
+        vocation_filter(2, "battle-filter-druid", "D", "Hide druids"),
+        vocation_filter(3, "battle-filter-paladin", "P", "Hide paladins"),
+        vocation_filter(4, "battle-filter-knight", "K", "Hide knights"),
+        vocation_filter(5, "battle-filter-monk", "M", "Hide monks"),
         (Command::BattleMenu, "battle-sort", menu.0, None),
     ] {
         if matches!(command, Command::BattleFilter(_))

@@ -458,7 +458,11 @@ fn cyclopedia_collects_achievement_pages() -> TestResult {
     }
     let rows = texts(&mut app);
     for name in ["First discovery", "Second discovery"] {
-        assert!(rows.iter().any(|row| row.contains(name)), "{rows:?}");
+        assert!(
+            rows.iter()
+                .any(|row| row.contains(name) && row.contains("Earned: 2023-11-14 22:13:20 UTC")),
+            "{rows:?}"
+        );
     }
     assert!(commands.try_recv().is_err());
     Ok(())
