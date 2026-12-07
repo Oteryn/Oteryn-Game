@@ -242,5 +242,11 @@
  "Item #{item}",
  "{} × {} (equipped backpack)",
  "{} × {}",
- "{} · Levels lost {} · Progress lost {}"
+ "{} · Levels lost {} · Progress lost {}",
+ "\nDust: {} / {}\nSpent: {} gold, {} cores, {} slivers\nCreated: {} slivers, {} cores",
+ "\nResult: {}\nRetrieved: {}",
+ "\nTiers: {} / {}",
+ "Equip result: {}",
+ "{} The earlier outcome is unconfirmed. Retry the same attempt.",
+ "{}: {}"
 ]

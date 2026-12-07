@@ -53,11 +53,29 @@ pub fn apply_result(p: &mut BrowseFieldPanel, r: &ServerMechanicResponse) {
     if matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
+    ) && !(r.status == CommandStatus::DuplicateReplay && r.payload.is_empty())
+    {
         p.response.clone_from(&r.payload);
-        p.feedback = Some(tr!("Field contents updated by the server").into())
+        p.feedback = Some(
+            match oteryn_client_runtime::cui3::container_tree::decode_container_view_result(
+                &r.payload,
+            ) {
+                Ok(outcome) => crate::localization::tr(
+                    oteryn_client_runtime::container_tree::feedback(Some(outcome)),
+                ),
+                Err(_) => tr!("The server returned an invalid field result"),
+            }
+            .into(),
+        );
     } else {
-        p.feedback = Some(lfmt!("Server refused field action: {:?}", r.status))
+        p.feedback = Some(
+            if r.status == CommandStatus::DuplicateOutcomeExpired {
+                tr!("The field action result expired. Reopen the field.")
+            } else {
+                tr!("The server refused the field action.")
+            }
+            .into(),
+        );
     }
 }
 #[cfg(test)]
