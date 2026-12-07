@@ -36,6 +36,21 @@ pub struct RelayPeer {
 }
 
 impl RelayPeer {
+    #[cfg(test)]
+    pub(super) fn for_test(stream: &UnixStream) -> Result<Self, oteryn_admin_contracts::WireError> {
+        let credentials = stream.peer_cred()?;
+        let cgroup = std::fs::read_to_string("/proc/self/cgroup")?;
+        let service = cgroup
+            .lines()
+            .find_map(|line| line.strip_prefix("0::"))
+            .ok_or("cgroup v2 unavailable")?;
+        Ok(Self {
+            uid: credentials.uid(),
+            gid: credentials.gid(),
+            service_cgroup: service.into(),
+        })
+    }
+
     pub fn new(uid: u32, gid: u32, service_cgroup: String) -> Result<Self, SocketError> {
         let Some(path) = service_cgroup.strip_prefix('/') else {
             return Err(SocketError::PeerDenied);
@@ -89,13 +104,26 @@ pub async fn serve_once<'a>(
     authority: impl FnOnce(&[u8]) -> Result<HostVerification<'a>, Refusal>,
 ) -> Result<(), SocketError> {
     peer.verify(&connection)?;
-    let bytes = timeout(FRAME_TIMEOUT, read_frame(&mut connection))
+    let bytes = read_request(&mut connection).await?;
+    serve_request(connection, executor, &bytes, authority).await
+}
+
+pub(super) async fn read_request(connection: &mut UnixStream) -> Result<Vec<u8>, SocketError> {
+    timeout(FRAME_TIMEOUT, read_frame(connection))
         .await
-        .map_err(|_| SocketError::ReadFailed)??;
-    let authority = authority(&bytes).map_err(SocketError::Refused)?;
+        .map_err(|_| SocketError::ReadFailed)?
+}
+
+pub(super) async fn serve_request<'a>(
+    connection: UnixStream,
+    executor: &mut HostExecutor,
+    bytes: &[u8],
+    authority: impl FnOnce(&[u8]) -> Result<HostVerification<'a>, Refusal>,
+) -> Result<(), SocketError> {
+    let authority = authority(bytes).map_err(SocketError::Refused)?;
     publish_receipts(connection, async |sender| {
         executor
-            .execute_emitting(&bytes, authority, |receipt| {
+            .execute_emitting(bytes, authority, |receipt| {
                 // A command has at most three durable receipts. A closed receiver
                 // means the relay disconnected, so execution continues.
                 let _ = sender.try_send(receipt.clone());
