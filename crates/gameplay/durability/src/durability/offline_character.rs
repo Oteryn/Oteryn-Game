@@ -3,7 +3,6 @@ use super::character_authority::assert_offline_recovery_fence;
 use super::character_last_position::{
     LastPositionCell, LastPositionKey, LastPositionWrite, load_last_position, upsert_last_position,
 };
-use super::db::try_lock_admission_relations;
 use super::{DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::domain::CharacterId;
@@ -25,41 +24,23 @@ pub async fn lock_offline_world(
     world: WorldId,
 ) -> Result<(), OfflineCharacterError> {
     use OfflineCharacterError::*;
-    try_lock_admission_relations(tx).await.map_err(Read)?;
-    sqlx::query("LOCK TABLE game_runtime_scope_assignments IN SHARE MODE NOWAIT")
+    sqlx::query("SELECT game_admin_offline_lock_world(encode($1,'hex')::uuid)")
+        .bind(world.as_bytes().as_slice())
         .execute(&mut **tx)
         .await
-        .map_err(|error| Read(error.into()))?;
-    let (known, held, valid): (bool, bool, bool) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM game_runtime_scope_assignments WHERE world_id = encode($1,'hex')::uuid),
-          EXISTS (
-              SELECT 1 FROM game_runtime_scope_assignments a
-              WHERE a.world_id = encode($1,'hex')::uuid AND a.state = 1
-                AND NOT EXISTS (
-                    SELECT 1 FROM game_node_registrations n
-                    JOIN game_node_registration_endings e USING (node_id)
-                    WHERE n.node_id = a.holder_node_id
-                      AND n.registration_revision = a.holder_registration_revision
-                      AND n.state = e.state AND n.ended_at = e.ended_at
-                      AND n.superseded_by IS NOT DISTINCT FROM e.superseded_by
-                      AND e.ending_revision > n.registration_revision
-                )
-          ), game_node_registration_history_valid()",
-    )
-    .bind(world.as_bytes().as_slice())
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(|error| Read(error.into()))?;
-    if !valid {
-        return Err(Read(DurabilityError::InvalidStoredState));
-    }
-    if !known {
-        return Err(UnknownWorld);
-    }
-    if held {
-        return Err(HeldWorld);
-    }
-    Ok(())
+        .map(|_| ())
+        .map_err(|error| {
+            match error
+                .as_database_error()
+                .and_then(|db| db.code())
+                .as_deref()
+            {
+                Some("OA002") => Read(DurabilityError::InvalidStoredState),
+                Some("OA003") => UnknownWorld,
+                Some("OA004") => HeldWorld,
+                _ => Read(error.into()),
+            }
+        })
 }
 
 pub struct OfflineTempleReset<'a> {
@@ -99,7 +80,12 @@ impl DurabilityRoot {
         .bind(request.character.as_bytes().as_slice())
         .bind(request.world.as_bytes().as_slice())
         .bind(request.expected_character_revision.to_string())
-        .bind(request.expected_position_key.character_lease_generation.to_string())
+        .bind(
+            request
+                .expected_position_key
+                .character_lease_generation
+                .to_string(),
+        )
         .fetch_optional(&mut **tx)
         .await
         .map_err(|error| Read(error.into()))?;

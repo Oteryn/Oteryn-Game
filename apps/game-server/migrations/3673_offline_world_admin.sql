@@ -4,10 +4,13 @@
 -- holds the World. The caller keeps these locks until its transaction ends.
 CREATE FUNCTION game_admin_offline_lock_world(p_world uuid)
 RETURNS void
-LANGUAGE plpgsql
+LANGUAGE plpgsql SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
+    IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
+        RAISE EXCEPTION 'offline World custody requires the offline role' USING ERRCODE = '42501';
+    END IF;
     IF NOT pg_try_advisory_xact_lock(hashtextextended('admin-world:' || p_world::text, 0)) THEN
         RAISE EXCEPTION 'world maintenance is busy' USING ERRCODE = '55P03';
     END IF;
@@ -282,6 +285,7 @@ BEGIN
             ('admin_command_claims', NULL, 'TABLE', 'INSERT'),
             ('admin_command_ledger', NULL, 'TABLE', 'INSERT'),
             ('game_admin_offline_maintenance(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
+            ('game_admin_offline_lock_world(uuid)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_activity_handoff_groups', NULL, 'TABLE', 'SELECT'),
             ('game_activity_handoff_participants', NULL, 'TABLE', 'SELECT'),
             ('game_activity_runtime_entries', NULL, 'TABLE', 'SELECT'),
