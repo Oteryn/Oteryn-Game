@@ -81,6 +81,10 @@ impl<T> ReceiptOutcome<T> {
 }
 
 impl WriteState {
+    pub(crate) fn has_issued_write(self) -> bool {
+        matches!(self, Self::IssuedUnknown(_) | Self::Committed(()))
+    }
+
     pub(crate) fn observe(self, observation: Self) -> Self {
         match self {
             Self::NotIssued => observation,
