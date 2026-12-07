@@ -197,7 +197,7 @@ impl IdempotencyStore for MemoryStore {
 }
 #[derive(Clone, Default)]
 pub(super) struct FakeTransport {
-    calls: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
+    pub(super) calls: Arc<Mutex<Vec<(String, serde_json::Value)>>>,
     batches: Arc<Mutex<VecDeque<serde_json::Value>>>,
     superseded: bool,
     slow_results: bool,
@@ -1062,5 +1062,156 @@ async fn a_rejected_result_post_keeps_polling_and_retries_the_same_signed_body()
     assert_eq!(bodies.len(), 2);
     assert_eq!(bodies[0], bodies[1]);
     assert!(agent.store.pending.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn gpo10_only_advertises_enabled_timeline() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let operation = "incident.evidence.timeline.list";
+    agent.hello().await.map_err(|e| format!("{e:?}"))?;
+    let mut request = request()?;
+    request.operation = operation.into();
+    resign(&mut request)?;
+    let result = agent
+        .process(&request)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(result.error.map(|e| e.code), Some(E::AdmUnknownOperation));
+    agent.policy.operations.insert(
+        operation.into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: RiskClass::R1,
+            allowed_permissions: ["game.incident.evidence.read".into()].into(),
+            worlds: ["w-antica".into()].into(),
+        },
+    );
+    agent.hello().await.map_err(|e| format!("{e:?}"))?;
+    let calls = agent
+        .transport
+        .calls
+        .lock()
+        .map_err(|_| "test transport lock")?;
+    let hellos: Vec<_> = calls.iter().filter(|(name, _)| name == "hello").collect();
+    let claims = |value: &serde_json::Value| {
+        value["operations"].as_array().is_some_and(|ops| {
+            ops.iter()
+                .any(|op| op == &json!({"operation":operation,"version":1}))
+        })
+    };
+    assert!(!claims(&hellos[0].1));
+    assert!(claims(&hellos[1].1));
+    Ok(())
+}
+
+fn gpo10_request() -> Result<Request, WireError> {
+    Ok(serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-10/request.json"
+    ))?)
+}
+
+fn gpo10_enable<T, S, C>(agent: &mut Agent<T, S, C>, request: &Request) -> Result<(), WireError> {
+    let world = request
+        .target
+        .world_id
+        .clone()
+        .ok_or("fixture world missing")?;
+    agent.config.worlds.push(world.clone());
+    agent.policy.operations.insert(
+        request.operation.clone(),
+        crate::policy::OperationPolicy {
+            min_risk_class: RiskClass::R1,
+            allowed_permissions: [request.actor.permission.clone()].into(),
+            worlds: [world].into(),
+        },
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn gpo10_channel_refuses_bad_input_expiry_and_out_of_profile_controls()
+-> Result<(), WireError> {
+    let mut agent = agent()?;
+    let valid = gpo10_request()?;
+    gpo10_enable(&mut agent, &valid)?;
+    for (index, expected) in [
+        E::AdmInvalidParams,
+        E::AdmInvalidParams,
+        E::AdmExpired,
+        E::AdmPreconditionFailed,
+        E::EventFamilyDenied,
+        E::WindowOutsideRetention,
+        E::AdmInvalidParams,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut request = valid.clone();
+        match index {
+            0 => request.params["unknown"] = json!(true),
+            1 => request.params["preview_digest"] = json!("stale"),
+            2 => {
+                request.issued_at = "2026-11-05T11:59:00Z".into();
+                request.expires_at = "2026-11-05T12:00:00Z".into();
+            }
+            3 => request.dry_run = true,
+            4 => request.params["event_families"] = json!(["session_transition"]),
+            5 => request.params["from"] = request.params["through"].clone(),
+            6 => request.target.node_id = request.target.world_id.clone(),
+            _ => return Err("missing case".into()),
+        }
+        request.nonce = URL_SAFE_NO_PAD.encode([u8::try_from(index)?; 16]);
+        resign(&mut request)?;
+        let refusal = agent
+            .process(&request)
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        assert_eq!(
+            refusal.error.map(|e| e.code),
+            Some(expected),
+            "case {index}"
+        );
+        assert!(refusal.result.is_none());
+        assert!(refusal.dry_run_preview.is_none());
+    }
+    assert!(agent.store.pending.is_empty());
+    Ok(())
+}
+
+#[test]
+fn gpo10_fixture_signatures_and_closed_result_match_catalog() -> Result<(), WireError> {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../docs/contracts/admin-control/v1/fixtures/gpo-10");
+    let op = Operation::IncidentEvidenceTimelineList;
+    let mut samples = 0;
+    for path in std::fs::read_dir(root)? {
+        let path = path?.path();
+        if path.extension().is_none_or(|ext| ext != "json") {
+            continue;
+        }
+        let body = parse_json(&std::fs::read(&path)?)?;
+        let signature = body["signature"].as_str().ok_or("fixture signature")?;
+        verify_signature(&body, signature, &key().verifying_key())?;
+        if body.get("contract").is_some() {
+            let request: Request = serde_json::from_value(body.clone())?;
+            assert_eq!(request.operation, op.name());
+            op.validate_versioned_params(request.operation_version, &request.params)?;
+            assert_eq!(canonical(&request)?, canonical(&body)?);
+        } else {
+            let response: Response = serde_json::from_value(body.clone())?;
+            if response.status == Status::Succeeded {
+                op.validate_result(&body["result"])?;
+                let mut open = body["result"].clone();
+                open["unversioned_member"] = json!(false);
+                assert!(op.validate_result(&open).is_err());
+            } else {
+                let error = response.error.as_ref().ok_or("fixture refusal")?;
+                assert_eq!(error.retryable, error.code.retryable());
+            }
+            assert_eq!(canonical(&response)?, canonical(&body)?);
+        }
+        samples += 1;
+    }
+    assert_eq!(samples, 26);
     Ok(())
 }

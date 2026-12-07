@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, future::Future, time::Duration};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+mod incident;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 pub trait Transport {
     fn post(&self, endpoint: &str, body: Value) -> impl Future<Output = Result<Value, E>> + Send;
@@ -138,6 +140,21 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        if self
+            .policy
+            .operations
+            .get(incident::OP.name())
+            .is_some_and(|rule| {
+                rule.min_risk_class == RiskClass::R1
+                    && self
+                        .config
+                        .worlds
+                        .iter()
+                        .any(|world| rule.worlds.contains(world))
+            })
+        {
+            operations.insert(incident::OP.name().into());
+        }
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
@@ -232,6 +249,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
         if op == Operation::PlayerKick && r.operation_version != 2 {
             return Err(E::AdmPreconditionFailed.into());
+        }
+        if op == incident::OP {
+            return self.incident_execute(r).await;
         }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
@@ -513,6 +533,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 Err(E::AdmTargetUnavailable) => continue,
                 Err(error) => return Err(error),
             };
+            if request.operation == incident::OP.name() {
+                let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
+                self.incident_publish(&request, body).await?;
+                continue;
+            }
             if let Ok(body) = self.wire(&request, response).await {
                 self.publish(&request.request_id, &body).await?;
             }
@@ -572,6 +597,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             return Ok(());
         };
         for pending in due {
+            if pending.request.operation == incident::OP.name() {
+                self.incident_reconcile(pending).await?;
+                continue;
+            }
             let request = pending.request;
             let body = if let Some(body) = pending.body {
                 body
