@@ -246,7 +246,7 @@ impl PlayView {
         self.world_weather = None;
         self.world_clock = None;
         self.served_channel = None;
-        self.target_walk_feedback = None;
+        self.movement = Default::default();
         self.world_context_feedback = None;
         self.combat_line = None;
         self.logout_line = None;

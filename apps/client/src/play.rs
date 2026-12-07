@@ -42,7 +42,7 @@ pub struct PlayView {
     creature_drag: feature_0082_creature_push::state::CreatureDrag,
     world_context_feedback: Option<String>,
     death: feature_local_death_respawn::protocol::DeathState,
-    target_walk_feedback: Option<&'static str>,
+    movement: feature_0064_target_move::view::Feedback,
     served_channel: Option<oteryn_client_runtime::channel_list::ServedChannel>,
     world_weather: Option<oteryn_session::world_weather::WorldWeather>,
     world_clock: Option<oteryn_session::world_clock::WorldClock>,

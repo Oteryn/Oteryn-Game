@@ -432,7 +432,13 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 match session.step(step_direction(direction)).await {
                     Ok(outcome) => {
                         outbox.performance_command_result(started.elapsed());
-                        outbox.action_feedback(session.refusal_detail().map(|detail| detail.reference_message()));
+                        let detail = session.refusal_detail().map(|detail| detail.reference_message());
+                        outbox.action_feedback(detail.or_else(|| match outcome.disposition {
+                            oteryn_session::StepDisposition::Moved => None,
+                            oteryn_session::StepDisposition::Blocked => Some(tr!("The way is blocked.")),
+                            oteryn_session::StepDisposition::Rejected => Some(tr!("Movement refused.")),
+                            oteryn_session::StepDisposition::TooEarly => Some(tr!("Wait before moving again.")),
+                        }));
                         outbox.stepped(outcome);
                         publish(&mut session, &outbox, &mut held);
                         continue;

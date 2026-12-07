@@ -234,7 +234,11 @@ impl<S: SessionStream> Session<S> {
                 payload,
             )
             .await?;
-        let disposition = actor_spell::decode_spell_cast_result(&result.payload)?;
+        let disposition = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+            SpellCastDisposition::Rejected
+        } else {
+            actor_spell::decode_spell_cast_result(&result.payload)?
+        };
         check_status_pairing(
             result.command_id,
             result.status,
