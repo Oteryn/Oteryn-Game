@@ -268,6 +268,7 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
         .map(|(_, body)| body.clone())
         .collect();
     assert_eq!(after_revocation, delivered);
+    assert_eq!(retire_closed(&restricted).execute(pool).await?.rows_affected(), 1);
     refresh(&mut restricted, false)?;
     let refused = agent.process(&restricted).await.map_err(code)?;
     assert_eq!(refused.error.map(|e| e.code), Some(ErrorCode::AdmForbidden));
