@@ -77,6 +77,8 @@ pub(super) struct FrameAdmission {
     activity_at: tokio::time::Instant,
     receipt_deadline: tokio::time::Instant,
     execution_deadline: Option<tokio::time::Instant>,
+    // Set on the first issued park and retained across receipt-only turns.
+    issued_recovery_deadline: Option<tokio::time::Instant>,
     limited: bool,
     activity_recorded: bool,
     receipt_pending: bool,
@@ -93,11 +95,23 @@ impl FrameAdmission {
             activity_at,
             receipt_deadline,
             execution_deadline: None,
+            issued_recovery_deadline: None,
             limited,
             activity_recorded: false,
             receipt_pending: false,
             holder_turned: false,
         }
+    }
+
+    fn parked_receipt_deadline(&self) -> Option<tokio::time::Instant> {
+        self.issued_recovery_deadline
+            .or(self.receipt_pending.then_some(self.receipt_deadline))
+    }
+
+    fn recovery_turn(&self, wake: Option<ParkWake>) -> Option<tokio::time::Instant> {
+        self.issued_recovery_deadline.filter(|deadline| {
+            wake == Some(ParkWake::Turn) && tokio::time::Instant::now() < *deadline
+        })
     }
 
     fn record_activity(&mut self, continuity: &mut SessionContinuity) {
@@ -118,15 +132,9 @@ impl BufferedStep {
         if self.paced && !self.admission.holder_turned {
             tokio::time::sleep_until(self.due).await;
             ParkWake::Paced
-        } else if self.admission.receipt_pending {
-            // A read-only preflight has the full original receipt window.
-            wait_parked_until(
-                root,
-                self.holder_waiter.as_ref(),
-                self.due,
-                self.admission.receipt_deadline,
-            )
-            .await
+        } else if let Some(deadline) = self.admission.parked_receipt_deadline() {
+            // Receipt-only work can use the full window.
+            wait_parked_until(root, self.holder_waiter.as_ref(), self.due, deadline).await
         } else {
             wait_parked(root, self.holder_waiter.as_ref(), self.due, self.deadline).await
         }

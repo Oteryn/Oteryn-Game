@@ -20,6 +20,14 @@ pub(super) struct CommandOutcome {
     pub(super) training_logged_out: bool,
 }
 
+pub(super) fn item_receipt(command_type: u32) -> bool {
+    matches!(
+        command_type,
+        COMMAND_TYPE_ITEM_MOVE_INTENT
+            | oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
+    )
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "the parked step carries the frame, its timing, the holder ticket and the busy proof"
@@ -30,7 +38,7 @@ pub(super) fn park_retry(
     generation: u64,
     received_at: tokio::time::Instant,
     deadline: tokio::time::Instant,
-    admission: FrameAdmission,
+    mut admission: FrameAdmission,
     mut holder_waiter: Option<crate::durability::HolderWaiter>,
     write: crate::gameplay_transport::WriteState,
     root: Option<&crate::durability::DurabilityRoot>,
@@ -46,12 +54,20 @@ pub(super) fn park_retry(
             .buffer_step(command)
             .ok_or(ServeEnd::Disconnected)?;
     }
+    let command_type = command.command_type;
+    if write.has_issued_write()
+        && admission.issued_recovery_deadline.is_none()
+        && (item_receipt(command_type)
+            || crate::durability::command_replay::ReceiptKey::covers(command_type)
+            || super::stash_recovery::covers(command_type))
+    {
+        admission.issued_recovery_deadline =
+            Some(tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW);
+        // The old ticket carries the live cutoff. Reparks in recovery keep the new ticket.
+        drop(holder_waiter.take());
+    }
     if holder_waiter.is_none() {
-        let holder_deadline = if admission.receipt_pending {
-            admission.receipt_deadline
-        } else {
-            deadline
-        };
+        let holder_deadline = admission.parked_receipt_deadline().unwrap_or(deadline);
         holder_waiter = root.and_then(|root| root.holder_waiter_by(holder_deadline));
     }
     let eof_recovery = buffered_step
@@ -172,17 +188,14 @@ where
     let sql_retry_until = input
         .admission
         .as_deref()
-        .filter(|admission| admission.receipt_pending)
-        .map_or_else(
-            || {
-                if parked {
-                    input.deadline
-                } else {
-                    input.dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW
-                }
-            },
-            |admission| admission.receipt_deadline,
-        );
+        .and_then(FrameAdmission::parked_receipt_deadline)
+        .unwrap_or_else(|| {
+            if parked {
+                input.deadline
+            } else {
+                input.dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+            }
+        });
     let session_id = session.admitted.game_session_id;
     let identity = match decode_wire_envelope(&input.frame)
         .and_then(|envelope| envelope.client_command(session.generation))
@@ -404,8 +417,14 @@ where
     };
     admission.execution_deadline = Some(execution_deadline);
     let holder_deadline = (park == Some(ParkWake::Turn)).then_some(execution_deadline);
-    let recovery_deadline =
-        (buffered_original && write.has_issued_write()).then_some(dispatched_at + window);
+    let recovering = buffered_original && write.has_issued_write();
+    let recovery_deadline = admission.recovery_turn(park);
+    let issued_item = recovery_deadline.is_some()
+        && item_receipt(command.command_type)
+        && session
+            .selected_capabilities
+            .command_selected(command.command_type);
+    let permit_deadline = recovery_deadline.unwrap_or(execution_deadline);
     // A replacement cannot claim a retained Bank command's ID via a receipt probe
     // or an early Forge refusal. Neither path should dispatch replacement gameplay.
     let new_command = command.command_id == session.commands.next_command_id();
@@ -434,7 +453,21 @@ where
     } else {
         (None, None)
     };
-    let receipt = if early_bank.is_some()
+    let receipt = if recovering {
+        if let Some(deadline) = recovery_deadline {
+            Some(
+                super::stash_recovery::probe_issued(
+                    authority,
+                    &session.admitted,
+                    command,
+                    deadline,
+                )
+                .await,
+            )
+        } else {
+            None
+        }
+    } else if early_bank.is_some()
         || (!new_command && !buffered_original)
         || forge_preflight_refusal
     {
@@ -446,11 +479,13 @@ where
                 Ok(ReceiptOutcome::not_issued())
             }
             None => {
-                // A later owner retry can reconcile an issued effect under its
-                // own budget. The original preflight always keeps its deadline.
-                let receipt_deadline = recovery_deadline.unwrap_or(admission.receipt_deadline);
-                routing::receipt::replay(authority, &session.admitted, command, receipt_deadline)
-                    .await
+                routing::receipt::replay(
+                    authority,
+                    &session.admitted,
+                    command,
+                    admission.receipt_deadline,
+                )
+                .await
             }
         })
     };
@@ -567,6 +602,16 @@ where
         }
         return Ok(());
     }
+    if recovering && !issued_item {
+        let dispatch = wake_exit::resolve(
+            &session.admitted,
+            command,
+            write,
+            false,
+            session.item_view.as_mut(),
+        )?;
+        return finish_unavailable(stream, authority, session, command, dispatch).await;
+    }
     if forge_preflight_refusal && early_bank.is_none() {
         let dispatch = wake_exit::resolve(
             &session.admitted,
@@ -578,14 +623,14 @@ where
         return finish_unavailable(stream, authority, session, command, dispatch).await;
     }
     let mut wake_permit = None;
-    if woken && !limited && bank_permit.is_none() {
+    if woken && (!limited || issued_item) && bank_permit.is_none() {
         match crate::gameplay_transport::within_operation(
-            execution_deadline,
+            permit_deadline,
             Box::pin(authority.enter_input(session.admitted.game_session_id)),
         )
         .await
         {
-            Ok(Some(permit)) if tokio::time::Instant::now() < execution_deadline => {
+            Ok(Some(permit)) if tokio::time::Instant::now() < permit_deadline => {
                 wake_permit = Some(permit);
             }
             _ => limited = true,
@@ -612,7 +657,11 @@ where
         session.sequence = session.admitted.continuity.server_sequence;
         return result;
     }
-    if limited && early_bank.is_none() && !session.reconcile_original_bank {
+    if limited
+        && (!issued_item || wake_permit.is_none())
+        && early_bank.is_none()
+        && !session.reconcile_original_bank
+    {
         if selected_hotkey {
             RejectionStage::Throttled.log(command.command_id);
         }
@@ -632,12 +681,10 @@ where
         return finish_unavailable(stream, authority, session, command, dispatch).await;
     }
     let replay_item = buffered_original
+        && item_receipt(command.command_type)
         && session
             .selected_capabilities
-            .command_selected(command.command_type)
-        && (selected_hotkey
-            || command.command_type
-                == oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT);
+            .command_selected(command.command_type);
     let replaced = if replay_item || early_bank.is_some() {
         false
     } else {
@@ -666,14 +713,16 @@ where
             ))
         } else {
             match crate::gameplay_transport::within_operation(
-                recovery_deadline.unwrap_or(execution_deadline),
+                permit_deadline,
                 Box::pin(crate::gameplay_transport::detect_parked_command(Box::pin(
                     replay_parked_item(authority, session, command),
                 ))),
             )
             .await
             {
-                Ok(Ok(replay)) => replay.route_if_not_issued(),
+                Ok(Ok(replay)) => replay
+                    .route_if_not_issued()
+                    .or_else(|| issued_item.then_some(Dispatch::Interrupted(write))),
                 Err(_) => Some(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                     ReceiptReadFailure::Deadline,
                 ))),
