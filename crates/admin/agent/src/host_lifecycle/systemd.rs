@@ -86,12 +86,18 @@ fn parse_observation(properties: &str) -> Result<UnitState, ()> {
     }
 }
 
-pub(super) async fn start(deadline: Instant) -> StartCall {
+pub(super) async fn start(deadline: Instant, use_sudo: bool) -> StartCall {
     if Instant::now() >= deadline {
         return StartCall::NotIssued;
     }
-    let Ok(mut child) = configure(&mut Command::new(SUDO))
-        .args(["-n", "--", SYSTEMCTL])
+    let mut command = if use_sudo {
+        let mut sudo = Command::new(SUDO);
+        sudo.args(["-n", "--", SYSTEMCTL]);
+        sudo
+    } else {
+        Command::new(SYSTEMCTL)
+    };
+    let Ok(mut child) = configure(&mut command)
         .args(SYSTEM_ARGS)
         .args(START_ARGS)
         .stdout(Stdio::null())

@@ -35,21 +35,70 @@ reconciled to a failed receipt at the last safe point, blocks a fresh start,
 and never automatically repeats the systemd call. The current journal
 retains up to 1,024 command records and refuses fresh admission at capacity.
 
+## Installed supervisor
+
+The socket and service templates dispatch each authenticated connection to
+`oteryn-host-supervisor`. The dedicated relay's configured UID, GID and
+unified cgroup service path must match the socket peer. The socket is
+root-owned and restricted to the relay group. The supervisor starts only
+the fixed game unit and has no IP network path. Game read access uses a
+local PostgreSQL Unix socket and the existing read role. The supervisor's
+state directory holds the host journal, and systemd supplies the separate
+receipt signing seed from `/etc/oteryn/host-receipt-seed`.
+
+The root-owned `/etc/oteryn/host-lifecycle.toml` names the local `environment`,
+`host_id`, `node_id`, `relay_uid`, `relay_gid`, `relay_cgroup`,
+`receipt_key_id`, `postgres_socket`, `postgres_user`, and
+`postgres_database`. Its `runtime_target` table contains `world_id`,
+`channel_id` and `launch_binding`. The `ops_signers` and `release_signers`
+tables use the existing Game signer fields `key_id`, `public_key`,
+`not_before`, and `not_after`. Deploy the current `revoked_keys` array and
+`revocations_valid_until` with that trust configuration. Ops, release and
+receipt keys must have distinct IDs and key material. Replace the trust
+configuration atomically when updating the pins or revocations.
+
+The socket/service templates establish the root supervisor path. The
+existing sudoers fragment authorizes only the fixed command for callers
+using the separately installed, restricted local executor account. The
+relay account has no sudo access in either path. Both approved wire
+environments share the narrow start/status execution path. Other verbs are
+refused, and authenticated pre-admission refusals currently close the socket
+and log the refusal code.
+
+## Native staged releases
+
+The host-owned release store resolves `releases/<package_digest>` beneath
+an installed root-owned node directory. Publish `SHA256SUMS` with the
+build. It contains the lowercase SHA-256 and two spaces before each
+case-sensitive relative regular-file path, in byte order with a final
+newline. The signed `package_digest` is the SHA-256 of those exact manifest
+bytes. Include `bin/oteryn-game-server` as an executable. The manifest
+covers every file except itself. Stages must remain immutable after
+publication.
+
+The verifier opens relative to retained directory descriptors with no
+symlink following and rejects traversal, hard links, writable entries,
+special files and unlisted entries. The switch rechecks the complete
+stage under the active-pointer lock. It atomically replaces
+`activation/current` with a relative link to the verified directory and
+syncs the containing directory. The prior and new digest provide the
+host stage's effect evidence. The full deploy command must also verify
+the signed release, confirm current drain/save evidence and unit exit
+before calling the switch, and await a new runtime readiness attestation.
+
 ## Integration remaining
 
-- Install the credential-checked host socket and service, trust pin and
-  inventory loader, and the ADM-03 transport. Wire the executor into them
-  before enabling or advertising it.
+- The outbound ADM-03 relay and an end-to-end staging run with systemd
+  remain pending. This branch supplies the local supervisor entry point.
 - ADM-G4R at `0ec9c91d46cdfb87b8881492ee904810b899fba4` owns the fenced World
-  admission effect. The fetched head has no drain effect or save receipt issuer.
-- GPO-1 at `d9cf99bceafd9b0a83289315b4b060276e81ea84` provides a read-only
-  Channel impact function and fenced maintenance windows. Its effects still
-  depend on ADM-G4R.
-  Stop, restart and deploy need the current fenced drain and save receipts
-  before a unit stop. Deploy also needs release and staged directory
-  verification plus an atomic build switch. This slice refuses all three.
-- GPO-0 at `30c36bfd9f0740c61d6abbc753fbf697d6fff9d3` owns the shared ADM
-  trust, effect authorization, preview digests and ledger integration.
-  Delegated host operations, reconciliation clearance, host audit export
-  and the other closed verbs remain unavailable. Real provisioning is out
-  of scope under ADM-03.
+  admission effect. Its head has no drain effect or save receipt issuer.
+- GPO-1 supplies a read-only Channel impact function, fenced maintenance
+  windows and scoped impact reads. Its runtime effects depend on ADM-G4R.
+- GPO-0 is merged at `30c36bfd9f0740c61d6abbc753fbf697d6fff9d3`.
+  The host verifies its signed runtime receipt evidence against the original
+  World, node, operation and current owner epoch. Closed v1 receipts alone
+  cannot establish the current drain generation or saved revision.
+- Stop, restart and deploy remain closed until their current drain/save
+  fence and unit transition are composed. Delegation consumption,
+  reconciliation clearance, host audit export and the other closed verbs
+  also remain pending. Real infrastructure provisioning is outside ADM-03.

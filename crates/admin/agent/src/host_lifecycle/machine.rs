@@ -15,6 +15,7 @@ pub(super) trait Machine {
 pub(super) struct LocalMachine {
     pub target: RuntimeTarget,
     pub read_pool: PgPool,
+    pub use_sudo: bool,
 }
 
 impl Machine for LocalMachine {
@@ -31,6 +32,6 @@ impl Machine for LocalMachine {
     }
 
     async fn start(&self, deadline: Instant) -> StartCall {
-        systemd::start(deadline).await
+        systemd::start(deadline, self.use_sudo).await
     }
 }

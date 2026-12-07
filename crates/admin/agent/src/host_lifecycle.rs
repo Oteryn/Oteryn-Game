@@ -5,6 +5,10 @@ mod journal;
 mod machine;
 mod policy;
 mod readiness;
+pub mod receipts;
+pub mod socket;
+pub mod staged;
+pub mod supervisor;
 mod systemd;
 
 use ed25519_dalek::SigningKey;
@@ -123,7 +127,11 @@ impl HostExecutor {
                 },
                 world_id: target.world_id()?,
             },
-            machine: LocalMachine { target, read_pool },
+            machine: LocalMachine {
+                target,
+                read_pool,
+                use_sudo: true,
+            },
         })
     }
 
