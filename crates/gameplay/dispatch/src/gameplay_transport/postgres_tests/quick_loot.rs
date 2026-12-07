@@ -42,6 +42,10 @@ fn scenario() -> TestResult {
     scenario_with_loot(LootScenario::Ordinary)
 }
 
+pub(super) fn lost_ack_scenario() -> TestResult {
+    scenario_with_loot(LootScenario::LostAck)
+}
+
 #[test]
 fn quick_loot_postgres_click_transfers_only_the_selected_stack() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot-single", || {
@@ -111,6 +115,7 @@ enum LootScenario {
     FeatherweightCutoff,
     LegacyReceipt,
     TypeAlias,
+    LostAck,
 }
 
 fn scenario_with_loot(scenario: LootScenario) -> TestResult {
@@ -121,6 +126,11 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
     let featherweight = cutoff || matches!(scenario, LootScenario::Featherweight);
     run(async |admin| {
         let harness = Harness::create_with_admission_seed(admin, "quick_loot", true, false).await?;
+        let _recovery = if matches!(scenario, LootScenario::LostAck) {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -556,6 +566,13 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
+        if matches!(scenario, LootScenario::LostAck) {
+            quick_loot_lost_ack(&owner, admitted, &harness.pool, corpse_id, &items, all).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let mut plain = admitted;
         plain.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &[6])
@@ -878,6 +895,95 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn quick_loot_lost_ack(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    pool: &sqlx::PgPool,
+    corpse: [u8; 16],
+    items: &[[u8; 16]],
+    request: QuickLootRequest,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::{
+        connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted},
+        quick_loot::QUICK_LOOT_LOST_ACK,
+        session_ingress::UseReceipt,
+    };
+    use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
+    use tokio::io::AsyncWriteExt;
+
+    let near = crate::durability::map_item_mint_audit::map_item_spatial_position(7, 0, 7)
+        .try_into()
+        .map_err(|_| "near cell")?;
+    fixture_corpse(pool, corpse, near, id(41), 0).await?;
+    let command_id = admitted.continuity.next_command_id;
+    let payload = encode_quick_loot_request(&request).map_err(debug)?;
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: COMMAND_TYPE_QUICK_LOOT,
+            payload: &payload,
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    crate::gameplay_transport::tcp_tls::write_frame(&mut client, &frame).await?;
+    client.shutdown().await?;
+    let end = QUICK_LOOT_LOST_ACK
+        .scope((), serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS))
+        .await;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("lost quick-loot acknowledgement ended with {end:?}").into());
+    };
+    let reference = CommandRef::new(
+        lost.game_session_id,
+        CommandId::new(command_id).map_err(debug)?,
+    );
+    let receipt_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_quick_loot_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2",
+    )
+    .bind(lost.game_session_id.as_bytes().as_slice())
+    .bind(i64::try_from(command_id)?)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(receipt_count, 1, "the committed command has one durable receipt");
+    let ingress = &owner.states.command_ingress;
+    assert!(ingress.pending_reconciliation(reference));
+    let (pending, original, receipt) = ingress
+        .pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten()
+        .ok_or("one outstanding quick-loot receipt")?;
+    assert_eq!(pending, reference);
+    assert_eq!(original, payload);
+    assert!(matches!(receipt, UseReceipt::QuickLoot { command_type } if command_type == COMMAND_TYPE_QUICK_LOOT));
+
+    let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        lost,
+        reference,
+        COMMAND_TYPE_QUICK_LOOT,
+        &payload,
+        admitted.continuity.server_sequence,
+    )
+    .await?;
+    assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+    assert!(ingress.pending_use_receipt(resumed.game_session_id, resumed.item_fence).is_some_and(|pending| pending.is_none()));
+    let result = decode_quick_loot_result(&replay).map_err(debug)?;
+    assert_eq!(result.items.len(), items.len());
+    assert!(result.items.iter().all(|item| item.accepted));
+    let moved: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_container_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid AND uuid_send(item_instance_id)=ANY($2::bytea[])",
+    )
+    .bind(id(70).as_slice())
+    .bind(items.iter().map(|item| item.to_vec()).collect::<Vec<_>>())
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(moved, i64::try_from(items.len())?, "each item moved exactly once");
+    eprintln!("QUICK_LOOT_LOST_ACK_OK");
+    Ok(())
 }
 
 async fn quick_loot_handle_click(

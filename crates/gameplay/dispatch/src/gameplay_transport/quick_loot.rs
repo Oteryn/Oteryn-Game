@@ -8,6 +8,11 @@ use crate::durability::item_loop_move::QuickLootInput;
 use crate::foundation::CommandStatus;
 use crate::foundation::{CommandId, CommandRef};
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static QUICK_LOOT_LOST_ACK: ();
+}
+
 macro_rules! authority_methods {
     () => {
         fn quick_loot_destinations(
@@ -221,7 +226,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         match result {
-            Ok(Ok(result)) => Some((CommandStatus::Accepted, result)),
+            Ok(Ok(result)) => {
+                #[cfg(test)]
+                if QUICK_LOOT_LOST_ACK.try_with(|()| ()).is_ok() {
+                    return None;
+                }
+                Some((CommandStatus::Accepted, result))
+            }
             Ok(Err(_)) => {
                 self.mark_use_receipt(command, None);
                 refused()
