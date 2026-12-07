@@ -8,7 +8,10 @@ use crate::durability::db::commit_semantic_read;
 use sqlx::Row;
 
 mod admin;
-pub use admin::{AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement};
+pub use admin::{
+    AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement,
+    decide_offline_enforcement,
+};
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 
 struct Stream {

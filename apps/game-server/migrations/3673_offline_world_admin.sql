@@ -321,7 +321,6 @@ BEGIN
             ('game_durability_transport_ref_reservations', NULL, 'TABLE', 'SELECT'),
             ('game_journal_export_settings', NULL, 'TABLE', 'SELECT'),
             ('game_platform_enforcement_configuration', NULL, 'TABLE', 'SELECT'),
-            ('game_platform_enforcement_conflicts', NULL, 'TABLE', 'INSERT'),
             ('game_platform_enforcement_receipts', NULL, 'TABLE', 'SELECT, INSERT, UPDATE'),
             ('game_platform_enforcement_result_outbox', NULL, 'TABLE', 'INSERT'),
             ('game_platform_enforcement_result_outbox_delivery_position_seq', NULL, 'SEQUENCE', 'USAGE'),

@@ -63,6 +63,31 @@ pub async fn decide_admin_enforcement(
     tx: &mut Tx<'_>,
     input: &AdminDecision<'_>,
 ) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
+    decide(tx, input, true).await
+}
+
+pub async fn decide_offline_enforcement(
+    tx: &mut Tx<'_>,
+    input: &AdminDecision<'_>,
+) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
+    if !matches!(
+        input.profile,
+        AdminProfile::BanCharacter | AdminProfile::Mute
+    ) || input.character.is_none()
+        || input.worlds.len() != 1
+    {
+        return Err(AdminDecisionError::Invalid);
+    }
+    // The offline caller rolls back an operation conflict. Its login needs no
+    // permission to insert the live owner's conflict evidence.
+    decide(tx, input, false).await
+}
+
+async fn decide(
+    tx: &mut Tx<'_>,
+    input: &AdminDecision<'_>,
+    retain_conflicts: bool,
+) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
     if !uuid7(input.operation)
         || !uuid7(input.stream)
         || input.revision <= 0
@@ -147,8 +172,10 @@ pub async fn decide_admin_enforcement(
         if row.try_get::<Vec<u8>, _>("command_bytes")? != raw
             || row.try_get::<String, _>("command_digest")? != hash
         {
-            sqlx::query("INSERT INTO game_platform_enforcement_conflicts(operation_id,command_digest,command_bytes,result_code) VALUES($1::uuid,$2,$3,'OPERATION_CONFLICT') ON CONFLICT DO NOTHING")
-                .bind(&id.operation_id).bind(&hash).bind(&raw).execute(&mut **tx).await?;
+            if retain_conflicts {
+                sqlx::query("INSERT INTO game_platform_enforcement_conflicts(operation_id,command_digest,command_bytes,result_code) VALUES($1::uuid,$2,$3,'OPERATION_CONFLICT') ON CONFLICT DO NOTHING")
+                    .bind(&id.operation_id).bind(&hash).bind(&raw).execute(&mut **tx).await?;
+            }
             prior.result_code = Code::OperationConflict;
             prior.state = State::Rejected;
             prior.runtime_effect = RuntimeEffect::None;

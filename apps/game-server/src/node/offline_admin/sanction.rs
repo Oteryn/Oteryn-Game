@@ -1,6 +1,6 @@
 use super::*;
 use crate::durability::platform_streams::{
-    enforcement::{AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement},
+    enforcement::{AdminDecision, AdminDecisionError, AdminProfile, decide_offline_enforcement},
     enforcement_wire::{Code, Command, EnforcementResult, Intent, Profile},
 };
 use oteryn_admin_contracts::Operation;
@@ -103,7 +103,7 @@ pub(super) async fn decide(
         SanctionProfile::Mute => AdminProfile::Mute,
     };
     let mute = mute_command(request, sanction)?;
-    let (result, fenced) = decide_admin_enforcement(
+    let (result, fenced) = decide_offline_enforcement(
         tx,
         &AdminDecision {
             operation: &request.operation_id,
