@@ -287,11 +287,28 @@ impl DurabilityRoot {
         if now_ms < 0 {
             return Err(DurabilityError::InvalidStoredState);
         }
+        self.advance_raid_run_with_clock(node, firing_id, channel, generation, definition, || {
+            Some(now_ms)
+        })
+        .await
+    }
+
+    /// Sample the live clock inside the fenced firing transaction. Scripted
+    /// callers can supply a fixed clock through `advance_raid_run`.
+    pub async fn advance_raid_run_with_clock(
+        &self,
+        node: &NodeIncarnationProof,
+        firing_id: [u8; 16],
+        channel: ChannelId,
+        generation: ScopeOwnershipGeneration,
+        definition: RaidDefinition,
+        mut clock: impl FnMut() -> Option<i64> + Send,
+    ) -> Result<Option<CommittedRaidStep>, DurabilityError> {
         definition
             .validate()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        self.try_issue_semantic_pass()?.run_with_context(&mut clock, move |holder, deadline, clock| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             let world_current = effects::world_current(&mut tx, firing_id).await?;
             if !effects::current(&mut tx, &node, firing_id, channel, generation).await? {
@@ -312,6 +329,9 @@ impl DurabilityRoot {
                 commit_semantic_transaction(tx, deadline).await?;
                 return Ok(None);
             };
+            // The firing lock serializes the first claim with expiry. Read
+            // time here, after ownership checks and any wait for that lock.
+            let now_ms = clock().filter(|now| *now >= 0).ok_or(DurabilityError::InvalidStoredState)?;
             let claim = sqlx::query("INSERT INTO game_world_raid_channel_runs(firing_id,channel_id,owner_generation,updated_at_ms) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4) ON CONFLICT DO NOTHING")
                 .bind(firing_id.as_slice()).bind(channel.as_bytes().as_slice()).bind(&target_generation).bind(now_ms).execute(&mut *tx).await?;
             let row = sqlx::query("SELECT owner_generation::text,committed_steps,state,updated_at_ms FROM game_world_raid_channel_runs WHERE firing_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid FOR UPDATE")
