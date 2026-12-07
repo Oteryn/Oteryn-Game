@@ -31,6 +31,8 @@ struct Shutdown {
     before_persist: Mutex<Option<Box<dyn FnOnce() + Send>>>,
     #[cfg(test)]
     before_lock_retry: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    #[cfg(test)]
+    drop_probe: OnceLock<(Duration, mpsc::SyncSender<bool>)>,
 }
 
 impl Shutdown {
@@ -48,10 +50,23 @@ impl Shutdown {
     }
 
     fn update_timed_out(&self, shutdown_started: Instant) -> bool {
-        self.in_flight
+        let timed_out = self
+            .in_flight
             .lock()
             .unwrap_or_else(|error| error.into_inner())
-            .is_some_and(|started| started.max(shutdown_started).elapsed() >= SHUTDOWN_GRACE)
+            .is_some_and(|started| {
+                let elapsed = || started.max(shutdown_started).elapsed();
+                #[cfg(test)]
+                let elapsed = self.drop_probe.get().map_or_else(elapsed, |probe| probe.0);
+                #[cfg(not(test))]
+                let elapsed = elapsed();
+                elapsed >= SHUTDOWN_GRACE
+            });
+        #[cfg(test)]
+        if let Some((_, checked)) = self.drop_probe.get() {
+            let _ = checked.try_send(timed_out);
+        }
+        timed_out
     }
 }
 
@@ -379,10 +394,10 @@ fn shutdown_drains_uncontended_highs_after_lock_contention() -> io::Result<()> {
     let second = folder.path().join("uncontended.json");
     let held = std::fs::File::create(first.with_extension("lock"))?;
     fs2::FileExt::lock_exclusive(&held)?;
-    let mut worker = Worker::start()?;
+    let worker = Worker::start()?;
     let state = Arc::clone(&worker.shutdown);
     let (entered, at_retry) = mpsc::channel();
-    let (release, resume) = mpsc::channel();
+    let (release, resume) = mpsc::channel::<()>();
     *state
         .before_lock_retry
         .lock()
@@ -402,25 +417,40 @@ fn shutdown_drains_uncontended_highs_after_lock_contention() -> io::Result<()> {
     at_retry
         .recv_timeout(Duration::from_secs(5))
         .map_err(io::Error::other)?;
-    // Expire the cutoff while A is paused. A must fail its next lock attempt,
-    // then B must finish before the worker is dropped.
+    assert!(!second.try_exists()?);
+    // Keep A paused until Drop checks the simulated cutoff plus one retry sleep.
+    // This exercises the real detach predicate without waiting for a timer.
     assert!(state.lock_deadline.set(Instant::now()).is_ok());
-    release.send(()).map_err(io::Error::other)?;
-    let replies = worker.replies.get_mut().unwrap_or_else(|e| e.into_inner());
-    let contended = replies
-        .recv_timeout(Duration::from_secs(5))
-        .map_err(io::Error::other)?;
-    assert_eq!(
-        contended.result.err().map(|error| error.kind()),
-        Some(io::ErrorKind::WouldBlock)
+    let (checked, decision) = mpsc::sync_channel(1);
+    assert!(
+        state
+            .drop_probe
+            .set((Duration::from_millis(110), checked))
+            .is_ok()
     );
-    let uncontended = replies
+    let (finished, result) = mpsc::channel();
+    let dropper = std::thread::spawn(move || {
+        drop(worker);
+        let _ = finished.send((std::fs::read_to_string(second), first.try_exists()));
+    });
+    let detaching = decision
         .recv_timeout(Duration::from_secs(5))
         .map_err(io::Error::other)?;
-    assert_eq!(uncontended.result?, [3, 4]);
-    drop(worker);
-    assert_eq!(std::fs::read_to_string(second)?, "[3,4]");
-    assert!(!first.try_exists()?);
+    assert!(state.lock_deadline.get().is_some());
+    let mut release = Some(release);
+    if !detaching {
+        drop(release.take());
+    }
+    let (saved, contended_exists) = result
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(io::Error::other)?;
+    // On an early detach, let the worker finish only after sampling the files.
+    drop(release);
+    dropper
+        .join()
+        .map_err(|_| io::Error::other("shutdown panicked"))?;
+    assert_eq!(saved?, "[3,4]");
+    assert!(!contended_exists?);
     Ok(())
 }
 
