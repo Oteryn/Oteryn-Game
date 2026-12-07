@@ -836,8 +836,8 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _target: Option<ItemKey>,
-    ) -> impl Future<Output = Option<UseOutcome>> {
-        async { None }
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
     }
 
     fn use_coin_converter(

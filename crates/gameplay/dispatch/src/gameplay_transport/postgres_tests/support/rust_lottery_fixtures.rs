@@ -71,13 +71,24 @@ pub(super) async fn exchange_lost_ack(
     payload: &[u8],
     current_source: Option<std::num::NonZeroU32>,
 ) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    exchange_targeted_lost_ack(owner, admitted, command_id, payload, current_source, None).await
+}
+
+pub(super) async fn exchange_targeted_lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    current_source: Option<std::num::NonZeroU32>,
+    current_target: Option<std::num::NonZeroU32>,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
     let (end, result, actual) = exchange_selected_source(
         owner,
         admitted,
         command_id,
         payload,
         current_source,
-        None,
+        current_target,
         false,
         None,
         true,

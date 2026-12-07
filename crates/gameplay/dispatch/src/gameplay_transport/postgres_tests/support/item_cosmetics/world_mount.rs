@@ -10,7 +10,11 @@ pub(super) async fn execute(
     case: positive::Case,
     reference: impl Fn(&str) -> Option<NonZeroU32>,
 ) -> TestResult {
-    let glooth = matches!(case, positive::Case::Gloothomotive);
+    let glooth = matches!(
+        case,
+        positive::Case::Gloothomotive | positive::Case::GloothomotiveLostAck
+    );
+    let lost_ack = matches!(case, positive::Case::GloothomotiveLostAck);
     let (source, mount, achievement) = if glooth {
         (
             "oteryn:item.tibia.i37397",
@@ -95,9 +99,22 @@ pub(super) async fn execute(
     } else {
         None
     };
-    let (next, result, actual) =
-        exchange(owner, admitted, command, &payload, Some(index), target).await?;
-    assert_eq!(result, UseDisposition::Committed);
+    let (next, actual) = if lost_ack {
+        super::super::rust_lottery_fixtures::exchange_targeted_lost_ack(
+            owner,
+            admitted,
+            command,
+            &payload,
+            Some(index),
+            target,
+        )
+        .await?
+    } else {
+        let (next, result, actual) =
+            exchange(owner, admitted, command, &payload, Some(index), target).await?;
+        assert_eq!(result, UseDisposition::Committed);
+        (next, actual)
+    };
     let (next, replay, _) = exchange(owner, next, command, &actual, None, None).await?;
     assert_eq!(replay, UseDisposition::Committed);
     admitted = next;

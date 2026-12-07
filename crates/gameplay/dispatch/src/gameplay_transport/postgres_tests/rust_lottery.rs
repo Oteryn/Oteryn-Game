@@ -54,6 +54,10 @@ pub(super) fn consume_transform_lost_ack_scenario() -> TestResult {
     scenario("oteryn:item.tibia.i5957", false, false, true)
 }
 
+fn targeted_rust_removal_lost_ack_scenario() -> TestResult {
+    scenario("oteryn:item.tibia.i8894", true, true, true)
+}
+
 fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult {
     run(async |admin| {
         let started = std::time::Instant::now();
@@ -178,7 +182,7 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
         sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
         let tool_key = "oteryn:item.tibia.i9016";
-        let tool_quantity = if success { 2 } else { 1 };
+        let tool_quantity = if success && !lost_ack { 2 } else { 1 };
         let entries = if rust {
             vec![(tool_key, tool_quantity), (key, 1)]
         } else {
@@ -259,14 +263,19 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
             use crate::gameplay_transport::session_ingress::UseReceipt;
 
             let last_sequence = admitted.continuity.server_sequence;
-            let (lost, actual) = exchange_lost_ack(
-                &owner,
-                admitted,
-                command_id,
-                &payload,
-                reference(key),
-            )
-            .await?;
+            let (lost, actual) = if rust {
+                super::rust_lottery_fixtures::exchange_targeted_lost_ack(
+                    &owner,
+                    admitted,
+                    command_id,
+                    &payload,
+                    reference(tool_key),
+                    reference(key),
+                )
+                .await?
+            } else {
+                exchange_lost_ack(&owner, admitted, command_id, &payload, reference(key)).await?
+            };
             let reference = CommandRef::new(
                 lost.game_session_id,
                 CommandId::new(command_id).map_err(debug)?,
@@ -289,12 +298,7 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
                 .ok_or("one outstanding consume-transform receipt")?;
             assert_eq!(pending, reference);
             assert_eq!(original, actual);
-            let retained_intent = [
-                b"oteryn:lottery-ticket-use:v1".as_slice(),
-                source.as_slice(),
-            ]
-            .concat();
-            assert!(matches!(receipt, UseReceipt::ConsumeTransform(ref intent) if intent == &retained_intent));
+            assert!(matches!(receipt, UseReceipt::ConsumeTransform(ref intent) if intent == &actual));
             owner.root.await_ready().await?;
             assert_eq!(
                 owner
@@ -337,14 +341,22 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
                 .await?,
                 (0, 2)
             );
-            assert!(expected.outputs.is_empty(), "the selected draw is the losing draw");
+            assert_eq!(
+                expected.outputs.is_empty(),
+                !rust,
+                "the seeded transform has the expected output shape"
+            );
             let issued: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM game_item_instances WHERE container_id=encode($1,'hex')::uuid AND lifecycle=1"
             )
             .bind(harness.backpack.as_slice())
             .fetch_one(&harness.pool)
             .await?;
-            assert_eq!(issued, 0, "the losing draw issues no prize");
+            assert_eq!(
+                issued,
+                i64::try_from(expected.outputs.len())?,
+                "the committed transform issues its outputs exactly once"
+            );
             eprintln!("CONSUME_TRANSFORM_LOST_ACK_OK");
             drop(owner);
             drop(authority);
@@ -526,5 +538,20 @@ fn consume_transform_lost_ack_recovers_on_real_resume() -> super::TestResult {
         })?
         .join()
         .map_err(|_| "consume-transform lost-ack scenario panicked")?
+        .map_err(Into::into)
+}
+
+
+#[test]
+fn targeted_rust_removal_writer_fault_withholds_terminal_and_replays_once() -> super::TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .name("targeted-rust-removal-lost-ack".into())
+        .stack_size(64 << 20)
+        .spawn(|| targeted_rust_removal_lost_ack_scenario().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "targeted rust removal lost-ack scenario panicked")?
         .map_err(Into::into)
 }

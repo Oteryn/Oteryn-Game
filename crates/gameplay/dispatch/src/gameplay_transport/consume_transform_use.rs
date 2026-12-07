@@ -22,16 +22,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: UseIntent,
         source: Option<ItemKey>,
         target: Option<ItemKey>,
-    ) -> Option<UseOutcome> {
-        let native = self.active_generation?.native_gameplay()?;
-        let fence = command.item_fence?;
-        let command_id = CommandId::new(command.command_id).ok()?;
-        let permit = self.optional_spell_lane_permit().await?;
+    ) -> Result<Option<UseOutcome>, ()> {
+        let Some(native) = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+        else {
+            return Ok(None);
+        };
+        let Some(fence) = command.item_fence else {
+            return Ok(None);
+        };
+        let Some(command_id) = CommandId::new(command.command_id).ok() else {
+            return Ok(None);
+        };
+        let Some(permit) = self.optional_spell_lane_permit().await else {
+            return Ok(None);
+        };
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(command.game_session_id, command_id),
             source: [0; 16],
             target: None,
-            intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).ok()?,
+            intent: match oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent) {
+                Ok(intent) => intent,
+                Err(_) => return Ok(None),
+            },
         };
         self.mark_use_receipt(
             command,
@@ -58,31 +72,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(Some(result)) => return Some(outcome(result)),
+            Ok(Some(result)) => return Ok(Some(outcome(result))),
             Ok(None) => self.mark_use_receipt(command, None),
-            Err(_) => return None,
+            Err(_) => return Err(()),
         }
         // A receipt outlives both input instances and their session view handles.
-        let (ItemKey::Instance(source_id), ItemKey::Instance(target_id)) = (source?, target?)
+        let (Some(ItemKey::Instance(source_id)), Some(ItemKey::Instance(target_id))) =
+            (source, target)
         else {
-            return None;
+            return Ok(None);
         };
-        let inventory = self
+        let Ok(inventory) = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .ok()?;
-        let backpack = inventory.backpack.as_ref()?;
+        else {
+            return Err(());
+        };
+        let Some(backpack) = inventory.backpack.as_ref() else {
+            return Ok(None);
+        };
         let direct = backpack
             .entries
             .iter()
             .find(|entry| entry.item.item_instance_id == source_id);
-        let source_entry = direct.or_else(|| {
+        let Some(source_entry) = direct.or_else(|| {
             inventory
                 .nested
                 .iter()
                 .find_map(|(_, entry)| (entry.item.item_instance_id == source_id).then_some(entry))
-        })?;
+        }) else {
+            return Ok(None);
+        };
         let key = &source_entry.item.definition.production_key;
         if oteryn_gameplay_items::item_cosmetics::rule(key)
             .is_some_and(|rule| rule.target_item_id.is_some())
@@ -93,7 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request.source = target_id;
             request.target = Some(source_id);
         } else {
-            return None;
+            return Ok(None);
         }
         self.mark_use_receipt(
             command,
@@ -106,7 +127,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let states = self.states.spell_states.lock().await;
             if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
             {
-                return Some(outcome(UseDisposition::Rejected));
+                return Ok(Some(outcome(UseDisposition::Rejected)));
             }
         }
         if !self
@@ -118,7 +139,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .player_trades
                 .physical(command.game_session_id, Some(target_id))
         {
-            return Some(outcome(UseDisposition::Rejected));
+            return Ok(Some(outcome(UseDisposition::Rejected)));
         }
         let result = match self
             .root
@@ -137,10 +158,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(result)) => result,
             Ok(None) => {
                 self.mark_use_receipt(command, None);
-                return None;
+                return Ok(None);
             }
-            Err(_) => return None,
+            Err(_) => return Err(()),
         };
+        #[cfg(test)]
+        if result.fresh && CONSUME_TRANSFORM_LOST_ACK.try_with(|()| ()).is_ok() {
+            return Err(());
+        }
         if result.fresh
             && result.disposition == UseDisposition::Committed
             && let Some(feedback) = result
@@ -153,7 +178,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .chat
                 .push_quest_feedback(command.game_session_id, feedback);
         }
-        Some(outcome(result.disposition))
+        Ok(Some(outcome(result.disposition)))
     }
 
     pub(super) async fn use_lottery_ticket(
