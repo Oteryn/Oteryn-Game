@@ -293,7 +293,11 @@ async fn decide(
         let now = trusted_now(tx, Some(account)).await?;
         (Some(account), root, now)
     } else {
-        (None, None, trusted_now(tx, None).await?)
+        (
+            binding.account_id.as_deref(),
+            None,
+            trusted_now(tx, binding.account_id.as_deref()).await?,
+        )
     };
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-service-revision:'||$1||':'||$2,0))")
         .bind(variant).bind(source_revision).execute(&mut **tx).await?;

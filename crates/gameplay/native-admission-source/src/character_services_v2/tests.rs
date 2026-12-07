@@ -83,12 +83,37 @@ fn invalid_payload_retains_only_a_canonical_unique_binding() -> Result<(), Sourc
     assert_eq!(binding.source_revision, "22");
     assert_eq!(binding.operation_id, "0192a000-0000-7000-8000-000000000006");
 
-    let duplicate = String::from_utf8(invalid).unwrap_or_default().replacen(
-        "\"operation_id\":",
-        "\"operation_id\":\"0192a000-0000-7000-8000-000000000006\",\"operation_id\":",
-        1,
-    );
+    let duplicate = String::from_utf8(invalid.clone())
+        .unwrap_or_default()
+        .replacen(
+            "\"operation_id\":",
+            "\"operation_id\":\"0192a000-0000-7000-8000-000000000006\",\"operation_id\":",
+            1,
+        );
     assert!(CharacterCommandIntentV2::binding(duplicate.as_bytes()).is_err());
+
+    let duplicate_account = String::from_utf8(invalid.clone())
+        .unwrap_or_default()
+        .replacen(
+            "\"account_id\":",
+            "\"account_id\":\"0192a000-0000-7000-8000-000000000002\",\"account_id\":",
+            1,
+        );
+    assert!(CharacterCommandIntentV2::binding(duplicate_account.as_bytes()).is_err());
+
+    let object: Object = serde_json::from_slice(&invalid).map_err(|_| SourceError::InvalidInput)?;
+    let mut reordered = object.clone();
+    reordered.0.swap(0, 1);
+    assert!(
+        CharacterCommandIntentV2::binding(&serde_json::to_vec(&reordered).unwrap_or_default())
+            .is_err()
+    );
+
+    let foreign_issuer = String::from_utf8(invalid).unwrap_or_default().replace(
+        "OTERYN_PLATFORM_CHARACTER_AUTHORITY",
+        "FOREIGN_CHARACTER_AUTHORITY",
+    );
+    assert!(CharacterCommandIntentV2::binding(foreign_issuer.as_bytes()).is_err());
     assert!(CharacterCommandIntentV2::binding(b"not json").is_err());
     assert!(CharacterCommandIntentV2::binding(&vec![b' '; 4097]).is_err());
     Ok(())

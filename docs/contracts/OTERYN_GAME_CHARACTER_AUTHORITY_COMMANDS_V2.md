@@ -144,8 +144,9 @@ dependencies do not enter `execute` or create a durable refusal.
 ### Terminal finalization
 
 After the current process/incarnation and recovery fences, stored-receipt lookup
-precedes every fresh-decision check. When the same operation, command and exact
-intent has a stored receipt, Game returns that receipt byte-for-byte unless the
+precedes every fresh-decision check. When the same operation, command, listed
+source revision and exact intent has a stored receipt, Game returns that receipt
+byte-for-byte unless the
 durable publication-stop row applies; a stopped receipt or contradictory
 binding returns conflict (`crates/gameplay/durability/src/durability/character_services.rs:87-105,203-226`).
 

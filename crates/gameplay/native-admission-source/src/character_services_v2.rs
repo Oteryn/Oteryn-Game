@@ -6,6 +6,7 @@ use std::fmt;
 
 /// The immutable identity fields that can be attributed before payload validation.
 pub struct CharacterCommandIntentBinding {
+    pub account_id: Option<String>,
     pub command: String,
     pub operation_id: String,
     pub source_revision: String,
@@ -136,10 +137,24 @@ impl CharacterCommandIntentV2 {
             .iter()
             .find_map(|(candidate, variant)| (*candidate == command).then_some(*variant))
             .ok_or(SourceError::InvalidInput)?;
-        if variant != expected_variant {
+        let command_index = COMMANDS
+            .iter()
+            .position(|(candidate, _)| *candidate == command)
+            .ok_or(SourceError::InvalidInput)?;
+        if variant != expected_variant
+            || !keys(
+                &object,
+                &format!("{PREFIX} {} {SUFFIX}", extra(command_index)),
+            )
+            || !literal(&object, "issuer_authority", ISSUER)
+        {
             return Err(SourceError::InvalidInput);
         }
+        let account_id = unique("account_id")
+            .filter(|account| super::character_commands::uuid_v7(account))
+            .map(str::to_owned);
         Ok(CharacterCommandIntentBinding {
+            account_id,
             command: command.to_owned(),
             operation_id: unique("operation_id")
                 .ok_or(SourceError::InvalidInput)?

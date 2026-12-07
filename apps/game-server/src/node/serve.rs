@@ -1673,17 +1673,9 @@ pub async fn decide_character_service_for_node(
     }
 
     let account = match input {
-        Input::Intent(raw) => {
-            crate::native_admission_source::character_services_v2::CharacterCommandIntentV2::decode(
-                raw,
-            )
+        Input::Intent(raw) => crate::native_admission_source::character_services_v2::CharacterCommandIntentV2::binding(raw)
             .ok()
-            .and_then(|i| {
-                i.field("account_id")
-                    .and_then(serde_json::Value::as_str)
-                    .map(str::to_owned)
-            })
-        }
+            .and_then(|binding| binding.account_id),
         Input::ReadConflict => return Decision::Conflict,
         _ => None,
     };
