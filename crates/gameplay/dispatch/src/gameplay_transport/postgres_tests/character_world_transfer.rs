@@ -153,7 +153,9 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         let binding = (from.as_str(), target.as_str(), revision.as_str());
         let (commit, rejection) = check_paid_receipts(&decide, binding).await?;
         let predecessor = seal.record().recovery_generation;
-        let issued_at = seal.record().issued_at.checked_add(1).ok_or("issued at")?;
+        let issued_at = seal.record().issued_at.checked_add(1).ok_or("issued at")?.max(u64::try_from(now)?);
+        let lost = Transfer { now: now - 300, ..decide }.intent(7, binding);
+        let live = decide.intent(8, binding);
         drop(authority);
         drop(seal);
         let transition = h
@@ -167,6 +169,18 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         let recovered = Transfer { h, authority: &authority, now, account: &account, character: &character };
         assert_eq!(recovered.reconcile(5, &commit).await, Evidence::IssuedUnknown);
         assert_eq!(recovered.reconcile(6, &rejection).await, Evidence::IssuedUnknown);
+        for (n, intent) in [(5, commit.as_str()), (6, rejection.as_str())] {
+            let evidence = recovered.reconcile_with_recovery(n, intent, true).await;
+            assert!(matches!(evidence, Evidence::Recovered(_)), "{evidence:?}");
+            assert_eq!(recovered.reconcile_with_recovery(n, intent, true).await, evidence);
+        }
+        assert_eq!(recovered.reconcile_with_recovery(8, &live, true).await, Evidence::IssuedUnknown);
+        assert_eq!(recovered.reconcile(7, &lost).await, Evidence::IssuedUnknown);
+        let before_close = recovered.snapshot().await?;
+        let closed = recovered.reconcile_with_recovery(7, &lost, true).await;
+        assert!(matches!(&closed, Evidence::Rejected { result_code, .. } if result_code == "CHAR_CMD_INTENT_EXPIRED"), "{closed:?}");
+        assert_eq!(recovered.reconcile(7, &lost).await, closed);
+        assert_eq!(recovered.snapshot().await?, before_close);
         eprintln!("PG_EXECUTED paid_world_transfer_receipt_reconciliation_fences_conflicts_expiry_and_restore");
         return Ok(());
     }
@@ -378,12 +392,17 @@ impl Transfer<'_, '_, '_> {
     }
 
     async fn reconcile(&self, n: u8, intent: &str) -> Evidence {
+        self.reconcile_with_recovery(n, intent, false).await
+    }
+
+    async fn reconcile_with_recovery(&self, n: u8, intent: &str, recover: bool) -> Evidence {
         self.h.root.reconcile_paid_world_transfer_receipt(
             self.authority,
             &self.h.node,
             "oteryn:character-authority:primary",
             &Key { operation_id: operation(n), source_revision: u64::from(n) },
             Input::Intent(intent.as_bytes()),
+            recover,
         ).await
     }
 

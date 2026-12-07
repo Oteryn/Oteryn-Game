@@ -480,6 +480,7 @@ type CommandTransportMaterial = (
     crate::durability::character_command::account_deletion::Config,
     bool,
     bool,
+    bool,
     Option<ServiceProjectionMaterial>,
 );
 
@@ -944,6 +945,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
                 commands.account_deletion.clone(),
                 platform.services_v2_enabled,
                 platform.world_transfer_receipts_enabled,
+                platform.world_transfer_recovery_enabled,
                 services,
             ))
         }
@@ -1699,6 +1701,7 @@ impl Decider for CommandDecider<'_, '_, '_> {
         &mut self,
         key: &crate::native_admission_source::character_commands::Key,
         input: Input<'_>,
+        recover: bool,
     ) -> crate::native_admission_source::transfer_placement::WorldTransferReceiptEvidence {
         self.root
             .reconcile_paid_world_transfer_receipt(
@@ -1707,6 +1710,7 @@ impl Decider for CommandDecider<'_, '_, '_> {
                 &self.source_authority,
                 key,
                 input,
+                recover,
             )
             .await
     }
@@ -1951,6 +1955,7 @@ async fn character_commands_loop(
         deletion,
         services_enabled,
         world_transfer_receipts_enabled,
+        world_transfer_recovery_enabled,
         services,
     )) = commands
     else {
@@ -1996,7 +2001,8 @@ async fn character_commands_loop(
         event,
     )
     .with_services(services_enabled)
-    .with_world_transfer_receipts(world_transfer_receipts_enabled);
+    .with_world_transfer_receipts(world_transfer_receipts_enabled)
+    .with_world_transfer_recovery(world_transfer_recovery_enabled);
     let delivery = async {
         if let Some((descriptor, source, fence)) = services {
             crate::native_admission_source::character_services_projection::Publisher::new(

@@ -80,6 +80,9 @@ pub(super) const fn response_bytes(operation: Operation) -> Option<usize> {
         Operation::ListPendingCharacterCommandsV1 => Some(LIST_RESPONSE_BYTES),
         Operation::ReadCharacterCommandIntentV1 => Some(INTENT_RESPONSE_BYTES),
         Operation::ReadAccountClosureLifecycleV1 => Some(2048),
+        Operation::PublishWorldTransferRecoveryEvidenceV1 => {
+            Some(crate::transfer_placement::RECOVERY_ACK_BYTES)
+        }
         Operation::PublishCharacterCommandReceiptV1
         | Operation::PublishAccountClosureCommandReceiptV2
         | Operation::PublishAccountClosureV1
@@ -511,6 +514,7 @@ pub trait Decider: Send {
         &mut self,
         _key: &Key,
         _input: Input<'_>,
+        _recover: bool,
     ) -> impl Future<Output = crate::transfer_placement::WorldTransferReceiptEvidence> + Send {
         async { crate::transfer_placement::WorldTransferReceiptEvidence::ReadFailed }
     }
@@ -785,6 +789,7 @@ pub struct Consumer<C, S, D> {
     services_enabled: bool,
     services_wire: bool,
     world_transfer_receipts_enabled: bool,
+    world_transfer_recovery_enabled: bool,
     other_cursor: Cursor,
     clock: C,
     source: S,
@@ -808,6 +813,7 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             services_enabled: false,
             services_wire: false,
             world_transfer_receipts_enabled: false,
+            world_transfer_recovery_enabled: false,
             other_cursor: cursor.clone(),
             clock,
             source,
@@ -999,7 +1005,11 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
             use crate::transfer_placement::WorldTransferReceiptEvidence;
             let decision = match self
                 .decider
-                .reconcile_paid_world_transfer_receipt(&entry.key, input)
+                .reconcile_paid_world_transfer_receipt(
+                    &entry.key,
+                    input,
+                    self.world_transfer_recovery_enabled,
+                )
                 .await
             {
                 WorldTransferReceiptEvidence::Committed(receipt) => Ok(Decision::Publish {
@@ -1017,6 +1027,12 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
                 WorldTransferReceiptEvidence::NotIssued => Err("not_issued"),
                 WorldTransferReceiptEvidence::ReadFailed => Err("read_failed"),
                 WorldTransferReceiptEvidence::IssuedUnknown => Err("issued_unknown"),
+                WorldTransferReceiptEvidence::Recovered(evidence)
+                    if self.world_transfer_recovery_enabled =>
+                {
+                    return self.publish_world_transfer_recovery(&evidence).await;
+                }
+                WorldTransferReceiptEvidence::Recovered(_) => Err("issued_unknown"),
             };
             match decision {
                 Ok(decision) => decision,

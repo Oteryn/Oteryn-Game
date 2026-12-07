@@ -1,21 +1,25 @@
-use super::{Tx, lock_service_operation, operation_decided_by_another_profile};
+use super::{Tx, lock_service_operation, operation_decided_by_another_profile, text, trusted_now};
+use crate::character_recovery_fence::CharacterRecoveryFenceV1;
 use crate::durability::{
     DurabilityError, DurabilityRoot,
     character_authority::{ReconciledCharacterAuthority, assert_recovery_fence},
-    db::{begin_semantic_transaction, commit_semantic_read},
+    db::{begin_semantic_transaction, commit_semantic_read, commit_semantic_transaction},
     runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation},
 };
 use crate::native_admission_source::{
     character_commands::{Input, Key, counter, source_authority_valid, uuid_v7},
     character_services_v2::{CharacterCommandIntentV2, PublishCharacterCommandReceiptV2},
-    transfer_placement::{WORLD_TRANSFER_COMMAND, WorldTransferReceiptEvidence as Evidence},
+    transfer_placement::{
+        WORLD_TRANSFER_COMMAND, WorldTransferReceiptEvidence as Evidence,
+        WorldTransferRecoveryEvidence,
+    },
 };
-use serde_json::Value;
+use serde_json::{Value, json};
 
 impl DurabilityRoot {
     /// Verify immutable settlement evidence under the current Character Authority
     /// recovery and incarnation fences. Missing evidence leaves a listable intent
-    /// unresolved. This entry cannot create a move or a no-effect receipt.
+    /// unresolved unless recovery can durably close an already-expired intent.
     pub async fn reconcile_paid_world_transfer_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -23,6 +27,7 @@ impl DurabilityRoot {
         source: &str,
         key: &Key,
         input: Input<'_>,
+        recover: bool,
     ) -> Evidence {
         if !source_authority_valid(source) || !uuid_v7(&key.operation_id) {
             return Evidence::NotIssued;
@@ -57,22 +62,43 @@ impl DurabilityRoot {
                 if !prove_current_incarnation(&mut tx, &proof).await? {
                     return Err(DurabilityError::Unavailable);
                 }
+                lock_service_operation(&mut tx, &key.operation_id).await?;
                 let evidence = reconcile(
                     &mut tx,
                     &source,
                     &key,
                     &raw,
                     &intent,
-                    recovery.recovery_generation,
+                    &recovery,
+                    recover,
                 )
                 .await?;
-                commit_semantic_read(tx, deadline).await?;
-                Ok(evidence)
+                match evidence {
+                    Lookup::Found(evidence) => {
+                        commit_semantic_read(tx, deadline).await?;
+                        Ok(evidence)
+                    }
+                    Lookup::Missing if recover && recovery.predecessor_generation != 0 => {
+                        let Some(rejection) = close_expired(
+                            &mut tx, &source, &key, &raw, &intent, &recovery,
+                        ).await? else { return Ok(Evidence::IssuedUnknown) };
+                        Ok(match commit_semantic_transaction(tx, deadline).await {
+                            Ok(()) => rejection,
+                            Err(_) => Evidence::IssuedUnknown,
+                        })
+                    }
+                    Lookup::Missing => Ok(Evidence::IssuedUnknown),
+                }
             })
         })
         .await
         .unwrap_or(Evidence::ReadFailed)
     }
+}
+
+enum Lookup {
+    Missing,
+    Found(Evidence),
 }
 
 #[derive(sqlx::FromRow)]
@@ -95,9 +121,9 @@ async fn reconcile(
     key: &Key,
     raw: &[u8],
     intent: &CharacterCommandIntentV2,
-    generation: u64,
-) -> Result<Evidence, DurabilityError> {
-    lock_service_operation(tx, &key.operation_id).await?;
+    recovery: &CharacterRecoveryFenceV1,
+    recover: bool,
+) -> Result<Lookup, DurabilityError> {
     let stored: Option<Stored> = sqlx::query_as(
         "SELECT d.command, d.variant, d.intent, d.source_revision::text, d.receipt, d.result_code,
                 d.recovery_generation::text, d.decided_at,
@@ -113,9 +139,9 @@ async fn reconcile(
     .await?;
     let Some(stored) = stored else {
         return Ok(if operation_decided_by_another_profile(tx, &key.operation_id).await? {
-            Evidence::Conflict
+            Lookup::Found(Evidence::Conflict)
         } else {
-            Evidence::IssuedUnknown
+            Lookup::Missing
         });
     };
     if stored.command != WORLD_TRANSFER_COMMAND
@@ -123,16 +149,19 @@ async fn reconcile(
         || stored.variant.as_deref() != intent.field("variant").and_then(Value::as_str)
         || stored.source_revision.as_deref().and_then(counter) != Some(key.source_revision)
     {
-        return Ok(Evidence::Conflict);
+        return Ok(Lookup::Found(Evidence::Conflict));
     }
-    if stored.stopped || counter(&stored.recovery_generation) != Some(generation) {
-        return Ok(Evidence::IssuedUnknown);
+    let generation = counter(&stored.recovery_generation).ok_or(DurabilityError::InvalidStoredState)?;
+    if stored.stopped || generation > recovery.recovery_generation
+        || (generation < recovery.recovery_generation && !recover)
+    {
+        return Ok(Lookup::Found(Evidence::IssuedUnknown));
     }
 
     let receipt = PublishCharacterCommandReceiptV2::decode(&stored.receipt)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
     if receipt.field("source_authority").and_then(Value::as_str) != Some(source) {
-        return Ok(Evidence::Conflict);
+        return Ok(Lookup::Found(Evidence::Conflict));
     }
     if receipt.field("operation_id") != intent.field("operation_id")
         || receipt.field("command") != intent.field("command")
@@ -158,13 +187,13 @@ async fn reconcile(
         {
             return Err(DurabilityError::InvalidStoredState);
         }
-        return Ok(Evidence::Committed(stored.receipt));
+        return Ok(Lookup::Found(retained_evidence(source, key, raw, recovery, generation, stored)?));
     }
 
     if stored.moved {
         return Err(DurabilityError::InvalidStoredState);
     }
-    match stored.result_code.as_str() {
+    let evidence = match stored.result_code.as_str() {
         "CHAR_CMD_INTENT_EXPIRED"
         | "CHAR_CMD_ACCOUNT_NOT_ELIGIBLE"
         | "CHAR_CMD_CHARACTER_NOT_FOUND"
@@ -174,13 +203,95 @@ async fn reconcile(
         | "CHAR_CMD_LIFECYCLE_CONFLICT"
         | "CHAR_CMD_WORLD_NOT_ACCEPTED"
         | "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE"
-        | "CHAR_CMD_HOUSING_NOT_PREPARED" => Ok(Evidence::Rejected {
-            receipt: stored.receipt,
-            result_code: stored.result_code,
-        }),
-        "CHAR_CMD_OPERATION_CONFLICT" => Ok(Evidence::Conflict),
-        _ => Ok(Evidence::IssuedUnknown),
+        | "CHAR_CMD_HOUSING_NOT_PREPARED" => retained_evidence(source, key, raw, recovery, generation, stored)?,
+        "CHAR_CMD_OPERATION_CONFLICT" => Evidence::Conflict,
+        _ => Evidence::IssuedUnknown,
+    };
+    Ok(Lookup::Found(evidence))
+}
+
+fn retained_evidence(
+    source: &str,
+    key: &Key,
+    raw: &[u8],
+    recovery: &CharacterRecoveryFenceV1,
+    generation: u64,
+    stored: Stored,
+) -> Result<Evidence, DurabilityError> {
+    if generation < recovery.recovery_generation {
+        let evidence = WorldTransferRecoveryEvidence::survived(
+            source,
+            &key.operation_id,
+            recovery.recovery_generation,
+            sqlx::types::Uuid::from_bytes(recovery.recovery_event_id).to_string(),
+            raw,
+            stored.receipt,
+        ).map_err(|_| DurabilityError::InvalidStoredState)?;
+        Ok(Evidence::Recovered(Box::new(evidence)))
+    } else if stored.moved {
+        Ok(Evidence::Committed(stored.receipt))
+    } else {
+        Ok(Evidence::Rejected { receipt: stored.receipt, result_code: stored.result_code })
     }
+}
+
+/// Recovery can close a lost World move after its original execution window
+/// ended. The caller still holds the same operation lock as the move writer.
+async fn close_expired(
+    tx: &mut Tx<'_>,
+    source: &str,
+    key: &Key,
+    raw: &[u8],
+    intent: &CharacterCommandIntentV2,
+    recovery: &CharacterRecoveryFenceV1,
+) -> Result<Option<Evidence>, DurabilityError> {
+    let now = trusted_now(tx, Some(text(intent, "account_id")?)).await?;
+    let now_unsigned = u64::try_from(now).map_err(|_| DurabilityError::InvalidStoredState)?;
+    let expires = intent.field("expires_at_source").and_then(decimal)
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    if expires > now_unsigned.min(recovery.issued_at) {
+        return Ok(None);
+    }
+    let moved: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_world_transfers WHERE operation_id=$1::text::uuid)",
+    ).bind(&key.operation_id).fetch_one(&mut **tx).await?;
+    if moved {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+
+    let result_code = "CHAR_CMD_INTENT_EXPIRED";
+    let generation = recovery.recovery_generation.to_string();
+    let receipt = PublishCharacterCommandReceiptV2::from_fields([
+        ("contract_version", json!(2)),
+        ("operation", json!("PublishCharacterCommandReceiptV2")),
+        ("source_authority", json!(source)),
+        ("command", json!(WORLD_TRANSFER_COMMAND)),
+        ("operation_id", json!(key.operation_id)),
+        ("outcome", json!("REJECTED")),
+        ("result_code", json!(result_code)),
+        ("recovery_generation", json!(generation)),
+        ("decided_at", json!(now.to_string())),
+    ].into_iter().map(|(key, value)| (key.into(), value)).collect())
+        .and_then(|receipt| receipt.encode())
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    sqlx::query(
+        "INSERT INTO game_character_service_receipts
+         (operation_id, command, variant, source_revision, intent, receipt, result_code,
+          recovery_generation, decided_at)
+         VALUES($1::text::uuid, $2, $3, $4::text::numeric, $5, $6, $7, $8::text::numeric, $9)",
+    )
+    .bind(&key.operation_id)
+    .bind(WORLD_TRANSFER_COMMAND)
+    .bind(text(intent, "variant")?)
+    .bind(key.source_revision.to_string())
+    .bind(raw)
+    .bind(&receipt)
+    .bind(result_code)
+    .bind(generation)
+    .bind(now)
+    .execute(&mut **tx)
+    .await?;
+    Ok(Some(Evidence::Rejected { receipt, result_code: result_code.into() }))
 }
 
 fn decimal(value: &Value) -> Option<u64> {

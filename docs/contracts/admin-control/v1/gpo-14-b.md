@@ -82,15 +82,61 @@ fences future publication and atomically releases the held reservation.
 Publication records the ever-listable marker and the outbox handoff in the
 same transaction under that lock.
 
-After restore, Platform keeps the original debit or consumption and
-reconciles the original operation with the current recovery generation.
-A prior generation's outcome keeps recovery pending. When current evidence
-proves the move survived, Platform retains settlement. When current
-authoritative terminal evidence proves the effect was lost and late
-execution is fenced, Platform records one remedy keyed to the original
-operation and proven generation. The original settlement lock prevents
-duplicate compensation or funding both a compensation and a free
-replacement across generations.
+After restore, Platform keeps the original debit or consumption and reopens
+the original intent through the existing pending and exact-read routes. Game
+processes the same canonical v2 intent under its current reconciled recovery
+fence and node incarnation. A prior-generation receipt on its own keeps the
+reservation pending. A surviving, unquarantined receipt gets a separate
+successor attestation after Game rechecks the exact intent binding and the
+presence or absence of its immutable World-move record.
+
+The native `PublishWorldTransferRecoveryEvidenceV1` operation uses
+`POST /internal/v1/game-auth/world-transfer-recovery/evidence` over the
+same private Character command mTLS identity. It is an additional versioned
+publication for recovery and leaves every member and byte of the original
+v2 receipt intact. Its closed request is bounded by 2,048 bytes and contains
+these members in order:
+
+| Member | Type and meaning |
+| --- | --- |
+| `contract_version` | Integer `1`. |
+| `operation` | String `PublishWorldTransferRecoveryEvidenceV1`. |
+| `source_authority` | Character command source identity, matching the original receipt. |
+| `operation_id` | Original UUIDv7 operation identity. |
+| `current_recovery_generation` | Nonzero decimal uint64 string from Game's current fence, greater than the original receipt generation. |
+| `recovery_event_id` | Current recovery event UUIDv7. |
+| `intent_sha256` | Lowercase hexadecimal SHA-256 of the exact canonical original intent. |
+| `original_receipt` | String containing the original canonical v2 receipt bytes. Its outcome identifies the retained move or durable no-effect decision. |
+
+Platform verifies the transport identity and current recovery event and
+generation, matches the exact original intent and prior receipt, and commits
+the resulting decision under the original settlement lock. The HTTP 200
+acknowledgement has exactly `contract_version` (integer `1`) and
+`evidence_sha256` (lowercase hexadecimal SHA-256 of the exact request bytes).
+Game retries missing or mismatched acknowledgements using the same evidence
+while that recovery generation remains current. A receipt acknowledged by a
+different generation cannot acknowledge this publication.
+
+If both the original decision and movement are absent, Game can record a new
+native v2 `CHAR_CMD_INTENT_EXPIRED` refusal under the original operation lock
+once the original window has ended by both the Game clock and the current
+recovery cut. This creates the durable late-execution fence in the same
+transaction as the refusal. A live window, conflicting binding, uncertain
+commit, or unverified recovery cut keeps the original operation pending.
+
+A verified surviving move preserves the original settlement. When current
+authoritative terminal evidence proves no effect survived and fences late
+execution, Platform records one remedy keyed to the original operation and
+proven generation. The original settlement lock prevents duplicate compensation
+or funding both a compensation and a free replacement across generations.
+
+`platform.world_transfer_recovery_enabled` defaults to false and requires
+`platform.world_transfer_receipts_enabled`. Enable it in test, pre-production,
+or staging only with a peer that accepts the successor publication and validates
+the current restore event. Fixture pairs `world-recovery-committed*.json` and
+`world-recovery-rejected*.json` pin the survivor publication and acknowledgement.
+`world-recovery-lost-expired.json` pins the alternate current-generation v2
+refusal when the original receipt and move are both absent.
 
 ## R4 placement execution
 
@@ -110,5 +156,4 @@ and the [panel capability matrix](https://github.com/Oteryn/Oteryn-Platform/blob
 private audience. A Channel decision binds one World and distinct source
 and destination Channels within it. A World decision binds distinct
 Worlds. The v2 World receipt's existing field set stays closed. Exact
-preview, approval and execution wire, channel placement effects, and
-current-generation successor evidence for restored moves are pending.
+preview, approval and execution wire, and channel placement effects are pending.

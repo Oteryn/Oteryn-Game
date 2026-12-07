@@ -146,6 +146,9 @@ pub struct PlatformConfig {
     /// Reconcile historical World transfer receipts through the v2 command consumer.
     #[serde(default)]
     pub world_transfer_receipts_enabled: bool,
+    /// Publish successor recovery evidence and fence expired lost World moves.
+    #[serde(default)]
+    pub world_transfer_recovery_enabled: bool,
     /// Dedicated Bazaar transport credentials. An omitted table is an
     /// unconfigured deployment dependency, not a feature-off decision.
     /// A configured producer defaults enabled; explicit false pauses new work.
@@ -590,6 +593,11 @@ impl NodeConfig {
         }
         if config.platform.world_transfer_receipts_enabled && !config.platform.services_v2_enabled {
             return reject("platform.world_transfer_receipts_enabled");
+        }
+        if config.platform.world_transfer_recovery_enabled
+            && !config.platform.world_transfer_receipts_enabled
+        {
+            return reject("platform.world_transfer_recovery_enabled");
         }
         config.validate()?;
         Ok(config)
@@ -2112,7 +2120,25 @@ source_authority = "oteryn:game:primary"
         let config = NodeConfig::parse_with_services_flag(enabled.as_bytes(), Some("true"))
             .expect("receipt publication explicitly enabled");
         assert!(config.platform.world_transfer_receipts_enabled);
+        assert!(!config.platform.world_transfer_recovery_enabled);
         assert!(NodeConfig::parse_with_services_flag(enabled.as_bytes(), Some("false")).is_err());
+        let recovery_only = with_services.replace(
+            "[platform]",
+            "[platform]\nworld_transfer_recovery_enabled = true",
+        );
+        assert!(
+            NodeConfig::parse_with_services_flag(recovery_only.as_bytes(), Some("true")).is_err()
+        );
+        let recovery = enabled.replace(
+            "[platform]",
+            "[platform]\nworld_transfer_recovery_enabled = true",
+        );
+        assert!(
+            NodeConfig::parse_with_services_flag(recovery.as_bytes(), Some("true"))
+                .expect("receipt recovery explicitly enabled")
+                .platform
+                .world_transfer_recovery_enabled
+        );
     }
 
     #[test]

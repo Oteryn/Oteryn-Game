@@ -346,6 +346,7 @@ mod paid_world_receipts {
     #[derive(Default)]
     struct Peer {
         publications: Vec<Vec<u8>>,
+        recovery_ack: Option<&'static [u8]>,
     }
 
     impl CommandSource for Peer {
@@ -359,12 +360,18 @@ mod paid_world_receipts {
                     self.publications.push(body.as_bytes().to_vec());
                     Ok(br#"{"contract_version":2,"result":"accepted"}"#.to_vec())
                 }
+                Operation::PublishWorldTransferRecoveryEvidenceV1 => {
+                    self.publications.push(body.as_bytes().to_vec());
+                    self.recovery_ack
+                        .map(<[u8]>::to_vec)
+                        .ok_or(Failure::InvalidResponse)
+                }
                 _ => Err(Failure::InvalidResponse),
             }
         }
     }
 
-    struct Reconciler(Option<Evidence>);
+    struct Reconciler(Option<Evidence>, bool);
 
     impl Decider for Reconciler {
         async fn decide(&mut self, _: &str, _: &str, _: Input<'_>) -> Decision {
@@ -379,9 +386,11 @@ mod paid_world_receipts {
             &mut self,
             key: &Key,
             input: Input<'_>,
+            recover: bool,
         ) -> Evidence {
             assert_eq!(key, &entry().key);
             assert_eq!(input, Input::Intent(INTENT));
+            assert_eq!(recover, self.1);
             self.0.take().unwrap_or(Evidence::ReadFailed)
         }
     }
@@ -400,7 +409,7 @@ mod paid_world_receipts {
         let mut consumer = Consumer::new(
             Clock::default(),
             Peer::default(),
-            Reconciler(Some(evidence)),
+            Reconciler(Some(evidence), false),
             "oteryn:character-authority:primary".into(),
             |_| {},
         )
@@ -483,6 +492,114 @@ mod paid_world_receipts {
                 process(evidence, None, Settle::Retry).await;
             }
             process(Evidence::Conflict, None, Settle::Done).await;
+        })
+    }
+
+    #[test]
+    fn world_transfer_receipt_recovery_preserves_original_bytes_and_binds_acknowledgement()
+    -> Result<(), Box<dyn std::error::Error>> {
+        use crate::transfer_placement::WorldTransferRecoveryEvidence;
+        const SOURCE: &str = "oteryn:character-authority:primary";
+        const EVENT: &str = "0192a000-0000-7000-8000-0000000000a4";
+        macro_rules! recovery_fixture {
+            ($name:literal) => {
+                include_bytes!(concat!(
+                    "../../../../docs/contracts/admin-control/v1/fixtures/gpo-14-b/world-recovery-",
+                    $name,
+                    ".json"
+                ))
+                .as_slice()
+            };
+        }
+        let cases = [
+            (
+                COMMITTED,
+                recovery_fixture!("committed"),
+                recovery_fixture!("committed-ack"),
+                recovery_fixture!("rejected-ack"),
+            ),
+            (
+                refused!("intent-expired"),
+                recovery_fixture!("rejected"),
+                recovery_fixture!("rejected-ack"),
+                recovery_fixture!("committed-ack"),
+            ),
+        ];
+        let operation_id = entry().key.operation_id;
+        assert!(
+            WorldTransferRecoveryEvidence::survived(
+                SOURCE,
+                &operation_id,
+                3,
+                EVENT.into(),
+                INTENT,
+                COMMITTED.to_vec()
+            )
+            .is_err()
+        );
+        run_world_transfer_case(async move {
+            for (original, expected, ack, conflicting_ack) in cases {
+                for (peer_ack, settle, recover) in [
+                    (ack, Settle::Done, true),
+                    (conflicting_ack, Settle::Retry, true),
+                    (ack, Settle::Retry, false),
+                ] {
+                    let Ok(evidence) = WorldTransferRecoveryEvidence::survived(
+                        SOURCE,
+                        &operation_id,
+                        4,
+                        EVENT.into(),
+                        INTENT,
+                        original.to_vec(),
+                    ) else {
+                        unreachable!("canonical recovery fixture")
+                    };
+                    let mut consumer = Consumer::new(
+                        Clock::default(),
+                        Peer {
+                            recovery_ack: Some(peer_ack),
+                            ..Peer::default()
+                        },
+                        Reconciler(Some(Evidence::Recovered(Box::new(evidence))), recover),
+                        SOURCE.into(),
+                        |_| {},
+                    )
+                    .with_services(true)
+                    .with_world_transfer_receipts(true)
+                    .with_world_transfer_recovery(recover);
+                    assert!(
+                        matches!(consumer.process(&entry()).await, Step::Settled(actual) if actual == settle)
+                    );
+                    if recover {
+                        assert_eq!(consumer.source.publications, [expected]);
+                    } else {
+                        assert!(consumer.source.publications.is_empty());
+                    }
+                }
+            }
+
+            let lost = recovery_fixture!("lost-expired");
+            let mut consumer = Consumer::new(
+                Clock::default(),
+                Peer::default(),
+                Reconciler(
+                    Some(Evidence::Rejected {
+                        receipt: lost.to_vec(),
+                        result_code: "CHAR_CMD_INTENT_EXPIRED".into(),
+                    }),
+                    true,
+                ),
+                SOURCE.into(),
+                |_| {},
+            )
+            .with_services(true)
+            .with_world_transfer_receipts(true)
+            .with_world_transfer_recovery(true);
+            assert!(matches!(
+                consumer.process(&entry()).await,
+                Step::Settled(Settle::Done)
+            ));
+            assert_eq!(consumer.source.publications, [lost]);
         })
     }
 }
