@@ -524,6 +524,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .read_timed_command(self.character, lost.game_session_id, transaction, binding)
                 .await
                 .ok()?;
+            if matches!(reply, TimedReply::Standalone) {
+                let mut clocks = self.states.timed_items.sessions.lock().await;
+                if let Some(clock) = clocks.get_mut(&lost.game_session_id) {
+                    clock.settle_pending_use(
+                        transaction,
+                        binding,
+                        result.as_ref().is_some_and(|result| {
+                            result.disposition
+                                == oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok
+                        }),
+                    );
+                }
+            }
             return match reply {
                 TimedReply::NativeUse => ingress.complete_item_use(
                     reference,
