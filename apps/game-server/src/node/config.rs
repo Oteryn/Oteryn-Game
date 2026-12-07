@@ -406,6 +406,9 @@ pub struct NodeConfig {
     /// Optional message shown once after login in this configured World (NOLOGOUT-RL-01).
     #[serde(default)]
     pub server_motd: String,
+    /// Opt in to periodic reconciliation of retained Store delivery evidence.
+    #[serde(default)]
+    pub store_delivery_status_reconciliation: bool,
     /// Set before booting a stack restored from backup; reconciliation remains enabled.
     #[serde(default)]
     pub store_purchases: crate::gameplay_transport::StorePurchaseMode,
