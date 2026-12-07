@@ -186,11 +186,30 @@ async fn submit(
         .into()
     })
 }
+async fn native_mute_state(
+    h: &Harness,
+    operation: &rules::Request,
+) -> TestResult<Option<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT state,decision_revision FROM game_platform_enforcement_streams
+         WHERE sanction_stream_id=game_staff_enforcement_id('mute',$1,$2::uuid)
+           AND profile='STAFF_MUTE' AND character_id=$3::uuid",
+    )
+    .bind(&operation.environment)
+    .bind(&operation.operation_id)
+    .bind(operation.action.character_id())
+    .fetch_optional(&h.pool)
+    .await?)
+}
+
 async fn counts(h: &Harness) -> TestResult<(i64, i64, i64)> {
     Ok(sqlx::query_as("SELECT (SELECT count(*) FROM game_staff_operations),(SELECT count(*) FROM game_staff_action_outbox),(SELECT count(*) FROM game_character_sanctions)").fetch_one(&h.pool).await?)
 }
 #[test]
 fn staff_pg_signed_wire_mute_receipt_replay_restart_and_fail_closed() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
     std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(|| scenario().map_err(|e| e.to_string()))?
@@ -405,6 +424,17 @@ fn scenario() -> TestResult {
         let result = wire::decode_result(&outcome)?;
         assert_eq!(result.disposition, 1);
         assert_eq!(result.control_seq, 2);
+        assert_eq!(
+            native_mute_state(&h, &mute).await?,
+            Some(("ACTIVE".into(), 1))
+        );
+        assert_eq!(
+            h.root
+                .platform_mute_for_session(&authority, admitted.game_session_id)
+                .await?,
+            None,
+            "a native mute must not appear as a Platform decision",
+        );
         assert_eq!(counts(&h).await?, (1, 1, 1));
         assert!(owner.staff_muted(admitted.game_session_id).await);
         let mut chatting = admitted;
@@ -616,6 +646,10 @@ fn scenario() -> TestResult {
             .await?
             .ok_or("unmute")?;
         assert_eq!(wire::decode_result(&unmute_outcome)?.disposition, 1);
+        assert_eq!(
+            native_mute_state(&h, &mute).await?,
+            Some(("REVOKED".into(), 2))
+        );
         assert!(!restarted.staff_muted(admitted.game_session_id).await);
         assert_eq!(counts(&h).await?, (3, 3, 1));
         let unmute_receipt = rules::Receipt {
@@ -661,6 +695,15 @@ fn scenario() -> TestResult {
             );
             assert_eq!(counts(&h).await?, (3, 3, 1));
         }
+        let stream_count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_platform_enforcement_streams WHERE profile='STAFF_MUTE'",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(
+            stream_count, 1,
+            "a failed audit rolls back the enforcement write"
+        );
         let attempts: i64 = sqlx::query_scalar("SELECT last_value FROM gm_test_audit_attempts")
             .fetch_one(&h.pool)
             .await?;

@@ -380,12 +380,12 @@ pub(super) async fn execute(
             let prepared = super::extended::prepare(tx, trust, auth, r, fence, exists).await?;
             let mut committed = prepared.is_none() && exists;
             if let rules::Action::Unmute { sanction_id, .. } = &r.action {
-                committed=committed && sqlx::query_scalar::<_,bool>("SELECT true FROM game_character_sanctions WHERE environment=$1 AND sanction_id=$2::uuid AND character_id=encode($3,'hex')::uuid AND lifted_at_ms IS NULL FOR UPDATE")
-                    .bind(env).bind(sanction_id).bind(target.as_bytes().as_slice()).fetch_optional(&mut **tx).await?.unwrap_or(false);
+                committed = committed
+                    && super::native_mute::can_lift(tx, env, sanction_id, target.as_bytes())
+                        .await?;
             }
-            let until: Option<i64> = if exists {
-                sqlx::query_scalar("SELECT ends_at_ms FROM game_character_sanctions WHERE environment=$1 AND character_id=encode($2,'hex')::uuid AND lifted_at_ms IS NULL ORDER BY ends_at_ms DESC LIMIT 1")
-                .bind(env).bind(target.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
+            let until = if exists && kind == "INSPECT" {
+                super::native_mute::latest_end(tx, target.as_bytes(), Some(env), false).await?
             } else {
                 None
             };

@@ -13,7 +13,7 @@ pub(super) async fn precondition(
         "SELECT EXISTS(
              SELECT FROM game_staff_bans b
              JOIN game_platform_enforcement_streams e
-               ON e.sanction_stream_id = game_staff_ban_enforcement_id(b.environment,b.sanction_id)
+               ON e.sanction_stream_id = game_staff_enforcement_id('ban',b.environment,b.sanction_id)
              WHERE b.environment=$1 AND b.character_id=$2::uuid
                AND e.profile='BAN_CHARACTER' AND e.account_id=b.account_id AND e.character_id=b.character_id
                AND e.state IN ('PENDING','ACTIVE')
@@ -69,7 +69,7 @@ pub(super) async fn apply(
                 "UPDATE game_staff_bans b SET lift_operation_id=$3::uuid,lifted_at_ms=$4
                  FROM game_platform_enforcement_streams e
                  WHERE b.environment=$1 AND b.character_id=$2::uuid
-                   AND e.sanction_stream_id=game_staff_ban_enforcement_id(b.environment,b.sanction_id)
+                   AND e.sanction_stream_id=game_staff_enforcement_id('ban',b.environment,b.sanction_id)
                    AND e.profile='BAN_CHARACTER' AND e.account_id=b.account_id AND e.character_id=b.character_id
                    AND e.state IN ('PENDING','ACTIVE')
                    AND e.expires_at_ms > floor(extract(epoch FROM transaction_timestamp())*1000)::bigint",

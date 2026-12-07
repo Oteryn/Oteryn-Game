@@ -1,20 +1,20 @@
 -- Native staff decisions keep their signed audit evidence and share the admission store.
-CREATE FUNCTION game_staff_ban_enforcement_id(p_environment text, p_sanction uuid)
+CREATE FUNCTION game_staff_enforcement_id(p_kind text, p_environment text, p_sanction uuid)
 RETURNS uuid LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog AS $$
     SELECT overlay(overlay(substr(encode(sha256(convert_to(
-        'native-staff-ban/v1/' || p_environment || '/' || p_sanction::text, 'UTF8'
+        'native-staff-' || p_kind || '/v1/' || p_environment || '/' || p_sanction::text, 'UTF8'
     )), 'hex'), 1, 32) placing '7' from 13) placing '8' from 17)::uuid
 $$;
 
-REVOKE ALL ON FUNCTION game_staff_ban_enforcement_id(text, uuid) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION game_staff_ban_enforcement_id(text, uuid)
+REVOKE ALL ON FUNCTION game_staff_enforcement_id(text, text, uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_staff_enforcement_id(text, text, uuid)
     TO oteryn_game_runtime, oteryn_game_admin_read;
 
 INSERT INTO game_platform_enforcement_streams (
     sanction_stream_id, decision_revision, profile, account_id, character_id, state,
     effective_at_ms, expires_at_ms, admin_origin
 )
-SELECT game_staff_ban_enforcement_id(environment, sanction_id),
+SELECT game_staff_enforcement_id('ban', environment, sanction_id),
        CASE WHEN lifted_at_ms IS NULL THEN 1 ELSE 2 END, 'BAN_CHARACTER',
        account_id, character_id, CASE WHEN lifted_at_ms IS NULL THEN 'ACTIVE' ELSE 'REVOKED' END,
        starts_at_ms, ends_at_ms, true
@@ -23,7 +23,7 @@ FROM game_staff_bans;
 CREATE FUNCTION game_staff_ban_write_enforcement() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
 DECLARE
-    v_stream uuid := public.game_staff_ban_enforcement_id(NEW.environment, NEW.sanction_id);
+    v_stream uuid := public.game_staff_enforcement_id('ban', NEW.environment, NEW.sanction_id);
 BEGIN
     -- The existing BEFORE trigger verifies the signed operation, window and audit binding.
     IF TG_OP = 'INSERT' THEN
@@ -201,6 +201,74 @@ END IF;
 RETURN NULL;
 END; $$;
 
+-- Native mutes affect spells as well as chat. Keep that local profile distinct
+-- from the MUTE command profile on the frozen Platform stream.
+ALTER TABLE game_platform_enforcement_streams
+    ADD COLUMN native_staff_environment text,
+    DROP CONSTRAINT game_platform_enforcement_streams_profile_check,
+    ADD CONSTRAINT game_platform_enforcement_streams_profile_check CHECK (
+        (profile = 'STAFF_MUTE' AND native_staff_environment IS NOT NULL AND NOT admin_origin
+            AND character_id IS NOT NULL AND expires_at_ms IS NOT NULL
+            AND reason_code IS NULL AND policy_revision IS NULL)
+        OR (native_staff_environment IS NULL AND (
+            (profile IN ('MUTE', 'JAIL') AND character_id IS NOT NULL AND expires_at_ms IS NOT NULL
+                AND reason_code IS NOT NULL AND policy_revision IS NOT NULL)
+            OR (admin_origin AND reason_code IS NULL AND policy_revision IS NULL AND (
+                (profile = 'BAN_CHARACTER' AND character_id IS NOT NULL)
+                OR (profile = 'BAN_ACCOUNT' AND character_id IS NULL)
+                OR (profile = 'NOTATION' AND expires_at_ms IS NULL)
+            ))
+        ))
+    );
+
+CREATE INDEX game_enforcement_native_mute ON game_platform_enforcement_streams(character_id, expires_at_ms DESC)
+    WHERE profile = 'STAFF_MUTE' AND state = 'ACTIVE';
+
+INSERT INTO game_platform_enforcement_streams (
+    sanction_stream_id, decision_revision, profile, account_id, character_id, state,
+    effective_at_ms, expires_at_ms, native_staff_environment
+)
+SELECT game_staff_enforcement_id('mute', s.environment, s.sanction_id),
+       CASE WHEN s.lifted_at_ms IS NULL THEN 1 ELSE 2 END, 'STAFF_MUTE',
+       r.account_id, s.character_id, CASE WHEN s.lifted_at_ms IS NULL THEN 'ACTIVE' ELSE 'REVOKED' END,
+       s.starts_at_ms, s.ends_at_ms, s.environment
+FROM game_character_sanctions s
+JOIN game_character_roots r USING (character_id);
+
+CREATE FUNCTION game_staff_mute_write_enforcement() RETURNS trigger
+LANGUAGE plpgsql SET search_path = pg_catalog, public AS $$
+DECLARE
+    v_stream uuid := public.game_staff_enforcement_id('mute', NEW.environment, NEW.sanction_id);
+BEGIN
+    -- The existing BEFORE trigger verifies the signed sanction or lift binding.
+    IF TG_OP = 'INSERT' THEN
+        INSERT INTO public.game_platform_enforcement_streams (
+            sanction_stream_id, decision_revision, profile, account_id, character_id, state,
+            effective_at_ms, expires_at_ms, native_staff_environment
+        )
+        SELECT v_stream, 1, 'STAFF_MUTE', r.account_id, NEW.character_id, 'ACTIVE',
+               NEW.starts_at_ms, NEW.ends_at_ms, NEW.environment
+        FROM public.game_character_roots r
+        WHERE r.character_id = NEW.character_id;
+    ELSE
+        UPDATE public.game_platform_enforcement_streams e
+        SET state = 'REVOKED', decision_revision = e.decision_revision + 1
+        WHERE e.sanction_stream_id = v_stream AND e.profile = 'STAFF_MUTE'
+          AND e.native_staff_environment = NEW.environment AND e.character_id = NEW.character_id
+          AND e.state = 'ACTIVE';
+    END IF;
+    IF NOT FOUND THEN
+        RAISE EXCEPTION 'staff mute or lift has no matching enforcement subject' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END
+$$;
+
+REVOKE ALL ON FUNCTION game_staff_mute_write_enforcement() FROM PUBLIC;
+CREATE TRIGGER game_staff_mute_write_enforcement
+    AFTER INSERT OR UPDATE ON game_character_sanctions
+    FOR EACH ROW EXECUTE FUNCTION game_staff_mute_write_enforcement();
+
 -- Show the current restriction once it has an enforcement stream.
 CREATE OR REPLACE VIEW admin_read.sanctions AS
 SELECT 'platform/' || p.sanction_stream_id AS key, p.sanction_stream_id AS id,
@@ -213,8 +281,12 @@ WHERE p.character_id IS NULL OR r.character_id IS NOT NULL
 UNION ALL
 SELECT 'staff/' || s.sanction_id || '/' || s.environment, s.sanction_id,
        s.character_id, r.account_id, r.world_id, 'mute',
-       s.starts_at_ms, s.ends_at_ms, s.lifted_at_ms IS NOT NULL
+       COALESCE(m.effective_at_ms, s.starts_at_ms), COALESCE(m.expires_at_ms, s.ends_at_ms),
+       COALESCE(m.state IN ('REVOKED', 'EXPIRED'), s.lifted_at_ms IS NOT NULL)
 FROM public.game_character_sanctions s JOIN admin_read.character_roots r USING (character_id)
+LEFT JOIN public.game_platform_enforcement_streams m
+  ON m.sanction_stream_id = public.game_staff_enforcement_id('mute', s.environment, s.sanction_id)
+  AND m.profile = 'STAFF_MUTE' AND m.character_id = s.character_id AND m.account_id = r.account_id
 UNION ALL
 SELECT 'staff-ban/' || b.sanction_id || '/' || b.environment, b.sanction_id,
        NULL::uuid, b.account_id, NULL::uuid, 'account_ban',
@@ -222,7 +294,7 @@ SELECT 'staff-ban/' || b.sanction_id || '/' || b.environment, b.sanction_id,
 FROM public.game_staff_bans b
 WHERE NOT EXISTS (
     SELECT FROM public.game_platform_enforcement_streams e
-    WHERE e.sanction_stream_id = public.game_staff_ban_enforcement_id(b.environment, b.sanction_id)
+    WHERE e.sanction_stream_id = public.game_staff_enforcement_id('ban', b.environment, b.sanction_id)
 )
 UNION ALL
 SELECT 'enforcement/' || e.sanction_stream_id, e.sanction_stream_id, e.character_id, e.account_id, r.world_id,

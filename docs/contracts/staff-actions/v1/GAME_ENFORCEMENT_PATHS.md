@@ -35,6 +35,16 @@ captured sessions. A repeated signed request uses its historical result and
 cannot reapply the effect. Changing the signed request under the same operation
 ID cannot reuse the effect.
 
+## Native mute and unmute
+
+Migration 3671 also backfills native mutes into the Enforcement store and writes
+the current restriction under the signed native transaction. The native mute
+profile preserves its chat and spell restrictions and its staff environment
+binding. Platform MUTE keeps its existing wire profile and chat semantics.
+Native inspect, the chat and spell gates, and unmute read the Enforcement
+decision. The signed operation and historical replay still use the retained
+native evidence.
+
 ## Remaining ADM and Platform integration
 
 The 2026-12-07 owner decision sets R3 for warning, notation, namelock,
@@ -45,10 +55,18 @@ reference for existing members.
 GPO-0 owns the negotiated closed result revision, effect authorization, approval,
 preview and ledger APIs. The Platform consumer must support the matched revision
 and the account ban snapshot/replay frames before advertising staff commands.
-Game must journal an account request as pending and defer its enforcement to an
-authoritative Platform stream decision. The frozen MUTE/JAIL decoder and native
-security-revocation stream do not carry that account ban state or lift. Legacy
-ADM account enforcement rows and their retirement require the Platform cutover.
+Game must journal an account request as pending and defer its enforcement to
+Platform. Platform's existing account access gate refuses new grants during a
+ban. Its security-revocation stream captures live sessions and fences stale
+grants. A Platform lift permits new grants. The MUTE/JAIL command wire has no
+account ban or lift frame, and security revocation carries a generation floor
+and a session-ending cause. The negotiated ADM snapshot and replay framing
+still needs to account for that split. Legacy ADM account writes and retained
+enforcement rows require a coordinated cutover.
 Platform never resends an operation ID. The Game result journal must replay the
 retained signed result under its original delivery binding. Dry runs keep a
 null result.
+
+The current Game deciding owner refuses JAIL with `UNSUPPORTED`. The frozen
+Platform profile defines confinement to a Game-defined area. No Game jail
+area or confinement executor was supplied for this packet.
