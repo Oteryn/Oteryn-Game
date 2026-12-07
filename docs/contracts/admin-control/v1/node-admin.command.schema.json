@@ -7,6 +7,40 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "character.rename.staff"
+        },
+        "params": {
+          "$ref": "#/$defs/StaffRenameParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "character.rescue.teleport"
+        },
+        "params": {
+          "$ref": "#/$defs/CharacterRescueParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "character.session.disconnect"
         },
         "params": {
@@ -109,6 +143,23 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "world.broadcast.publish"
+        },
+        "params": {
+          "$ref": "#/$defs/BroadcastPublishParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "world.motd.set"
         },
         "params": {
@@ -174,6 +225,127 @@
     }
   ],
   "$defs": {
+    "BroadcastAudience": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "channel_id": {
+              "$ref": "#/$defs/EnforcementId"
+            },
+            "kind": {
+              "type": "string",
+              "const": "CHANNEL"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "channel_id"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "WORLD"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind"
+          ]
+        }
+      ]
+    },
+    "BroadcastMessage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "TEXT"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "text"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "const": "TEMPLATE"
+            },
+            "substitutions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
+            },
+            "template_id": {
+              "type": "string"
+            },
+            "template_revision": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "template_id",
+            "template_revision",
+            "substitutions"
+          ]
+        }
+      ]
+    },
+    "BroadcastPublishParams": {
+      "type": "object",
+      "properties": {
+        "audience": {
+          "$ref": "#/$defs/BroadcastAudience"
+        },
+        "broadcast_expires_at": {
+          "type": "string"
+        },
+        "expected_topology_revision": {
+          "type": "string"
+        },
+        "locale": {
+          "type": "string"
+        },
+        "message": {
+          "$ref": "#/$defs/BroadcastMessage"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "starts_at": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "audience",
+        "locale",
+        "message",
+        "starts_at",
+        "broadcast_expires_at",
+        "expected_topology_revision"
+      ]
+    },
     "CharacterDisconnectParams": {
       "type": "object",
       "properties": {
@@ -205,6 +377,54 @@
         "active_session_id",
         "session_generation",
         "expected_session_revision"
+      ]
+    },
+    "CharacterRescueParams": {
+      "type": "object",
+      "properties": {
+        "channel_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "destination_policy_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "expected_location_revision": {
+          "$ref": "#/$defs/LocationRevision"
+        },
+        "expected_session_generation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SessionGeneration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preview_digest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RescuePreviewDigest"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "safe_destination_id": {
+          "$ref": "#/$defs/SafeDestinationId"
+        },
+        "stuck_evidence_ref": {
+          "$ref": "#/$defs/EvidenceReference"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "channel_id",
+        "expected_location_revision",
+        "stuck_evidence_ref",
+        "safe_destination_id",
+        "destination_policy_revision"
       ]
     },
     "CoordinateDestination": {
@@ -239,6 +459,11 @@
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     },
+    "EvidenceReference": {
+      "type": "string",
+      "maxLength": 160,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9._:/-]*$"
+    },
     "KickParams": {
       "type": "object",
       "properties": {
@@ -266,6 +491,11 @@
       "required": [
         "expected_session_generation"
       ]
+    },
+    "LocationRevision": {
+      "type": "string",
+      "maxLength": 41,
+      "pattern": "^[1-9][0-9]{0,19}:[1-9][0-9]{0,19}$"
     },
     "MessageParams": {
       "type": "object",
@@ -313,6 +543,22 @@
       "maxLength": 255,
       "minLength": 0
     },
+    "NamelockRef": {
+      "type": "object",
+      "properties": {
+        "decision_revision": {
+          "type": "string"
+        },
+        "sanction_stream_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sanction_stream_id",
+        "decision_revision"
+      ]
+    },
     "Position": {
       "type": "object",
       "properties": {
@@ -348,6 +594,11 @@
       },
       "additionalProperties": false
     },
+    "RescuePreviewDigest": {
+      "type": "string",
+      "maxLength": 43,
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+    },
     "RestartParams": {
       "type": "object",
       "properties": {
@@ -366,11 +617,52 @@
         "countdown_seconds"
       ]
     },
+    "SafeDestinationId": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]*$"
+    },
     "SessionGeneration": {
       "description": "A positive session generation, represented as a string to cover the full u64 range.",
       "type": "string",
       "maxLength": 20,
       "pattern": "^[1-9][0-9]*$"
+    },
+    "StaffRenameParams": {
+      "type": "object",
+      "properties": {
+        "evidence_ref": {
+          "type": "string"
+        },
+        "expected_character_revision": {
+          "type": "string"
+        },
+        "namelock_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NamelockRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requested_name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expected_character_revision",
+        "requested_name",
+        "evidence_ref"
+      ]
     },
     "TeleportDestination": {
       "anyOf": [

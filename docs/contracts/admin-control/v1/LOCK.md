@@ -12,7 +12,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
-| `admin.ledger.query.result.schema.json` | `728792c72de14dd6ebe139c72a69c6daa6b10128d3ecd4e1e0008c5bed4ad82c` |
+| `admin.ledger.query.result.schema.json` | `a7d3d8f94f8c72f92777b9ffe90bc3f01ea97e01ac7d9f219f97b7d01928a3de` |
 | `admin.policy.get.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `admin.policy.get.result.schema.json` | `221fad7498807d1805feffa372b8695bd3528cd8b9578a6eab1b4b0c99f537f2` |
 | `agent.example.toml` | `f529b59112ae4da0f5324a2365afed0741209cd3b331ec340c4a50d6953a34a5` |
@@ -78,6 +78,12 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-10/succeeded-restricted.json` | `475786bcebf68c9f22a87137f3bd4f7af4137c2e01d6d0efe71f8c9bf09ba2c0` |
 | `fixtures/gpo-10/succeeded-with-next-cursor.json` | `ea2796adafb9032e708d2d775a1dcf00de3ffcb8aef5c8ae79720d3775bdb49d` |
 | `fixtures/gpo-10/window-outside-retention.json` | `847e4a9e830b55df22f5846df3539cf99be0bdf7d573714e48bb9d69358e9a06` |
+| `fixtures/gpo-2/preview-request.json` | `a58a9e26da4414795e14bfff55fe1144a8ea5a991eb40726e4e4d1a603da1a6b` |
+| `fixtures/gpo-2/preview-result.json` | `e8d7947e7d7820835b524ff38d80424ae86a17be9e7269154bfbd94e0e87f0a2` |
+| `fixtures/gpo-2/publish-request.json` | `d771f33cbec23329aa9b5769be0b992c0ca526b4281d4d321e2d8035880dafc4` |
+| `fixtures/gpo-2/refusals.json` | `3543bed8d89b48db444754834f7e3f0b772aff0dc05dbf668b15ae2229073fe6` |
+| `fixtures/gpo-2/scheduled-result.json` | `3ce6bf90f8c7a497a803d4f79810baffaf75020d5c5b4aeaab61131265c7a69b` |
+| `fixtures/gpo-2/signer.json` | `dac61a0ab17a11e6b46db6efb365d2fa178ec6c74d0a568d5b34cbd342bbb864` |
 | `fixtures/gpo-3/ended.result.json` | `370f5eaeb869e5f26c3bbc11b92dbee0e33b9a39720d5c74719bc9e475b3e6f6` |
 | `fixtures/gpo-3/execute.request.json` | `177a3448d01c83d677d28768e018fe2c129d188db45007f4b67f947ae2f1fbc6` |
 | `fixtures/gpo-3/fixture-keys.json` | `ac7124e1bb4755b9c6f6324e8443a34d826ddc1e4e3205917aff6d4304b1c9c3` |
@@ -124,13 +130,14 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-7/refusals/CHAR_CMD_OWNER_MISMATCH.json` | `414b96e1db4d431876df8ab0a4dd4f3c988cff413df4fd4a45377a374b14ee34` |
 | `fixtures/gpo-7/refusals/CHAR_CMD_STALE_PRECONDITION.json` | `4a2359469ed41504780ad35812a5be77a8a2419b2c01902d7e6e48209aa03194` |
 | `gpo-10.md` | `6d9212078507d3ffa0b6d143d4fd1f5382cf102c3528b449bbaf0ab304f7b9df` |
+| `gpo-2.md` | `4e65ffda6ac79c2a02a278f0e4788886116734a8c020f6d89acb191587d09d76` |
 | `gpo-3.md` | `4f8fe15ad32b2e1dc29644e83b48e6960f695d9c90119ce895ece57cab5acdd2` |
 | `gpo-5.md` | `154ba7a88f27974dcd884371412bf67f04dc56b93fac379eb4c5ba4df599fd5e` |
 | `gpo-7.md` | `de63b9c9ba744661b45667c96efc2f67c489e4d8a8313ba777520ca625e676c5` |
 | `incident.evidence.timeline.list.params.schema.json` | `d8119ca970d8b3289699965327c60147b3bc64f845420fa6d7eac1e717e17bb2` |
 | `incident.evidence.timeline.list.result.schema.json` | `46cfe7ec23fc2b8c8207c544c04858b8546b4798016f82d3cf2c6460e9438aef` |
-| `node-admin.command.schema.json` | `d27761c5290552cebb822c00eb175afbf1f4d207db9d8011d1dd58ef0694e5ea` |
-| `node-admin.reply.schema.json` | `3df05f18744edb5d87bafa39088ff60957f941afd5096180218a5bab9545f569` |
+| `node-admin.command.schema.json` | `d14b8670449619845e5235fa0e37f7859e4d2658ad155e7cc992b5a0215e2855` |
+| `node-admin.reply.schema.json` | `dc6661a471b156147c67d29d013b98ab1d72695c224bac1c3c230da7c33de379` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
 | `node.drain.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `node.drain.result.schema.json` | `444dae05a11d19e8f1aaeeb12dcfbbd4c0be7e96049ece1d52d5fb6acb5270b9` |
@@ -164,7 +171,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.teleport.result.schema.json` | `253fa30f73c8664b4c6af6ce26c1811885b5ab9fb36bba8061ae14c654925dc3` |
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
-| `result.schema.json` | `8d2bcf577c4d59d763b0160dae26727f59d2b74c87546070ebacc1b78bc591cd` |
+| `result.schema.json` | `f1f2cf45e5ba0781df04aa6207f98d417c047594857dbd6d7bfba60dbf5ff6e5` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
@@ -295,6 +302,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `vectors/valid.json` | `0d24a1eb8e8c0d9b3d6805b64829c8e49eabdac2cb0e70fd8b746f95dac9682e` |
 | `vectors/wrong-key.json` | `3538c7ce19cbe16c401327f544c02ebee585c55be44223412261dda49431b9ce` |
 | `world.broadcast.params.schema.json` | `39f67b92c6dd4819cadc12179bfccb27d7687bda8c53ac43e9085517f921a1f7` |
+| `world.broadcast.publish.params.schema.json` | `367bf0c014a611c8708690bc228b64600a11574c872c8035d19ccdf33cf016a8` |
+| `world.broadcast.publish.result.schema.json` | `119c03a8ba7787bfdb8d263b7f29707e61b9e12285ffd5362bd02d4a0ead8018` |
 | `world.broadcast.result.schema.json` | `b5ff60eff475f739ffd763e8d2ebce0ffe333b5c626863fe6da3bb09de8b803c` |
 | `world.get.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `world.get.result.schema.json` | `8b20cd815813693ee795edfcbc8b58d42499ab9c6da9508525cd14c8b7c33292` |

@@ -90,6 +90,7 @@ commands! {
     PlayerMessage("player.message"): MessageParams => MessageResult,
     PlayerTeleport("player.teleport"): TeleportParams => TeleportResult,
     WorldBroadcast("world.broadcast"): MessageParams => BroadcastResult,
+    WorldBroadcastPublish("world.broadcast.publish"): BroadcastPublishParams => BroadcastPublishResult,
     WorldMotdSet("world.motd.set"): MotdParams => MotdResult,
     WorldRestart("world.restart"): RestartParams => RestartResult,
     WorldSaveNow("world.save_now"): ReadParams => SaveReceipt,

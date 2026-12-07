@@ -1,4 +1,8 @@
-use crate::{CharacterDisconnectParams, CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult, RiskClass, StaffRenameParams, StaffRenameResult, WireError};
+use crate::{
+    BroadcastPublishParams, BroadcastPublishResult, CharacterDisconnectParams,
+    CharacterDisconnectResult, CharacterRescueParams, CharacterRescueResult,
+    EnforcementId as CanonicalId, RiskClass, StaffRenameParams, StaffRenameResult, WireError,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -183,6 +187,7 @@ operations! {
     SanctionRevoke => ("sanction.revoke", 2, Command, R3, "game.sanction.ban", RevokeParams, RevokeResult),
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
+    WorldBroadcastPublish => ("world.broadcast.publish", 3, Command, R3, "game.world.broadcast", BroadcastPublishParams, BroadcastPublishResult),
     WorldMotdSet => ("world.motd.set", 2, Command, R2, "game.world.ops", MotdParams, MotdResult),
     WorldRestart => ("world.restart", 2, Command, R3, "game.world.ops", RestartParams, RestartResult),
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
@@ -232,6 +237,10 @@ impl Operation {
         }
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
+            Self::WorldBroadcastPublish => target
+                .world_id
+                .as_ref()
+                .is_some_and(|world| CanonicalId::try_from(world.clone()).is_ok()),
             Self::CharacterRescueTeleport => {
                 [&target.world_id, &target.character_id, &target.account_ref]
                     .into_iter()
@@ -275,6 +284,11 @@ impl Operation {
         }
         let incompatible = match self {
             op if op.is_sanction_write() => target.node_id.is_some(),
+            Self::WorldBroadcastPublish => {
+                target.node_id.is_some()
+                    || target.character_id.is_some()
+                    || target.account_ref.is_some()
+            }
             Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
                 target.world_id.is_some()
                     || target.node_id.is_some()

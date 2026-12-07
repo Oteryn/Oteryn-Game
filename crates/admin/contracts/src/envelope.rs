@@ -106,6 +106,11 @@ pub enum ErrorCode {
     AdmAgentSuperseded,
     AdmLimitExceeded,
     AdmInternal,
+    AudienceNotAllowed,
+    BroadcastExpired,
+    BroadcastRateLimited,
+    MessageInvalid,
+    TemplateStale,
     CaseScopeRequired,
     CursorStale,
     EventFamilyDenied,
@@ -128,6 +133,7 @@ impl ErrorCode {
             Self::AdmTargetUnavailable
                 | Self::AdmBusy
                 | Self::AdmInternal
+                | Self::BroadcastRateLimited
                 | Self::SessionTerminationUnconfirmed
         )
     }
