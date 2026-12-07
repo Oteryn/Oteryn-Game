@@ -176,14 +176,44 @@ const SOURCE_MOUNT_GRANTS: &[SourceMountGrant] = &[
         look: 1164,
     },
     SourceMountGrant {
+        mount: "oteryn:content.mount.bright_percht_sleigh_final",
+        grant: "oteryn:content.mount.bright_percht_sleigh_final/quest-grant",
+        look: 1233,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.bright_percht_sleigh_variant",
+        grant: "oteryn:content.mount.bright_percht_sleigh_variant/quest-grant",
+        look: 1230,
+    },
+    SourceMountGrant {
         mount: "oteryn:content.mount.cold_percht_sleigh",
         grant: "oteryn:content.mount.cold_percht_sleigh/quest-grant",
         look: 1163,
     },
     SourceMountGrant {
+        mount: "oteryn:content.mount.cold_percht_sleigh_final",
+        grant: "oteryn:content.mount.cold_percht_sleigh_final/quest-grant",
+        look: 1232,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.cold_percht_sleigh_variant",
+        grant: "oteryn:content.mount.cold_percht_sleigh_variant/quest-grant",
+        look: 1229,
+    },
+    SourceMountGrant {
         mount: "oteryn:content.mount.dark_percht_sleigh",
         grant: "oteryn:content.mount.dark_percht_sleigh/quest-grant",
         look: 1165,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.dark_percht_sleigh_final",
+        grant: "oteryn:content.mount.dark_percht_sleigh_final/quest-grant",
+        look: 1234,
+    },
+    SourceMountGrant {
+        mount: "oteryn:content.mount.dark_percht_sleigh_variant",
+        grant: "oteryn:content.mount.dark_percht_sleigh_variant/quest-grant",
+        look: 1231,
     },
     SourceMountGrant {
         mount: "oteryn:content.mount.mutated_abomination_mount",

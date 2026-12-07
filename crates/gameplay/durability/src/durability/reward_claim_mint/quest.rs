@@ -21,6 +21,7 @@ type QuestRewardResult<T> =
 pub(crate) mod captain_stock;
 mod claim;
 mod twenty_miles_recovery;
+mod winterlight_sleighs;
 pub(crate) use claim::QuestMintClaim;
 
 pub(crate) fn prepare_achievement(
@@ -539,11 +540,16 @@ pub(crate) async fn apply(
     } else {
         callback
     };
-    if callback.npc == "oteryn:npc.frosty"
-        && callback.mount.is_some()
-        && !super::super::world_event::winterlight_active(tx, fence.runtime_scope.world_id()).await?
-    {
-        return Ok(Err(QuestRefusal::StageMismatch));
+    let mut winterlight_season = None;
+    if let Some(mount) = callback.mount.as_deref().filter(|_| callback.npc == "oteryn:npc.frosty") {
+        let Some(season) = super::super::world_event::winterlight_season(tx, fence.runtime_scope.world_id()).await?
+        else {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        };
+        if !winterlight_sleighs::eligible(tx, fence, mount, season).await? {
+            return Ok(Err(QuestRefusal::StageMismatch));
+        }
+        winterlight_season = Some(season);
     }
     // The Quest writer holds the Character root. The unlocked level is durable
     // and monotone, and selection can remain below the reward threshold.
@@ -722,6 +728,9 @@ pub(crate) async fn apply(
     }
     let mut plan = oteryn_gameplay_quests::quest::reward_callbacks::durable_plan(callback)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if let Some(season) = winterlight_season {
+        plan["winterlight_season"] = season.into();
+    }
     if let Some(percentile) = percentile {
         // Bind the exact minted bundle, its draw and the authored alternatives
         // in the same receipt. The receipt guard checks the bundle in plan.give.

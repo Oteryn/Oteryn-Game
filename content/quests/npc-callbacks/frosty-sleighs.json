@@ -47,6 +47,86 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/frosty-bright-sleigh-final",
+      "quest": "oteryn:quest.frosty_percht_sleighs",
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "bright"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/frosty/sleigh/bright/final",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.bright_percht_sleigh_final",
+      "achievement": null,
+      "reply": [
+        "There you go, enjoy."
+      ],
+      "failure_reply": [
+        "Bring a Percht Skull and a sleigh from an earlier Winterlight Solstice."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Frosty/Transcripts",
+        "https://tibia.fandom.com/wiki/Winterlight_Solstice/Spoiler#Mounts",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/XML/mounts.xml#L179-L181"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/frosty-bright-sleigh-variant",
+      "quest": "oteryn:quest.frosty_percht_sleighs",
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "bright"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/frosty/sleigh/bright/variant",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.bright_percht_sleigh_variant",
+      "achievement": null,
+      "reply": [
+        "There you go, enjoy."
+      ],
+      "failure_reply": [
+        "Bring a Percht Skull and a sleigh from an earlier Winterlight Solstice."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Frosty/Transcripts",
+        "https://tibia.fandom.com/wiki/Winterlight_Solstice/Spoiler#Mounts",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/XML/mounts.xml#L176-L178"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/frosty-cold-sleigh",
       "quest": "oteryn:quest.frosty_percht_sleighs",
       "npc": "oteryn:npc.frosty",
@@ -92,6 +172,86 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/frosty-cold-sleigh-final",
+      "quest": "oteryn:quest.frosty_percht_sleighs",
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "cold"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/frosty/sleigh/cold/final",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.cold_percht_sleigh_final",
+      "achievement": null,
+      "reply": [
+        "There you go, enjoy."
+      ],
+      "failure_reply": [
+        "Bring a Percht Skull and a sleigh from an earlier Winterlight Solstice."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Frosty/Transcripts",
+        "https://tibia.fandom.com/wiki/Winterlight_Solstice/Spoiler#Mounts",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/XML/mounts.xml#L179-L181"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/frosty-cold-sleigh-variant",
+      "quest": "oteryn:quest.frosty_percht_sleighs",
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "cold"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/frosty/sleigh/cold/variant",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.cold_percht_sleigh_variant",
+      "achievement": null,
+      "reply": [
+        "There you go, enjoy."
+      ],
+      "failure_reply": [
+        "Bring a Percht Skull and a sleigh from an earlier Winterlight Solstice."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Frosty/Transcripts",
+        "https://tibia.fandom.com/wiki/Winterlight_Solstice/Spoiler#Mounts",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/XML/mounts.xml#L176-L178"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/frosty-dark-sleigh",
       "quest": "oteryn:quest.frosty_percht_sleighs",
       "npc": "oteryn:npc.frosty",
@@ -134,6 +294,86 @@
         "https://tibia.fandom.com/?curid=87276",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/frosty.lua#L46-L118",
         "https://tibia.fandom.com/?curid=90517"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/frosty-dark-sleigh-final",
+      "quest": "oteryn:quest.frosty_percht_sleighs",
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "dark"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/frosty/sleigh/dark/final",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.dark_percht_sleigh_final",
+      "achievement": null,
+      "reply": [
+        "There you go, enjoy."
+      ],
+      "failure_reply": [
+        "Bring a Percht Skull and a sleigh from an earlier Winterlight Solstice."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Frosty/Transcripts",
+        "https://tibia.fandom.com/wiki/Winterlight_Solstice/Spoiler#Mounts",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/XML/mounts.xml#L179-L181"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/frosty-dark-sleigh-variant",
+      "quest": "oteryn:quest.frosty_percht_sleighs",
+      "npc": "oteryn:npc.frosty",
+      "keywords": [
+        "dark"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "clear_topic_on_refusal": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/frosty/sleigh/dark/variant",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i30192",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "mount": "oteryn:content.mount.dark_percht_sleigh_variant",
+      "achievement": null,
+      "reply": [
+        "There you go, enjoy."
+      ],
+      "failure_reply": [
+        "Bring a Percht Skull and a sleigh from an earlier Winterlight Solstice."
+      ],
+      "sources": [
+        "https://tibia.fandom.com/wiki/Frosty/Transcripts",
+        "https://tibia.fandom.com/wiki/Winterlight_Solstice/Spoiler#Mounts",
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/XML/mounts.xml#L176-L178"
       ]
     }
   ]
