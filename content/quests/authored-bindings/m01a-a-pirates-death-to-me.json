@@ -10,6 +10,42 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 5
+        },
+        {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 6
+        },
+        {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/duster",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -47,6 +83,1408 @@
                 "https://tibia.fandom.com/index.php?curid=50861&oldid=1184996",
                 "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342"
               ]
+            }
+          }
+        },
+        {
+          "key": "s2-bag",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/give-scum-bag",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i12237",
+                "count": 1
+              },
+              "reply": [
+                "Take this bag and catch five Spectral Scum."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ]
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/authored-pirate-torch/offer-scum-bag",
+                "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+                "npc": "oteryn:npc.smaralda",
+                "keywords": [
+                  "join"
+                ],
+                "topic": 0,
+                "next_topic": 1,
+                "outfit": null,
+                "achievement": null,
+                "take": [],
+                "give": null,
+                "reply": [
+                  "To join the crew you must catch five Spectral Scum. Do you agree?"
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                  "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+                ],
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 0,
+                    "preserve": true
+                  }
+                ]
+              },
+              {
+                "key": "oteryn:quest-reward/authored-pirate-torch/decline-scum-bag",
+                "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+                "npc": "oteryn:npc.smaralda",
+                "keywords": [
+                  "no"
+                ],
+                "topic": 1,
+                "next_topic": 0,
+                "outfit": null,
+                "achievement": null,
+                "take": [],
+                "give": null,
+                "reply": [
+                  "Let me know if you change your mind."
+                ],
+                "sources": [
+                  "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                  "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                  "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+                ],
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                    "minimum": 1,
+                    "maximum": 1,
+                    "set": 1,
+                    "preserve": true
+                  },
+                  {
+                    "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 0,
+                    "preserve": true
+                  }
+                ]
+              }
+            ]
+          }
+        },
+        {
+          "key": "s2-catch-scum-1",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/catch-scum-1",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "scum bag"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i12237",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i12237",
+                "count": 1
+              },
+              "reply": [
+                "Spectral Scum caught."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "carried_item": "oteryn:item.tibia.i12237",
+              "creature_target": "oteryn:creature.spectral_scum",
+              "capture_creature": true,
+              "per_occurrence_mint": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-catch-scum-2",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/catch-scum-2",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "scum bag"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i12237",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i12237",
+                "count": 1
+              },
+              "reply": [
+                "Spectral Scum caught."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "carried_item": "oteryn:item.tibia.i12237",
+              "creature_target": "oteryn:creature.spectral_scum",
+              "capture_creature": true,
+              "per_occurrence_mint": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-catch-scum-3",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/catch-scum-3",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "scum bag"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i12237",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i12237",
+                "count": 1
+              },
+              "reply": [
+                "Spectral Scum caught."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "carried_item": "oteryn:item.tibia.i12237",
+              "creature_target": "oteryn:creature.spectral_scum",
+              "capture_creature": true,
+              "per_occurrence_mint": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-catch-scum-4",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/catch-scum-4",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "scum bag"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i12237",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i12237",
+                "count": 1
+              },
+              "reply": [
+                "Spectral Scum caught."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "carried_item": "oteryn:item.tibia.i12237",
+              "creature_target": "oteryn:creature.spectral_scum",
+              "capture_creature": true,
+              "per_occurrence_mint": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-finish-capture",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/finish-capture",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "scum bag"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i12237",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i12237",
+                "count": 1
+              },
+              "reply": [
+                "You have caught five Spectral Scum. Return to Smaralda."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "carried_item": "oteryn:item.tibia.i12237",
+              "creature_target": "oteryn:creature.spectral_scum",
+              "capture_creature": true,
+              "per_occurrence_mint": true,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 5
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-cohort",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-pirate-voyage/manifest-scum",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32231,
+                  "y": 32292,
+                  "floor": -7
+                },
+                "appearance": 4515,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32231,
+                    "y": 32292,
+                    "floor": -7
+                  },
+                  "ordinal": 0,
+                  "appearance": 4515
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/bag",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20",
+                "oteryn-authored:chosen-recipe:a-pirates-death-to-me:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 1,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 32231,
+                        "y": 32292,
+                        "floor": -7
+                      },
+                      "to": {
+                        "x": 32233,
+                        "y": 32292,
+                        "floor": -7
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 32231,
+                        "y": 32291,
+                        "floor": -7
+                      },
+                      "creature": "oteryn:creature.spectral_scum"
+                    },
+                    {
+                      "position": {
+                        "x": 32232,
+                        "y": 32291,
+                        "floor": -7
+                      },
+                      "creature": "oteryn:creature.spectral_scum"
+                    },
+                    {
+                      "position": {
+                        "x": 32233,
+                        "y": 32291,
+                        "floor": -7
+                      },
+                      "creature": "oteryn:creature.spectral_scum"
+                    },
+                    {
+                      "position": {
+                        "x": 32232,
+                        "y": 32293,
+                        "floor": -7
+                      },
+                      "creature": "oteryn:creature.spectral_scum"
+                    },
+                    {
+                      "position": {
+                        "x": 32230,
+                        "y": 32292,
+                        "floor": -7
+                      },
+                      "creature": "oteryn:creature.spectral_scum"
+                    }
+                  ],
+                  "room_min": {
+                    "x": 32228,
+                    "y": 32289,
+                    "floor": -7
+                  },
+                  "room_max": {
+                    "x": 32233,
+                    "y": 32293,
+                    "floor": -7
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s2-authorization",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/allow-boarding",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "join"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [],
+              "give": null,
+              "reply": [
+                "You caught five Spectral Scum. The crystal ball can take you aboard."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3-boarding",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-pirate-voyage/crystal-ball",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32230,
+                  "y": 32295,
+                  "floor": -7
+                },
+                "appearance": 3076,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32230,
+                    "y": 32295,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 3076
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 20738,
+                "y": 20741,
+                "floor": -14
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20",
+                "oteryn-authored:chosen-recipe:a-pirates-death-to-me:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10"
+              ],
+              "failure_message": "Smaralda must clear you to board first."
+            }
+          }
+        },
+        {
+          "key": "s3-reboard",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-pirate-voyage/reboard",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32230,
+                  "y": 32295,
+                  "floor": -7
+                },
+                "appearance": 3076,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32230,
+                    "y": 32295,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 3076
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 20738,
+                "y": 20741,
+                "floor": -14
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 3,
+                  "maximum": 5,
+                  "set": 3,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20",
+                "oteryn-authored:chosen-recipe:a-pirates-death-to-me:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-pirate-voyage/inspect-upper-deck",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 20743,
+                  "y": 20741,
+                  "floor": -14
+                },
+                "appearance": 408,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 20743,
+                    "y": 20741,
+                    "floor": -14
+                  },
+                  "ordinal": 0,
+                  "appearance": 408
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20",
+                "oteryn-authored:chosen-recipe:a-pirates-death-to-me:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10"
+              ],
+              "success_message": "The lower deck needs your help."
+            }
+          }
+        },
+        {
+          "key": "s4-enter",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-pirate-voyage/lower-deck",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 20749,
+                  "y": 20741,
+                  "floor": -14
+                },
+                "appearance": 37000,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 20749,
+                    "y": 20741,
+                    "floor": -14
+                  },
+                  "ordinal": 1,
+                  "appearance": 37000
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 4,
+                  "maximum": 5,
+                  "set": 5
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20",
+                "oteryn-authored:chosen-recipe:a-pirates-death-to-me:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 1,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 20749,
+                        "y": 20741,
+                        "floor": -14
+                      },
+                      "to": {
+                        "x": 20748,
+                        "y": 20741,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 20738,
+                        "y": 20739,
+                        "floor": -15
+                      },
+                      "creature": "oteryn:creature.ghost_rat"
+                    },
+                    {
+                      "position": {
+                        "x": 20740,
+                        "y": 20742,
+                        "floor": -15
+                      },
+                      "creature": "oteryn:creature.ghost_rat"
+                    },
+                    {
+                      "position": {
+                        "x": 20743,
+                        "y": 20744,
+                        "floor": -15
+                      },
+                      "creature": "oteryn:creature.ghost_rat"
+                    },
+                    {
+                      "position": {
+                        "x": 20741,
+                        "y": 20739,
+                        "floor": -15
+                      },
+                      "creature": "oteryn:creature.spectral_scum"
+                    },
+                    {
+                      "position": {
+                        "x": 20746,
+                        "y": 20742,
+                        "floor": -15
+                      },
+                      "creature": "oteryn:creature.spectral_scum"
+                    },
+                    {
+                      "position": {
+                        "x": 20747,
+                        "y": 20744,
+                        "floor": -15
+                      },
+                      "creature": "oteryn:creature.spectral_scum"
+                    }
+                  ],
+                  "room_min": {
+                    "x": 20737,
+                    "y": 20738,
+                    "floor": -15
+                  },
+                  "room_max": {
+                    "x": 20749,
+                    "y": 20744,
+                    "floor": -15
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s4-duster",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-pirate-voyage/take-ghost-duster",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 20745,
+                  "y": 20739,
+                  "floor": -15
+                },
+                "appearance": 2471,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 20745,
+                    "y": 20739,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 2471
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": null,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/duster",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20",
+                "oteryn-authored:chosen-recipe:a-pirates-death-to-me:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i12123",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s4-dismiss-rat-1",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/clear-ghost-rat-1",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "ghost duster"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i12123",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i12123",
+                "count": 1
+              },
+              "reply": [
+                "You dismissed a Ghost Rat."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "carried_item": "oteryn:item.tibia.i12123",
+              "creature_target": "oteryn:creature.ghost_rat",
+              "capture_creature": true,
+              "per_occurrence_mint": true
+            }
+          }
+        },
+        {
+          "key": "s4-dismiss-rat-2",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/clear-ghost-rat-2",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "ghost duster"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i12123",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i12123",
+                "count": 1
+              },
+              "reply": [
+                "You dismissed a Ghost Rat."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "carried_item": "oteryn:item.tibia.i12123",
+              "creature_target": "oteryn:creature.ghost_rat",
+              "capture_creature": true,
+              "per_occurrence_mint": true
+            }
+          }
+        },
+        {
+          "key": "s4-dismiss-rat-3",
+          "completes": false,
+          "trigger": {
+            "kind": "carried_use",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/clear-ghost-rat-3",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "ghost duster"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i12123",
+                  "count": 1
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i12123",
+                "count": 1
+              },
+              "reply": [
+                "You dismissed the last Ghost Rat."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "carried_item": "oteryn:item.tibia.i12123",
+              "creature_target": "oteryn:creature.ghost_rat",
+              "capture_creature": true,
+              "per_occurrence_mint": true
+            }
+          }
+        },
+        {
+          "key": "s4",
+          "completes": false,
+          "trigger": {
+            "kind": "kill",
+            "counter": {
+              "key": "oteryn:quest-transition/native-kills/authored-pirate-deck-scum",
+              "creature": "oteryn:creature.spectral_scum",
+              "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
+              "gate": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+              "gate_value": 5,
+              "minimum": 0,
+              "maximum": 3,
+              "encounter_source": "oteryn:quest-callback/authored-pirate-voyage/lower-deck"
+            }
+          }
+        },
+        {
+          "key": "s4-upstairs",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-pirate-voyage/upstairs",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 20749,
+                  "y": 20741,
+                  "floor": -15
+                },
+                "appearance": 37000,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 20749,
+                    "y": 20741,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 37000
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 20748,
+                "y": 20741,
+                "floor": -14
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 5,
+                  "maximum": 6,
+                  "set": 5,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20",
+                "oteryn-authored:chosen-recipe:a-pirates-death-to-me:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s4-shore",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-pirate-voyage/return-to-shore",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 20737,
+                  "y": 20741,
+                  "floor": -14
+                },
+                "appearance": 37000,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 20737,
+                    "y": 20741,
+                    "floor": -14
+                  },
+                  "ordinal": 1,
+                  "appearance": 37000
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32230,
+                "y": 32294,
+                "floor": -7
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 5,
+                  "maximum": 6,
+                  "set": 5,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20",
+                "oteryn-authored:chosen-recipe:a-pirates-death-to-me:quest-r1",
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s5",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-pirate-torch/report",
+              "quest": "oteryn:quest.authored.a_pirate_s_death_to_me",
+              "npc": "oteryn:npc.smaralda",
+              "keywords": [
+                "report"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "outfit": null,
+              "achievement": null,
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i5927",
+                "count": 1,
+                "contents": [
+                  {
+                    "item": "oteryn:item.tibia.i3035",
+                    "count": 20
+                  },
+                  {
+                    "item": "oteryn:item.tibia.i14751",
+                    "count": 1
+                  }
+                ]
+              },
+              "reply": [
+                "The lower deck is safe. Here is the crew's reward."
+              ],
+              "sources": [
+                "https://www.tibiawiki.com.br/index.php?curid=2578&oldid=443762",
+                "https://tibia.fandom.com/index.php?curid=50864&oldid=1050342",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L29849-L29852",
+                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/monster/event_creatures/spectral_scum.lua#L16-L20"
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 6
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                }
+              ],
+              "completes": true
             }
           }
         }

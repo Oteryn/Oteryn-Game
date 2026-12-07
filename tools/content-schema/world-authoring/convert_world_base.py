@@ -1278,6 +1278,9 @@ def build(
         import threatened_dreams_venore_bed
 
         threatened_dreams_venore_bed.overlay_outputs(out)
+        import pirate_torch_voyage
+
+        pirate_torch_voyage.overlay_outputs(out, ROOT)
     return out
 
 
@@ -1342,6 +1345,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
     cistern = cistern_delta(summary)
     fathers_burden = summary.get("source", {}).get("fathers_burden_containers", {})
     survey_room = summary.get("source", {}).get("banner_survey_room", {})
+    pirate_torch = summary.get("source", {}).get("pirate_torch_voyage", {})
 
     def count(row: dict, key: str) -> int:
         return row.get(key, 0)
@@ -1368,6 +1372,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(summary.get("source", {}).get("quest_chests", {}), "wiki_items_added")
         - count(fathers_burden, "items_added")
         - count(survey_room, "items_added")
+        - count(pirate_torch, "items_added")
         - count(summary.get("source", {}).get("authored_teleports", {}), "items_added")
         - count(drafted, "replaced_items_added")
         + count(replace, "items_removed")
@@ -1382,7 +1387,8 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(quarry, "tiles_added")
         - cistern["tiles"]
         - jimmy_stub["tiles"]
-        - count(survey_room, "tiles_added"),
+        - count(survey_room, "tiles_added")
+        - count(pirate_torch, "tiles_added"),
     }
 
 

@@ -216,6 +216,9 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     if let Some(journal) = quarry_survey_journal(lowered) {
         entries.push(journal);
     }
+    if let Some(journal) = pirate_torch_journal(lowered) {
+        entries.push(journal);
+    }
     entries.extend(windward_survey_journal(lowered));
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
@@ -641,3 +644,59 @@ fn ape_city_mission(name: String) -> QuestLogMission {
 #[cfg(test)]
 #[path = "loader_tests.rs"]
 mod tests;
+
+fn pirate_torch_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.a_pirate_s_death_to_me";
+    const START: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1";
+    const VOYAGE: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage";
+    const CAPTURES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures";
+    const PIRATES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates";
+    const RATS: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats";
+    let catalogue = lowered.catalogue();
+    for key in [START, VOYAGE, CAPTURES, PIRATES, RATS] {
+        catalogue.track(key).filter(|track| track.quest == QUEST)?;
+    }
+    let progress = |name: &str, key: &str, count| QuestLogMission {
+        name: name.into(),
+        track: key.into(),
+        start_value: 0,
+        end_value: count,
+        journal: QuestJournal::Fixed(JournalText::Template(vec![
+            JournalPiece::Track(key.into()),
+            JournalPiece::Text(format!("/{count}.")),
+        ])),
+    };
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "A Pirate's Death to Me".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((START.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![
+            QuestLogMission {
+                name: "The Torch voyage".into(),
+                track: VOYAGE.into(),
+                start_value: 0,
+                end_value: 6,
+                journal: QuestJournal::PerStage(
+                    [
+                        (0, "Ask Smaralda to join the crew and take her Scum Bag."),
+                        (1, "Catch five Spectral Scum near the lighthouse and report to Smaralda."),
+                        (2, "Use Smaralda's crystal ball to board the ship."),
+                        (3, "Inspect the upper deck."),
+                        (4, "Go below deck."),
+                        (5, "Defeat the pirates and clear the rats with the Ghost Duster. Then report to Smaralda."),
+                        (6, "Smaralda rewarded you for clearing the lower deck."),
+                    ]
+                    .into_iter()
+                    .map(|(stage, text)| (stage, JournalText::Text(text.into())))
+                    .collect(),
+                ),
+            },
+            progress("Spectral Scum captured", CAPTURES, 5),
+            progress("Lower deck pirates defeated", PIRATES, 3),
+            progress("Ghost Rats dismissed", RATS, 3),
+        ],
+    })
+}

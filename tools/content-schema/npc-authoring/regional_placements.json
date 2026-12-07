@@ -354,6 +354,7 @@
     {"npc": "skeleton_guard", "cell": [32131, 32970, 11], "xml_line": 2973},
     {"npc": "skip", "cell": [32122, 32968, 11], "xml_line": 2970},
     {"npc": "skjaar", "cell": [32450, 32039, 8], "xml_line": 2525},
+    {"npc": "smaralda", "cell": [32231, 32295, 7]},
     {"npc": "sorcerer_estrella", "cell": [32090, 32003, 7], "xml_line": 1775},
     {"npc": "sprout_sentinel", "cell": [33819, 32000, 9], "xml_line": 2705},
     {"npc": "squeekquek", "cell": [32289, 32813, 10], "xml_line": 2880, "direction": 2},

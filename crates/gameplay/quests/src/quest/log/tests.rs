@@ -718,3 +718,62 @@ fn annual_vintage_journal_advances_through_the_vat_and_gruffy() -> Result<(), St
     );
     Ok(())
 }
+#[test]
+fn pirate_journal_tracks_boarding_the_torch_and_earning_the_reward() -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.authored.a_pirate_s_death_to_me";
+    const START: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/s1";
+    const VOYAGE: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/voyage";
+    const CAPTURES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/captures";
+    const PIRATES: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/deck-pirates";
+    const RATS: &str = "oteryn:quest-progress/authored/a_pirate_s_death_to_me/rats";
+    let source = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let journal = loader::load_embedded_quest_log(&source)?.content;
+    let started = Session::with(&[(START, 1), (VOYAGE, 0)]);
+    let quest = journal
+        .titles(&started)
+        .into_iter()
+        .find_map(|(index, title)| (title == "A Pirate's Death to Me").then_some(index))
+        .ok_or("Smaralda's Torch mark must open the voyage journal")?;
+    let aboard = Session::with(&[
+        (START, 1),
+        (VOYAGE, 5),
+        (CAPTURES, 5),
+        (PIRATES, 2),
+        (RATS, 1),
+    ]);
+    let line = journal.line(&aboard, quest).ok_or("voyage progress")?;
+    for (name, text, done) in [
+        ("Spectral Scum captured", "5/5.", true),
+        ("Lower deck pirates defeated", "2/3.", false),
+        ("Ghost Rats dismissed", "1/3.", false),
+    ] {
+        assert!(
+            line.missions
+                .iter()
+                .any(|m| m.name == name && m.text == text && m.done == done)
+        );
+    }
+    let finished = Session::with(&[
+        (START, 1),
+        (VOYAGE, 6),
+        (CAPTURES, 5),
+        (PIRATES, 3),
+        (RATS, 3),
+    ]);
+    let line = journal
+        .line(&finished, quest)
+        .ok_or("finished voyage journal")?;
+    assert!(line.missions.iter().any(|mission| {
+        mission.name == "The Torch voyage"
+            && mission.text == "Smaralda rewarded you for clearing the lower deck."
+            && mission.done
+    }));
+    let original = crate::quest::published_quest_pins::hash(
+        b"b6c4cb0d76991d6d3521a1327d32ae3390f7eeb028aeb6095857fdd9604a53f3",
+    );
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(source.catalogue(), QUEST, &original).is_some()
+    );
+    Ok(())
+}

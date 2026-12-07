@@ -126,6 +126,7 @@ fn scenario_case(
     let full_asura = name == super::super::engenc_asura_dispatch_fixtures::FULL_JOURNEY;
     let full_bewitched = name == super::super::qready1_world_clocks_fixtures::COMPLETE_BEWITCHED;
     let annual_vintage = name == super::super::annual_vintage_journey_fixtures::NAME;
+    let pirate_torch = name == super::super::pirate_torch_journey_fixtures::NAME;
     let carrot = name.starts_with("m07-carrot-");
     let ring_offering = name == "m07-ring-offering"
         || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
@@ -264,6 +265,7 @@ fn scenario_case(
         || engenc_asura
         || full_bewitched
         || annual_vintage
+        || pirate_torch
         || m49
         || qm03
         || qm47
@@ -383,6 +385,8 @@ fn scenario_case(
         super::super::koshei_the_deathless_journey_fixtures::STAGING
     } else if annual_vintage {
         super::super::annual_vintage_journey_fixtures::START
+    } else if pirate_torch {
+        super::super::pirate_torch_journey_fixtures::START
     } else if full_bewitched {
         super::super::qready1_world_clocks_fixtures::bewitched_start()
     } else if engenc_asura {
@@ -641,7 +645,7 @@ fn scenario_case(
         super::super::qd_world_fixtures::callback(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::callback()?
-    } else if annual_vintage || full_bewitched {
+    } else if annual_vintage || full_bewitched || pirate_torch {
         // These journeys replace the starter crop with their packed World cells.
         callback("qready1-bewitched-contribution")?
     } else if engenc_asura {
@@ -1486,6 +1490,10 @@ fn scenario_case(
             super::super::annual_vintage_journey_fixtures::world(
                 generation.native_gameplay().ok_or("native winterberry cellar")?,
             )?
+        } else if pirate_torch {
+            super::super::pirate_torch_journey_fixtures::world(
+                generation.native_gameplay().ok_or("native Torch voyage")?,
+            )?
         } else if full_bewitched {
             super::super::qready1_world_clocks_fixtures::bewitched_world(
                 generation.native_gameplay().ok_or("native Bewitched")?,
@@ -2208,6 +2216,7 @@ fn scenario_case(
             } else if full_asura
                 || full_bewitched
                 || annual_vintage
+                || pirate_torch
                 || callback.effects.encounter.is_some()
             {
                 16
@@ -2393,6 +2402,7 @@ fn scenario_case(
             || full_asura
             || full_bewitched
             || annual_vintage
+            || pirate_torch
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -2757,6 +2767,13 @@ fn scenario_case(
             .await?;
         } else if annual_vintage {
             pin_scenario_future!(super::super::annual_vintage_journey_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+            ))
+            .await?;
+        } else if pirate_torch {
+            pin_scenario_future!(super::super::pirate_torch_journey_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
