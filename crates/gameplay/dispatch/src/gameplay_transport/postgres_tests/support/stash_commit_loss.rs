@@ -110,7 +110,7 @@ pub(super) async fn verify_rollback(
         owner.lose_control_for_cause(lost, std::time::Duration::ZERO, None).await,
         ControlLossResult::Recorded,
     );
-    let (_, payload) = resume_replay_command(
+    let (mut successor, payload) = resume_replay_command(
         owner, lost, original, COMMAND_TYPE_STASH_INTENT, wire, lost.continuity.server_sequence,
     ).await?;
     assert_eq!(decode_stash_reply(&payload).map_err(debug)?.outcome, StashOutcome::Rejected);
@@ -121,6 +121,15 @@ pub(super) async fn verify_rollback(
                  WHERE definition_key='oteryn:item.tibia.i3028')",
     ).fetch_one(pool).await?;
     assert_eq!(quantities, (1, 100));
+    let browse = encode_stash_intent(StashIntent { page: 0, action: StashAction::Browse })
+        .map_err(debug)?;
+    let (status, payload) = super::cyclopedia_fixtures::support::exchange(
+        owner, &mut successor, command_id + 1, COMMAND_TYPE_STASH_INTENT, &browse,
+    ).await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let page = decode_stash_reply(&payload).map_err(debug)?;
+    assert_eq!(page.outcome, StashOutcome::Opened);
+    assert_eq!(page.rows[0].quantity, 100);
     Ok(())
 }
 
