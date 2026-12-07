@@ -275,7 +275,7 @@ impl RevisionSlot {
         catalogue: std::sync::Arc<super::task_board::TaskBoardCatalogue>,
         permit: Option<&super::spell_owner_commit::SpellLanePermit>,
     ) -> Result<super::task_board::TaskBoardCommit, CharacterProgressionError> {
-        self.sequenced(
+        self.sequenced_with_cursor_error(
             root_revision(root, authority),
             fence,
             Expect::Cursor(OnMismatch::RetryOnce),
@@ -288,6 +288,12 @@ impl RevisionSlot {
                     std::sync::Arc::clone(&catalogue),
                     permit,
                 )
+            },
+            |error| match error {
+                CharacterAuthorityError::Unavailable(error) if !error.is_holder_unavailable() => {
+                    CharacterProgressionError::TaskBoardReadFailed(error)
+                }
+                error => CharacterProgressionError::from_authority(error),
             },
         )
         .await

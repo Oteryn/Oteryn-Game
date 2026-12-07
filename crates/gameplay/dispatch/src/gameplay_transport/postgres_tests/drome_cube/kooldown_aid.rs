@@ -164,6 +164,7 @@ pub(super) async fn recover_on_successor(
 
     let ingress = &owner.states.command_ingress;
     let mut resumed = lost.retained;
+    super::super::maintain_ready(owner.root).await?;
     owner.recover_pending_use_receipt(&resumed).await.ok_or("resolve the issued command from its original receipt")?;
     let original = crate::foundation::CommandRef::new(session, crate::foundation::CommandId::new(2)?);
     assert!(ingress.pending_reconciliation(original), "a durable burn alone cannot complete USE");
@@ -214,12 +215,6 @@ pub(super) async fn recover_on_successor(
     } else {
         assert!(after.spells.values().all(|due| *due <= owner.owner_now()));
     }
-    let replayed = wire::exchange_commands(owner, resumed, [(2, &used), (3, &open)], true).await?;
-    assert_eq!(replayed.results, [UseDisposition::Committed, UseDisposition::Committed]);
-    assert_eq!(replayed.statuses, [
-        crate::foundation::CommandStatus::DuplicateReplay,
-        crate::foundation::CommandStatus::Accepted,
-    ]);
     assert_eq!(harness.count("game_item_use_records").await?, 1);
     assert_eq!(source_quantity(harness).await?, 0);
 
@@ -234,8 +229,12 @@ pub(super) async fn recover_on_successor(
         use_with_map_item: None,
         use_with_position: None,
     }).map_err(debug)?;
-    let next_use = wire::exchange(owner, replayed.retained, &[next]).await?;
-    assert_eq!(next_use.results, [UseDisposition::Committed]);
+    let replayed = wire::exchange_commands(owner, resumed, [(2, &used), (3, &next)], true).await?;
+    assert_eq!(replayed.results, [UseDisposition::Committed, UseDisposition::Committed]);
+    assert_eq!(replayed.statuses, [
+        crate::foundation::CommandStatus::DuplicateReplay,
+        crate::foundation::CommandStatus::Accepted,
+    ]);
     assert_eq!(next_quantity(harness).await?, 0);
     assert_eq!(harness.count("game_item_use_records").await?, 2);
     Ok(())

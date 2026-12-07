@@ -193,7 +193,24 @@ pub(super) async fn lost_ack(
     if let Some(transaction) = transaction {
         stash_commit_loss::verify(owner, &h.pool, lost, command, &wire, transaction, read_fails).await
     } else {
-        stash_commit_loss::verify_rollback(owner, &h.pool, lost, command, &wire).await
+        let resumed = stash_commit_loss::verify_rollback(owner, &h.pool, lost, command, &wire).await?;
+        let (mut server, stream) = tokio::io::duplex(1 << 20);
+        let mut client = Client::new(stream, resumed);
+        let reopen = async {
+            client.talk(npc, "hi").await?;
+            client.talk(npc, "stash").await?;
+            let next = client.next_command;
+            let mut item = client.first_item;
+            send(&mut client.stream, resumed.continuity.connection_generation, next,
+                StashIntent { page: 0, action: StashAction::Browse }).await?;
+            let page = result(&mut client.stream, next, CommandStatus::Accepted, &mut item).await?;
+            assert_eq!(page.outcome, StashOutcome::Opened);
+            assert_eq!(page.rows[0].quantity, 100);
+            client.close().await?;
+            Ok(())
+        };
+        drive(owner, resumed, &mut server, reopen).await?;
+        Ok(())
     }
 }
 

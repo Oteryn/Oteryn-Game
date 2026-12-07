@@ -7,6 +7,7 @@ pub(super) enum Fault {
     ResetDay,
     Receipt,
     PreparationCommit,
+    RevisionReadCommit,
 }
 
 impl Fault {
@@ -17,6 +18,7 @@ impl Fault {
             Self::ResetDay => "task_board_read_reset_day",
             Self::Receipt => "task_board_read_receipt",
             Self::PreparationCommit => "task_board_preparation_commit_loss",
+            Self::RevisionReadCommit => "task_board_revision_read_commit_loss",
         }
     }
 }
@@ -62,24 +64,33 @@ fn task_board_talisman_preparation_commit_loss_is_a_sequenced_read_refusal() -> 
     run_fault(Fault::PreparationCommit)
 }
 
-async fn preparation_commit_loss(
+#[test]
+fn task_board_talisman_revision_read_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
+    run_fault(Fault::RevisionReadCommit)
+}
+
+async fn read_commit_loss(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
     admitted: &mut AdmittedSession,
+    revision_read: bool,
 ) -> TestResult {
     use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
-    use crate::gameplay_transport::task_board::TASK_BOARD_PREPARATION_COMMIT_LOSS;
+    use crate::gameplay_transport::task_board::TASK_BOARD_REVISION_READ_COMMIT_LOSS;
 
     let command = admitted.continuity.next_command_id;
     let kind = wire::COMMAND_TYPE_TASK_BOARD;
     let receipts = || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_receipts");
     let before = receipts().fetch_one(&harness.pool).await?;
     let armed = Arc::new(AtomicBool::new(true));
-    let attempt = TASK_BOARD_PREPARATION_COMMIT_LOSS.scope(
-        armed.clone(),
-        serve_attempt_kind(owner, admitted, command, &[full_request(17, 0, "")], kind),
-    ).await;
-    assert!(!armed.load(Ordering::Relaxed), "the preparation read reached COMMIT");
+    let requests = [full_request(17, 0, "")];
+    let attempt = serve_attempt_kind(owner, admitted, command, &requests, kind);
+    let attempt = if revision_read {
+        TASK_BOARD_REVISION_READ_COMMIT_LOSS.scope(armed.clone(), attempt).await
+    } else {
+        crate::durability::DurabilityRoot::with_task_board_preparation_commit_loss(armed.clone(), attempt).await
+    };
+    assert!(!armed.load(Ordering::Relaxed), "the selected read reached COMMIT");
     let (_, replies) = attempt?;
     assert_eq!(replies, [(command, CommandStatus::Rejected, Vec::new())]);
     assert!(owner.states.command_ingress.resumable(admitted));
@@ -122,7 +133,8 @@ pub(super) async fn check(
     }
 
     let (kind, action, break_read, restore_read) = match fault {
-        Fault::PreparationCommit => return preparation_commit_loss(owner, harness, admitted).await,
+        Fault::PreparationCommit => return read_commit_loss(owner, harness, admitted, false).await,
+        Fault::RevisionReadCommit => return read_commit_loss(owner, harness, admitted, true).await,
         Fault::Backpack => (
             wire::COMMAND_TYPE_TASK_BOARD,
             17,

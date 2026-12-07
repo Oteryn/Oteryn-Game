@@ -48,11 +48,10 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let mut reply = match result {
         Ok(reply) => reply,
         Err(
-                        DurabilityError::CommitOutcomeUnknown
-                            | DurabilityError::RootTaskFailed
-                            | DurabilityError::InvalidStoredState
-                    )
-            if intent.action != StashAction::Browse =>
+            DurabilityError::CommitOutcomeUnknown
+            | DurabilityError::RootTaskFailed
+            | DurabilityError::InvalidStoredState,
+        ) if intent.action != StashAction::Browse =>
         {
             *open_rows = None;
             return None;
@@ -124,11 +123,10 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
                         | crate::durability::DurabilityError::RootPassDeadlineExceeded,
                 )) => Some(Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued())),
         Err(
-                        DurabilityError::CommitOutcomeUnknown
-                            | DurabilityError::RootTaskFailed
-                            | DurabilityError::InvalidStoredState
-                    )
-            if intent.action.changes_loot_list() => None,
+            DurabilityError::CommitOutcomeUnknown
+            | DurabilityError::RootTaskFailed
+            | DurabilityError::InvalidStoredState,
+        ) if intent.action.changes_loot_list() => None,
         Err(_) => Some(super::super::serve::integrity::refusal(
             &selected,
             command.command_type,

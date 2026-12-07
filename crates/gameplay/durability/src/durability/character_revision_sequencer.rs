@@ -487,10 +487,30 @@ include!("character_revision_sequencer/world_writers.rs");
 impl RevisionSlot {
     async fn sequenced<T, E, L, LFut, W, Fut>(
         &mut self,
+        load: L,
+        fence: CurrentCharacterGameplayFence,
+        expect: Expect,
+        write: W,
+    ) -> Result<T, E>
+    where
+        T: SequencedOutcome,
+        E: SequencedError,
+        L: FnMut(CharacterId) -> LFut,
+        LFut: Future<Output = Result<CharacterRevision, CharacterAuthorityError>>,
+        W: FnMut(CurrentCharacterGameplayFence) -> Fut,
+        Fut: Future<Output = Result<T, E>>,
+    {
+        self.sequenced_with_cursor_error(load, fence, expect, write, E::from_authority)
+            .await
+    }
+
+    async fn sequenced_with_cursor_error<T, E, L, LFut, W, Fut>(
+        &mut self,
         mut load: L,
         fence: CurrentCharacterGameplayFence,
         expect: Expect,
         mut write: W,
+        cursor_error: impl Fn(CharacterAuthorityError) -> E,
     ) -> Result<T, E>
     where
         T: SequencedOutcome,
@@ -509,7 +529,7 @@ impl RevisionSlot {
                 Expect::Cursor(_) => self
                     .load_cursor(&mut load)
                     .await
-                    .map_err(E::from_authority)?,
+                    .map_err(&cursor_error)?,
                 Expect::Replay(original) => original,
             };
             let result = write(CurrentCharacterGameplayFence {

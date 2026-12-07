@@ -103,7 +103,7 @@ pub(super) struct CachedCatalogue {
 
 #[cfg(test)]
 tokio::task_local! {
-    pub(super) static TASK_BOARD_PREPARATION_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+    pub(super) static TASK_BOARD_REVISION_READ_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -311,7 +311,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let operation = self.commit_task_board(fence, request, Some(&permit));
         #[cfg(test)]
         let operation = async {
-            if let Ok(armed) = TASK_BOARD_PREPARATION_COMMIT_LOSS.try_with(Clone::clone) {
+            if let Ok(armed) = TASK_BOARD_REVISION_READ_COMMIT_LOSS.try_with(Clone::clone) {
                 crate::durability::with_commit_transport_loss(armed, operation).await
             } else {
                 operation.await

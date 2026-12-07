@@ -179,18 +179,20 @@ pub(super) async fn execute(
             // Without a stash balance, retrieval moves the depot and Inbox items, nested
             // entries included, as one batch of conserved item-loop moves.
             Ok(None) => {
-                let retrieval = async { match wire {
-                    Some(wire) => owner.root.commit_depot_search_wire_retrieval(
-                        &_permit, owner.character, owner.holder, fence,
-                        CommandRef::new(admitted.game_session_id, command_id),
-                        &NativeItemWeights(native).for_admission(owner), client_id, all, wire,
-                    ).await,
-                    None => owner.root.commit_depot_search_retrieval(
-                        &_permit, owner.character, owner.holder, fence,
-                        CommandRef::new(admitted.game_session_id, command_id),
-                        &NativeItemWeights(native).for_admission(owner), client_id, all,
-                    ).await,
-                }};
+                let weights = NativeItemWeights(native).for_admission(owner);
+                let reference = CommandRef::new(admitted.game_session_id, command_id);
+                let retrieval = async {
+                    match wire {
+                        Some(wire) => owner.root.commit_depot_search_wire_retrieval(
+                            &_permit, owner.character, owner.holder, fence, reference,
+                            &weights, client_id, all, wire,
+                        ).await,
+                        None => owner.root.commit_depot_search_retrieval(
+                            &_permit, owner.character, owner.holder, fence, reference,
+                            &weights, client_id, all,
+                        ).await,
+                    }
+                };
                 #[cfg(test)]
                 let retrieval = super::stash::commit_fault::observe(command, retrieval);
                 return match retrieval.await {
@@ -210,38 +212,38 @@ pub(super) async fn execute(
         };
         let weights = NativeItemWeights(native).for_admission(owner);
         let receipt = owner.root.stash_conversion(
-                &_permit,
-                owner.character,
-                owner.holder,
-                fence,
-                StashRequest {
-                    command: CommandRef::new(admitted.game_session_id, command_id),
-                    intent: StashIntent {
-                        action: StashAction::Withdraw {
-                            row: row.handle,
-                            amount,
-                        },
-                        page: 0,
+            &_permit,
+            owner.character,
+            owner.holder,
+            fence,
+            StashRequest {
+                command: CommandRef::new(admitted.game_session_id, command_id),
+                intent: StashIntent {
+                    action: StashAction::Withdraw {
+                        row: row.handle,
+                        amount,
                     },
-                    wire: wire.map(|wire| (
-                        oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH, wire.to_vec(),
-                    )),
-                    source: None,
-                    row_open: true,
-                    access_refusal: None,
+                    page: 0,
                 },
-                native,
-                &weights,
-            );
+                wire: wire.map(|wire| (
+                    oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH, wire.to_vec(),
+                )),
+                source: None,
+                row_open: true,
+                access_refusal: None,
+            },
+            native,
+            &weights,
+        );
         #[cfg(test)]
         let receipt = super::stash::commit_fault::observe(command, receipt);
         return match receipt.await {
             Ok(receipt) => Ok(stash_retrieval(receipt.outcome, amount)),
             Err(error @ (
-                        DurabilityError::CommitOutcomeUnknown
-                        | DurabilityError::RootTaskFailed
-                        | DurabilityError::InvalidStoredState
-                    )) => Err(error),
+                DurabilityError::CommitOutcomeUnknown
+                | DurabilityError::RootTaskFailed
+                | DurabilityError::InvalidStoredState
+            )) => Err(error),
             Err(_) => Ok(rejected()),
         };
     }
