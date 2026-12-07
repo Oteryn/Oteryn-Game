@@ -1,5 +1,6 @@
 mod analytics;
 mod channel;
+mod node_identity;
 mod ops;
 mod postgres;
 mod verifier;
