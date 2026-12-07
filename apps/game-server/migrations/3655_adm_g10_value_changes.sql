@@ -47,6 +47,7 @@ CREATE TABLE game_adm_g10_admin_outbox (
     source text NOT NULL DEFAULT 'ADMIN' CHECK (source = 'ADMIN'),
     reason_ref text NOT NULL CHECK (length(reason_ref) BETWEEN 1 AND 128),
     occurred_at bigint NOT NULL CHECK (occurred_at > 0),
+    created_xact_id xid8 NOT NULL DEFAULT pg_current_xact_id(),
     UNIQUE (environment, issuer, operation_id)
 );
 
@@ -73,6 +74,7 @@ BEGIN
     IF NOT EXISTS (
         SELECT 1 FROM game_adm_g10_admin_outbox o
         WHERE o.operation = 'player.gm.grant'
+          AND o.created_xact_id=pg_current_xact_id()
           AND (o.environment, o.issuer, o.operation_id, o.occurred_at) =
               (NEW.environment, NEW.issuer, NEW.operation_id, NEW.granted_at)
     ) THEN
@@ -167,6 +169,7 @@ BEGIN
           ON (r.environment,r.issuer,r.operation_id)=(o.environment,o.issuer,o.operation_id)
         WHERE r.build_occurrence_id=NEW.build_occurrence_id
           AND r.character_id=NEW.character_id AND r.created_xact_id=pg_current_xact_id()
+          AND o.created_xact_id=pg_current_xact_id()
           AND o.operation='player.stats.set'
     ) THEN
         RAISE EXCEPTION 'administrative correction requires receipt and ADMIN outbox event' USING ERRCODE='23514';
