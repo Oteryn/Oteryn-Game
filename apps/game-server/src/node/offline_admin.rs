@@ -11,8 +11,10 @@ use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::durability::platform_streams::enforcement_wire::EnforcementResult;
 use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use crate::foundation::WorldId;
-use oteryn_admin_contracts::{NodeReceipt, NodeResult, WorldState, canonical, digest};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use oteryn_admin_contracts::{NodeReceipt, NodeResult, WorldState, canonical};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{Connection, PgConnection, PgTransaction};
 use std::time::Duration;
 
@@ -73,6 +75,25 @@ impl WorldRequest {
 
     fn world(&self) -> Option<WorldId> {
         v7(&self.world_id).and_then(|id| WorldId::decode(&id).ok())
+    }
+}
+
+impl WorldAction {
+    fn registry_operation(&self) -> Option<&'static str> {
+        // These are the operation names recorded by the offline SQL writers.
+        Some(match self {
+            Self::Maintenance { .. } => "world.state.set",
+            Self::Logout { request } if request.require_kick => "offline.character.kick_release",
+            Self::Logout { .. } => "offline.character.force_logout",
+            Self::Relocate { .. } => "player.position.reset",
+            Self::Sanction { decision } => match (decision.profile, decision.prior.is_some()) {
+                (SanctionProfile::BanCharacter, false) => "sanction.ban.character",
+                (SanctionProfile::BanCharacter, true) => "sanction.revoke",
+                (SanctionProfile::Mute, false) => "sanction.mute",
+                (SanctionProfile::Mute, true) => "sanction.unmute",
+            },
+            Self::Status => return None,
+        })
     }
 }
 
@@ -241,13 +262,44 @@ async fn prepare(
 ) -> Result<Prepared, Failure> {
     let world_id = uuid_text(world.as_bytes());
     let authorized: bool = sqlx::query_scalar(
-        "SELECT $1 = session_user AND pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE')",
+        "SELECT $1 = session_user
+            AND pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE')
+            AND (rolsuper OR NOT (
+                pg_has_role(session_user, 'oteryn_game_control', 'MEMBER')
+                OR pg_has_role(session_user, 'oteryn_game_runtime', 'MEMBER')
+            ))
+         FROM pg_catalog.pg_roles WHERE rolname = session_user",
     )
     .bind(&request.operator)
     .fetch_one(&mut **tx)
     .await
     .map_err(read_failed)?;
     require(authorized, Refusal::Forbidden)?;
+
+    let bytes = canonical(request).map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
+    let hash = Sha256::digest(&bytes);
+    let registry_matched = if let Some(operation) = request.action.registry_operation() {
+        // The CLI uses one UUID for both roles. Its full canonical request
+        // binds both the intent and the delivery.
+        let reservation: String = sqlx::query_scalar(
+            "SELECT public.admin_identity_reserve($1::text::uuid, $1::text::uuid, $2, $3, $4, $4)",
+        )
+        .bind(&request.operation_id)
+        .bind(operation)
+        .bind(i32::from(request.version))
+        .bind(hash.as_slice())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(read_failed)?;
+        match reservation.as_str() {
+            "matched" => true,
+            "reserved" => false,
+            "conflict" => return Err(Failure::NotIssued(Refusal::OperationConflict)),
+            _ => return Err(Failure::ReadFailed),
+        }
+    } else {
+        true // Offline status has its own audit path.
+    };
 
     // Same per-world lock as the online writer, including receipt recovery.
     let locked: bool =
@@ -257,9 +309,8 @@ async fn prepare(
             .await
             .map_err(read_failed)?;
     require(locked, Refusal::Busy)?;
-    let bytes = canonical(request).map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
-    let binding = digest(request).map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
-    if let Some(receipt) = retained(tx, request, &bytes, &binding).await? {
+    let binding = URL_SAFE_NO_PAD.encode(hash);
+    if let Some(receipt) = retained(tx, request, &bytes, &binding, registry_matched).await? {
         return Ok(Prepared::Recorded(receipt));
     }
 
@@ -336,6 +387,7 @@ async fn retained(
     request: &WorldRequest,
     canonical: &[u8],
     binding: &str,
+    registry_matched: bool,
 ) -> Result<Option<Committed>, Failure> {
     let audited: Option<(String, Vec<u8>, serde_json::Value)> = sqlx::query_as(
         "SELECT agent_id,canonical_request,effects FROM admin_command_ledger WHERE ledger_id = $1::text::uuid",
@@ -345,8 +397,9 @@ async fn retained(
     .await
     .map_err(read_failed)?;
     if let Some((source, bytes, effects)) = audited {
+        // A reservation made by this transaction cannot corroborate old evidence.
         require(
-            source == SOURCE && bytes == canonical,
+            registry_matched && source == SOURCE && bytes == canonical,
             Refusal::OperationConflict,
         )?;
         let receipt = match &request.action {
