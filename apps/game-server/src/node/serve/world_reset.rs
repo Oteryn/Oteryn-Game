@@ -111,7 +111,7 @@ pub(super) async fn recover_retiring(
 ) -> Result<u64, BootError> {
     let retiring = with_retries(
         root,
-        "World reset record",
+        (Step::ResetRecord, BootErrorKind::ReadinessFailed),
         material.config.boot_pass_deadline(),
         boot_step_retryable,
         root_busy,

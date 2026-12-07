@@ -417,6 +417,8 @@ pub struct NodeConfig {
     pub character: CharacterFenceConfig,
     pub control: ControlConfig,
     pub admin: Option<AdminConfig>,
+    /// Optional absolute path for the local ADM diagnostic file (1 MiB plus one backup).
+    pub diagnostic_log_file: Option<std::path::PathBuf>,
     pub readiness: ReadinessConfig,
     pub platform: PlatformConfig,
     pub launch: LaunchConfig,
@@ -601,6 +603,13 @@ impl NodeConfig {
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
+        if self
+            .diagnostic_log_file
+            .as_ref()
+            .is_some_and(|path| !absolute(path) || path.file_name().is_none())
+        {
+            return reject("diagnostic_log_file");
+        }
         if self.game_journal_items_export_enabled {
             let Some(journal) = &self.journal else {
                 return reject("journal");

@@ -13,3 +13,41 @@ pub(super) fn job(name: &'static str) -> Span {
     span.field("name", name);
     span
 }
+
+use super::runtime_status::workers::{self, Worker};
+use std::time::Duration;
+
+pub(in crate::node) struct Pass {
+    worker: Worker,
+    delay: Option<Duration>,
+    pub(in crate::node) span: Span,
+}
+
+pub(in crate::node) fn pass(worker: Worker, name: &'static str, delay: Option<Duration>) -> Pass {
+    workers::begin(worker);
+    let mut span = job(name);
+    span.set_outcome("cancelled");
+    Pass {
+        worker,
+        delay,
+        span,
+    }
+}
+
+impl Pass {
+    pub(in crate::node) fn finish_after(mut self, success: bool, delay: Duration) {
+        self.delay = Some(delay);
+        self.finish(success);
+    }
+
+    pub(in crate::node) fn finish(mut self, success: bool) {
+        let error = (!success).then(|| SchedulerErrorKind::JobFailed.code());
+        if let Some(code) = error {
+            self.span.set_outcome("retry");
+            self.span.set_code(code);
+        } else {
+            self.span.set_outcome("ok");
+        }
+        workers::complete(self.worker, self.delay, error.map(|code| code.number));
+    }
+}
