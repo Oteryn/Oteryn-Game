@@ -10,7 +10,7 @@ pub(super) async fn scenario(admin: String, lost_ack: bool) -> TestResult {
         .await
         .map_err(debug)?;
     let recovery = if lost_ack {
-        Some(super::super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        Some(super::super::house_transfer_fixtures::RecoverySource::start_on(&harness.root, &harness.node, None).await?)
     } else {
         None
     };
