@@ -1,0 +1,202 @@
+# ADM delivery dispositions v1
+
+**Status: DRAFT.** Game and Platform must accept this amendment before implementation. It covers test, pre-production and staging. Platform owns authenticated dispatch and acceptance. Game owns identity reservation, outcome evidence and disposition IDs. The closed ADM v1 request and ordinary result bodies keep their existing schemas. The amendment adds negotiated poll framing and result correlation and a separate disposition route. [Game wire pin][game-wire] · [Platform wire ratification][platform-wire]
+
+At the Platform pin `a2be8f5606203bfa9d276dee7c53e547e9c500c3`, the poll emits a bare envelope array. An agent binding can serve multiple World and Node routes. The bare result handler looks up an epoch from the request UUID and authenticated agent, then checks ownership. Those paths cannot correlate a conflicting envelope or safely infer an envelope's assignment from the mTLS agent alone. Keep the existing wire mode for unnegotiated deployments. It cannot enable GPO-0 under this amendment. [Pinned poll][old-poll] · [Pinned results][old-results] · [Pinned epoch lookup][old-epoch]
+
+## Common encodings and closed schemas
+
+All objects below are closed. Every listed member is required. Null is allowed only where stated. Reject duplicate members, extra fields, invalid UTF-8, and noncanonical input where this contract requires JCS. The tables and tagged unions are the normative schemas. A referenced ADM envelope uses its pinned closed schema, including its operation/version-specific payload. All hashes are SHA-256, base64url without padding, exactly 43 characters decoding to 32 bytes. Signatures are Ed25519, base64url without padding, exactly 86 characters decoding to 64 bytes. Compare canonical bytes on replay. Use RFC 8785 JCS, UTF-8, with interoperable JSON numbers. No BOM, trailing newline or whitespace is part of canonical bytes. [Game canonicalization and signing][canonical]
+
+| Type | Encoding |
+| --- | --- |
+| UUID | Canonical lowercase RFC 4122-variant UUIDv7 string. |
+| ID text | Exact incoming ID JSON string, 0–128 UTF-8 bytes. The assignment and frame carry these strings verbatim even if either fails UUID validation. |
+| Dispatch reference | Positive base-10 integer as a string, no leading zero, at most 19 digits and at most signed 64-bit max. Platform assigns this transport record key per environment. It is never an ADM UUID reservation. |
+| Epoch or generation | JSON integer in `1..9007199254740991`. |
+| Agent or key ID | ASCII `[A-Za-z0-9][A-Za-z0-9._-]{0,127}`. |
+| Route | `global` or `world/<canonical World UUID>`. This comes from assignment metadata. World and Node target checks still apply to operation semantics. |
+| Time | UTC RFC 3339 to whole seconds, canonical `YYYY-MM-DDTHH:MM:SSZ`. Historical receipt bytes keep their source encoding. |
+| Fingerprint | Hash of JCS of the full incoming request **including** its `signature`. Signature verification on the request still uses JCS with that member omitted. |
+
+The cap is 1 MiB for a response batch or disposition body and 32 poll items. A request object must pass bounded structural decoding before signature verification. Bad catalogue, operation parameters, kind/operation mismatch or invalid UUID strings can still be structurally decodable. A terminal receipt must fit the existing operation's limits and the enclosing cap. Every signed object omits only its own `signature` when computing signed bytes.
+
+## Authenticated dispatch record and poll
+
+The Platform flag `PORTAL_ADMIN_DELIVERY_DISPOSITIONS_ENABLED` is off by default. The Game hello sends the opt-in HTTP header `Oteryn-Admin-Dispatch: oteryn.admin-dispatch.v1`. Platform echoes it only when the feature is available for the authenticated agent and epoch. Persist negotiation with that hello session and require the header on negotiated poll requests and responses. Loss of negotiation pauses the activation lane. Negotiated polls return a JSON array of items with exactly `assignment` and `request`. The request is the original ADM v1 signed request object. Both peers configure the same environment and current admission generation before issuing work. Platform checks its configured generation and route owner when recording an assignment and before handing it out. A Game agent cannot choose the generation or route by supplying a poll parameter.
+
+| Assignment field | Type and rule |
+| --- | --- |
+| `contract` | Literal `oteryn.admin-dispatch.v1`. |
+| `dispatch_ref`, `request_fingerprint` | Dispatch reference and fingerprint as above. |
+| `route`, `agent_id`, `owner_epoch`, `admission_generation` | Assigned route, original claimant, its epoch, and the Game admission generation for this dispatch. |
+| `mode` | `execute` or `replay_only`. |
+| `history_ref` | Null for `execute`. For `replay_only`, the hash of the canonical signed historical-evidence object recorded with the grant. |
+
+Platform creates the record with immutable assignment, exact request bytes, both ID strings and the exact work-record reference, in the transaction that authorizes dispatch. It commits before returning the record over the authenticated Platform mTLS channel. Only the assigned claimant receives it. Game matches the authenticated peer and local claimant, recomputes the fingerprint and verifies the request signer, then checks the Game route owner, epoch and generation under the admission lock. The scope of a multi-route agent, or a target in the request alone, supplies no assignment. Record the assignment with Game's nonce claim. An expired or sealed-generation ingress can resume exact classification and recovery. It cannot gain an execution slot.
+
+Platform retains the dispatch lookup by `dispatch_ref` independently of the UUID indexes. Matching always includes fingerprint, the two incoming strings, route, and the original assignment or an explicit publisher recovery grant. For a collision, use the dispatched record for **that envelope** even if a different record owns one or both IDs. For a malformed ID, compare the raw string and use the dispatch reference and fingerprint. Do not cast an invalid string or fall back to the other UUID. A missing dispatch is an error. A conflicting or malformed issuance can carry a conflict disposition only when Game proves the occupied binding and verifies the dispatch. A conflict resolves the response slot for that exact dispatch and has no authority to move the ordinary result slot or a different work record. Unbound diagnostics stay suppressed in this version.
+
+## Disposition frame, outcome schemas and publishing proof
+
+The mTLS endpoint is `POST /internal/v1/admin-control/delivery-dispositions`. Its JSON body is the **immutable outcome frame**, sent as canonical bytes. Game assigns `disposition_id` from the same UUID registry that holds logical operation and delivery IDs, including for a historical replay. Platform's dispatch references remain transport record keys. Each frame has exactly these members:
+
+| Field | Type and rule |
+| --- | --- |
+| `contract` | Literal `oteryn.admin-delivery-disposition.v1`. |
+| `disposition_id` | Game-reserved UUID. |
+| `dispatch_ref`, `request_fingerprint` | Exact Platform dispatch reference and fingerprint. |
+| `request_id`, `admin_operation_id` | Exact incoming ID text. A historical replay requires canonical UUIDs. |
+| `route` | Dispatch route. |
+| `kind` | `binding_conflict` or `historical_replay`. Selects the closed payload below. |
+| `recorded_at` | Time at which Game durably recorded the outcome. |
+| `payload` | The object selected by `kind`. |
+
+- **`binding_conflict`** payload has just `code`, the literal `ADM_IDEMPOTENCY_CONFLICT`. The existing owner's envelope, receipt and actor are never included.
+- **`historical_replay`** payload has exactly `evidence` and `receipt_base64url`. The latter is the unpadded base64url encoding of the original retained canonical UTF-8 receipt bytes. Where storage retained a JSON value, use its JCS bytes and verify the preserved signature when present. Verify the receipt hash and schema against the evidence. An agent result uses [result.schema.json](result.schema.json) and the stored operation schema. A node receipt uses the `completed.receipt` shape from [node-admin.reply.schema.json](node-admin.reply.schema.json), including the operation-specific result. It has no original independent signature. The Game evidence signature authenticates that node receipt and its provenance.
+
+The **historical evidence** is a closed object signed by the Game result key authorized for the authenticated Game control evidence reader. It has `contract` (literal `oteryn.admin-legacy-receipt-evidence.v1`), `issuer` (one of `platform/test`, `platform/pre-production`, `platform/staging`), `route`, `original_request_id` (UUID), `admin_operation_id` (UUID), `original_request_fingerprint` (hash), `intent_digest` (GPO command digest), `original_agent_id`, `original_owner_epoch`, `receipt_kind` (`agent_result` or `node_receipt`), `receipt_sha256` (hash), `attested_at` (time), `signer_key_id` and `signature`. Verify receipt-embedded operation ID, request ID, completion and outcome shape, and original claimant/key on signed agent receipts. Verify the original key as trusted at original completion, even after an ordinary rotation. Revoked or unverifiable evidence needs control reconciliation. A node result's evidence must identify an authenticated Game executor receipt. Journal-only terminal outcomes qualify only with provenance, exact authenticated binding and the original verified terminal result. A weak legacy digest or absence of a receipt does not qualify. [GPO evidence authority][gpo] · [Game command digest][intent] · [Node receipt][node-receipt]
+
+**Publishing proof.** The required `Oteryn-Admin-Publication` header is unpadded base64url of a canonical signed object with exactly the following members:
+
+| Field | Type and rule |
+| --- | --- |
+| `contract` | Literal `oteryn.admin-publication.v1`. |
+| `purpose` | `disposition` for this route or `result` for ordinary results. |
+| `dispatch_ref`, `request_fingerprint`, `route` | Must match the exact dispatch and, on this route, the body. |
+| `body_sha256` | Hash of the complete JCS body, including any body signature. |
+| `publisher_agent_id`, `publishing_epoch` | Authenticated posting principal and current route epoch. |
+| `signature` | Signature of the proof with its `signature` member omitted, using the publisher's current trusted Game result key. |
+
+For negotiated bare `/results`, require the same header with `purpose=result`, leaving the signed ADM result body unchanged. Validate both signatures, the authenticated principal, proof epoch, exact dispatch, fingerprint and result IDs/operation semantics. Tie the dispatch to the original eligible work record before updating it. Authorization comes from the explicit proof and recorded current assignment. The historical request-UUID-plus-agent epoch lookup is insufficient for this mode. A bare result from a successor for an original retired epoch is ineligible. Use the historical disposition. [Pinned results][old-results] · [Game result profile][game-wire]
+
+## Replay authorization, exactly-once acceptance and successor recovery
+
+**Fresh replay-only.** Platform authenticates a currently scoped operator, verifies disclosure rights and obtains verified completed evidence over the authenticated Game control path. Validate the evidence against the original retained Platform issuance and immutable intent, including both original IDs, issuer, route, fingerprint and recomputed command digest. Validate the receipt and record its hash. Authorize a new signed envelope with a fresh delivery UUID and nonce, the same logical UUID and immutable intent, and a durable `replay_only` assignment pinned to the evidence hash. Game verifies the grant and receipt again and reserves just the new delivery under the existing operation. No attempt is admitted and the dispatch cannot reach an executor. This proposed read-only authorization is distinct from a fresh executable delivery, which still requires prior durable no-effect and normal authority. Historical account-ban outcomes can be disclosed by this path. New account-ban apply/lift use Platform's enforcement authority. [Current fresh-delivery rule][gpo] · [Account-ban ownership][account-owner]
+
+**Successor.** On rollover, the authenticated current owner reads the immutable disposition from Game under the route, dispatch and evidence fence. Platform control verifies a Game-signed recovery statement, obtained through authenticated Game control, under the same trusted-key policy as historical evidence. Its closed members are `contract` (literal `oteryn.admin-disposition-recovery.v1`), `dispatch_ref`, `request_fingerprint`, `route`, `disposition_id`, `body_sha256`, `attested_at`, `signer_key_id` and `signature`. The Game control reader signs only an existing immutable disposition after commit. Platform checks the dispatch, current disclosure and freshness of the Game control proof, and creates an expiring grant for that exact frame hash and the current publisher/epoch under the same dispatch/owner locks used by acceptance. Accept a new recovery statement within 300 seconds of attestation with at most 30 seconds of future skew. A grant expires at the earlier of 300 seconds from grant issuance or the end of the publisher's authorized ownership and disclosure. A successor submission requires a current grant, including when retrieving an existing ack. Accepted records outlive the grant. For recovery of a historical receipt without a previously staged disposition, Game first commits the verified historical outcome for the existing dispatch. Platform verifies the historical evidence and receipt before granting recovery. Preserve the dispatch assignment and its original epoch.
+
+**Accept.** In one transaction, lock ownership and the exact dispatch, recheck authorization, then compare or insert `admin_control_dispositions` keyed by `disposition_id`. Retain the canonical frame bytes and accepted publication proof. Compare any existing frame byte-for-byte. A unique terminal disposition slot per dispatch and a compare-and-set on the referenced delivery outcome prevent a second effect on Platform, including races with an ordinary result:
+
+- A conflict settles the dispatched envelope's independent rejection slot. It leaves any ordinary result slot untouched.
+- A historical replay resolves the authorized current delivery exactly once by reference to verified history. If an ordinary result already settled the original dispatch before recovery, equal historical outcome evidence only records recovery acknowledgement. Compare the exact signed agent receipt, or the verified node receipt's ledger ID, IDs and typed outcome against that accepted result. A different terminal outcome is refused.
+- If the original disposition POST committed and its ack was lost, authorize the successor for the same frame and return the stored acknowledgement. If the old POST never committed, the successor can insert the **same ID and same bytes** with a current publication proof. If the old publisher is still racing, the route and dispatch locks order its acceptance before takeover or fence it after. A controller may supersede an expired recovery grant only for the same dispatch, disposition ID and frame hash. Never generate a replacement disposition ID or rewrite the frame to update the publishing epoch.
+
+Return the closed ack `{"status":"recorded","disposition_id":"…","dispatch_ref":"…","body_sha256":"…"}` after commit. It is stable across authorized exact retries. Game checks it against the submitted proof and deletes only that attempt's queue row by exact handle, frame hash, publisher and epoch. If ownership moved during HTTP, the old ack cannot delete the successor's row. Platform rejects a stale publisher's new POST. The authorized successor can recover the ack.
+
+## HTTP errors and retry
+
+All listed errors have the closed body `{"error":{"code":"<code>"}}`. Reject before any acceptance or delivery transition. An unacknowledged frame remains durable. Each retry submits identical body bytes and the authorized proof. Replacing an expired publication proof under approved ownership does not change the frame. The disposition transport parses its own bounded status and body. It never runs the current blanket supersession shortcut for non-`results` endpoints. In this table only `409 ADM_AGENT_SUPERSEDED` stops the stale session. [Game HTTP mapping][http]
+
+| HTTP | Case and code | Sender behavior |
+| --- | --- | --- |
+| 200 | First recorded or authorized exact duplicate. Closed ack above. | Delete only the exact acknowledged queue row. Missing or invalid ack is retryable. |
+| 400 | Malformed frame, proof, encoding, or schema. `ADM_INVALID_PARAMS`. | Hold for repair. No automatic retry of invalid bytes. |
+| 403 | Untrusted or inactive signing key. `ADM_SIGNER_UNTRUSTED`. | Hold for trust recovery. No retry with the same invalid proof. |
+| 403 | Signature or body-hash verification fails. `ADM_BAD_SIGNATURE`. | Hold for investigation. |
+| 403 | Missing publisher authorization, wrong route, or ineligible disclosure/replay. `ADM_FORBIDDEN`. | Hold for control reconciliation. |
+| 404 | Disabled feature flag. `ADM_CONTROL_MISSING`. | No fallback to `/results`. Retry only after negotiated capability is enabled. |
+| 404 | Unknown dispatch reference. `ADM_TARGET_NOT_FOUND`. | Hold for dispatch reconciliation. No retry by UUID. |
+| 409 | Superseded publisher. `ADM_AGENT_SUPERSEDED`. | Stop that session. Resolve via the successor grant. |
+| 413 | Body over cap. `ADM_LIMIT_EXCEEDED`. | Hold for repair. |
+| 422 | Same disposition ID with changed bytes, dispatch mismatch, or competing terminal outcome. `ADM_IDEMPOTENCY_CONFLICT`. | Hold for evidence reconciliation. The agent stays connected. |
+| 503 | Storage or transient acceptance failure. `ADM_TARGET_UNAVAILABLE`. Timeout and connection loss have the same disposition. | Back off and retry exact bytes. |
+
+A conflict **recorded as an outcome** is HTTP 200 with an ack. The conflict code is in its signed payload. HTTP 422 is rejection of the submission itself.
+
+## Conformance vectors and acceptance cases
+
+The immutable vector inputs come from Game commit `b0dc1d21ab2adcbeca413c89e8349f996c3922c1`. The vectors below are part of this draft. Platform pins them by the Game commit accepting the contract and runs them independently. All additional signing material is synthetic and restricted to tests. [Original policy request][policy-fixture] · [Original World-state request][world-fixture] · [Original node receipt][receipt-fixture]
+
+### Reproducible fixture derivation
+
+Use 32-byte Ed25519 seeds filled with hex `11` (Platform), `22` (agent-a), `33` (agent-b) and `44` (Game control evidence). The key IDs are `fixture-platform` and `fixture-control`. Fixture UUID suffixes below replace the last 12 hex digits of `019a5620-0000-7000-8000-000000000000`. A fixture nonce is the given hex byte repeated 16 times and encoded as unpadded base64url. Fixed outcome/evidence time is `2026-11-05T12:00:10Z`. For all overrides, discard the old signature and sign with the indicated fixture key.
+
+- Derive the three collision requests from the pinned policy request. Set the fixture Platform signer ID and nonce `51`, `52`, or `53`. Keep both original IDs for `51`. Set only `request_id` to `bad-request` for `52`, or only `admin_operation_id` to `bad-operation` for `53`. Dispatch refs are `701`, `702`, `703` with disposition suffixes `61`, `62`, `63`, all on `global`. These are genuine signed envelopes. The latter two intentionally fail ADM ID semantics.
+- Derive the old World-state request from the pinned World fixture's `request`. Use the pinned node receipt's request ID and operation ID, set the World UUID suffix to `11`, set the fixture Platform signer and sign. The current replay-only request changes only request ID to suffix `31` and nonce to `54` before signing again. Preserve `evidence.receipt` from the pinned node receipt fixture. Use dispatch `704` and disposition suffix `64`.
+- Derive the old account-ban request from the pinned account-ban fixture's `request` and sign with the fixture Platform signer ID and key. The current replay-only request changes only request ID to suffix `32` and nonce to `55` before signing again. Derive the old refusal from the pinned policy result. Replace its IDs with the old ban IDs, set agent/build to `agent-a`/`fixture`, ledger ID suffix to `33`, status to `rejected`, result to null, and error to `{"code":"ADM_TARGET_NOT_FOUND","message":"Target unavailable","retryable":false}`. Sign it with agent-a. Use dispatch `705` and disposition suffix `65` on `global`. [Account-ban request][ban-fixture] · [Policy result][policy-result-fixture]
+- Both historical evidence objects use issuer `platform/staging`, original claimant `agent-a` at epoch `10`, and `fixture-control`. Historical grants pin the hash of this signed evidence, not a hash of the replay result.
+
+| Fixture | Request fingerprint | Canonical frame SHA-256 |
+| --- | --- | --- |
+| `policy_original` | `6IW9JxJnsrtz9Cc9ACmPp5zklyguuMXBWXcnvhlnOUs` | — |
+| `collision` | `WyGt_KmDcz1HEUcKeNp_n3pYUvz7FNXeGW8hMHwIlxU` | `jzw1z8XtGDTUV7ge5OnbL4W7rQxUkIaf89vPkpIKQAM` |
+| `bad_request` | `UNht_IJx4v2G_NJNRk1d7zSBNS3tCIdSJHaCIjv1PXw` | `fjVlFAyYxVzS_TUjgl-gxELIkEBtJU9yWQoYShRI9r8` |
+| `bad_operation` | `OzJHW1FtdrxJBV6E59bMiBTjhJDjcOoZ-WPjh-KvUzs` | `pYMbTKiptJLVFr3pBT_yCcdZjgwcBM5hJTidsU3cGO0` |
+| `world_original` | `IfLhmXRxzCyo5wqQ6-aJ8HUhtRAs477SodSlN1oY6hk` | — |
+| `world_replay` | `Bl8hjfd6BMWKRjBezah5dScfOWT7vKg21Q4a1QlqnA4` | `I8voZcGxL6Wa20TEdvYgZcLAqs1rgWkMzJnh2LLQAsw` |
+| `ban_original` | `R9Atu-RYu4kSa-uK0dhJS1myHph7kuoIgzMtrn8fWm4` | — |
+| `ban_replay` | `sO_2VuNQwdjkZMI6F2qLglJ24-3dINnW7uPB15m1q0Y` | `5ibgVLHBPVkl-Y8hOiHXbAj3N5pFPowmcbAKUCHu92M` |
+
+| Historical fixture | Immutable intent | Original receipt SHA-256 | Signed evidence SHA-256 |
+| --- | --- | --- | --- |
+| `world_replay` | `A9yJqW113mLYCeUqdhzWAs_udnhd7_-mvr4LNr3EkKk` | `0RTXJyFMl1hE9yq0AGkdx2c8nCRB5YANka3RL7bxTUQ` | `7-xscaN4fbqOUQvN1DKCp0q7nVKDZBXssMOBWCPTV2M` |
+| `ban_replay` | `tjdZWDKLS5WKu1KSwwxOgE0SbIT_H77fLO-4oGk5Auw` | `aKljwBY6S_ztc5Zf8TWDwXjzY7vcwJiYt7HQqXrbL8Q` | `251cfwhfmyBZoLBR0MPc5Lurz3rxWzH84Xsbwd2tDP8` |
+
+Fixture public keys in seed order:
+
+- `0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc`
+- `oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA`
+- `F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4`
+- `11l5O7wTooGagnx2rbb7qKSa7gB_SfLQmS2ZuCWtLEg`
+
+Canonical collision body. It stays byte-identical through rollover.
+
+```json
+{"admin_operation_id":"019a5620-0000-7000-8000-000000000001","contract":"oteryn.admin-delivery-disposition.v1","dispatch_ref":"701","disposition_id":"019a5620-0000-7000-8000-000000000061","kind":"binding_conflict","payload":{"code":"ADM_IDEMPOTENCY_CONFLICT"},"recorded_at":"2026-11-05T12:00:10Z","request_fingerprint":"WyGt_KmDcz1HEUcKeNp_n3pYUvz7FNXeGW8hMHwIlxU","request_id":"019a5620-0000-7000-8000-000000000001","route":"global"}
+```
+
+Canonical publication proofs before header base64url encoding, for the original publisher and the authorized successor.
+
+```json
+{"body_sha256":"jzw1z8XtGDTUV7ge5OnbL4W7rQxUkIaf89vPkpIKQAM","contract":"oteryn.admin-publication.v1","dispatch_ref":"701","publisher_agent_id":"agent-a","publishing_epoch":10,"purpose":"disposition","request_fingerprint":"WyGt_KmDcz1HEUcKeNp_n3pYUvz7FNXeGW8hMHwIlxU","route":"global","signature":"mTMxb1oy6iZy7vyzx4t68ZA0jZxjJZ6krm67HT4vlCwEh2HbJrcOQvk4vHuAZQE9qAACvEL9516XdJHA68qeBQ"}
+```
+
+```json
+{"body_sha256":"jzw1z8XtGDTUV7ge5OnbL4W7rQxUkIaf89vPkpIKQAM","contract":"oteryn.admin-publication.v1","dispatch_ref":"701","publisher_agent_id":"agent-b","publishing_epoch":11,"purpose":"disposition","request_fingerprint":"WyGt_KmDcz1HEUcKeNp_n3pYUvz7FNXeGW8hMHwIlxU","route":"global","signature":"kyVNfQJOHGYmnbZDytpD2FCV7guRUE5_ucoZTJ8pJ-GByiswWmFF0FMMQLp-R0plYG8WUpcph0JL3dXg0RcHCQ"}
+```
+
+Canonical successor grant evidence and the stable ack for either successful publisher.
+
+```json
+{"attested_at":"2026-11-05T12:00:10Z","body_sha256":"jzw1z8XtGDTUV7ge5OnbL4W7rQxUkIaf89vPkpIKQAM","contract":"oteryn.admin-disposition-recovery.v1","dispatch_ref":"701","disposition_id":"019a5620-0000-7000-8000-000000000061","request_fingerprint":"WyGt_KmDcz1HEUcKeNp_n3pYUvz7FNXeGW8hMHwIlxU","route":"global","signature":"_29qbTdd6RRv2bf_a9th1omthaCO_cuOzUfMVEcn6h7OZmNoGq3NLxpLew8DVq8uSBGfjE-6u0RCVxvhwUQECg","signer_key_id":"fixture-control"}
+```
+
+```json
+{"body_sha256":"jzw1z8XtGDTUV7ge5OnbL4W7rQxUkIaf89vPkpIKQAM","dispatch_ref":"701","disposition_id":"019a5620-0000-7000-8000-000000000061","status":"recorded"}
+```
+
+Canonical historical replay body for dispatch `704`. Its envelope fingerprint is for the **fresh** replay-only delivery.
+
+```json
+{"admin_operation_id":"019a5620-0000-7000-8000-000000000022","contract":"oteryn.admin-delivery-disposition.v1","dispatch_ref":"704","disposition_id":"019a5620-0000-7000-8000-000000000064","kind":"historical_replay","payload":{"evidence":{"admin_operation_id":"019a5620-0000-7000-8000-000000000022","attested_at":"2026-11-05T12:00:10Z","contract":"oteryn.admin-legacy-receipt-evidence.v1","intent_digest":"A9yJqW113mLYCeUqdhzWAs_udnhd7_-mvr4LNr3EkKk","issuer":"platform/staging","original_agent_id":"agent-a","original_owner_epoch":10,"original_request_fingerprint":"IfLhmXRxzCyo5wqQ6-aJ8HUhtRAs477SodSlN1oY6hk","original_request_id":"019a5620-0000-7000-8000-000000000021","receipt_kind":"node_receipt","receipt_sha256":"0RTXJyFMl1hE9yq0AGkdx2c8nCRB5YANka3RL7bxTUQ","route":"world/019a5620-0000-7000-8000-000000000011","signature":"T9Hl4loozCTS0-iBDqjU1sscy01JGK_n8O4qtunhCtBP7EBTBlKtyjcWsXrtW9bwpyh0KkOcpf87KwTlYSsCDg","signer_key_id":"fixture-control"},"receipt_base64url":"eyJjb21wbGV0ZWRfYXQiOiIyMDI2LTExLTA1VDEyOjAwOjAwWiIsImxlZGdlcl9pZCI6IjAxOWE1NjIwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAyMyIsIm9wZXJhdGlvbl9pZCI6IjAxOWE1NjIwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAyMiIsInByZXZpZXciOm51bGwsInJlcXVlc3RfaWQiOiIwMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMjEiLCJyZXN1bHQiOnsib3BlcmF0aW9uIjoid29ybGQuc3RhdGUuc2V0IiwicmVzdWx0Ijp7InByZXZpb3VzX3N0YXRlIjoib3BlbiIsInNlc3Npb25zX2tpY2tlZCI6MCwic3RhdGUiOiJtYWludGVuYW5jZSJ9fX0"},"recorded_at":"2026-11-05T12:00:10Z","request_fingerprint":"Bl8hjfd6BMWKRjBezah5dScfOWT7vKg21Q4a1QlqnA4","request_id":"019a5620-0000-7000-8000-000000000031","route":"world/019a5620-0000-7000-8000-000000000011"}
+```
+
+For the changed-bytes vector, change only the collision frame's `recorded_at` to `2026-11-05T12:00:11Z` and sign a new proof for agent-a at epoch 10. The frame hash is `b8Y0AOHOBXuley0djpNNd-rTI2vbUa6Tu830BkIJFJU` and the proof signature is `ERYj1ZIKTR-6gyHwdl6ZlLeLWDpjSXlH3IZMLkfJO73Su5zjuW-9gLnEaIlVTwJpCCGyGnukb5aO-yKvHD8RBA`. Once the original is stored, the changed frame returns 422. The valid successor proof above returns the original ack.
+
+For dispatch `704`, the current proof uses agent-b at epoch 11. Its signature is `w9mKAgvGPx__gr8nl_juPYot0xmPmoAwBrnsFlqEQ3ZFn6QusvWdEG1gpX_GW6fQN9VuT52I5HKBDpsw8aWyCA`.
+
+Platform consumer cases:
+
+- `disposition_dispatch_matches_exact_envelope_and_assigned_route` exercises a multi-route agent, same IDs with different fingerprints, and either one-valid-ID case.
+- `disposition_bare_result_uses_explicit_dispatch_proof` rejects UUID-derived substitution, retired epochs and replay-only work posted as an ordinary result.
+- `disposition_replay_only_requires_verified_original_receipt_and_intent` accepts valid history once. Wrong receipt, mismatched intent, expired disclosure grant and an execution attempt from replay-only all fail.
+- `disposition_successor_acceptance_converges_after_lost_post_or_ack` runs both rollover orders, tests delayed original/duplicate submissions and checks one outcome transition and no queue deletion across epochs.
+- `disposition_http_errors_match_status_and_retry_contract` pins flag-off, unknown dispatch, untrusted signer, bad signature, changed bytes, wrong proof purpose and true supersession. Assert that changed bytes do not stop the agent and that the route defaults off.
+
+[game-wire]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/ADMIN_CONTROL_AGENT_WIRE_RATIFICATION.md#L11-L36
+[platform-wire]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/docs/contracts/ADMIN_CONTROL_AGENT_WIRE_RATIFICATION.md#L1-L42
+[old-poll]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L463-L488
+[old-results]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L496-L528
+[old-epoch]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1594-L1604
+[canonical]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/crates/admin/contracts/src/lib.rs#L25-L77
+[gpo]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/admin-control/v1/gpo-0.md#L99-L120
+[intent]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/crates/admin/contracts/src/effect.rs#L3-L33
+[node-receipt]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/crates/admin/contracts/src/node_admin.rs#L86-L101
+[account-owner]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/admin-control/offline/world-emergency.md#L35-L38
+[http]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/crates/admin/agent/src/channel.rs#L68-L104
+[policy-fixture]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/fixtures/adm-gpo-0-v1/request.json
+[world-fixture]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/admin-control/v1/vectors/phase-2/world.state.set-valid.json
+[receipt-fixture]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/fixtures/adm-gpo-0-mutations/effect-ledger-committed.json
+[ban-fixture]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/admin-control/v1/vectors/phase-2/sanction.ban.account-valid.json
+[policy-result-fixture]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/fixtures/adm-gpo-0-v1/succeeded.json
