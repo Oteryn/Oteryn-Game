@@ -10,6 +10,7 @@ use oteryn_protocol_oteryn::{
     item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
     logout::COMMAND_TYPE_LOGOUT_INTENT,
     pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+    weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
 };
 
 pub(crate) enum ParkedCommandExit {
@@ -114,7 +115,7 @@ fn unissued_refusal(
             .encode()
             .to_vec(),
         ),
-        COMMAND_QUERY | COMMAND_PROJECTION => {
+        COMMAND_QUERY | COMMAND_PROJECTION | COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
         command_type
@@ -150,6 +151,12 @@ fn unissued_refusal(
                 CommandStatus::Rejected,
                 oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
             )
+        }
+        oteryn_protocol_oteryn::appearance::COMMAND_TYPE_APPEARANCE_CHANGE
+        | oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT => {
+            let payload = super::result::unavailable_payload(command_type, selected)
+                .map_err(|_| "command_refusal_encoding")?;
+            ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
         }
         _ => ParkedCommandExit::Unregistered,
     })

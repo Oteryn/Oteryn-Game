@@ -1172,7 +1172,7 @@ async fn recover_revoked_move(
         lost.continuity.server_sequence,
         false,
     );
-    let Ok(CommandAction::Replay(frame)) = replay else {
+    let Ok(CommandAction::Replay(frame, _)) = replay else {
         return Err("the bank must replay the committed House move".into());
     };
     let envelope = decode_wire_envelope(&frame).map_err(debug)?;

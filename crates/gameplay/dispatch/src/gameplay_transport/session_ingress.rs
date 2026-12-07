@@ -28,6 +28,9 @@ mod native;
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "session_ingress/native_tests.rs"]
 mod native_tests;
+#[path = "session_ingress/replay_visibility.rs"]
+mod replay_visibility;
+pub(super) use replay_visibility::RetainedCommand;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
 pub(super) use pending_use::{
@@ -39,6 +42,7 @@ struct SessionIngress {
     ingress: CommandIngress,
     market_statistics: Option<LookWindow>,
     retained: Option<Vec<u8>>,
+    retained_command: Option<RetainedCommand>,
     result_sequence_floor: u64,
     active: bool,
     activity_recovery: bool,
@@ -59,6 +63,16 @@ pub(super) struct PendingOwnerReceipt {
     pub(super) fence: crate::durability::item_transfer::CurrentCharacterItemFence,
 }
 
+/// Once a writer may have committed, only that owner's receipt can settle an
+/// interrupted delivery. A failed guard on a later turn is no such proof.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(super) enum WriteState {
+    #[default]
+    NotIssued,
+    IssuedUnknown,
+    Committed,
+}
+
 #[derive(Clone, Copy)]
 struct PendingDelivery {
     generation: u64,
@@ -70,6 +84,8 @@ struct PendingDelivery {
     buffered_guard: Option<u32>,
     entered_dispatch: bool,
     chat: bool,
+    binding: RetainedCommand,
+    write: WriteState,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -176,6 +192,18 @@ impl SessionCommands {
     pub(super) fn forget(&self, session: GameSessionId) {
         if let Ok(mut commands) = self.0.lock() {
             commands.remove(&session);
+        }
+    }
+
+    pub(super) fn record_write(&self, command: crate::foundation::CommandRef, write: WriteState) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == command.command_id().get()
+        {
+            pending.write = pending.write.max(write);
         }
     }
 
@@ -555,6 +583,22 @@ impl SessionCommands {
         Some(())
     }
 
+    pub(super) fn rebind_retained_reply_after_resume(
+        &self,
+        session: GameSessionId,
+        predecessor: u64,
+        successor: crate::foundation::ConnectionGeneration,
+    ) {
+        if predecessor.checked_add(1) == Some(successor.get())
+            && let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&session)
+            && let Ok(mut state) = entry.lock()
+            && let Some(binding) = state.retained_command.as_mut()
+        {
+            binding.rebind_after_resume(predecessor, successor);
+        }
+    }
+
     pub(super) fn resumable(&self, admitted: &AdmittedSession) -> bool {
         self.0.lock().is_ok_and(|commands| {
             commands
@@ -577,12 +621,12 @@ impl SessionCommands {
 pub(super) enum CommandAction {
     Execute,
     Pending,
-    Replay(Vec<u8>),
+    Replay(Vec<u8>, Box<RetainedCommand>),
 }
 
 /// The connection borrows its session's stream; cancellation releases the active claim
 /// while preserving reservations and terminal truth in the owning Channel.
-pub(super) struct SessionCommandStream {
+pub(crate) struct SessionCommandStream {
     state: Option<Arc<Mutex<SessionIngress>>>,
     next: u64,
     selected: SelectedCapabilities,
@@ -690,12 +734,43 @@ impl SessionCommandStream {
         Some(())
     }
 
+    pub(super) fn begin_command(
+        &mut self,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        admitted: &AdmittedSession,
+        sequence: u64,
+        buffered_original: bool,
+    ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
+        self.reserve(
+            command.command_id,
+            admitted.continuity.connection_generation,
+            sequence,
+            buffered_original,
+            || RetainedCommand::new(command, admitted),
+        )
+    }
+
+    #[cfg(test)]
     pub(super) fn begin(
         &mut self,
         command: u64,
         generation: u64,
         sequence: u64,
         buffered_original: bool,
+    ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
+        let selected = self.selected;
+        self.reserve(command, generation, sequence, buffered_original, || {
+            RetainedCommand::fixture(selected)
+        })
+    }
+
+    fn reserve(
+        &mut self,
+        command: u64,
+        generation: u64,
+        sequence: u64,
+        buffered_original: bool,
+        binding: impl FnOnce() -> RetainedCommand,
     ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
         use FoundationProtocolError::{CommandOutcomeExpired, CommandSequenceGap};
         let unavailable = (CommandOutcomeExpired, 0);
@@ -737,12 +812,21 @@ impl SessionCommandStream {
                 )
                 .map_err(|_| unavailable)?;
                 state.result_sequence_floor = sequence + 1;
-                return Ok(CommandAction::Replay(frame));
+                return Ok(CommandAction::Replay(
+                    frame,
+                    Box::new(state.retained_command.ok_or(unavailable)?),
+                ));
             }
             DuplicateDisposition::ConflictChangedInput | DuplicateDisposition::OutcomeExpired => {
                 return Err(unavailable);
             }
             DuplicateDisposition::NotDuplicate => {}
+        }
+        if state.pending_delivery.is_some() {
+            return Err((
+                FoundationProtocolError::TooManyOutstandingCommands,
+                self.next,
+            ));
         }
         match state.ingress.reserve(id, identity) {
             IngressDecision::Reserved(_) => {
@@ -758,6 +842,8 @@ impl SessionCommandStream {
                     buffered_guard: None,
                     entered_dispatch: false,
                     chat: false,
+                    binding: binding(),
+                    write: WriteState::NotIssued,
                 });
                 state.reconciled_sequence = None;
                 Ok(CommandAction::Execute)
@@ -914,7 +1000,37 @@ impl SessionCommandStream {
         state.complete_reconciled(id, rejected, payload)
     }
 
-    #[cfg(test)]
+    /// The receipt proves that this ID belongs to the original NPC command.
+    pub(super) fn bind_reconciled_bank(
+        &mut self,
+        command: u64,
+        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
+    ) -> Option<()> {
+        if let Some(state) = &self.state {
+            let mut state = state.lock().ok()?;
+            let pending = state
+                .pending_delivery
+                .as_mut()
+                .filter(|pending| pending.command == command)?;
+            pending.binding.command_type =
+                oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
+            pending.binding.target = None;
+            pending.write = WriteState::Committed;
+            pending.proven_native = Some(ProvenNativeReply::NpcDialogue(disposition));
+        }
+        Some(())
+    }
+
+    pub(super) fn requires_receipt(&self, command: u64) -> bool {
+        self.state.as_ref().is_some_and(|entry| {
+            entry.lock().map_or(true, |state| {
+                state.pending_delivery.is_some_and(|pending| {
+                    pending.command == command && pending.write != WriteState::NotIssued
+                })
+            })
+        })
+    }
+
     pub(super) fn terminalize(&mut self, command: u64, result: &[u8]) -> Option<()> {
         self.terminalize_with(command, result, || {})
     }
@@ -934,9 +1050,14 @@ impl SessionCommandStream {
                 TerminalSemanticOutcome::new("command-result", &digest, envelope.server_sequence())
                     .ok()?;
             let mut state = state.lock().ok()?;
+            let binding = state
+                .pending_delivery
+                .filter(|pending| pending.command == command)?
+                .binding;
             let SessionIngress {
                 ingress,
                 retained,
+                retained_command,
                 result_sequence_floor,
                 ..
             } = &mut *state;
@@ -944,6 +1065,7 @@ impl SessionCommandStream {
                 .terminalize(CommandId::new(command).ok()?, outcome, || {
                     effect();
                     *retained = Some(result.to_vec());
+                    *retained_command = Some(binding);
                     *result_sequence_floor = envelope.server_sequence();
                 })
                 .ok()?;

@@ -143,12 +143,14 @@ async fn bans(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let projected = agent.process(&preview).await.map_err(code)?;
     assert_eq!(projected.status, Status::Succeeded, "{:?}", projected.error);
     assert_eq!(projected.admin_operation_id, preview.request_id);
+    crate::tests::assert_platform_preview(&serde_json::to_value(&projected)?, "0");
     assert!(projected.result.is_none());
     let hidden_execute_receipt: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT FROM game_platform_enforcement_receipts WHERE operation_id=$1::uuid)",
-    ).bind(execute_id).fetch_one(pool).await?;
+    ).bind(&execute_id).fetch_one(pool).await?;
     assert!(!hidden_execute_receipt);
-    let effects = projected.dry_run_preview.ok_or("missing sanction preview")?.effects;
+    let approved = projected.dry_run_preview.ok_or("missing sanction preview")?;
+    let effects = approved.effects;
     assert!(effects.iter().any(|effect| effect.aggregate == "session_fence" && effect.id == sibling_session));
     assert!(!fenced(pool, &sibling_session).await?);
     assert_eq!(evidence(pool, &preview).await?, (0, 0, 0, 0));
@@ -156,10 +158,22 @@ async fn bans(pool: &sqlx::PgPool) -> Result<(), WireError> {
         .bind(&account_stream).fetch_one(pool).await?);
 
     let mut account_ban = command(SanctionBanAccount, account.clone(), account_params)?;
+    account_ban.admin_operation_id = execute_id;
+    account_ban.params["operation_id"] = json!(account_ban.admin_operation_id);
+    account_ban.params["preview_digest"] = json!(approved.digest);
     // One request id cannot issue another operation with a fresh nonce.
     account_ban.request_id.clone_from(&ban.request_id);
     resign(&mut account_ban)?;
     assert_eq!(agent.process(&account_ban).await.map_err(code)?.error.map(|e| e.code), Some(ErrorCode::AdmIdempotencyConflict));
+    refresh_delivery(&mut account_ban);
+    resign(&mut account_ban)?;
+    let mut stale = account_ban.clone();
+    stale.admin_operation_id = uuid::Uuid::now_v7().to_string();
+    stale.params["operation_id"] = json!(stale.admin_operation_id);
+    stale.params["preview_digest"] = json!("different-preview");
+    resign(&mut stale)?;
+    assert_eq!(agent.process(&stale).await.map_err(code)?.error.map(|e| e.code), Some(ErrorCode::AdmPreviewStale));
+    assert!(!fenced(pool, &sibling_session).await?);
     refresh_delivery(&mut account_ban);
     resign(&mut account_ban)?;
     let applied = agent.process(&account_ban).await.map_err(code)?;
@@ -381,6 +395,44 @@ fn postgres_node_delivery_journal_survives_agent_replacement() -> Result<(), Wir
         let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_result_delivery WHERE request_id=$1::uuid")
             .bind(&node.request_id).fetch_one(pool).await?;
         assert_eq!(pending, 0);
+        Ok(())
+    })
+}
+
+#[test]
+fn postgres_replacement_retires_old_epoch_and_expired_bodyless_deliveries() -> Result<(), WireError> {
+    run_optional(async |pool| {
+        let mut agent = setup(pool).await?;
+        let old = request()?;
+        let agent_id = agent.config.agent_id.clone();
+        agent.store.journal(&agent_id, 1, &old, "old epoch").await.map_err(code)?;
+        agent.store.save_delivery(&agent_id, 1, &old, &json!({"request_id":old.request_id}))
+            .await.map_err(code)?;
+
+        agent.config.owner_epoch = 2;
+        agent.transport.superseded_result = Some(old.request_id);
+        let mut expired = request()?;
+        refresh_delivery(&mut expired);
+        expired.expires_at = "2026-11-03T12:00:00Z".into();
+        agent.store.journal(&agent_id, 2, &expired, "no outcome").await.map_err(code)?;
+
+        let retired = async {
+            loop {
+                let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_result_delivery")
+                    .fetch_one(pool).await?;
+                if remaining == 0 {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+            }
+        };
+        tokio::select! {
+            result = agent.run() => return Err(format!("replacement stopped: {result:?}").into()),
+            result = tokio::time::timeout(std::time::Duration::from_secs(10), retired) => result??,
+        }
+        let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+        assert!(calls.iter().any(|(endpoint, _)| endpoint == "channel"));
+        assert!(!calls.iter().any(|(endpoint, _)| endpoint == "results"));
         Ok(())
     })
 }

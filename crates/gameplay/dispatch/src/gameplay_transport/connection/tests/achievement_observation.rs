@@ -1,5 +1,6 @@
 // Exercise the live connection path, including its initial seed and existing idle cadence.
 use super::*;
+use crate::gameplay_transport::connection::serve::run_connection_test;
 use oteryn_protocol_oteryn::achievement_notices::decode_achievement_earned;
 use oteryn_protocol_oteryn::tutorial_notices::{
     CAPABILITY_TUTORIAL_NOTICES_V1, STATE_DOMAIN_TUTORIAL_NOTICES, TutorialNotice,
@@ -80,6 +81,16 @@ impl FreshAdmissionAuthority for FactsAuthority {
         &self,
     ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
         Some(&self.commands)
+    }
+
+    async fn reauthorize_retained_reply(
+        &self,
+        _: AdmittedSession,
+        _: Option<[u8; 16]>,
+        _: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
+    ) -> Result<bool, crate::durability::DurabilityError> {
+        // A committed USE does not depend on the live read authority.
+        Ok(false)
     }
 
     async fn admit(
@@ -229,7 +240,7 @@ fn outputs(frames: &[Vec<u8>]) -> Result<(Vec<AchievementEarned>, Vec<String>), 
 #[test]
 fn p11_account_observation_deduplicates_immediate_grants_and_replay() -> Result<(), Box<dyn Error>>
 {
-    run(async {
+    run_connection_test(|| async {
         for immediate in [false, true] {
             let authority = FactsAuthority::new(immediate);
             let one = use_command(
@@ -258,19 +269,24 @@ fn p11_account_observation_deduplicates_immediate_grants_and_replay() -> Result<
                 .collect::<Result<Vec<_>, _>>()?
                 .into_iter()
                 .filter(|envelope| envelope.message_type() == MessageType::CommandResult)
-                .map(|envelope| {
-                    oteryn_protocol_oteryn::decode_command_result(envelope.payload())
-                        .map(|result| result.status)
-                })
+                .map(|envelope| oteryn_protocol_oteryn::decode_command_result(envelope.payload()))
                 .collect::<Result<Vec<_>, _>>()?;
             assert_eq!(
-                results,
+                results
+                    .iter()
+                    .map(|result| result.status)
+                    .collect::<Vec<_>>(),
                 [
                     CommandStatus::Accepted,
                     CommandStatus::DuplicateReplay,
                     CommandStatus::Accepted
                 ],
                 "the retained command stream replays the original then executes the successor"
+            );
+            assert_eq!(results[1].payload, results[0].payload);
+            assert_eq!(
+                oteryn_protocol_oteryn::world_object::decode_use_result(results[1].payload),
+                Ok(UseDisposition::Committed),
             );
             let (notices, texts) = outputs(&frames)?;
             assert_eq!(
@@ -319,7 +335,7 @@ fn p11_account_observation_deduplicates_immediate_grants_and_replay() -> Result<
 #[test]
 fn p11_account_observation_respects_both_existing_notice_capabilities() -> Result<(), Box<dyn Error>>
 {
-    run(async {
+    run_connection_test(|| async {
         for caps in [&[][..], &[8][..], &[31][..]] {
             let authority = FactsAuthority::new(false);
             let command = use_command(
@@ -348,7 +364,7 @@ fn p11_account_observation_respects_both_existing_notice_capabilities() -> Resul
 
 #[test]
 fn p11_account_observation_runs_on_the_existing_liveness_cadence() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         tokio::time::pause();
         let authority = FactsAuthority {
             periodic: true,
@@ -390,7 +406,7 @@ fn p11_account_observation_runs_on_the_existing_liveness_cadence() -> Result<(),
 
 #[test]
 fn p11_account_observation_fails_closed_after_control_changes() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         for immediate in [false, true] {
             let authority = FactsAuthority {
                 lose_control_after_use: true,
@@ -415,7 +431,7 @@ fn p11_account_observation_fails_closed_after_control_changes() -> Result<(), Bo
 #[test]
 fn unavailable_achievement_refresh_does_not_disconnect_committed_use() -> Result<(), Box<dyn Error>>
 {
-    run(async {
+    run_connection_test(|| async {
         // Model the node's busy durability holder after a committed door use. The next
         // observation recovers and must deliver every new fact exactly once.
         let authority = FactsAuthority {
@@ -451,7 +467,7 @@ fn unavailable_achievement_refresh_does_not_disconnect_committed_use() -> Result
 
 #[test]
 fn missing_achievement_facts_does_not_disconnect_committed_use() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         let authority = FactsAuthority {
             missing_facts_after_first_use: true,
             ..FactsAuthority::new(false)
@@ -468,7 +484,7 @@ fn missing_achievement_facts_does_not_disconnect_committed_use() -> Result<(), B
 
 #[test]
 fn unavailable_guild_query_does_not_disconnect_after_committed_use() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         use oteryn_protocol_oteryn::guild as wire;
         let authority = FactsAuthority::new(false);
         let mut continuity = selected(&[]);
@@ -496,7 +512,7 @@ fn unavailable_guild_query_does_not_disconnect_after_committed_use() -> Result<(
 
 #[test]
 fn unavailable_trade_refresh_does_not_disconnect_committed_use() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         use oteryn_protocol_oteryn::player_trade::CAPABILITY_PLAYER_TRADE_V1;
         let authority = FactsAuthority::new(false);
         let mut continuity = selected(&[]);
@@ -514,7 +530,7 @@ fn unavailable_trade_refresh_does_not_disconnect_committed_use() -> Result<(), B
 
 #[test]
 fn unavailable_inventory_refresh_does_not_disconnect_committed_use() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         let authority = FactsAuthority::new(false);
         let mut continuity = selected(&[]);
         continuity.selected_capabilities = SelectedCapabilities::select(

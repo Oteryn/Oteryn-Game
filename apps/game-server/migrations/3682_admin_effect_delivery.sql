@@ -157,7 +157,8 @@ BEGIN
         -- A delivery journaled while authority was disabled can still recover
         -- from its original receipt. Bind recovery to the exact old envelope.
         SELECT d.binding INTO legacy_binding FROM public.admin_result_delivery d
-        WHERE d.agent_id = p_agent AND d.request_id = delivery_id AND d.request = p_request;
+        WHERE d.agent_id = p_agent AND d.owner_epoch = p_epoch
+          AND d.request_id = delivery_id AND d.request = p_request;
         IF FOUND OR NOT active THEN
             RETURN jsonb_build_object('legacy', true, 'binding', legacy_binding);
         END IF;
@@ -210,7 +211,3 @@ UPDATE public.admin_result_delivery d SET body = NULL
 FROM public.admin_effect_attempts a
 WHERE a.request_id = d.request_id AND a.agent_id = d.agent_id
   AND a.state = 'pending' AND d.body IS NOT NULL;
-
--- The legacy sanction writer invokes this pure predicate through the
--- enforcement tables' UUID CHECK constraints.
-GRANT EXECUTE ON FUNCTION game_character_is_uuid_v7(uuid) TO oteryn_game_admin_agent;

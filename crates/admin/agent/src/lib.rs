@@ -6,6 +6,7 @@ pub mod host_lifecycle;
 mod node_admin;
 pub mod policy;
 mod read;
+pub mod startup;
 pub mod store;
 pub mod verifier;
 

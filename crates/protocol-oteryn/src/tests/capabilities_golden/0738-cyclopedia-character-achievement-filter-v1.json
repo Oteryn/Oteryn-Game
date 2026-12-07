@@ -1,0 +1,19 @@
+{
+  "id": 738,
+  "name": "CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1",
+  "constant": "cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1",
+  "requires": [
+    199
+  ],
+  "acceptance_requires": true,
+  "commands": [
+    6478
+  ],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

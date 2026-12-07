@@ -1,0 +1,19 @@
+{
+  "id": 736,
+  "name": "WEAPON_PROFICIENCY_RECEIPT_V1",
+  "constant": "weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1",
+  "requires": [
+    448
+  ],
+  "acceptance_requires": false,
+  "commands": [
+    6476
+  ],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

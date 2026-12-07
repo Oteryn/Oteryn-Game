@@ -14,6 +14,15 @@ use oteryn_protocol_oteryn::cyclopedia_character::{
 
 #[test]
 fn cyclopedia_peer_profile_hides_badge_after_owner_relogin() -> TestResult {
+    run(COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB)
+}
+
+#[test]
+fn cyclopedia_peer_badge_query_refuses_retained_hidden_badge() -> TestResult {
+    run(COMMAND_TYPE_CYCLOPEDIA_BADGES)
+}
+
+fn run(command: u32) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -24,7 +33,7 @@ fn cyclopedia_peer_profile_hides_badge_after_owner_relogin() -> TestResult {
                 .enable_all()
                 .build()
                 .map_err(|error| error.to_string())?
-                .block_on(Box::pin(scenario(admin)))
+                .block_on(Box::pin(scenario(admin, command)))
                 .map_err(|error| error.to_string())
         })?
         .join()
@@ -32,7 +41,7 @@ fn cyclopedia_peer_profile_hides_badge_after_owner_relogin() -> TestResult {
     Ok(())
 }
 
-async fn scenario(admin: String) -> TestResult {
+async fn scenario(admin: String, command: u32) -> TestResult {
     reset();
     let h = Harness::create_with_admission_seed(admin, "badge_peer_profile", true, false).await?;
     eprintln!("POSTGRES_STARTED cyclopedia_peer_profile_hides_badge_after_owner_relogin");
@@ -82,15 +91,27 @@ async fn scenario(admin: String) -> TestResult {
     let badge = Badge::FledgelingHero;
     sqlx::query("INSERT INTO game_account_badges(account_id,badge,earned_at_unix_ms) VALUES(encode($1,'hex')::uuid,$2,1)")
             .bind(id(40).as_slice()).bind(i16::from(badge.id())).execute(&h.pool).await?;
-    let target = profile::request(Some(id(41)));
-    let tab = COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB;
-    let (status, before) = exchange(&peer, &mut peer_session, 1, tab, &target).await?;
+    let query_badges = command == COMMAND_TYPE_CYCLOPEDIA_BADGES;
+    let target = if query_badges {
+        badge_visibility::Request::Query(Some(id(41))).encode()
+    } else {
+        profile::request(Some(id(41)))
+    };
+    let badges = |reply: &[u8]| -> TestResult<Vec<Badge>> {
+        if query_badges {
+            Ok(badge_visibility::Reply::decode(reply)
+                .map_err(debug)?
+                .earned)
+        } else {
+            Ok(profile::Profile::decode(reply).map_err(debug)?.badges)
+        }
+    };
+    let (status, before) = exchange(&peer, &mut peer_session, 1, command, &target).await?;
     assert_eq!(status, CommandStatus::Accepted, "the peer has consent");
-    assert!(
-        profile::Profile::decode(&before)
-            .map_err(debug)?
-            .badges
-            .contains(&badge)
+    assert!(badges(&before)?.contains(&badge));
+    assert_eq!(
+        exchange(&peer, &mut peer_session, 1, command, &target).await?,
+        (CommandStatus::DuplicateReplay, before),
     );
 
     let hide = badge_visibility::Request::Set {
@@ -113,7 +134,19 @@ async fn scenario(admin: String) -> TestResult {
             .hidden
             .contains(&badge)
     );
-    let (status, own) = exchange(&owner, &mut admitted, 2, tab, &profile::request(None)).await?;
+    assert_eq!(
+        exchange(&peer, &mut peer_session, 1, command, &target).await?,
+        (CommandStatus::DuplicateReplay, Vec::new()),
+        "retained reply must not disclose a badge hidden after the first query",
+    );
+    let (status, own) = exchange(
+        &owner,
+        &mut admitted,
+        2,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+        &profile::request(None),
+    )
+    .await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert!(
         profile::Profile::decode(&own)
@@ -121,7 +154,7 @@ async fn scenario(admin: String) -> TestResult {
             .badges
             .contains(&badge)
     );
-    let (status, after_hide) = exchange(&peer, &mut peer_session, 2, tab, &target).await?;
+    let (status, after_hide) = exchange(&peer, &mut peer_session, 2, command, &target).await?;
     assert_eq!(status, CommandStatus::Accepted);
 
     let current = store.current_session(admitted.game_session_id).await?;
@@ -137,20 +170,14 @@ async fn scenario(admin: String) -> TestResult {
     assert!(matches!(released, ExpiredLossReleaseV1::Released { .. }));
     let successor = super::full_world_support::relogin_as(&h, id(41), id(40), id(111)).await?;
     assert_ne!(successor, admitted.game_session_id);
-    let (status, after_relogin) = exchange(&peer, &mut peer_session, 3, tab, &target).await?;
+    let (status, after_relogin) = exchange(&peer, &mut peer_session, 3, command, &target).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert!(
-        !profile::Profile::decode(&after_relogin)
-            .map_err(debug)?
-            .badges
-            .contains(&badge),
+        !badges(&after_relogin)?.contains(&badge),
         "the peer profile must omit the hidden badge after owner relogin"
     );
     assert!(
-        !profile::Profile::decode(&after_hide)
-            .map_err(debug)?
-            .badges
-            .contains(&badge),
+        !badges(&after_hide)?.contains(&badge),
         "the next peer profile must omit the badge immediately after the hide"
     );
     drop(peer);

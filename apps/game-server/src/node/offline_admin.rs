@@ -482,6 +482,7 @@ async fn world_effect(
                 .await
                 .map_err(read_failed)?,
                 preview: None,
+                preview_revision: None,
                 result,
             };
             (

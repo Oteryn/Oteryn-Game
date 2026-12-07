@@ -99,7 +99,7 @@ pub(super) fn enable(policy: &mut crate::policy::Policy, op: Operation, world: &
     );
 }
 
-pub(super) async fn exchange<S: NonceStore + IdempotencyStore>(
+pub(super) async fn exchange<S: NonceStore + IdempotencyStore + Clone>(
     agent: &mut Agent<Platform, S, super::channel::FixedClock>,
     requests: &[Value],
 ) -> Result<(Value, Vec<Value>), WireError> {

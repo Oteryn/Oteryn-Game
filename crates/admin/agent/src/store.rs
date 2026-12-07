@@ -13,8 +13,11 @@ use tokio::time::Instant;
 mod reconcile;
 mod sanctions;
 pub use reconcile::PendingResult;
+#[cfg(test)]
+pub(crate) use sanctions::finish_sanction_projection;
 
 pub(crate) const DATABASE_REPLY_BUDGET: Duration = Duration::from_secs(5);
+pub(crate) const JOURNAL_LATE_GRACE_SECONDS: i64 = 24 * 60 * 60;
 
 pub trait NonceStore {
     /// Atomic claim, including expired-row replacement. False is a replay.
@@ -96,7 +99,12 @@ pub trait IdempotencyStore {
         request: &Request,
         binding: &str,
     ) -> impl Future<Output = Result<(), E>> + Send;
-    fn due(&mut self, agent: &str) -> impl Future<Output = Result<Vec<PendingResult>, E>> + Send;
+    fn due(
+        &mut self,
+        agent: &str,
+        epoch: i64,
+        now: i64,
+    ) -> impl Future<Output = Result<Option<PendingResult>, E>> + Send;
     fn can_publish_attempt(
         &self,
         _request: &Request,
@@ -113,9 +121,11 @@ pub trait IdempotencyStore {
         request: &Request,
         body: &serde_json::Value,
     ) -> impl Future<Output = Result<serde_json::Value, E>> + Send;
-    fn acknowledge(
+    /// Close an acknowledged delivery or retire a definitively refused delivery.
+    fn close_delivery(
         &mut self,
         agent: &str,
+        owner_epoch: u64,
         request: &Request,
     ) -> impl Future<Output = Result<(), E>> + Send;
     fn node_receipt(
@@ -231,8 +241,8 @@ impl IdempotencyStore for PostgresStore {
             .map_err(ack_error)
     }
 
-    async fn due(&mut self, agent: &str) -> Result<Vec<PendingResult>, E> {
-        Self::due(self, agent).await
+    async fn due(&mut self, agent: &str, epoch: i64, now: i64) -> Result<Option<PendingResult>, E> {
+        Self::due(self, agent, epoch, now).await
     }
 
     async fn save_delivery(
@@ -245,8 +255,13 @@ impl IdempotencyStore for PostgresStore {
         Self::save_delivery(self, agent, owner_epoch, request, body).await
     }
 
-    async fn acknowledge(&mut self, agent: &str, request: &Request) -> Result<(), E> {
-        Self::acknowledge(self, agent, request).await
+    async fn close_delivery(
+        &mut self,
+        agent: &str,
+        owner_epoch: u64,
+        request: &Request,
+    ) -> Result<(), E> {
+        Self::close_delivery(self, agent, owner_epoch, request).await
     }
 
     async fn node_receipt(

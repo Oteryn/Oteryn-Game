@@ -138,6 +138,7 @@ async fn offline_cli_retains_request_before_submit_and_reuses_its_identity()
                 ledger_id: request.operation_id.clone(),
                 completed_at: "2026-12-07T00:01:00Z".into(),
                 preview: None,
+                preview_revision: None,
                 result: NodeResult::WorldStateSet(WorldStateResult {
                     previous_state: WorldState::Open,
                     state: WorldState::Maintenance,
