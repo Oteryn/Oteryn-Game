@@ -10,12 +10,14 @@ use oteryn_admin_agent::{
     channel::{Agent, SystemClock, Transport},
     config::{Config, NodeAdminConfig},
     policy::{OperationPolicy, Policy},
-    store::PostgresStore,
+    store::{PostgresStore, signed_effect_ledger},
 };
 use oteryn_admin_contracts::{
-    ErrorCode, Operation, Request, Response, Target, digest, schemas, sign, signed_bytes,
+    EffectLedgerReceipt, EffectLedgerStatus, ErrorCode, Operation, Request, Response,
+    SignedEffectLedger, Target, digest, effect_command_digest, schemas, sign, signed_bytes,
     verify_signature,
 };
+use oteryn_gameplay_durability::admin_effects::EffectLedgerRead;
 use serde_json::{Value, json};
 use std::{
     os::unix::fs::DirBuilderExt,
@@ -173,10 +175,17 @@ async fn maintenance(h: &Harness) -> TestResult {
     console.install_authority(2, json!([])).await?;
     let mut denied = console.request(MAINTENANCE).await?;
     denied.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
-    let denied = console.deliver(denied).await?;
-    assert_eq!(denied["status"], "rejected");
-    assert_eq!(denied["error"]["code"], "ADM_FORBIDDEN");
-    assert!(denied["result"].is_null());
+    let denial = console.deliver(denied.clone()).await?;
+    let proof = console.ledger_proof(&denied).await?;
+    assert_eq!(proof.evidence.status, EffectLedgerStatus::NoEffect);
+    let Some(EffectLedgerReceipt::NoEffect(receipt)) = proof.evidence.receipt else {
+        return Err("missing durable no-effect receipt".into());
+    };
+    assert_eq!(receipt.reason, ErrorCode::AdmForbidden);
+    assert_eq!(denial["game_ledger_id"], receipt.ledger_id);
+    assert_eq!(denial["status"], "rejected");
+    assert_eq!(denial["error"]["code"], "ADM_FORBIDDEN");
+    assert!(denial["result"].is_null());
     assert_eq!(h.count("admin_world_admission").await?, 0);
     assert_eq!(h.count("admin_node_receipts").await?, 1);
     assert_eq!(h.count("admin_effect_authorization_audit").await?, 1);
@@ -184,7 +193,13 @@ async fn maintenance(h: &Harness) -> TestResult {
     let mut command = console.request(MAINTENANCE).await?;
     console.install_grant(&command, 3, &target).await?;
     command.params["preview_digest"] = preview["dry_run_preview"]["digest"].clone();
-    let wire = console.deliver(command).await?;
+    let wire = console.deliver(command.clone()).await?;
+    let proof = console.ledger_proof(&command).await?;
+    assert_eq!(proof.evidence.status, EffectLedgerStatus::Committed);
+    let Some(EffectLedgerReceipt::Node(receipt)) = proof.evidence.receipt else {
+        return Err("missing committed node receipt".into());
+    };
+    assert_eq!(wire["game_ledger_id"], receipt.ledger_id);
     let result = check_receipt(
         h,
         &wire,
@@ -490,6 +505,35 @@ not_after = "2100-01-01T00:00:00Z"
             account_ref: None,
         };
         Ok(envelope)
+    }
+
+    async fn ledger_proof(&self, request: &Request) -> TestResult<SignedEffectLedger> {
+        let epoch = self.agent.config.owner_epoch;
+        let read = EffectLedgerRead {
+            issuer: "platform/test",
+            operation_id: &request.admin_operation_id,
+            intent_digest: &effect_command_digest(request).map_err(display)?,
+            previous_request_id: &request.request_id,
+            agent_id: &self.agent.config.agent_id,
+            owner_epoch: i64::try_from(epoch)?,
+        };
+        let proof = signed_effect_ledger(&self.harness.pool, &read, None, &self.agent.signing_key)
+            .await
+            .map_err(|code| format!("{code:?}"))?
+            .ok_or("missing signed effect ledger evidence")?;
+        proof
+            .verify(&self.agent.signing_key.verifying_key())
+            .map_err(display)?;
+        let evidence = &proof.evidence;
+        assert_eq!(evidence.issuer, read.issuer);
+        assert_eq!(evidence.request_id, request.request_id);
+        assert_eq!(evidence.admin_operation_id, request.admin_operation_id);
+        assert_eq!(evidence.intent_digest, read.intent_digest);
+        assert_eq!(evidence.original_agent_id, read.agent_id);
+        assert_eq!(evidence.current_agent_id, read.agent_id);
+        assert_eq!(evidence.original_owner_epoch, epoch);
+        assert_eq!(evidence.current_owner_epoch, epoch);
+        Ok(proof)
     }
 
     async fn deliver(&mut self, mut request: Request) -> TestResult<Value> {

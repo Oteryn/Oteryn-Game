@@ -10,7 +10,7 @@ PostgreSQL cases require the repository's isolated PostgreSQL 18.6 test route.
 | `ops.overview.get` | The agent reads Game's durable topology and online presence. The receipt contains the scoped World, its separate Channel ID, the ready node and the global online count. The signed result matches the retained idempotency body and ledger. |
 | `player.search` | The agent queries the durable online-presence view through a bounded name-prefix search. It returns the expected Character with `online: true`. The signed result matches the retained idempotency body and ledger. The pinned request requires a filter and has no online-only selector. Listing all online Characters would require a versioned request with `online_only` accepted as a standalone filter. |
 | `player.kick` v2 | The agent sends a Unix frame to Game's production request reader and executor. The test checks a stale generation refusal, a preview with null result and no revocation, and the committed security fence for the current generation. The signed result identifies the committed Game receipt and ledger. The activated Game authority snapshot and attempt receipt bind the exact resolved World, Channel and node. |
-| `world.state.set` | The same socket path executes a maintenance preview and commit. The preview leaves admission open. Revoking the Game grant after preview refuses execution without persisting an admission change. A new request under the restored grant commits. The commit persists the maintenance revision and the real Game admission trigger rejects transport replacement. The signed result identifies the committed Game receipt and ledger. |
+| `world.state.set` | The same socket path executes a maintenance preview and commit. The preview leaves admission open. Revoking the Game grant after preview returns a signed refusal backed by a sealed no-effect receipt, with no admission change. A new request under the restored grant commits. The commit persists the maintenance revision and the real Game admission trigger rejects transport replacement. The signed result identifies the committed Game receipt and ledger. |
 | `ops.logs.tail` | The agent reads a configured diagnostic file containing native-format lines. The signed result contains the selected scoped warning and excludes out-of-scope lines, other levels and sensitive text. |
 | `world.broadcast` | The signed catalog request passes ADM-01 verification when advertised. The channel returns signed `ADM_UNKNOWN_OPERATION` without a node route. The base lacks an active node operation and a dispatch arm in Game to deliver the message to the resolved audience and commit a receipt with `recipients`. |
 | `world.save_now` | The signed catalog request passes ADM-01 verification when advertised. The channel returns signed `ADM_UNKNOWN_OPERATION` without a node route. The base lacks an active node operation and a dispatch arm to flush positions and pending durable state and commit a receipt with `save_receipt_id` and `saved_at`. |
@@ -27,7 +27,8 @@ The successful broadcast and save-now cases depend on **adm-g4r**. The command
 cases provision the **gpo-0** authority snapshot and delivery owner. They check
 the typed preview digest against the committed preview attempt and bind the
 signed success to the authorized effect receipt. The maintenance case submits
-a fresh operation ID after authority is restored.
+a fresh operation ID after authority is restored. It verifies the signed
+Game ledger cuts for both the no-effect and committed attempts.
 Platform's proposed `world.broadcast.publish` is a separate contract entry from
 ADM-01 `world.broadcast`.
 
