@@ -41,7 +41,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g12/guild.rename.result.json` | `0ab98e361ae115608c019f13919e7f44492c65431df8ae1342f5dc473b207011` |
 | `fixtures/adm-g12/market.offer.cancel.request.json` | `f03f63c89f091302cde547f0bb987df3f5b6269983a84e9982f48e345d9750d7` |
 | `fixtures/adm-g12/market.offer.cancel.results.json` | `8943564706e22f826d630820694c5b3156220b742974f4333d439b3c6eed6f70` |
-| `gpo-0.md` | `d8e19d5af3c20f5462dd728c17957974d1217bcab204b0a51d0a3707abb32efa` |
+| `gpo-0.md` | `c4fb34baba56bd9ca2918d8bf8282f311a988e07be13a8e10f1d005cec1c27f1` |
 | `guild.rename.params.schema.json` | `511e5b4860666a83663c37800760e0d4a2c37f3caabb30257178d601ccb8208e` |
 | `guild.rename.result.schema.json` | `27e15c2e69fd58eecb94ee617bbce931f6039659c00d9e9cb02f4a5332fc251c` |
 | `market.offer.cancel.params.schema.json` | `5c7b709d55e5164115c15dbe3bbe08740b96a57ec710fae3ad19426069c64f61` |

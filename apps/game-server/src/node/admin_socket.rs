@@ -655,7 +655,13 @@ async fn set_world_state(
     if let Some(expected) = params.expected_revision.as_deref()
         && previous_revision.unwrap_or("0") != expected
     {
-        return Err(refused(E::AdmPreconditionFailed));
+        return Err(refused(
+            if canonical_preview && params.preview_digest.is_some() {
+                E::AdmPreviewStale
+            } else {
+                E::AdmPreconditionFailed
+            },
+        ));
     }
     let previous_state = previous
         .as_ref()
