@@ -241,7 +241,7 @@ fn native_store_confirmation_and_server_quote() -> Result<(), Box<dyn std::error
         .map_err(|_| "invalid fixture")?,
     };
     oteryn_client_ui::store::apply_result(&mut p, &response);
-    assert!(native::panel_text(&p).contains("Accepted"));
+    assert!(native::panel_text(&p).contains("Purchase accepted."));
     assert!(!p.pending);
     oteryn_client_ui::store::apply_result(
         &mut p,

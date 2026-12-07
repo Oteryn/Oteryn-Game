@@ -307,6 +307,29 @@ fn store_purchase_confirm_sends_intent() -> ResultTest {
     Ok(())
 }
 #[test]
+fn store_purchase_receipt_explains_stale_quote() -> ResultTest {
+    let (mut app, mut rx, outbox) = fixture(250)?;
+    click(&mut app, Kind::Buy)?;
+    click(&mut app, Kind::Confirm)?;
+    let sent = command(&mut rx)?;
+    assert_eq!((sent.capability, sent.command_type), (154, 185));
+    reply(
+        &outbox,
+        wire::encode_purchase_result(&wire::StorePurchaseResult {
+            code: wire::StorePurchaseCode::StaleQuote,
+            order_id: None,
+            operation_id: None,
+        })
+        .map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
+    app.update();
+    assert!(text(&mut app).contains(
+        "The price quote expired or changed. Refresh the Store and review the new price."
+    ));
+    Ok(())
+}
+#[test]
 fn store_unresolved_purchase_retries_with_original_bytes() -> ResultTest {
     for status in [CommandStatus::Rejected, CommandStatus::Accepted] {
         let (mut app, mut rx, outbox) = fixture(250)?;
@@ -460,6 +483,17 @@ fn store_gift_panel() -> ResultTest {
         (review.action, review.recipient.as_str(), review.amount),
         (1, "Recipient Name", 100)
     );
+    outbox.bevy_coin_gift_reply(&ServerMechanicResponse {
+        command_id: 2,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: transfer::encode_reply(r#"{"result":"recipient_not_found"}"#)
+            .map_err(|e| format!("{e:?}"))?,
+    });
+    app.update();
+    assert!(text(&mut app).contains("The recipient was not found. Check the full character name."));
+    click(&mut app, Kind::GiftControl(0))?;
+    assert_eq!(command(&mut rx)?, c);
     let quote = serde_json::json!({"result":"ok","quote":"019a65f0-0000-7000-8000-000000000001","recipient":"Recipient NAME","amount":"100","transferable":"250","non_transferable":"0"});
     outbox.bevy_coin_gift_reply(&ServerMechanicResponse {
         command_id: 3,
@@ -483,9 +517,33 @@ fn store_gift_panel() -> ResultTest {
         payload: vec![],
     });
     app.update();
-    assert!(text(&mut app).contains("Gift response unavailable"));
+    assert!(
+        text(&mut app)
+            .contains("The server refused the gift request. Retry uses the same confirmation.")
+    );
     click(&mut app, Kind::GiftControl(3))?;
     assert_eq!(command(&mut rx)?.payload, confirmation.payload);
+    let hex = request.operation.map(|byte| format!("{byte:02x}")).concat();
+    let operation = format!(
+        "{}-{}-{}-{}-{}",
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..]
+    );
+    let pending = serde_json::json!({
+        "result": "ok", "operation": operation, "pending": true,
+        "error": "insufficient_transferable"
+    });
+    outbox.bevy_coin_gift_reply(&ServerMechanicResponse {
+        command_id: 5,
+        server_sequence: 5,
+        status: CommandStatus::Accepted,
+        payload: transfer::encode_reply(&pending.to_string()).map_err(|e| format!("{e:?}"))?,
+    });
+    app.update();
+    assert!(text(&mut app).contains("You do not have enough transferable coins for this gift."));
     Ok(())
 }
 

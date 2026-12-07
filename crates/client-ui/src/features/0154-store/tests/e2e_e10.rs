@@ -224,7 +224,7 @@ fn e10_real_server_payloads_replay_into_store_panels() -> Result<(), Error> {
     assert_eq!(panel.catalogue, shown);
     assert_eq!(
         panel.feedback.as_deref(),
-        Some("Server refused store action: Rejected")
+        Some("Could not load the Store catalogue. Try refreshing it.")
     );
 
     panel.selected_offer = one(expected, "purchased_index")?.parse()?;
@@ -251,7 +251,7 @@ fn e10_real_server_payloads_replay_into_store_panels() -> Result<(), Error> {
         accepted.operation_id.map(|id| hex(&id)).as_deref(),
         Some(*operation)
     );
-    assert!(panel_text(&panel).ends_with("\nPurchase: Accepted"));
+    assert!(panel_text(&panel).ends_with("\nPurchase accepted."));
 
     panel.purchase_confirmed = true;
     purchase(&mut panel).ok_or("stale purchase request")?;
