@@ -7,6 +7,7 @@ use crate::{combat_input::PlayCommand, play::PlayLink};
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 #[cfg(bevy_shell)]
 use oteryn_client_ui::{actor_live_state, player_status};
+use oteryn_client_ui::actor_live_state::state::QueryError;
 use oteryn_session::{
     CommandStatus, EntityKind, EntityRef, GatedCommandResult, SessionEvent, WorldSpatialEntity,
     live_status::*,
@@ -57,10 +58,8 @@ impl PlayLink {
         }
     }
 
-    pub(crate) fn actor_live_state(&self) -> (bool, Option<EntityRef>, Option<u32>) {
-        let mailbox = lock(&self.mailbox);
-        let state = &mailbox.actor_live_state;
-        (state.selected, state.follow, state.shield)
+    pub(crate) fn actor_live_state(&self) -> actor_live_state::state::ActorLiveState {
+        lock(&self.mailbox).actor_live_state
     }
 
     pub(crate) fn refresh_actor_live_state(&self) -> bool {
@@ -72,9 +71,15 @@ impl PlayLink {
         let request = |command| self.commands.send(PlayCommand::Feature(command)).is_ok();
         if !state.follow_pending {
             state.follow_pending = request(actor_live_state::protocol::follow_request());
+            if !state.follow_pending {
+                state.follow = Some(Err(QueryError::Unavailable));
+            }
         }
         if !state.shield_pending {
             state.shield_pending = request(actor_live_state::protocol::shield_request());
+            if !state.shield_pending {
+                state.shield = Some(Err(QueryError::Unavailable));
+            }
         }
         state.follow_pending || state.shield_pending
     }
@@ -126,9 +131,6 @@ impl Outbox {
     fn live_status_result(&self, command: &FeatureCommand, result: Option<&GatedCommandResult>) {
         let mut mailbox = lock(&self.0);
         let blocked = mailbox.world_input_blocked();
-        let payload = result
-            .filter(|result| !blocked && result.status == CommandStatus::Accepted)
-            .map(|result| result.payload.as_slice());
         match command.kind {
             COMMAND_TYPE_PLAYER_STATUS_QUERY => {
                 if let Some(target) = decode_player_status_query(&command.payload) {
@@ -165,18 +167,35 @@ impl Outbox {
                 }
             }
             COMMAND_TYPE_FOLLOW_STATE => {
-                let target = payload
-                    .and_then(|bytes| decode_follow_state(bytes).ok().flatten())
-                    .filter(|&target| visible(&mailbox.entities_wire, target, false));
+                let target = live_query_payload(result, blocked).and_then(|bytes| {
+                    decode_follow_state(bytes)
+                        .map(|target| target.filter(|&target| visible(&mailbox.entities_wire, target, false)))
+                        .map_err(|_| QueryError::InvalidReply)
+                });
                 mailbox.actor_live_state.finish_follow(target);
             }
             kind => {
                 debug_assert_eq!(kind, COMMAND_TYPE_MANA_SHIELD_REMAINING);
-                mailbox
-                    .actor_live_state
-                    .finish_shield(payload.and_then(decode_mana_shield_remaining));
+                let capacity = live_query_payload(result, blocked).and_then(|bytes| {
+                    decode_mana_shield_remaining(bytes).ok_or(QueryError::InvalidReply)
+                });
+                mailbox.actor_live_state.finish_shield(capacity);
             }
         }
+    }
+}
+
+fn live_query_payload(
+    result: Option<&GatedCommandResult>,
+    blocked: bool,
+) -> Result<&[u8], QueryError> {
+    match result.filter(|_| !blocked) {
+        Some(result) => match result.status {
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay => Ok(&result.payload),
+            CommandStatus::Rejected => Err(QueryError::Refused),
+            CommandStatus::DuplicateOutcomeExpired => Err(QueryError::Expired),
+        },
+        None => Err(QueryError::Unavailable),
     }
 }
 

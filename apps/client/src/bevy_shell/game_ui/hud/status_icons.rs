@@ -2,7 +2,7 @@
 //! Global StatesBar), read from the admitted play link's confirmed view models.
 use super::{HostOwner, Skins, source};
 use bevy::prelude::*;
-use oteryn_client_ui::condition_status::icon_key;
+use oteryn_client_ui::{actor_live_state::view, condition_status::icon_key};
 use std::time::Duration;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -120,8 +120,63 @@ pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
     commands.entity(world).add_child(hud);
 }
 
-#[derive(Default)]
-pub(super) struct LiveRefresh(Option<(u64, Duration)>);
+#[derive(Component)]
+pub(super) enum LiveFeedback {
+    Follow,
+    Shield,
+}
+
+pub(super) fn setup_live_feedback(commands: &mut Commands, skins: &Skins, vitals: Entity) {
+    for kind in [LiveFeedback::Follow, LiveFeedback::Shield] {
+        let label = commands
+            .spawn((
+                kind,
+                source::text("", source::font(skins.font.clone(), true)),
+                Node {
+                    display: Display::None,
+                    ..default()
+                },
+            ))
+            .insert(TextLayout::default())
+            .id();
+        commands.entity(vitals).add_child(label);
+    }
+}
+
+pub(super) fn project_live_feedback(
+    owner: NonSend<HostOwner>,
+    time: Res<Time<Real>>,
+    mut refreshed: Local<Option<(u64, Duration)>>,
+    mut labels: Query<(&LiveFeedback, &mut Text, &mut Node)>,
+) {
+    let actor = owner.play.as_ref().map(|play| {
+        let now = time.elapsed();
+        if refreshed.is_none_or(|(generation, last)| {
+            generation != owner.generation() || now.saturating_sub(last) >= Duration::from_secs(2)
+        }) && play.link.refresh_actor_live_state()
+        {
+            *refreshed = Some((owner.generation(), now));
+        }
+        play.link.actor_live_state()
+    });
+    if actor.is_none() {
+        *refreshed = None;
+    }
+    for (kind, mut text, mut node) in &mut labels {
+        let caption = actor.as_ref().and_then(|state| match kind {
+            LiveFeedback::Follow => view::follow_feedback(state),
+            LiveFeedback::Shield => view::shield_feedback(state),
+        });
+        if text.0 != caption.unwrap_or_default() {
+            text.0 = caption.unwrap_or_default().into();
+            node.display = if caption.is_some() {
+                Display::Flex
+            } else {
+                Display::None
+            };
+        }
+    }
+}
 
 pub(super) fn project(
     mut commands: Commands,
@@ -129,7 +184,6 @@ pub(super) fn project(
     skins: Res<Skins>,
     time: Res<Time<Real>>,
     mut refreshed: Local<Option<(u64, Duration)>>,
-    mut live_refreshed: Local<LiveRefresh>,
     mut rows: Query<(Entity, &mut StatusRow, &mut Node, Has<HudConditions>)>,
 ) {
     let mut next = Vec::new();
@@ -139,12 +193,6 @@ pub(super) fn project(
         let battle = play.link.battle_instinct_status_panel();
         let mechanics = play.link.mechanics_status_panel();
         let now = time.elapsed();
-        if live_refreshed.0.is_none_or(|(generation, last)| {
-            generation != owner.generation() || now.saturating_sub(last) >= Duration::from_secs(2)
-        }) && play.link.refresh_actor_live_state()
-        {
-            live_refreshed.0 = Some((owner.generation(), now));
-        }
         if (conditions.selected || rest.selected || battle.selected || mechanics.selected)
             && refreshed.is_none_or(|(generation, last)| {
                 generation != owner.generation()
@@ -191,9 +239,9 @@ pub(super) fn project(
         // Keep the strip in player-state bit order, followed by the remaining conditions
         // in wire catalogue order.
         next.sort_by_key(|icon| state_cell(&icon.key).unwrap_or(u8::MAX));
-        if let Some(capacity) = oteryn_client_ui::actor_live_state::view::shield_capacity(
-            play.link.actor_live_state().2,
-        ) {
+        if let Some(capacity) =
+            view::shield_capacity(play.link.actor_live_state().shield_capacity())
+        {
             if let Some(icon) = next.iter_mut().find(|icon| icon.key == "Mana Shield") {
                 icon.capacity = Some(capacity);
             } else {
@@ -279,7 +327,6 @@ pub(super) fn project(
         }
     } else {
         *refreshed = None;
-        live_refreshed.0 = None;
     }
     for (entity, mut shown, mut node, hud) in &mut rows {
         let visible: Vec<_> = next

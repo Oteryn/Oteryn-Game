@@ -503,9 +503,7 @@ fn inventory_right_click_places_popup_at_scaled_cursor() -> Result<(), Box<dyn s
 #[test]
 fn carried_container_rotate_sends_current_item_handle() -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
-    use bevy::picking::{backend::HitData, pointer::PointerButton};
     use oteryn_protocol_oteryn::{item_rotate as wire, world_object::UseTarget};
-    use oteryn_session::container_tree::{ContainerView, ContainerViews};
 
     let (link, mut commands, outbox) = crate::play::play_channel();
     let item = ItemEntry {
@@ -515,20 +513,46 @@ fn carried_container_rotate_sends_current_item_handle() -> Result<(), Box<dyn st
     crate::play::PlayLink::bevy_items_fixture(
         &outbox,
         Some(Default::default()),
-        Some(ContainerViews {
-            views: vec![ContainerView {
-                view_id: 0,
-                container_handle: 10.try_into()?,
-                parent_handle: None,
-                capacity: 20,
-                entries: vec![item],
-                browse: None,
-            }],
-        }),
+        Some(carried_rotate_views(item)?),
         true,
         true,
     );
     outbox.bevy_item_rotate_selected();
+    let mut app = carried_rotate_app(link)?;
+    activate_carried_rotate(&mut app, item)?;
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("Rotate command".into());
+    };
+    assert_eq!(command.capability, wire::CAPABILITY_ITEM_ROTATE_V1);
+    assert_eq!(command.kind, wire::COMMAND_TYPE_ITEM_ROTATE);
+    assert_eq!(
+        wire::decode(&command.payload),
+        Ok(UseTarget::Item(item.handle))
+    );
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+#[cfg(test)]
+fn carried_rotate_views(
+    item: ItemEntry,
+) -> Result<oteryn_session::container_tree::ContainerViews, Box<dyn std::error::Error>> {
+    use oteryn_session::container_tree::{ContainerView, ContainerViews};
+
+    Ok(ContainerViews {
+        views: vec![ContainerView {
+            view_id: 0,
+            container_handle: 10.try_into()?,
+            parent_handle: None,
+            capacity: 20,
+            entries: vec![item],
+            browse: None,
+        }],
+    })
+}
+
+#[cfg(test)]
+fn carried_rotate_app(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = super::tests::host(link)?;
     owner.settings.preferences.controls.scheme = crate::play::MouseScheme::LeftSmart;
     owner
@@ -552,6 +576,16 @@ fn carried_container_rotate_sends_current_item_handle() -> Result<(), Box<dyn st
             Update,
             (super::super::project, super::view::project).chain(),
         );
+    Ok(app)
+}
+
+#[cfg(test)]
+fn activate_carried_rotate(
+    app: &mut App,
+    item: ItemEntry,
+) -> Result<(), Box<dyn std::error::Error>> {
+    use bevy::picking::{backend::HitData, pointer::PointerButton};
+
     app.update();
     let entity = app
         .world_mut()
@@ -575,15 +609,182 @@ fn carried_container_rotate_sends_current_item_handle() -> Result<(), Box<dyn st
         .find_map(|(entity, control)| matches!(control, Control::Rotate(_)).then_some(entity))
         .ok_or("Rotate menu choice")?;
     app.world_mut().trigger(Activate { entity: rotate });
-    let PlayCommand::Feature(command) = commands.try_recv()? else {
-        return Err("Rotate command".into());
-    };
-    assert_eq!(command.capability, wire::CAPABILITY_ITEM_ROTATE_V1);
-    assert_eq!(command.kind, wire::COMMAND_TYPE_ITEM_ROTATE);
-    assert_eq!(
-        wire::decode(&command.payload),
-        Ok(UseTarget::Item(item.handle))
-    );
-    assert!(commands.try_recv().is_err());
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn gap_6466_carried_rotate_shows_confirmation_and_refusals()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::bevy_shell::{game_ui::hud::wire_tests, text_messages};
+    use oteryn_protocol_oteryn::{
+        CommandStatus, container_tree, item_rotate as rotate, item_view, world_map,
+        world_object::UseTarget,
+    };
+    use oteryn_session::test_support::wire::{self, DomainSnapshot};
+    use rotate::UseDisposition as Use;
+
+    wire_tests::run(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let item = ItemEntry {
+                    appearance_id: 2025,
+                    ..super::tests::entry(7, 1)?
+                };
+                let inventory = item_view::encode_character_inventory_with_appearances(
+                    &item_view::CharacterInventory {
+                        main_backpack: Some(ItemEntry {
+                            handle: 10.try_into()?,
+                            ..item
+                        }),
+                        ..Default::default()
+                    },
+                    true,
+                    true,
+                )
+                .map_err(|_| "encode inventory")?;
+                let open =
+                    item_view::encode_open_container_with_appearances(&Default::default(), true)
+                        .map_err(|_| "encode open container")?;
+                let views = container_tree::encode_container_views_with_appearances(
+                    &carried_rotate_views(item)?,
+                    false,
+                    false,
+                    true,
+                )
+                .map_err(|_| "encode carried container")?;
+                let map = world_map::encode_world_map_snapshot(&world_map::WorldMapViewSnapshot {
+                    header: world_map::MapViewHeader {
+                        content_generation: [17; 32],
+                        bundle_digest: [18; 32],
+                        reset_epoch: 0,
+                        origin: oteryn_session::ActorPosition {
+                            x: 100,
+                            y: 100,
+                            floor: 7,
+                        },
+                        first_visible_floor: 7,
+                    },
+                    tiles: vec![],
+                })
+                .map_err(|_| "encode map view")?;
+                let (session, mut peer) = wire_tests::admit(
+                    &[
+                        4,
+                        6,
+                        11,
+                        12,
+                        14,
+                        15,
+                        18,
+                        499,
+                        rotate::CAPABILITY_ITEM_ROTATE_V1,
+                    ],
+                    &[
+                        DomainSnapshot {
+                            domain_id: 9,
+                            revision: 1,
+                            snapshot_type: 1,
+                            payload: &inventory,
+                        },
+                        DomainSnapshot {
+                            domain_id: 11,
+                            revision: 1,
+                            snapshot_type: 1,
+                            payload: &open,
+                        },
+                        DomainSnapshot {
+                            domain_id: 14,
+                            revision: 1,
+                            snapshot_type: 1,
+                            payload: &views,
+                        },
+                        DomainSnapshot {
+                            domain_id: 17,
+                            revision: 1,
+                            snapshot_type: 1,
+                            payload: &map,
+                        },
+                    ],
+                )
+                .await?;
+                let (link, commands, outbox) = crate::play::play_channel();
+                let mut app = carried_rotate_app(link)?;
+                text_messages::install(&mut app);
+                let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
+                wire_tests::until(&mut app, "container item ready to rotate", |world| {
+                    let ready = world
+                        .non_send::<HostOwner>()
+                        .play
+                        .as_ref()
+                        .is_some_and(|play| play.link.item_rotate_available());
+                    ready
+                        && world
+                            .query::<&Slot>()
+                            .iter(world)
+                            .any(|slot| slot.item.is_some_and(|entry| entry.handle == item.handle))
+                })
+                .await?;
+                let request = rotate::encode(&UseTarget::Item(item.handle))
+                    .map_err(oteryn_session::SessionError::WorldObject)?;
+                for (index, (status, disposition, expected)) in [
+                    (
+                        CommandStatus::Accepted,
+                        Some(Use::Committed),
+                        "Item rotated.",
+                    ),
+                    (
+                        CommandStatus::Accepted,
+                        Some(Use::NothingToUse),
+                        "This item cannot be rotated.",
+                    ),
+                    (
+                        CommandStatus::Accepted,
+                        Some(Use::StaleState),
+                        "The item changed. Select it again to rotate it.",
+                    ),
+                    (CommandStatus::Accepted, Some(Use::TooFar), "Move closer."),
+                    (
+                        CommandStatus::Rejected,
+                        Some(Use::Rejected),
+                        "Item rotation was refused.",
+                    ),
+                    (
+                        CommandStatus::Accepted,
+                        Some(Use::Exhausted),
+                        "You are exhausted.",
+                    ),
+                    (CommandStatus::Accepted, Some(Use::Locked), "It is locked."),
+                    (
+                        CommandStatus::Accepted,
+                        Some(Use::NotPossible),
+                        "Sorry, not possible.",
+                    ),
+                    (CommandStatus::Rejected, None, "Item rotation was refused."),
+                ]
+                .into_iter()
+                .enumerate()
+                {
+                    let id = u64::try_from(index)? + 1;
+                    activate_carried_rotate(&mut app, item)?;
+                    wire_tests::command(&mut peer, id, rotate::COMMAND_TYPE_ITEM_ROTATE, &request)
+                        .await?;
+                    let payload = disposition
+                        .map(rotate::encode_use_result)
+                        .transpose()
+                        .map_err(oteryn_session::SessionError::WorldObject)?
+                        .unwrap_or_default();
+                    let frame = wire::encode_command_result(1, id, id, status, &payload)?;
+                    oteryn_session::write_frame(&mut peer, &frame).await?;
+                    wire_tests::until(&mut app, expected, |world| {
+                        wire_tests::has_text(world, expected)
+                    })
+                    .await?;
+                }
+                task.abort();
+                Ok(())
+            })
+    })
 }
