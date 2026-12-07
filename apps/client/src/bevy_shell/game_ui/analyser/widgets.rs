@@ -8,7 +8,7 @@ pub(super) struct Widgets {
     pub report: Entity,
     pub text: String,
     pub boss_rows: Option<Entity>,
-    pub boss_keys: Vec<String>,
+    pub boss_links: Vec<(String, String)>,
     pub needs_cooldowns: bool,
     pub tracker_filter: Option<Entity>,
 }
@@ -325,7 +325,7 @@ pub(super) fn build(
         overlay,
         report,
         text: String::new(),
-        boss_keys: Vec::new(),
+        boss_links: Vec::new(),
         boss_rows,
         needs_cooldowns: tool == Tool::Bosses,
         tracker_filter,

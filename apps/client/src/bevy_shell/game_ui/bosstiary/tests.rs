@@ -1,3 +1,6 @@
+#[path = "activity_refusal_tests.rs"]
+mod activity_refusals;
+
 use super::*;
 
 #[test]

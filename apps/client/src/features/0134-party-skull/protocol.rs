@@ -58,22 +58,27 @@ pub(super) fn apply(
         }
         return panel.situation_attacker;
     }
-    if busy || !accepted(result) {
-        panel.feedback = if busy {
-            oteryn_client_ui::localization::tr("The server is busy. Try again shortly.")
-        } else {
-            tr!("The server refused the request")
-        }
-        .into();
+    if busy {
+        set_icon_query_error(panel, tr!("The server is busy. Party icons will retry shortly."));
+        return false;
+    }
+    if !accepted(result) {
+        set_icon_query_error(panel, tr!("The server refused the party icon request."));
         return false;
     }
     let Ok(icons) = wire::decode_party_icons(&result.payload) else {
-        panel.feedback = tr!("Invalid party icons reply").into();
+        set_icon_query_error(panel, tr!("Invalid party icons reply"));
         return false;
     };
+    panel.icon_query_error = None;
     show_icons(panel, &icons);
     false
 }
+fn set_icon_query_error(panel: &mut Panel, message: &'static str) {
+    panel.icon_query_error = Some(message);
+    panel.feedback = message.into();
+}
+
 fn show_icons(panel: &mut Panel, icons: &[wire::PartyIcon]) {
     panel.icons = icons.to_vec();
     panel.summary = if icons.is_empty() {

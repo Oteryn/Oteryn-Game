@@ -283,9 +283,12 @@ pub(super) fn project(
         (line, "") | ("", line) => Cow::Borrowed(line),
         (combat, expert) => Cow::Owned(format!("{combat}\n{expert}")),
     };
-    if let Some(details) = panel.metadata.error
-        && lists.iter().any(BattleListPreferences::needs_metadata)
-    {
+    let icon_query_error = play.link.party_icon_query_error();
+    let metadata_error = panel
+        .metadata
+        .error
+        .filter(|_| lists.iter().any(BattleListPreferences::needs_metadata));
+    for details in [icon_query_error, metadata_error].into_iter().flatten() {
         feedback_text = if feedback_text.is_empty() {
             Cow::Borrowed(details)
         } else {

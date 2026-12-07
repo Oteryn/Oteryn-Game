@@ -1,5 +1,50 @@
 use super::BossEncounterPanel;
-use std::fmt::Write;
+use std::{borrow::Cow, fmt::Write};
+
+pub fn catalogue_boss_name<'a>(panel: &'a BossEncounterPanel, key: &str) -> Option<&'a str> {
+    let name = panel.boss_names.get(key).or_else(|| {
+        let room = key.strip_prefix("oteryn:boss.")?;
+        panel
+            .boss_names
+            .get(&format!("oteryn:creature.{room}"))
+            .or_else(|| {
+                let soul_war_room = oteryn_client_runtime::boss_encounter::soul_war_room_key;
+                if soul_war_room(key).is_some() {
+                    panel.boss_names.iter().find_map(|(creature, name)| {
+                        (soul_war_room(creature) == Some(key)).then_some(name)
+                    })
+                } else {
+                    None
+                }
+            })
+    })?;
+    (!name.trim().is_empty()).then_some(name.as_str())
+}
+
+/// Use the server display name when known, and a readable label derived from the key otherwise.
+pub fn boss_label<'a>(panel: &'a BossEncounterPanel, key: &str) -> Cow<'a, str> {
+    if let Some(name) = catalogue_boss_name(panel, key) {
+        return Cow::Borrowed(name);
+    }
+    let label = key.rsplit([':', '.', '/']).next().unwrap_or(key);
+    let mut fallback = String::new();
+    for word in label.split(['_', '-']).filter(|word| !word.is_empty()) {
+        if !fallback.is_empty() {
+            fallback.push(' ');
+        }
+        let mut chars = word.chars();
+        if let Some(first) = chars.next() {
+            fallback.extend(first.to_uppercase());
+            fallback.push_str(chars.as_str());
+        }
+    }
+    if fallback.is_empty() {
+        Cow::Borrowed(tr!("Unknown boss"))
+    } else {
+        Cow::Owned(fallback)
+    }
+}
+
 #[must_use]
 pub fn panel_text(panel: &BossEncounterPanel) -> String {
     let mut text = String::from(tr!("Boss encounter / Bosstiary (Ctrl+Shift+J)\n"));
@@ -128,6 +173,7 @@ pub fn cooldown_text(panel: &BossEncounterPanel, elapsed_ms: u64) -> String {
             a_deadline.cmp(b_deadline).then_with(|| a_key.cmp(b_key))
         });
         for (key, deadline) in cooldowns {
+            let key = boss_label(panel, key);
             let remaining = deadline
                 .saturating_sub(snapshot.now)
                 .saturating_sub(elapsed_ms);

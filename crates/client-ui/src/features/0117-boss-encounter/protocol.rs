@@ -272,20 +272,7 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
                 panel.feedback = None;
             }
             boss_encounter::BossActivityReply::Refused(reason) if !accepted => {
-                // Crystal boss_lever.lua:183-218 checks the whole roster; Level
-                // does not identify the lever user as the participant who failed.
-                panel.summary = match reason {
-                    boss_encounter::BossActivityRefusal::Level => {
-                        "A party member does not meet the level requirement.".into()
-                    }
-                    boss_encounter::BossActivityRefusal::PartyCount => {
-                        "The party does not meet this encounter's size requirement.".into()
-                    }
-                    boss_encounter::BossActivityRefusal::Position => {
-                        "A party member is not on a required entry tile.".into()
-                    }
-                    _ => format!("Boss request refused: {reason:?}"),
-                };
+                panel.summary = activity_refusal(panel.pending_kind, reason).into();
                 panel.feedback = Some(
                     if reason == boss_encounter::BossActivityRefusal::ContentUnavailable {
                         tr!("Arena content unavailable")
@@ -305,12 +292,24 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.feedback = Some(tr!("The server refused the boss status query"));
+        panel.feedback = Some(
+            if panel.pending_kind == boss_encounter::COMMAND_TYPE_BOSS_REWARD_OPEN {
+                tr!("The server refused the boss reward chest request.")
+            } else {
+                tr!("The server refused the boss status query")
+            },
+        );
         return false;
     }
     if panel.pending_kind != boss_encounter::COMMAND_TYPE_BOSS_COOLDOWNS {
         let Some(summary) = super::auxiliary::summary(panel, &result.payload) else {
-            panel.feedback = Some(tr!("The server returned invalid boss data"));
+            panel.feedback = Some(
+                if panel.pending_kind == boss_encounter::COMMAND_TYPE_BOSS_REWARD_OPEN {
+                    tr!("The server returned invalid boss reward chest data.")
+                } else {
+                    tr!("The server returned invalid boss data")
+                },
+            );
             return false;
         };
         panel.summary = summary;
@@ -333,4 +332,39 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
     panel.cooldown_received_at = Some(std::time::Instant::now());
     panel.feedback = None;
     true
+}
+
+fn activity_refusal(kind: u32, reason: boss_encounter::BossActivityRefusal) -> &'static str {
+    use boss_encounter::{
+        BossActivityRefusal::*, COMMAND_TYPE_BOSS_DEFEATED, COMMAND_TYPE_BOSS_TIMEOUT,
+    };
+    match reason {
+        InvalidInput => tr!("The boss request contains an invalid selection."),
+        AuthorityRejected if kind == COMMAND_TYPE_BOSS_DEFEATED => {
+            tr!("The server could not confirm this boss's defeat.")
+        }
+        AuthorityRejected if kind == COMMAND_TYPE_BOSS_TIMEOUT => {
+            tr!("The server could not authorize a return from this timed boss encounter.")
+        }
+        AuthorityRejected => tr!("Your character cannot enter this boss room from here."),
+        NoCapacity => tr!("There is no space available in the boss room."),
+        ContentUnavailable => tr!("This boss room is currently unavailable."),
+        ContentChanged => tr!("The boss room has changed. Refresh the Bosstiary and try again."),
+        ReplayConflict => tr!("This request conflicts with an earlier boss request."),
+        NotDue if kind == COMMAND_TYPE_BOSS_DEFEATED => {
+            tr!("The boss defeat has not been recorded or the exit is still locked.")
+        }
+        NotDue if kind == COMMAND_TYPE_BOSS_TIMEOUT => {
+            tr!(
+                "The boss encounter deadline has not elapsed yet or the encounter has already ended."
+            )
+        }
+        NotDue => tr!("The boss encounter is not ready yet."),
+        AlreadyReturned => tr!("You have already returned from this boss encounter."),
+        OwnerStillCurrent => tr!("The encounter is still active."),
+        PartyCount => tr!("The party does not meet this encounter's size requirement."),
+        Position => tr!("A party member is not on a required entry tile."),
+        Level => tr!("A party member does not meet the level requirement."),
+        Cooldown => tr!("A party member is still on cooldown for this boss."),
+    }
 }
