@@ -1595,13 +1595,20 @@ async fn item_correction_channel_advertises_the_lookup_only_in_a_configured_envi
             worlds: [world_id].into(),
         },
     );
-    agent.hello().await.map_err(|error| format!("{error:?}"))?;
-    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
-    let active = calls.last().ok_or("missing hello")?.1["operations"]
-        .as_array()
-        .ok_or("missing operation list")?;
-    assert!(active.contains(&lookup));
-    assert!(active.contains(&json!({"operation": op.name(), "version": 1})));
+    for negotiate in [false, true] {
+        agent.config.negotiate_wire_versions = negotiate;
+        agent.transport.hello_reply = json!({
+            "operations": [&lookup],
+            "result_schema_revisions": [1, 2],
+        });
+        agent.hello().await.map_err(|error| format!("{error:?}"))?;
+        let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+        let active = calls.last().ok_or("missing hello")?.1["operations"]
+            .as_array()
+            .ok_or("missing operation list")?;
+        assert!(active.contains(&lookup));
+        assert!(active.contains(&json!({"operation": op.name(), "version": 1})));
+    }
     Ok(())
 }
 

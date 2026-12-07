@@ -1,8 +1,7 @@
 use crate::adm_g10::{GmGrantParams, GmGrantResult, StatsSetParams, StatsSetResult};
 use crate::{
-    CompensationParams, CompensationResult, ConfiscationParams, ConfiscationResult, PlacementParams,
-    PlacementResult, RiskClass,
-    WireError,
+    CompensationParams, CompensationResult, ConfiscationParams, ConfiscationResult,
+    PlacementParams, PlacementResult, RiskClass, WireError,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -357,6 +356,9 @@ impl Operation {
     pub fn validate_versioned_result(self, version: u32, value: &Value) -> Result<(), WireError> {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
+        }
+        if self == Self::PlayerInventoryGet && version == 2 {
+            return decode::<crate::ItemCorrectionCandidate>(value);
         }
         self.validate_result(value)
     }
