@@ -653,14 +653,18 @@ def outputs(root=ROOT):
     files[COOK_SHARD] = traversal_shard(
         "WorldObject", [row["catalogue_record"] for row in cook]
     )
-    research = list(shards_static.records(*official_appearances(root)))
+    official = official_appearances(root)
+    research = list(shards_static.records(*official))
+    marker = shards_static.tide_marker(root, *official)
     files[SHARDS_RESEARCH_SHARD] = traversal_shard(
         "WorldObject", [row["catalogue_record"] for row in research]
     )
     registry.extend(cook)
     registry.extend(research)
+    registry.append(marker)
     terrain_keys.update(row["identity"]["key"] for row in cook)
     terrain_keys.update(row["identity"]["key"] for row in research)
+    terrain_keys.add(marker["identity"]["key"])
     registry.sort(key=lambda row: row["source_item_id"])
     terrain_keys.update(row["identity"]["key"] for row in traversal["Terrain"])
     terrain_keys.update(row["identity"]["key"] for row in traversal_static)

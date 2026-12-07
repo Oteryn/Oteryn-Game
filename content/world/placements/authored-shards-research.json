@@ -1,0 +1,66 @@
+{
+  "schema": 1,
+  "basis": "CHOSEN_OTERYN_APPROXIMATION",
+  "quest": {
+    "key": "oteryn:quest.authored.shards_of_a_broken_moon_quest",
+    "path": "content/quests/definitions/quests-00300-00351.json",
+    "sha256": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7"
+  },
+  "sources": [
+    "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231#Tides_Hint",
+    "https://www.tibiawiki.com.br/index.php?curid=67381&oldid=448231#Plants_Hint",
+    "content/assets/files/appearances-2dfa943b548472a1ddc7bc5afe97945bc75e14f1f41d74f728f8e622f5dae7e2.dat"
+  ],
+  "props": [
+    {
+      "key": "oteryn:world-prop/shards-of-a-broken-moon/garden-north-marker",
+      "item": "oteryn:world-object.tibia.i53782",
+      "position": {
+        "x": 33900,
+        "y": 32765,
+        "floor": -7
+      },
+      "role": "Emerald Gardens Tide Markers"
+    },
+    {
+      "key": "oteryn:world-prop/shards-of-a-broken-moon/garden-south-marker",
+      "item": "oteryn:world-object.tibia.i53782",
+      "position": {
+        "x": 33907,
+        "y": 32784,
+        "floor": -7
+      },
+      "role": "Emerald Gardens Tide Markers"
+    },
+    {
+      "key": "oteryn:world-prop/shards-of-a-broken-moon/lagoon-marker",
+      "item": "oteryn:world-object.tibia.i53782",
+      "position": {
+        "x": 33901,
+        "y": 32839,
+        "floor": -7
+      },
+      "role": "Sparkling Lagoon Tide Marker"
+    },
+    {
+      "key": "oteryn:world-prop/shards-of-a-broken-moon/tide-veil",
+      "item": "oteryn:world-object.tibia.i53542",
+      "position": {
+        "x": 33862,
+        "y": 32838,
+        "floor": -7
+      },
+      "role": "Sample of Bluish Tide Veil"
+    },
+    {
+      "key": "oteryn:world-prop/shards-of-a-broken-moon/whisper-reed",
+      "item": "oteryn:world-object.tibia.i53532",
+      "position": {
+        "x": 33882,
+        "y": 32823,
+        "floor": -7
+      },
+      "role": "Sample of Bluish Whisper Reed"
+    }
+  ]
+}

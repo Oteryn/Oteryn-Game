@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "basis": "CHOSEN_OTERYN_APPROXIMATION",
+  "quest": {
+    "key": "oteryn:quest.authored.make_believe_quest",
+    "path": "content/quests/definitions/quests-00300-00351.json",
+    "sha256": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7"
+  },
+  "sources": [
+    "https://www.tibiawiki.com.br/index.php?curid=67437&oldid=440735#Talked_to_Weyland",
+    "content/world/placements/region-z07-x128-y125.b3",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/items/items.xml:14348-14352"
+  ],
+  "props": [
+    {
+      "key": "oteryn:world-prop/make-believe/boarding-portal",
+      "item": "oteryn:item.tibia.i1949",
+      "position": {
+        "x": 32956,
+        "y": 32103,
+        "floor": -7
+      },
+      "role": "Venore supply storehouse portal"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/noisy-grate",
+      "item": "oteryn:item.tibia.i4971",
+      "position": {
+        "x": 32953,
+        "y": 32104,
+        "floor": -7
+      },
+      "role": "noisy grates",
+      "replace_item": "oteryn:item.tibia.i416"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/warehouse-web",
+      "item": "oteryn:item.tibia.i12747",
+      "position": {
+        "x": 32954,
+        "y": 32104,
+        "floor": -7
+      },
+      "role": "sneeze-triggering webs"
+    }
+  ]
+}
