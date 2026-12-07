@@ -241,3 +241,71 @@ CREATE TRIGGER game_admin_world_session_transition_retired
     FOR EACH ROW WHEN (NEW.session_state IN (1, 2) AND
                       (OLD.world_id <> NEW.world_id OR OLD.session_state <> NEW.session_state))
     EXECUTE FUNCTION game_admin_world_reject_retired_destination();
+
+-- Lifecycle writes are valid only with the corresponding approved, successful
+-- attempt in this transaction. A prior receipt can't validate a fresh effect.
+CREATE FUNCTION game_admin_world_require_receipt() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    v_operation_id uuid;
+    v_result jsonb := jsonb_build_object('world_id', NEW.world_id, 'state', TG_ARGV[1]);
+    v_revision text := translate(rtrim(encode(NEW.effect_revision, 'base64'), '='), '+/', '-_');
+    v_registry text := translate(rtrim(encode(NEW.registry_snapshot_digest, 'base64'), '='), '+/', '-_');
+    v_creation_params jsonb := '{}'::jsonb;
+BEGIN
+    IF TG_ARGV[0] = 'world.create' THEN
+        v_operation_id := NEW.creation_operation_id;
+        v_creation_params := jsonb_build_object(
+            'bundle_digest', translate(rtrim(encode(NEW.bundle_digest, 'base64'), '='), '+/', '-_'),
+            'ruleset_revision', NEW.ruleset_revision
+        );
+    ELSE
+        v_operation_id := NEW.retirement_operation_id;
+        v_result := v_result || jsonb_build_object(
+            'archive_digest', translate(rtrim(encode(NEW.archive_digest, 'base64'), '='), '+/', '-_')
+        );
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT FROM public.admin_effect_attempts AS attempt
+        JOIN public.admin_effect_authorization_audit AS authority USING (request_id, operation_id)
+        WHERE attempt.operation_id = v_operation_id
+          AND attempt.state = 'committed'
+          AND attempt.xmin = pg_current_xact_id()::xid
+          AND authority.xmin = pg_current_xact_id()::xid
+          AND authority.permission = 'game.world.admin'
+          AND authority.approval_revision IS NOT NULL
+          AND authority.requester = attempt.envelope #>> '{actor,admin_id}'
+          AND authority.approver = attempt.envelope #>> '{approvals,0,admin_id}'
+          AND authority.approval_id = attempt.envelope #>> '{approvals,0,approval_id}'
+          AND authority.targets @> jsonb_build_array(jsonb_build_object('world_id', NEW.world_id))
+          AND attempt.envelope #>> '{actor,permission}' = authority.permission
+          AND attempt.envelope->>'operation' = TG_ARGV[0]
+          AND attempt.envelope->'operation_version' = '1'::jsonb
+          AND attempt.envelope->>'risk_class' = 'R4'
+          AND attempt.envelope->'dry_run' = 'false'::jsonb
+          AND attempt.envelope #>> '{target,world_id}' = NEW.world_id::text
+          AND attempt.envelope #>> '{params,registry_snapshot_digest}' = v_registry
+          AND attempt.envelope->'params' @> v_creation_params
+          AND attempt.receipt->>'status' = 'succeeded'
+          AND attempt.receipt->'error' = 'null'::jsonb
+          AND attempt.receipt->'dry_run_preview' = 'null'::jsonb
+          AND attempt.receipt->>'signature' ~ '^[A-Za-z0-9_-]{86}$'
+          AND attempt.receipt->>'effective_revision' = v_revision
+          AND attempt.receipt->'result' = v_result
+    ) THEN
+        RAISE EXCEPTION 'World lifecycle has no matching approved receipt in this transaction'
+            USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END
+$$;
+REVOKE ALL ON FUNCTION game_admin_world_require_receipt() FROM PUBLIC;
+
+CREATE CONSTRAINT TRIGGER game_admin_world_create_receipt
+    AFTER INSERT ON game_admin_world_lifecycle DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION game_admin_world_require_receipt('world.create', 'closed');
+CREATE CONSTRAINT TRIGGER game_admin_world_retire_receipt
+    AFTER INSERT ON game_admin_world_retirements DEFERRABLE INITIALLY DEFERRED
+    FOR EACH ROW EXECUTE FUNCTION game_admin_world_require_receipt('world.retire', 'retired');

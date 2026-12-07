@@ -1,5 +1,16 @@
 use crate::bestiary_postgres_harness as fixture;
-use sqlx::{PgConnection, PgPool};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use ed25519_dalek::SigningKey;
+use oteryn_admin_contracts::{
+    EffectApprovalEvidence, Request, digest, effect_command_digest, effect_intent_digest, sign,
+};
+use oteryn_gameplay_durability::admin_effects::{
+    Attempt, authorize_effect, lock_effect_attempt, record_effect_attempt, register_effect_attempt,
+    store_effect_preview,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{PgConnection, PgPool, types::Json};
 
 const WORLD: &str = "01946e8e-0ad0-7a00-8000-000000000010";
 const SECOND_WORLD: &str = "01946e8e-0ad0-7a00-8000-000000000011";
@@ -9,6 +20,17 @@ const CHANNELS: [&str; 2] = [
 ];
 const OPERATION: &str = "01946e8e-0ad0-7a00-8000-000000000140";
 const SECOND_OPERATION: &str = "01946e8e-0ad0-7a00-8000-000000000141";
+const CREATE_REGISTRY: &str = "registry topology revision 1";
+const RETIRE_REGISTRY: &str = "closed registry topology";
+const BUNDLE: &str = "newhaven content bundle";
+const ARCHIVE: &str = "newhaven retirement archive manifest";
+const AGENT: &str = "adm-g16-fixture";
+const CREATE_VECTOR: &str = include_str!(
+    "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g16/world.create.json"
+);
+const RETIRE_VECTOR: &str = include_str!(
+    "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g16/world.retire.json"
+);
 
 #[test]
 fn adm_g16_create_effect_is_closed_atomic_and_preserves_channel_identity() -> fixture::TestResult {
@@ -54,12 +76,13 @@ async fn create(
 ) -> Result<Vec<u8>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT game_admin_world_create($1::text::uuid, $2::text::uuid,
-         sha256(convert_to('registry topology revision 1', 'UTF8')),
-         sha256(convert_to('newhaven content bundle', 'UTF8')),
-         'ruleset-1', $3::text[]::uuid[])",
+         sha256(convert_to($3, 'UTF8')), sha256(convert_to($4, 'UTF8')),
+         'ruleset-1', $5::text[]::uuid[])",
     )
     .bind(world)
     .bind(operation)
+    .bind(CREATE_REGISTRY)
+    .bind(BUNDLE)
     .bind(channels)
     .fetch_one(conn)
     .await
@@ -79,11 +102,21 @@ async fn exercise_creation(pool: &PgPool) -> fixture::TestResult {
     tx.rollback().await?;
     assert!(!visible(pool, WORLD).await?);
 
+    let approved = approved_execution(pool, CREATE_VECTOR, OPERATION, 1, None).await?;
     let mut tx = pool.begin().await?;
+    authorize_execution(&mut tx, &approved).await?;
+    create(&mut tx, WORLD, OPERATION, &CHANNELS).await?;
+    let unreceipted = tx.commit().await;
+    assert!(unreceipted.is_err_and(|error| has_sqlstate(&error, "23514")));
+    assert!(!visible(pool, WORLD).await?);
+
+    let mut tx = pool.begin().await?;
+    authorize_execution(&mut tx, &approved).await?;
     assert_eq!(
         create(&mut tx, WORLD, OPERATION, &[CHANNELS[1], CHANNELS[0]]).await?,
         revision,
     );
+    finish_effect(&mut tx, &approved, &revision).await?;
     tx.commit().await?;
 
     let mut tx = pool.begin().await?;
@@ -152,12 +185,13 @@ async fn cut(pool: &PgPool, world: &str) -> Result<Option<Vec<u8>>, sqlx::Error>
 async fn retire(conn: &mut PgConnection, cut: &[u8]) -> Result<Vec<u8>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT game_admin_world_retire($1::text::uuid, $2::text::uuid,
-         sha256(convert_to('closed registry topology', 'UTF8')), $3,
-         sha256(convert_to('newhaven retirement archive manifest', 'UTF8')))",
+         sha256(convert_to($3, 'UTF8')), $4, sha256(convert_to($5, 'UTF8')))",
     )
     .bind(WORLD)
     .bind(SECOND_OPERATION)
+    .bind(RETIRE_REGISTRY)
     .bind(cut)
+    .bind(ARCHIVE)
     .fetch_one(conn)
     .await
 }
@@ -180,9 +214,12 @@ async fn exercise_retirement(pool: &PgPool) -> fixture::TestResult {
         "live runtime owns a scope"
     );
 
-    let mut conn = pool.acquire().await?;
-    create(&mut conn, WORLD, OPERATION, &CHANNELS).await?;
-    drop(conn);
+    let created = approved_execution(pool, CREATE_VECTOR, OPERATION, 1, None).await?;
+    let mut tx = pool.begin().await?;
+    authorize_execution(&mut tx, &created).await?;
+    let created_revision = create(&mut tx, WORLD, OPERATION, &CHANNELS).await?;
+    finish_effect(&mut tx, &created, &created_revision).await?;
+    tx.commit().await?;
     let original = cut(pool, WORLD)
         .await?
         .ok_or("missing initial retirement cut")?;
@@ -224,17 +261,21 @@ async fn exercise_retirement(pool: &PgPool) -> fixture::TestResult {
     assert_eq!(cut(pool, WORLD).await?, Some(current.clone()));
     tx.rollback().await?;
 
+    let approved =
+        approved_execution(pool, RETIRE_VECTOR, SECOND_OPERATION, 2, Some(&current)).await?;
     let mut tx = pool.begin().await?;
+    authorize_execution(&mut tx, &approved).await?;
     assert_eq!(retire(&mut tx, &current).await?, revision);
+    finish_effect(&mut tx, &approved, &revision).await?;
     tx.commit().await?;
     assert!(cut(pool, WORLD).await?.is_none());
 
     let (archive_pinned, state, archived_revision): (bool, String, Vec<u8>) = sqlx::query_as(
-        "SELECT archive_digest = sha256(convert_to('newhaven retirement archive manifest', 'UTF8')),
-                admission_state, effect_revision
+        "SELECT archive_digest = sha256(convert_to($2, 'UTF8')), admission_state, effect_revision
          FROM admin_read.world_lifecycle WHERE world_id = $1::text::uuid",
     )
     .bind(WORLD)
+    .bind(ARCHIVE)
     .fetch_one(pool)
     .await?;
     assert!(archive_pinned);
@@ -252,4 +293,211 @@ async fn exercise_retirement(pool: &PgPool) -> fixture::TestResult {
 
 fn has_sqlstate(error: &sqlx::Error, code: &str) -> bool {
     error.as_database_error().and_then(|e| e.code()).as_deref() == Some(code)
+}
+
+fn hash_bytes(text: &str) -> String {
+    URL_SAFE_NO_PAD.encode(Sha256::digest(text.as_bytes()))
+}
+
+async fn fresh_ids_and_time(pool: &PgPool, request: &mut Request) -> fixture::TestResult {
+    let (request_id, operation_id, nonce, issued, expires): (String, String, Vec<u8>, String, String) =
+        sqlx::query_as(
+            r#"SELECT uuidv7()::text, uuidv7()::text, uuid_send(uuidv7()),
+               to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+               to_char(now() AT TIME ZONE 'UTC' + interval '2 minutes', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"#,
+        )
+        .fetch_one(pool)
+        .await?;
+    request.request_id = request_id;
+    request.admin_operation_id = operation_id;
+    request.nonce = URL_SAFE_NO_PAD.encode(nonce);
+    request.actor.step_up_at = Some(issued.clone());
+    request.issued_at = issued;
+    request.expires_at = expires;
+    Ok(())
+}
+
+async fn approved_execution(
+    pool: &PgPool,
+    vector: &str,
+    operation_id: &str,
+    authority_revision: i64,
+    cut: Option<&[u8]>,
+) -> fixture::TestResult<Request> {
+    let vector: Value = serde_json::from_str(vector)?;
+    let mut request: Request = serde_json::from_value(vector["preview"]["request"].clone())?;
+    let requester = request.actor.admin_id.clone();
+    let approver = vector["execute"]["request"]["approvals"][0]["admin_id"]
+        .as_str()
+        .ok_or("missing approver")?;
+    let grants = [&requester, approver].map(|admin| {
+        json!({
+            "admin_id": admin,
+            "operation": request.operation,
+            "version": request.operation_version,
+            "permission": request.actor.permission,
+            "target": request.target,
+        })
+    });
+    let installed: bool =
+        sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',$1,$2)")
+            .bind(authority_revision)
+            .bind(Json(grants))
+            .fetch_one(pool)
+            .await?;
+    assert!(installed);
+    let owner: bool = sqlx::query_scalar("SELECT game_admin_set_effect_owner($1,$2,$3)")
+        .bind(format!("world/{WORLD}"))
+        .bind(AGENT)
+        .bind(authority_revision)
+        .fetch_one(pool)
+        .await?;
+    assert!(owner);
+
+    request.params["registry_snapshot_digest"] = json!(hash_bytes(if cut.is_some() {
+        RETIRE_REGISTRY
+    } else {
+        CREATE_REGISTRY
+    }));
+    if let Some(cut) = cut {
+        request.params["expected_world_revision"] = json!(URL_SAFE_NO_PAD.encode(cut));
+    } else {
+        request.params["bundle_digest"] = json!(hash_bytes(BUNDLE));
+    }
+    fresh_ids_and_time(pool, &mut request).await?;
+    let key = SigningKey::from_bytes(&[7; 32]);
+    request.signature = sign(&request, &key)?;
+
+    let targets = [serde_json::to_value(&request.target)?];
+    let mut tx = pool.begin().await?;
+    register(&mut tx, &request, authority_revision).await?;
+    let mut preview_receipt = vector["preview"]["response"].clone();
+    preview_receipt["request_id"] = json!(request.request_id);
+    preview_receipt["admin_operation_id"] = json!(request.admin_operation_id);
+    preview_receipt["agent_id"] = json!(AGENT);
+    preview_receipt["completed_at"] = json!(request.issued_at);
+    // Exercise the persistence fence with an operation-specific preview artifact.
+    // The Registry and archive producer are outside this case.
+    let preview = json!({
+        "contract": "oteryn.admin-effect-preview.v1",
+        "operation": request.operation,
+        "operation_version": request.operation_version,
+        "intent_digest": effect_intent_digest(&request)?,
+        "target": request.target,
+        "impact": { "world_id": WORLD, "channel_ids": CHANNELS },
+    });
+    let preview_digest = digest(&preview)?;
+    preview_receipt["dry_run_preview"]["digest"] = json!(preview_digest);
+    preview_receipt["signature"] = json!(sign(&preview_receipt, &key)?);
+    let request_json = serde_json::to_value(&request)?;
+    authorize_effect(&mut tx, &request_json, &targets)
+        .await
+        .map_err(fixture::debug)?;
+    store_effect_preview(&mut tx, &request_json, &preview_digest, &preview)
+        .await
+        .map_err(fixture::debug)?;
+    record_effect_attempt(&mut tx, &request_json, AGENT, &preview_receipt)
+        .await
+        .map_err(fixture::debug)?;
+    tx.commit().await?;
+
+    fresh_ids_and_time(pool, &mut request).await?;
+    request.admin_operation_id = operation_id.into();
+    request.dry_run = false;
+    request.params["preview_digest"] = json!(preview_digest);
+    request.approvals = vec![oteryn_admin_contracts::Approval {
+        admin_id: approver.into(),
+        approved_at: request.issued_at.clone(),
+        approval_id: request.request_id.clone(),
+    }];
+    let evidence = EffectApprovalEvidence {
+        contract: "oteryn.admin-effect-approval.v1".into(),
+        approval_id: request.request_id.clone(),
+        operation_id: operation_id.into(),
+        requester,
+        approver: approver.into(),
+        approved_at: request.issued_at.clone(),
+        approver_step_up_at: request.issued_at.clone(),
+        authority_revision,
+        approval_revision: 1,
+        preview_digest,
+    };
+    let recorded: bool = sqlx::query_scalar("SELECT game_admin_record_effect_approval($1)")
+        .bind(Json(evidence))
+        .fetch_one(pool)
+        .await?;
+    assert!(recorded);
+    request.signature = sign(&request, &key)?;
+    let mut tx = pool.begin().await?;
+    register(&mut tx, &request, authority_revision).await?;
+    tx.commit().await?;
+    Ok(request)
+}
+
+async fn register(
+    tx: &mut PgConnection,
+    request: &Request,
+    owner_epoch: i64,
+) -> fixture::TestResult {
+    assert_eq!(
+        register_effect_attempt(
+            tx,
+            &serde_json::to_value(request)?,
+            &effect_command_digest(request)?,
+            AGENT,
+            owner_epoch,
+        )
+        .await
+        .map_err(fixture::debug)?,
+        Attempt::Registered,
+    );
+    Ok(())
+}
+
+async fn authorize_execution(tx: &mut PgConnection, request: &Request) -> fixture::TestResult {
+    let request_json = serde_json::to_value(request)?;
+    assert_eq!(
+        lock_effect_attempt(tx, &request_json, AGENT)
+            .await
+            .map_err(fixture::debug)?,
+        Attempt::Registered,
+    );
+    authorize_effect(tx, &request_json, &[serde_json::to_value(&request.target)?])
+        .await
+        .map_err(fixture::debug)?;
+    Ok(())
+}
+
+async fn finish_effect(
+    tx: &mut PgConnection,
+    request: &Request,
+    revision: &[u8],
+) -> fixture::TestResult {
+    let request_json = serde_json::to_value(request)?;
+    let result = if request.operation == "world.create" {
+        json!({"world_id": WORLD, "state": "closed"})
+    } else {
+        json!({"world_id": WORLD, "state": "retired", "archive_digest": hash_bytes(ARCHIVE)})
+    };
+    let mut receipt = json!({
+        "request_id": request.request_id,
+        "admin_operation_id": request.admin_operation_id,
+        "status": "succeeded",
+        "error": null,
+        "result": result,
+        "dry_run_preview": null,
+        "game_ledger_id": request.request_id,
+        "audit_event_ids": [],
+        "effective_revision": URL_SAFE_NO_PAD.encode(revision),
+        "progress": null,
+        "completed_at": request.issued_at,
+        "agent_id": AGENT,
+        "agent_build": env!("CARGO_PKG_VERSION"),
+        "signature": "",
+    });
+    receipt["signature"] = json!(sign(&receipt, &SigningKey::from_bytes(&[7; 32]))?);
+    record_effect_attempt(tx, &request_json, AGENT, &receipt)
+        .await
+        .map_err(fixture::debug)?;
+    Ok(())
 }

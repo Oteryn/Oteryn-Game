@@ -61,7 +61,7 @@ Migration `3661_admin_world_lifecycle.sql` installs the Game-owned create and re
 
 Retirement checks a closed admission revision, no nonterminal sessions across the world, and revoked runtime assignments across every scope kind. The cut includes the latest assignment source revision for the world. An assignment change invalidates that cut even if all assignments later return to revoked. The retire effect records the verified archive manifest digest, advances the admission fence and leaves admission closed. The database rejects reopening, new assignments, and incoming character placement for a retired world. Outgoing character transfer remains governed by Character Authority.
 
-Both write functions require the caller's transaction and are private to the database owner until a fenced production caller is available. The retirement cut establishes Game eligibility. It requires separate verified final-save and archive evidence before retirement, and the caller must commit the signed receipt in the same transaction as the effect.
+Both write functions are private to the database owner until a fenced production caller is available. A deferred constraint requires a matching GPO-0 authorization and committed success receipt in the same transaction as each write. The retirement cut establishes Game eligibility. Before retirement, the caller must also verify the final-save and archive evidence required by this contract.
 
 ## Dependencies and enablement
 
