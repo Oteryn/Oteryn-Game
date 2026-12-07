@@ -108,6 +108,7 @@ pub enum ForgeCommitPhase {
 #[cfg(feature = "test-support")]
 tokio::task_local! {
     static FORGE_COMMIT_FAULT: std::cell::Cell<(Option<ForgeCommitPhase>, bool)>;
+    static FORGE_RESERVATION_TRANSPORT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 #[cfg(feature = "test-support")]
@@ -167,6 +168,16 @@ impl DurabilityRoot {
                 (result, armed.is_none(), fail_first_receipt_read && !read_fault_pending)
             })
             .await
+    }
+
+    #[cfg(feature = "test-support")]
+    pub async fn with_forge_reservation_transport_loss<F: std::future::Future>(
+        action: F,
+    ) -> (F::Output, bool) {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let armed = std::sync::Arc::new(AtomicBool::new(true));
+        let result = FORGE_RESERVATION_TRANSPORT_LOSS.scope(armed.clone(), action).await;
+        (result, !armed.load(Ordering::Relaxed))
     }
 
     /// Current dust is read from its balance owner, independently of historical receipts.
@@ -233,14 +244,12 @@ impl DurabilityRoot {
     ) -> NativeResult<Option<IssuedForgeReceipt>> {
         #[cfg(feature = "test-support")]
         before_forge_receipt_read()?;
-        let Some(request) = Request::decode(key.payload) else {
-            return Ok(None);
-        };
+        let request = Request::decode(key.payload).ok_or(DurabilityError::InvalidStoredState)?;
         if request.operation == Operation::QueryHistory
             || key.command_type != oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_ITEM_FORGE
             || key.command.game_session_id() != fence.game_session_id
         {
-            return Ok(None);
+            return Err(DurabilityError::InvalidStoredState);
         }
         let command = key.command;
         let wire = key.payload.to_vec();
@@ -252,14 +261,16 @@ impl DurabilityRoot {
             storage::lock(&mut tx, fence.character_id, request.occurrence).await?;
             let evidence = match storage::read_command(&mut tx, fence, command, &wire).await? {
                 Some(CommandReceipt::Forge(Ok(reply))) => Some(IssuedForgeReceipt::Reply(reply)),
-                None if storage::prepared_command_matches(&mut tx, fence, command, &wire).await?
-                    == Some(true) =>
-                {
-                    let reservation = storage::load(&mut tx, fence.character_id, request.occurrence)
-                        .await?.ok_or(DurabilityError::InvalidStoredState)?;
-                    Some(IssuedForgeReceipt::Prepared(Box::new(reservation)))
-                }
-                _ => None,
+                None => match storage::prepared_command_matches(&mut tx, fence, command, &wire).await? {
+                    Some(true) => {
+                        let reservation = storage::load(&mut tx, fence.character_id, request.occurrence)
+                            .await?.ok_or(DurabilityError::InvalidStoredState)?;
+                        Some(IssuedForgeReceipt::Prepared(Box::new(reservation)))
+                    }
+                    Some(false) => return Err(DurabilityError::InvalidStoredState),
+                    None => None,
+                },
+                Some(_) => return Err(DurabilityError::InvalidStoredState),
             };
             finish_receipt_read(tx, deadline).await?;
             Ok(evidence)
@@ -412,7 +423,16 @@ impl DurabilityRoot {
                             ).await?;
                         }
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    let commit = commit_semantic_transaction(tx, deadline);
+                    #[cfg(feature = "test-support")]
+                    let commit = async {
+                        if let Ok(armed) = FORGE_RESERVATION_TRANSPORT_LOSS.try_with(Clone::clone) {
+                            super::super::db::with_commit_transport_loss(armed, commit).await
+                        } else {
+                            commit.await
+                        }
+                    };
+                    commit.await?;
                     #[cfg(feature = "test-support")]
                     after_forge_commit(ForgeCommitPhase::Reservation)?;
                     Ok(Ok(Ok(reserved)))

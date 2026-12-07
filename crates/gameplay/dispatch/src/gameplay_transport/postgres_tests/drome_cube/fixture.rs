@@ -204,7 +204,7 @@ pub(super) async fn scenario(admin: String, case: Case) -> TestResult {
         }
         Case::KooldownAidRouteDeadline | Case::KooldownAidReceiptFailureSuccessor => {
             super::kooldown_aid::recover_on_successor(
-                &owner, &harness, actor, session,
+                &owner, &harness, actor, session, index,
                 matches!(case, Case::KooldownAidRouteDeadline),
             ).await
         }

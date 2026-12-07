@@ -556,6 +556,16 @@ impl SessionCommands {
     }
 
     pub(super) fn resumable(&self, admitted: &AdmittedSession) -> bool {
+        self.resumable_after_recovery(admitted, false)
+    }
+
+    /// The only in-flight command allowed across reentry has a proven durable
+    /// consumable receipt and a live effect staged by receipt reconciliation.
+    pub(super) fn resumable_after_recovery(
+        &self,
+        admitted: &AdmittedSession,
+        staged_consumable: bool,
+    ) -> bool {
         self.0.lock().is_ok_and(|commands| {
             commands
                 .get(&admitted.game_session_id)
@@ -563,9 +573,17 @@ impl SessionCommands {
                     state.lock().is_ok_and(|state| {
                         !state.active
                             && !state.activity_recovery
-                            && state.ingress.outstanding() == 0
-                            && state.ingress.next_command_id().map(CommandId::get)
+                            && (state.ingress.outstanding() == 0
+                                || (staged_consumable
+                                    && state.ingress.outstanding() == 1
+                                    && state.pending_use.as_ref().is_some_and(|pending| {
+                                        matches!(pending.receipt, Some(UseReceipt::Consumable(_)))
+                                    })))
+                            && (state.ingress.next_command_id().map(CommandId::get)
                                 == Some(admitted.continuity.next_command_id)
+                                || (staged_consumable
+                                    && state.ingress.next_command_id().map(CommandId::get)
+                                        == admitted.continuity.next_command_id.checked_add(1)))
                             && state.result_sequence_floor <= admitted.continuity.server_sequence
                             && (state.ingress.retained_count() == 0 || state.retained.is_some())
                     })

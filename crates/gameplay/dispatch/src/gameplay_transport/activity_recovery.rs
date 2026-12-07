@@ -18,6 +18,11 @@ pub(super) fn projection_refusal(
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static STALL_ACTIVITY_INPUT_COMMIT: std::cell::Cell<bool>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn note_activity_input(
         &self,
@@ -40,9 +45,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
         budget
             .retry_input_guard(async || {
-                ActivityHandoffOwner::new(self.root.clone())
-                    .note_transfer_input(self.holder, fence, controller.transport)
-                    .await
+                let handoff = ActivityHandoffOwner::new(self.root.clone());
+                let marker = handoff.note_transfer_input(self.holder, fence, controller.transport);
+                #[cfg(test)]
+                let marker = async {
+                    if STALL_ACTIVITY_INPUT_COMMIT.try_with(|armed| armed.replace(false))
+                        == Ok(true)
+                    {
+                        crate::durability::with_stalled_commit_response(marker)
+                            .await
+                            .0
+                    } else {
+                        marker.await
+                    }
+                };
+                marker.await
             })
             .await
     }

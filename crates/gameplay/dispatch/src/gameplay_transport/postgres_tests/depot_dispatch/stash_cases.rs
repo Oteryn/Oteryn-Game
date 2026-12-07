@@ -316,6 +316,193 @@ pub(super) async fn lost_ack(
     stash_commit_loss::verify(owner, pool, admitted, 3, &wire, transaction, read_fails).await
 }
 
+pub(super) async fn receipt_waits_for_commit(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    harness: &super::super::fixture::Harness,
+    source: ItemHandle,
+) -> TestResult {
+    use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
+    use crate::foundation::{CommandId, CommandRef};
+    use std::time::Duration;
+
+    sqlx::raw_sql(
+        "CREATE FUNCTION test_stash_commit_barrier() RETURNS trigger LANGUAGE plpgsql AS $$
+          BEGIN PERFORM pg_advisory_xact_lock(3807); RETURN NEW; END $$;
+         CREATE CONSTRAINT TRIGGER test_stash_commit_barrier
+          AFTER INSERT ON game_character_stash_operations
+          DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW.command_id=3)
+          EXECUTE FUNCTION test_stash_commit_barrier()",
+    ).execute(&harness.pool).await?;
+    let mut barrier = harness.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(3807)").execute(&mut *barrier).await?;
+    let reader = harness.independent_root()?;
+    assert!(reader.maintain_ready_once().await?);
+    let command = CommandRef::new(admitted.game_session_id, CommandId::new(3)?);
+    let observed = async {
+        let writer = tokio::time::timeout(Duration::from_secs(10), async {
+            loop {
+                let writer: Option<i32> = sqlx::query_scalar(
+                    "SELECT pid FROM pg_locks WHERE locktype='advisory' AND objid=3807
+                       AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+                       AND NOT granted LIMIT 1",
+                ).fetch_optional(&harness.pool).await?;
+                if let Some(writer) = writer {
+                    return Ok::<_, sqlx::Error>(writer);
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await??;
+        let row: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(last_entry_id) FROM game_character_stash_balances
+              WHERE definition_key='oteryn:item.tibia.i3028'",
+        ).fetch_one(&harness.pool).await?;
+        let wire = encode_stash_intent(StashIntent {
+            page: 0, action: StashAction::Withdraw {
+                row: row.try_into().map_err(|_| "stash row width")?, amount: 37,
+            },
+        }).map_err(debug)?;
+        let release = async {
+            let blocked = tokio::time::timeout(Duration::from_secs(1), async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                          WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                    ).bind(writer).fetch_one(&harness.pool).await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }).await;
+            barrier.commit().await?;
+            blocked??;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let (receipt, released) = tokio::join!(
+            reader.probe_stash_receipt(
+                ReceiptKey { command, command_type: COMMAND_TYPE_STASH_INTENT, payload: &wire },
+                admitted.item_fence.ok_or("item fence")?,
+            ),
+            release,
+        );
+        released?;
+        assert!(matches!(receipt?, Some(CommandReceipt::Stash(receipt)) if receipt.outcome == StashOutcome::Committed));
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (original, observed) = tokio::join!(
+        lost_ack(owner, admitted, &harness.pool, source, false),
+        observed,
+    );
+    observed?;
+    original
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Rollback {
+    Withdraw,
+    LootAdd,
+    Retrieve,
+}
+
+pub(super) async fn rolled_back_stash_command(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    pool: &sqlx::PgPool,
+    source: ItemHandle,
+    rollback: Rollback,
+) -> TestResult {
+    use super::super::{item_mutation_receipt::resume_replay_command, maintain_ready};
+    use super::write_text_depot_session::exchange;
+    use crate::foundation::{CommandId, CommandRef};
+    use oteryn_protocol_oteryn::depot_search as depot;
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use crate::gameplay_transport::{stash::commit_fault::CommitFault, tcp_tls::read_frame};
+
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 18, 37, 62, 63, 98, 153, CAPABILITY_STASH_ACTIONS_V1])
+            .ok_or("stash capability")?;
+    let fault = std::sync::Arc::new(CommitFault::default());
+    let mut wire = Vec::new();
+    let kind = match rollback {
+        Rollback::Withdraw => COMMAND_TYPE_STASH_INTENT,
+        Rollback::LootAdd => COMMAND_TYPE_STASH_ROW_ACTION,
+        Rollback::Retrieve => depot::COMMAND_TYPE_DEPOT_SEARCH,
+    };
+    assert!(admitted.continuity.selected_capabilities.command_selected(kind));
+    let exchange = fault.scope(exchange(owner, &mut admitted, async |client| {
+        let _ = conversion_result(client, 1, StashAction::Browse, CommandStatus::Accepted).await?;
+        stash_delta(client).await?;
+        let stowed = conversion_result(client, 2, StashAction::Stow(source), CommandStatus::Accepted).await?;
+        assert_eq!(stowed.outcome, StashOutcome::Committed);
+        stash_delta(client).await?;
+        let row = stowed.rows[0].handle;
+        wire = match rollback {
+            Rollback::Withdraw => encode_stash_intent(StashIntent {
+                page: 0, action: StashAction::Withdraw { row, amount: 37 },
+            }).map_err(debug)?,
+            Rollback::LootAdd => encode_stash_row_intent(StashRowIntent {
+                action: StashRowAction::LootAdd, row,
+            }).map_err(debug)?,
+            Rollback::Retrieve => depot::encode_request(depot::Request::Retrieve {
+                client_id: 3028, all: true,
+            }).map_err(debug)?,
+        };
+        fault.arm_rollback(3);
+        send_bytes(client, 3, kind, &wire).await?;
+        fault.reached().await?;
+        loop {
+            match read_frame(client).await {
+                Ok(frame) => assert_ne!(
+                    oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?.message_type(),
+                    MessageType::CommandResult,
+                ),
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok(())
+    }));
+    tokio::time::timeout(std::time::Duration::from_secs(25), exchange).await??;
+    let original = CommandRef::new(admitted.game_session_id, CommandId::new(3)?);
+    assert!(owner.states.command_ingress.pending_reconciliation(original));
+    maintain_ready(owner.root).await?;
+    assert_eq!(
+        owner.lose_control_for_cause(admitted, std::time::Duration::ZERO, None).await,
+        ControlLossResult::Recorded,
+    );
+    let (mut successor, reply) = resume_replay_command(
+        owner, admitted, original, kind, &wire, admitted.continuity.server_sequence,
+    ).await?;
+    match rollback {
+        Rollback::Withdraw => assert_eq!(decode_stash_reply(&reply).map_err(debug)?.outcome, StashOutcome::Rejected),
+        Rollback::LootAdd => {
+            assert!(reply.is_empty());
+            assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_quick_loot_filters")
+                .fetch_one(pool).await?, 0);
+        }
+        Rollback::Retrieve => assert_eq!(depot::decode_reply(&reply).map_err(debug)?.outcome, depot::Outcome::Rejected),
+    }
+    assert!(owner.states.command_ingress.original_terminalized(original));
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_stash_entries")
+        .fetch_one(pool).await?, 1);
+    let generation = successor.continuity.connection_generation;
+    super::write_text_depot_session::exchange(owner, &mut successor, async |client| {
+        let browse = encode_stash_intent(StashIntent { page: 0, action: StashAction::Browse }).map_err(debug)?;
+        let frame = oteryn_protocol_oteryn::encode_client_command(
+            generation,
+            &oteryn_protocol_oteryn::ClientCommandValue {
+                command_id: 4, command_type: COMMAND_TYPE_STASH_INTENT, payload: &browse,
+            },
+        ).map_err(debug)?;
+        crate::gameplay_transport::tcp_tls::write_frame(client, &frame).await?;
+        let opened = decode_stash_reply(&raw_result(client, 4, CommandStatus::Accepted).await?).map_err(debug)?;
+        assert_eq!(opened.rows[0].quantity, 100);
+        stash_delta(client).await?;
+        Ok(())
+    }).await
+}
+
 pub(super) async fn receipt_identity(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     mut admitted: AdmittedSession,

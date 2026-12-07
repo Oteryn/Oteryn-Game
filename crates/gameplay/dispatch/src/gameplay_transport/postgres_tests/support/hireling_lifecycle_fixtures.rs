@@ -108,7 +108,7 @@ pub(super) enum Case {
     PurchaseAckLost { package: bool },
     Steward,
     StewardSuspendedCapacity,
-    StewardCommitLoss { read_fails: bool },
+    StewardCommitLoss { read_fails: bool, rollback: bool },
     Furniture,
     LampPending,
     Store,
@@ -939,8 +939,8 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::CookBank) {
         return cook::bank_only_scenario(h, &owner, admitted, deps.actor, hireling).await;
     }
-    if let Case::StewardCommitLoss { read_fails } = case {
-        return steward::lost_ack(h, &owner, admitted, deps.actor, hireling, read_fails).await;
+    if let Case::StewardCommitLoss { read_fails, rollback } = case {
+        return steward::lost_ack(h, &owner, admitted, deps.actor, hireling, read_fails, rollback).await;
     }
     if let Case::PurchaseAckLost { package } = case {
         return cook::lost_purchase_ack(h, &owner, admitted, deps.actor, hireling, package).await;

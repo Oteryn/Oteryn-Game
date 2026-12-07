@@ -85,6 +85,11 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static QUICK_LOOT_COMMIT_TRANSPORT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn execute_quick_loot(
         &self,
@@ -198,9 +203,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_ok();
         let weights = super::item_ref_admission::NativeItemWeights(content)
             .for_pickup(self, fence.game_session_id);
-        let result = self
-            .root
-            .commit_quick_loot(
+        let write = self.root.commit_quick_loot(
                 &permit,
                 self.character,
                 self.holder,
@@ -214,9 +217,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     input,
                     selected_corpse: corpse,
                 },
-            )
-            .await;
-        match result {
+            );
+        #[cfg(test)]
+        let write = async {
+            if let Ok(armed) = QUICK_LOOT_COMMIT_TRANSPORT_LOSS.try_with(Clone::clone) {
+                crate::durability::with_commit_transport_loss(armed, write).await
+            } else {
+                write.await
+            }
+        };
+        match write.await {
             Ok(Ok(result)) => Some((CommandStatus::Accepted, result)),
             Ok(Err(_)) => refused(),
             Err(error)

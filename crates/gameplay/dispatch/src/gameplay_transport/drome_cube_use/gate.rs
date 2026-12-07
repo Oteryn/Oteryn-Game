@@ -85,14 +85,16 @@ impl super::super::ItemUseGate {
         &mut self,
         command: u64,
         wire: &[u8],
-    ) {
+    ) -> bool {
         if let Some(pending) = self.cube_pending.as_mut()
             && pending.request.command_id == command
             && pending.request.kind == ItemUseKind::Concoction
             && pending.concoction_wire.as_deref() == Some(wire)
         {
             pending.recovered_concoction = true;
+            return true;
         }
+        false
     }
 
     pub(super) fn mark_cube_unknown(&mut self, command: u64) {

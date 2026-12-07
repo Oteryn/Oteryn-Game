@@ -23,10 +23,19 @@ const OLD_VIEWS: &str = "house_recovery_fences_old_vitals_and_cooldowns";
 const LOST_RECOVERY_ACK: &str = "house_recovery_fences_views_until_lost_commit_ack_is_reconciled";
 const INSTALL_BUSY: &str = "house_recovery_retries_a_busy_runtime_installation";
 const OLD_TRANSPORT: &str = "house_input_old_transport_refused_after_replacement";
+const MARKER_ACK_LOST: &str = "house_input_marker_lost_ack_leaves_the_stream_usable";
 
 #[test]
 fn house_input_marker_written_once_for_transfer_destination() -> TestResult {
     scenario(MARKER_ONCE)
+}
+
+#[test]
+fn house_input_marker_lost_ack_leaves_the_stream_usable() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    scenario(MARKER_ACK_LOST)
 }
 
 #[test]
@@ -96,6 +105,7 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
         owner: &owner,
         h,
         steps: Cell::new(0),
+        stall_marker_ack: Cell::new(name == MARKER_ACK_LOST),
     };
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -126,6 +136,20 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
             assert!(trailing.is_empty(), "replaced transport received a reply");
             assert_eq!(probe.steps.get(), 0);
             assert_eq!(marker_count(h, destination.game_session_id).await?, 0);
+        } else if name == MARKER_ACK_LOST {
+            send_step(&mut client, generation, 1).await?;
+            let frame = read_message(&mut client, MessageType::CommandResult).await?;
+            let result = decode_command_result(decode_wire_envelope(&frame)?.payload())?;
+            assert_eq!((result.command_id, result.status), (1, CommandStatus::Rejected));
+            assert_eq!(decode_step_result(result.payload), Ok(StepDisposition::Rejected));
+            assert_eq!(probe.steps.get(), 0);
+            assert_eq!(marker_count(h, destination.game_session_id).await?, 1);
+            super::maintain_ready(owner.root).await?;
+            send_step(&mut client, generation, 2).await?;
+            expect_step(&mut client, 2).await?;
+            assert_eq!(probe.steps.get(), 1);
+            assert_eq!(marker_count(h, destination.game_session_id).await?, 1);
+            client.shutdown().await?;
         } else {
             send_step(&mut client, generation, 1).await?;
             expect_step(&mut client, 1).await?;
@@ -158,6 +182,7 @@ struct Probe<'a, A> {
     owner: &'a A,
     h: &'a Harness,
     steps: Cell<usize>,
+    stall_marker_ack: Cell<bool>,
 }
 
 impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for Probe<'_, A> {
@@ -183,7 +208,12 @@ impl<A: FreshAdmissionAuthority> FreshAdmissionAuthority for Probe<'_, A> {
         &self,
         admitted: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
-        self.owner.house_transfer_input(admitted).await
+        let input = self.owner.house_transfer_input(admitted);
+        if self.stall_marker_ack.replace(false) {
+            crate::durability::with_stalled_commit_response(input).await.0
+        } else {
+            input.await
+        }
     }
 
     async fn paced_step(

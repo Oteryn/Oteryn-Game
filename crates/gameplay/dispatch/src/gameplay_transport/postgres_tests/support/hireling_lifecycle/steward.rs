@@ -139,7 +139,7 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
 
 pub(super) async fn lost_ack(
     h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: AdmittedSession,
-    actor: ExactActorRef, hireling: [u8; 16], read_fails: bool,
+    actor: ExactActorRef, hireling: [u8; 16], read_fails: bool, rollback: bool,
 ) -> TestResult {
     use super::super::stash_commit_loss;
     use crate::gameplay_transport::{
@@ -171,11 +171,17 @@ pub(super) async fn lost_ack(
         let stowed = result(&mut client.stream, first + 1, CommandStatus::Accepted, &mut item).await?;
         assert_eq!(stowed.outcome, StashOutcome::Committed);
         let command = first + 2;
+        if rollback {
+            let wire = stash_commit_loss::roll_back_withdrawal(
+                &fault, &mut client.stream, admitted, command, stowed.rows[0].handle,
+            ).await?;
+            return Ok((command, wire, None));
+        }
         let (wire, transaction) = stash_commit_loss::withdraw(
             owner, &h.pool, &fault, &mut client.stream, admitted, (command, stowed.rows[0].handle), read_fails,
         ).await?;
         client.close().await?;
-        Ok::<_, Box<dyn std::error::Error>>((command, wire, transaction))
+        Ok::<_, Box<dyn std::error::Error>>((command, wire, Some(transaction)))
     };
     let (end, observed) = tokio::time::timeout(std::time::Duration::from_secs(40),
         fault.scope(super::super::fixture::join_two(Box::pin(serving), Box::pin(driving))),
@@ -184,7 +190,11 @@ pub(super) async fn lost_ack(
         return Err(format!("Steward connection ended unexpectedly: {end:?}").into());
     };
     let (command, wire, transaction) = observed?;
-    stash_commit_loss::verify(owner, &h.pool, lost, command, &wire, transaction, read_fails).await
+    if let Some(transaction) = transaction {
+        stash_commit_loss::verify(owner, &h.pool, lost, command, &wire, transaction, read_fails).await
+    } else {
+        stash_commit_loss::verify_rollback(owner, &h.pool, lost, command, &wire).await
+    }
 }
 
 async fn guest_fixture(h: &Harness, hireling: [u8;16]) -> TestResult {

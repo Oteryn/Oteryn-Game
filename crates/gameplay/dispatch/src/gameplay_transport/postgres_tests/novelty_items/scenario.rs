@@ -176,6 +176,39 @@ pub(super) fn scenario(case: Case) -> TestResult {
             reference(key).ok_or("source ref")?,
         )
         .ok_or("source definition")?;
+        if case == Case::DefinitionWatchReadFailure {
+            use crate::gameplay_transport::novelty_item_use::NOVELTY_RECEIPT_COMMIT_TRANSPORT_LOSS;
+            use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+            use oteryn_protocol_oteryn::{CommandStatus, world_object as wire};
+            use super::super::cyclopedia_fixtures::support::exchange;
+
+            let mut admitted = deps.admitted;
+            admitted.runtime_actor = Some(deps.actor);
+            admitted.first_entry = FirstEntryOutcome::Positioned;
+            admitted.item_fence = Some(fence);
+            admitted.continuity.selected_capabilities =
+                SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 15, 18])
+                    .ok_or("watch USE capabilities")?;
+            let payload = wire::encode_item_use_intent(&UseIntent {
+                target: UseTarget::ItemByDefinition(reference(key).ok_or("watch")?),
+                use_with: None, use_with_map_item: None, use_with_position: None,
+            }).map_err(debug)?;
+            let armed = Arc::new(AtomicBool::new(true));
+            let reply = NOVELTY_RECEIPT_COMMIT_TRANSPORT_LOSS.scope(
+                armed.clone(), exchange(&owner, &mut admitted, 1, wire::COMMAND_TYPE_USE_INTENT, &payload),
+            ).await;
+            assert!(!armed.load(Ordering::Relaxed), "the novelty receipt read reached COMMIT");
+            assert_eq!(reply?.0, CommandStatus::Rejected);
+            super::super::maintain_ready(owner.root).await?;
+            assert_eq!(
+                exchange(&owner, &mut admitted, 2, wire::COMMAND_TYPE_USE_INTENT, &payload).await?.0,
+                CommandStatus::Accepted,
+            );
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if matches!(
             case,
             Case::DefinitionWatch(_) | Case::CarriedLanternClue { .. }

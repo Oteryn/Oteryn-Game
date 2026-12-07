@@ -101,6 +101,11 @@ pub(super) struct CachedCatalogue {
     catalogue: Arc<TaskBoardCatalogue>,
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TASK_BOARD_PREPARATION_COMMIT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn task_board_catalogue(&self) -> Option<TaskBoardCatalogue> {
         let mut catalogue =
@@ -303,7 +308,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             payload_binding: payload.to_vec(),
         };
-        let result = match self.commit_task_board(fence, request, Some(&permit)).await {
+        let operation = self.commit_task_board(fence, request, Some(&permit));
+        #[cfg(test)]
+        let operation = async {
+            if let Ok(armed) = TASK_BOARD_PREPARATION_COMMIT_LOSS.try_with(Clone::clone) {
+                crate::durability::with_commit_transport_loss(armed, operation).await
+            } else {
+                operation.await
+            }
+        };
+        let result = match operation.await {
             Ok(result) => result,
             Err(CharacterProgressionError::TaskBoardReadFailed(_)) => {
                 return TaskBoardReply::Rejected;

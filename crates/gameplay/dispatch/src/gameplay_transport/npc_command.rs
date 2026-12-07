@@ -576,11 +576,37 @@ impl NpcConversations {
         })
     }
 
-    pub(super) fn window_npc_key(&self, session: GameSessionId, npc: EntityRef) -> Option<String> {
+    pub(super) fn packed_quote_limits(
+        &self,
+        session: GameSessionId,
+        window: &NpcTradeWindow,
+        items: &ItemDefinitionIndex,
+    ) -> Option<Vec<bool>> {
         let sessions = self.sessions.lock().ok()?;
         let state = sessions.get(&session)?;
-        let (window_npc, _) = state.window?;
-        (window_npc == npc).then(|| state.window_npc_key.clone())
+        let (npc, _) = state.window?;
+        if window.open?.0 != npc {
+            return None;
+        }
+        let mut offers = projected(&state.window_offers, items);
+        let limits: Option<Vec<_>> = window
+            .offers
+            .iter()
+            .map(|shown| {
+                let (offer, source) = offers.next()?;
+                (offer == *shown).then(|| {
+                    source.sub_type.is_some()
+                        || oteryn_gameplay_economy::npc_trade::annual_single_purchase(
+                            &state.window_npc_key,
+                            &source.item.key,
+                        )
+                })
+            })
+            .collect();
+        if offers.next().is_some() {
+            return None;
+        }
+        limits
     }
 
     /// The negotiated shop extension uses the same range, catalogue and session owner.

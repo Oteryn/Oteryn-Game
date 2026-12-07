@@ -14,6 +14,7 @@ pub(super) enum Case {
     BrowseField,
     DailyBoost,
     DepotSearch,
+    DepotSearchRollback,
     Hireling,
     HotkeyEquip,
     HotkeyEquipLeatherHelmet,
@@ -21,6 +22,8 @@ pub(super) enum Case {
     ItemForge,
     ItemForgeCommitFault(crate::durability::character_forge_dust::ForgeCommitPhase, bool),
     ItemForgeTypedRefusal,
+    ItemForgeCooldown,
+    ItemForgeReservationRollback(bool),
     ItemForgeReceiptReadFailed,
     ItemForgeOutOfReach,
     ItemForgeCapabilityUnavailable,
@@ -77,7 +80,15 @@ fn body(case: Case, admin: String) -> TestResult {
     run(async move |_| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?;
-        prepare_current_session(&h).await?;
+        let recovery = if matches!(case, Case::ItemForgeReservationRollback(_) | Case::DepotSearchRollback) {
+            use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
+            let source = RecoverySource::start(&h).await?;
+            prepare_owned_session(&h).await?;
+            Some(source)
+        } else {
+            prepare_current_session(&h).await?;
+            None
+        };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -115,6 +126,7 @@ fn body(case: Case, admin: String) -> TestResult {
         if matches!(
             case,
             Case::ItemForgeCommitFault(..) | Case::ItemForgeTypedRefusal | Case::ItemForgeOutOfReach
+                | Case::ItemForgeCooldown | Case::ItemForgeReservationRollback(_)
         ) {
             use oteryn_world_bundle::{
                 sector::{Attrs, Item},
@@ -245,6 +257,9 @@ fn body(case: Case, admin: String) -> TestResult {
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(generation);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.movement_cells = (&cells).into();
         if !matches!(case, Case::Hireling) {
             deps.initialize(&owner).await;
@@ -257,6 +272,11 @@ fn body(case: Case, admin: String) -> TestResult {
         let mut admitted = deps.admitted;
         admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        if recovery.is_some() {
+            owner.runtime.lock().await.bind_attacker_lease(
+                deps.actor, admitted.game_session_id, current.current_character_lease(),
+            ).map_err(debug)?;
+        }
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
         if matches!(case, Case::Store) {
@@ -268,7 +288,7 @@ fn body(case: Case, admin: String) -> TestResult {
         let capability = match case {
             Case::BrowseField => 230,
             Case::DailyBoost => 151,
-            Case::DepotSearch => 153,
+            Case::DepotSearch | Case::DepotSearchRollback => 153,
             Case::Hireling => 165,
             Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
@@ -281,7 +301,9 @@ fn body(case: Case, admin: String) -> TestResult {
             | Case::ItemForgeTypedRefusal
             | Case::ItemForgeReceiptReadFailed
             | Case::ItemForgeOutOfReach
-            | Case::ItemForgeCapabilityUnavailable => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
+            | Case::ItemForgeCapabilityUnavailable
+            | Case::ItemForgeCooldown
+            | Case::ItemForgeReservationRollback(_) => wire::item_forge::CAPABILITY_ITEM_FORGE_V1,
             Case::Store => 154,
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
@@ -293,6 +315,8 @@ fn body(case: Case, admin: String) -> TestResult {
                 | Case::ItemForgeReceiptReadFailed
                 | Case::ItemForgeOutOfReach
                 | Case::ItemForgeCapabilityUnavailable
+                | Case::ItemForgeCooldown
+                | Case::ItemForgeReservationRollback(true)
         ) {
             supported.push(wire::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1);
         }
@@ -321,7 +345,11 @@ fn body(case: Case, admin: String) -> TestResult {
         match case {
             Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
-            Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
+            Case::DepotSearch | Case::DepotSearchRollback => {
+                super::depot_search::exercise(
+                    &h, &owner, &mut admitted, matches!(case, Case::DepotSearchRollback),
+                ).await?;
+            }
             Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquip => super::hotkey_equip::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquipLeatherHelmet => {
@@ -341,6 +369,12 @@ fn body(case: Case, admin: String) -> TestResult {
                     },
                 )
                 .await?;
+            }
+            Case::ItemForgeCooldown => {
+                super::item_forge::exercise_cooldown(&h, &owner, &mut admitted).await?;
+            }
+            Case::ItemForgeReservationRollback(detailed) => {
+                super::item_forge::exercise_rolled_back_reservation(&h, &owner, &mut admitted, detailed).await?;
             }
             Case::ItemForgeTypedRefusal
             | Case::ItemForgeReceiptReadFailed

@@ -800,7 +800,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .command_ingress
             .recover_trade_continuity(&mut lost)
             .ok_or(Rejected)?;
-        if !self.states.command_ingress.resumable(&lost) {
+        let ingress = &self.states.command_ingress;
+        let staged_consumable = matches!(
+            ingress
+                .pending_use_receipt(session_id, lost.item_fence)
+                .flatten(),
+            Some((_, _, UseReceipt::Consumable(_)))
+        );
+        let can_resume = if staged_consumable {
+            ingress.resumable_after_recovery(&lost, true)
+        } else {
+            ingress.resumable(&lost)
+        };
+        if !can_resume {
             return Err(Rejected);
         }
         // The client can only resume from what the server already sent.
@@ -1310,13 +1322,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        self.restore_committed_resume(
-            resumed,
-            epoch,
-            house_resume,
-            lost.continuity.connection_generation,
-        )
-        .await?;
+        resumed = self
+            .restore_committed_resume(
+                resumed,
+                epoch,
+                house_resume,
+                lost.continuity.connection_generation,
+            )
+            .await?;
         // C2: the resumed session's item fence, from a current durable read of the session the
         // COMMIT made ACTIVE on this candidate connection. An unreadable or already moved
         // session leaves it `None`: the resume stands, and a chest `USE` is refused.
@@ -1363,15 +1376,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     pub(super) async fn restore_committed_resume(
         &self,
-        resumed: AdmittedSession,
+        mut resumed: AdmittedSession,
         epoch: ControlLossEpochRefV1,
         house_resume: bool,
         predecessor: u64,
-    ) -> Result<(), AdmissionRefusal> {
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
         use AdmissionRefusal::Unavailable;
         let actor = resumed.runtime_actor.ok_or(Unavailable)?;
         let session_id = resumed.game_session_id;
         let successor = resumed.continuity.connection_generation;
+        let ingress = &self.states.command_ingress;
+        let pending_consumable = match ingress
+            .pending_use_receipt(session_id, resumed.item_fence)
+            .flatten()
+        {
+            Some((command, _, super::session_ingress::UseReceipt::Consumable(_))) => Some(command),
+            _ => None,
+        };
         let reset_cooldowns = {
             let mut runtime = self.runtime.lock().await;
             if house_resume {
@@ -1384,12 +1405,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .map_err(|_| Unavailable)?;
             } else {
-                let _ = runtime.restore_control_after_committed_reentry(
+                let control = runtime.restore_control_after_committed_reentry(
                     actor,
                     session_id,
                     epoch.get(),
                     self.owner_now().get(),
                 );
+                if pending_consumable.is_some() {
+                    control.map_err(|_| Unavailable)?;
+                }
             }
             // SPELL-D8 §8.2: the Serene initialization evaluation runs in this owner step,
             // before the resumed actor's first command. An actor without spell state has none.
@@ -1435,8 +1459,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if reset_cooldowns {
             self.kooldown_aid_notice(session_id);
         }
+        if let Some(command) = pending_consumable {
+            if ingress.pending_reconciliation(command) {
+                return Err(Unavailable);
+            }
+            ingress
+                .recover_trade_continuity(&mut resumed)
+                .ok_or(Unavailable)?;
+        }
         self.forget_lost(session_id, predecessor);
-        Ok(())
+        Ok(resumed)
     }
 
     /// One PREPARE or COMMIT through the durable adapter; an unproven outcome is reconciled

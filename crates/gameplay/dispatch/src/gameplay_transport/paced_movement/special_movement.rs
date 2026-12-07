@@ -1324,12 +1324,12 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         return DoorClose::Done;
                     }
                     Err(loop_move::SourceRelocationControlLost) => return DoorClose::Parked,
-                    Ok(LoopMoveResult::Retry | LoopMoveResult::Busy) => return DoorClose::RetrySql,
-                    Ok(
-                        LoopMoveResult::Refused(_)
-                        | LoopMoveResult::TooFar
-                        | LoopMoveResult::Unknown,
-                    ) => return DoorClose::Done,
+                    Ok(LoopMoveResult::Retry | LoopMoveResult::Busy | LoopMoveResult::Unknown) => {
+                        return DoorClose::RetrySql;
+                    }
+                    Ok(LoopMoveResult::Refused(_) | LoopMoveResult::TooFar) => {
+                        return DoorClose::Done;
+                    }
                 }
             }
             let runtime = self.runtime.lock().await;

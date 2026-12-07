@@ -191,7 +191,9 @@ pub(super) async fn execute(
             if matches!(&conversion, Ok(receipt) if receipt.outcome == StashOutcome::Committed)
                 || matches!(
                     &conversion,
-                    Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed)
+                    Err(DurabilityError::CommitOutcomeUnknown
+                        | DurabilityError::RootTaskFailed
+                        | DurabilityError::InvalidStoredState)
                 )
             {
                 admission
@@ -304,15 +306,15 @@ pub(super) async fn row_action(
             super::use_receipt_recovery::HouseCommandReceipt::StashRow(wire.clone()),
         );
     }
-    admission
-        .root
-        .stash_row_action(
-            &permit,
-            admission.character,
-            admission.holder,
-            fence,
-            request,
-            native,
-        )
-        .await
+    let operation = admission.root.stash_row_action(
+        &permit,
+        admission.character,
+        admission.holder,
+        fence,
+        request,
+        native,
+    );
+    #[cfg(test)]
+    let operation = commit_fault::observe(command.command_id, operation);
+    operation.await
 }

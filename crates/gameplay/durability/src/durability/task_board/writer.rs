@@ -98,7 +98,9 @@ impl DurabilityRoot {
                 .bind(fence.character_id.as_bytes().as_slice()).bind(cause.as_slice()).bind(ordinal.to_string())
                 .execute(&mut **tx).await?;
             match state::replay(&mut tx, fence, &request, &binding).await {
-                Ok(Some(previous)) => { tx.commit(deadline).await?; return Ok(Ok(previous)); }
+                Ok(Some(previous)) => {
+                    return Ok(super::super::db::commit_semantic_read(tx.into_inner(), deadline).await.map(|()| previous).map_err(Error::TaskBoardReadFailed));
+                }
                 Ok(None) => {}
                 Err(error) => return Ok(Err(error)),
             }
@@ -112,7 +114,9 @@ impl DurabilityRoot {
             }
             if let Some(delivery) = &expansion_delivery {
                 match expansion::replay(&mut tx, fence, delivery).await {
-                    Ok(Some(previous)) => { tx.commit(deadline).await?; return Ok(Ok(previous)); }
+                    Ok(Some(previous)) => {
+                    return Ok(super::super::db::commit_semantic_read(tx.into_inner(), deadline).await.map(|()| previous).map_err(Error::TaskBoardReadFailed));
+                }
                     Ok(None) => {}
                     Err(error) => return Ok(Err(error)),
                 }

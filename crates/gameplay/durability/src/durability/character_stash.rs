@@ -208,6 +208,7 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    lock_stash_command(&mut tx, command).await?;
                     let receipt =
                         read_conversion_receipt(&mut tx, fence, command, Some((command_type, &payload)), None)
                             .await?;

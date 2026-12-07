@@ -38,6 +38,11 @@ fn m06_close_quest_door_step_out_moves_authored_item_wire() -> TestResult {
 }
 
 #[test]
+fn m06_close_quest_door_retries_item_relocation_after_unknown_commit() -> TestResult {
+    closing_case(false, true, DoorInterleave::RelocationCommitLoss, false)
+}
+
+#[test]
 fn m06_close_quest_door_step_out_rechecks_doorway_before_item_commit() -> TestResult {
     closing_case(false, true, DoorInterleave::Revision, false)
 }
@@ -272,6 +277,7 @@ enum DirectUse {
 #[derive(Clone, Copy)]
 enum DoorInterleave {
     None,
+    RelocationCommitLoss,
     Revision,
     BusyHolder(DoorContention),
     DirectUse(DirectUse),
@@ -1443,6 +1449,16 @@ fn scenario(
                     oteryn_protocol_oteryn::world_spatial::StepDisposition::Moved
                 );
                 assert!(owner.states.player_trades.open(next.game_session_id));
+            } else if matches!(interleave, DoorInterleave::RelocationCommitLoss) {
+                use crate::gameplay_transport::loop_move::map_pickup::DOOR_RELOCATION_TRANSPORT_LOSS;
+                use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+                let armed = Arc::new(AtomicBool::new(true));
+                let _next = DOOR_RELOCATION_TRANSPORT_LOSS.scope(
+                    armed.clone(), step_exchange(&owner, next, 3, StepDirection::West),
+                ).await?;
+                assert!(!armed.load(Ordering::Relaxed), "the doorway relocation reached COMMIT");
+                super::maintain_ready(owner.root).await?;
+                assert!(owner.settle_step_publications(deps.actor, next.game_session_id).await);
             } else {
                 let _next = step_exchange(&owner, next, 3, StepDirection::West).await?;
             }

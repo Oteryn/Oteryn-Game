@@ -17,7 +17,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .await
     {
         Ok(reply) => reply,
-        Err(DurabilityError::CommitOutcomeUnknown) if matches!(request, wire::Request::Retrieve { .. }) => return None,
+        Err(
+            DurabilityError::CommitOutcomeUnknown
+            | DurabilityError::RootTaskFailed
+            | DurabilityError::InvalidStoredState,
+        ) if matches!(request, wire::Request::Retrieve { .. }) => return None,
         Err(_) => crate::gameplay_transport::depot_search::rejected(),
     };
     Some(match wire::encode_reply(&reply) {

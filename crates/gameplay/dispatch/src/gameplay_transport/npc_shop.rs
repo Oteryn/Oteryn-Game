@@ -194,10 +194,9 @@ pub(super) fn quote_window(
             .npc_conversations
             .hireling_quote(session, npc)
     });
-    let npc_key = window.open.and_then(|(npc, _)| {
-        admission.states.npc_conversations.window_npc_key(session, npc)
-    });
-    for offer in &window.offers {
+    let packed_limits = admission.states.npc_conversations
+        .packed_quote_limits(session, window, index);
+    for (position, offer) in window.offers.iter().enumerate() {
         let identity = std::num::NonZeroU32::new(offer.item_definition_ref)
             .and_then(|reference| index.definition_at(reference));
         let Some(((key, revision), name)) = identity.and_then(|(key, revision)| {
@@ -235,10 +234,11 @@ pub(super) fn quote_window(
             u32::try_from(total_maximum / u64::from(offer.unit_price)).unwrap_or(u32::MAX)
         };
         let packed = if offer.side == NpcTradeSide::Buy && !hireling {
-            std::num::NonZeroU32::new(stack_maximum).map(|stack_maximum| {
-                use oteryn_gameplay_economy::npc_trade::{NPC_PACKED_STACKS_MAX, annual_single_purchase};
+            packed_limits.as_ref().and_then(|limits| {
+                Some((std::num::NonZeroU32::new(stack_maximum)?, *limits.get(position)?))
+            }).map(|(stack_maximum, single_purchase)| {
+                use oteryn_gameplay_economy::npc_trade::NPC_PACKED_STACKS_MAX;
                 let max_stacks = u32::try_from(NPC_PACKED_STACKS_MAX).unwrap_or_default();
-                let single_purchase = npc_key.as_deref().is_some_and(|npc| annual_single_purchase(npc, key));
                 let mut quote = NpcPackedQuote {
                     maximum_quantity: if stackable || offer.count == 1 {
                         (stack_maximum.get() * max_stacks / offer.count).min(price_maximum)

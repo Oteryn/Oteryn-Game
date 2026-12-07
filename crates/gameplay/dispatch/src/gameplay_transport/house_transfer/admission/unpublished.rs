@@ -215,7 +215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .connection_generation
                     .checked_sub(1)
                     .ok_or(())?;
-                owner
+                let source = owner
                     .restore_committed_resume(source, *epoch, *house, predecessor)
                     .await
                     .map_err(|_| ())?;

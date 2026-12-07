@@ -10,7 +10,7 @@ use super::super::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence, assert_gameplay_fence,
 };
 use super::super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_semantic_transaction, commit_semantic_read, lock_admission_relations,
 };
 use super::super::item_mint::TypedDefinitionRef;
 use super::super::item_mint_audit::Type2Transaction;
@@ -108,16 +108,19 @@ pub(super) async fn prepare(
         assert_recovery_fence(&mut tx,&recovery).await?;
         lock_admission_relations(&mut tx).await?;
         match state::replay(&mut tx,fence,&request_copy,&binding).await {
-            Ok(Some(replay))=>{commit_semantic_transaction(tx,deadline).await?;return Ok(Ok((Some(replay),None)));},
+            Ok(Some(replay))=>{
+                commit_semantic_read(tx,deadline).await?;
+                return Ok(Ok((Some(replay),None)));
+            },
             Ok(None)=>{},Err(error)=>return Ok(Err(error)),
         }
         if let Err(error)=assert_gameplay_fence(&mut tx,&fence,&node_copy).await? {return Ok(Err(error));}
         let revisions:(String,String,String)=sqlx::query_as("SELECT content_revision,ruleset_revision,simulation_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
         if revisions.0 != expected_content { return Ok(Err(CharacterProgressionError::ProgressionContextMismatch)); }
-        commit_semantic_transaction(tx,deadline).await?;
+        commit_semantic_read(tx,deadline).await?;
         Ok(Ok((None,Some(revisions))))
-    })).await??;
+    })).await.map_err(CharacterProgressionError::TaskBoardReadFailed)??;
     if replay.is_some() {
         return Ok(Preparation {
             replay,

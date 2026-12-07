@@ -77,6 +77,7 @@ enum Case {
     LateRewards,
     NonRewardDefeat,
     Recovery,
+    RecoveryMarkerAckLost,
     RecoveryCancelled,
     RecoveryProtection,
     CapabilityMismatch,
@@ -163,6 +164,14 @@ fn boss_activity_postgres_nonreward_native_death_replays_and_returns_after_kill(
 #[test]
 fn boss_activity_postgres_authenticated_recovery_keeps_exact_native_state() -> TestResult {
     run_scenario(Case::Recovery)
+}
+
+#[test]
+fn activity_first_input_marker_lost_ack_allows_same_session_resume() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_scenario(Case::RecoveryMarkerAckLost)
 }
 
 #[test]
@@ -1172,7 +1181,9 @@ fn scenario(case: Case) -> TestResult {
                 nonreward::assert_defeat_and_return(&h, &owner, &destination, admitted, &policy)
                     .await?
             }
-            Case::Recovery => recovery::assert_recovery(&h, &owner, old, admitted).await?,
+            Case::Recovery | Case::RecoveryMarkerAckLost => recovery::assert_recovery(
+                &h, &owner, old, admitted, case == Case::RecoveryMarkerAckLost,
+            ).await?,
             Case::RecoveryCancelled => {
                 recovery::assert_cancelled_recovery(&h, &owner, old, admitted).await?
             }

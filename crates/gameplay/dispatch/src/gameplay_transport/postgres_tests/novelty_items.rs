@@ -28,6 +28,7 @@ enum Case {
     VoodooFarTarget,
     Present,
     DefinitionWatch(u32),
+    DefinitionWatchReadFailure,
     CarriedLanternClue { has_key: bool },
     GroundDice,
     GroundLanternOff,
@@ -54,7 +55,7 @@ impl Case {
             Self::GroundLanternOn | Self::DefinitionLanternOn | Self::EquippedLantern => {
                 "oteryn:item.tibia.i23734"
             }
-            Self::DefinitionWatch(2906) => "oteryn:item.tibia.i2906",
+            Self::DefinitionWatch(2906) | Self::DefinitionWatchReadFailure => "oteryn:item.tibia.i2906",
             Self::DefinitionWatch(_) => "oteryn:item.tibia.i6091",
             Self::CarriedLanternClue { .. } => "oteryn:item.tibia.i23734",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
@@ -166,6 +167,11 @@ fn novelty_voodoo_without_player_refuses_without_receipt() -> TestResult {
 #[test]
 fn novelty_explosive_present_commits_consumption_and_donor_cues_once() -> TestResult {
     run_case(Case::Present)
+}
+
+#[test]
+fn novelty_definition_probe_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
+    run_case(Case::DefinitionWatchReadFailure)
 }
 
 #[test]

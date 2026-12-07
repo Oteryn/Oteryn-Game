@@ -393,10 +393,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     queue.set_podium_due(None);
                     let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
                     if wake == ParkWake::Expired {
-                        let refusal = walk.refusal(&admitted)?;
-                        walk.finish(stream, &mut admitted, &mut commands, refusal)
-                            .await?;
-                        continue;
+                        return Err(disconnect_podium_read(&mut commands, &admitted, walk.command_id));
                     }
                     match walk
                         .advance(stream, authority, &mut services, &mut admitted)
@@ -409,6 +406,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         PodiumTurn::Park { earliest, deadline } => {
                             queue.set_podium_park(earliest, deadline);
                             podium = Some(walk);
+                        }
+                        PodiumTurn::Unavailable => {
+                            return Err(disconnect_podium_read(&mut commands, &admitted, walk.command_id));
                         }
                         PodiumTurn::Finish(dispatch) => {
                             integrity.observe(&dispatch);
@@ -513,6 +513,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
             let is_item_move = command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT;
+            let podium_query = command.command_type == COMMAND_QUERY
+                && selected.command_selected(command.command_type);
+            let podium_projection = command.command_type == oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
+                && selected.command_selected(command.command_type);
+            let podium_read = podium_query || podium_projection;
+            if expired && podium_read && write.is_not_issued() {
+                return Err(disconnect_podium_read(&mut commands, &admitted, command.command_id));
+            }
             let negotiated_house_move = is_item_move
                 && selected.command_selected(command.command_type)
                 && selected.contains(CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1);
@@ -529,7 +537,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await
                 {
                     Ok(permit) if Instant::now() < deadline => (permit, GuardOutcome::Ready),
-                    Ok(_) | Err(_) if packed_trade => (None, GuardOutcome::Deadline),
+                    Ok(_) | Err(_) if packed_trade || podium_read => (None, GuardOutcome::Deadline),
                     Ok(_) => (None, GuardOutcome::Ready),
                     Err(_) if negotiated_house_move || is_forge || park.is_some() => {
                         (None, GuardOutcome::Ready)
@@ -600,6 +608,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 {
                     Ok(Ok(result)) => {
                         let result = result.map_err(|end| {
+                            if podium_read && write.is_not_issued() {
+                                disconnect_podium_read(&mut commands, &admitted, command.command_id);
+                            }
                             super::command::retain_guard_refusal(&mut commands, &admitted, command, end)
                         })?;
                         if !owner_classifies_commit && Instant::now() >= deadline {
@@ -627,9 +638,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         queue.park(buffered);
                         continue;
                     }
-                    Ok(_) => GuardOutcome::Deadline,
-                    Err(_) if negotiated_house_move || park.is_some() => GuardOutcome::Deadline,
-                    Err(_) => return Err(ServeEnd::Disconnected),
+                    Ok(_) | Err(_) => GuardOutcome::Deadline,
                 }
             }
             let guard_deferred = !matches!(guard, GuardOutcome::Ready);
@@ -638,18 +647,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 && matches!(guard, GuardOutcome::HolderBusy);
             if guard_deferred {
                 drop(permit.take());
-                if command.command_type == oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
-                    && selected.command_selected(command.command_type)
-                    && write.is_not_issued()
-                {
-                    let _ = commands.cancel_undispatched(
-                        command.command_id, generation, admitted.continuity.server_sequence, true, &[],
-                    );
-                    return Err(ServeEnd::Disconnected);
+                if podium_projection && write.is_not_issued() {
+                    return Err(disconnect_podium_read(&mut commands, &admitted, command.command_id));
                 }
             }
-            let podium_query = command.command_type == COMMAND_QUERY
-                && selected.command_selected(command.command_type);
             if guard_deferred
                 && replayed.is_none()
                 && podium_query
@@ -913,16 +914,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             Dispatch::Reply(CommandStatus::Rejected, Vec::new())
                         }
                         Ok(Approach::Unavailable) => {
-                            if write.is_not_issued() {
-                                let _ = commands.cancel_undispatched(
-                                    command.command_id,
-                                    generation,
-                                    admitted.continuity.server_sequence,
-                                    true,
-                                    &[],
-                                );
-                            }
-                            return Err(ServeEnd::Disconnected);
+                            return Err(disconnect_podium_read(&mut commands, &admitted, command.command_id));
                         }
                         Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                             ReceiptReadFailure::Deadline,
@@ -988,6 +980,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 };
+                if podium_read
+                    && matches!(dispatch, Dispatch::Interrupted(WriteState::ReceiptReadFailed(_)))
+                {
+                    return Err(disconnect_podium_read(&mut commands, &admitted, command.command_id));
+                }
                 if let Dispatch::Retry(busy) = dispatch {
                     let guard_buffered = is_item_move && write.is_not_issued()
                         && commands.buffer_guard(command.command_id, command.command_type);
@@ -1176,6 +1173,21 @@ mod authority_tests;
 #[path = "house_transfer_raid_tests.rs"]
 mod raid_tests;
 
+fn disconnect_podium_read(
+    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    admitted: &AdmittedSession,
+    command_id: u64,
+) -> ServeEnd {
+    let _ = commands.cancel_undispatched(
+        command_id,
+        admitted.continuity.connection_generation,
+        admitted.continuity.server_sequence,
+        true,
+        &[],
+    );
+    ServeEnd::Disconnected
+}
+
 // Crystal game.cpp:4609-4625 and player.cpp:6190-6192 retry after walking finishes.
 const PODIUM_RETRY_DELAY: Duration = Duration::from_millis(400);
 
@@ -1194,6 +1206,7 @@ enum PodiumTurn {
         deadline: Instant,
     },
     Finish(Dispatch),
+    Unavailable,
 }
 
 async fn with_issued_command<F: std::future::Future>(
@@ -1248,14 +1261,14 @@ impl PodiumWalk {
         )
         .await
         else {
-            return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
+            return Ok(PodiumTurn::Unavailable);
         };
         let Some(permit) = permit else {
-            return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
+            return Ok(PodiumTurn::Unavailable);
         };
         if Instant::now() >= limit {
             drop(permit);
-            return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
+            return Ok(PodiumTurn::Unavailable);
         }
         let Some(&direction) = self.steps.front() else {
             let command = oteryn_protocol_oteryn::ClientCommandView {
@@ -1283,11 +1296,17 @@ impl PodiumWalk {
                     }
                 }
                 Ok(Approach::Walk(_) | Approach::NoPath) => self.refusal(admitted)?,
-                Ok(Approach::Unavailable) => return Err(ServeEnd::Disconnected),
+                Ok(Approach::Unavailable) => return Ok(PodiumTurn::Unavailable),
                 Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                     ReceiptReadFailure::Deadline,
                 )),
             };
+            if matches!(
+                dispatch,
+                Dispatch::Interrupted(WriteState::ReceiptReadFailed(_))
+            ) {
+                return Ok(PodiumTurn::Unavailable);
+            }
             return Ok(PodiumTurn::Finish(super::wake_exit::finish(
                 admitted,
                 command,

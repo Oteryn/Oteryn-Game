@@ -6,6 +6,7 @@ pub(super) enum Fault {
     Board,
     ResetDay,
     Receipt,
+    PreparationCommit,
 }
 
 impl Fault {
@@ -15,6 +16,7 @@ impl Fault {
             Self::Board => "task_board_read_board",
             Self::ResetDay => "task_board_read_reset_day",
             Self::Receipt => "task_board_read_receipt",
+            Self::PreparationCommit => "task_board_preparation_commit_loss",
         }
     }
 }
@@ -55,6 +57,42 @@ fn task_board_sql_read_failure_refuses_claim_on_receipt_read_and_keeps_session()
     run_fault(Fault::Receipt)
 }
 
+#[test]
+fn task_board_talisman_preparation_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
+    run_fault(Fault::PreparationCommit)
+}
+
+async fn preparation_commit_loss(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    harness: &Harness,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+    use crate::gameplay_transport::task_board::TASK_BOARD_PREPARATION_COMMIT_LOSS;
+
+    let command = admitted.continuity.next_command_id;
+    let kind = wire::COMMAND_TYPE_TASK_BOARD;
+    let receipts = || sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_receipts");
+    let before = receipts().fetch_one(&harness.pool).await?;
+    let armed = Arc::new(AtomicBool::new(true));
+    let attempt = TASK_BOARD_PREPARATION_COMMIT_LOSS.scope(
+        armed.clone(),
+        serve_attempt_kind(owner, admitted, command, &[full_request(17, 0, "")], kind),
+    ).await;
+    assert!(!armed.load(Ordering::Relaxed), "the preparation read reached COMMIT");
+    let (_, replies) = attempt?;
+    assert_eq!(replies, [(command, CommandStatus::Rejected, Vec::new())]);
+    assert!(owner.states.command_ingress.resumable(admitted));
+    assert_eq!(receipts().fetch_one(&harness.pool).await?, before);
+    super::super::maintain_ready(owner.root).await?;
+    let (_, replies) = serve_attempt_kind(
+        owner, admitted, command + 1, &[full_request(4, 0, "")], kind,
+    ).await?;
+    assert_eq!(replies.len(), 1);
+    assert_eq!(replies[0].1, CommandStatus::Accepted);
+    Ok(())
+}
+
 pub(super) async fn check(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     harness: &Harness,
@@ -84,6 +122,7 @@ pub(super) async fn check(
     }
 
     let (kind, action, break_read, restore_read) = match fault {
+        Fault::PreparationCommit => return preparation_commit_loss(owner, harness, admitted).await,
         Fault::Backpack => (
             wire::COMMAND_TYPE_TASK_BOARD,
             17,

@@ -805,14 +805,42 @@ async fn verify_late_consumable(
             .recover_pending_use_receipt(&retained)
             .await
             .ok_or("recover exact receipt")?;
+        if drink {
+            assert!(
+                ingress.pending_reconciliation(original),
+                "the liquid receipt alone cannot complete USE"
+            );
+            let session = command.game_session_id;
+            owner
+                .runtime
+                .lock()
+                .await
+                .record_control_loss(
+                    actor,
+                    session,
+                    crate::foundation::ControlLossMark {
+                        epoch: 1,
+                        grace_deadline: i64::MAX,
+                    },
+                )
+                .map_err(debug)?;
+            let epoch = crate::foundation::ControlLossEpochRefV1::new;
+            assert!(
+                owner
+                    .restore_committed_resume(retained, epoch(2).map_err(debug)?, false, 0)
+                    .await
+                    .is_err()
+            );
+            assert!(ingress.pending_reconciliation(original));
+            owner
+                .restore_committed_resume(retained, epoch(1).map_err(debug)?, false, 0)
+                .await
+                .map_err(debug)?;
+            assert!(ingress.original_terminalized(original));
+        }
         ingress
             .recover_trade_continuity(&mut retained)
             .ok_or("restore continuity")?;
-        {
-            let runtime = owner.runtime.lock().await;
-            let mut states = owner.states.spell_states.lock().await;
-            owner.finish_resumed_drink(&runtime, &mut states, actor, command.game_session_id);
-        }
         let output = wire_dispatch::exchange_commands(owner, retained, [(1, &payload)]).await?;
         results = wire_results(&output)?;
     }

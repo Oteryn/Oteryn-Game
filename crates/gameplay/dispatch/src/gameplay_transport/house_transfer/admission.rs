@@ -571,7 +571,7 @@ mod input_guard_tests {
     use std::cell::Cell;
 
     #[tokio::test(start_paused = true)]
-    async fn input_guard_preserves_unknown_commit_if_its_retry_expires()
+    async fn input_marker_preserves_commit_uncertainty_when_its_retry_expires()
     -> Result<(), Box<dyn std::error::Error>> {
         let session =
             GameSessionId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16])?;

@@ -9,10 +9,16 @@ fn client_e2e_depot_search() -> TestResult {
     support::scenario(Case::DepotSearch)
 }
 
+#[test]
+fn client_e2e_depot_custody_retrieve_rollback_can_resume_and_retry() -> TestResult {
+    support::scenario(Case::DepotSearchRollback)
+}
+
 pub(super) async fn exercise(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    rollback: bool,
 ) -> TestResult {
     // Put three native slivers in depot custody; retrieval must use the real item loop.
     super::super::item_forge_fixtures::support::seed_items(h, &[(90, "oteryn:item.tibia.i37109", 3, 0)])
@@ -45,6 +51,40 @@ pub(super) async fn exercise(
         all: true,
     })
     .map_err(debug)?;
+    if rollback {
+        use super::super::{item_mutation_receipt::resume_replay_command, maintain_ready};
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::{
+            connection::ControlLossResult,
+            stash::commit_fault::CommitFault,
+        };
+        let fault = std::sync::Arc::new(CommitFault::default());
+        fault.arm_rollback(2);
+        let result = fault.scope(super::super::cyclopedia_fixtures::support::exchange(
+            owner, admitted, 2, wire::COMMAND_TYPE_DEPOT_SEARCH, &payload,
+        )).await;
+        fault.reached().await?;
+        assert!(result.is_err(), "the original command must disconnect without a result");
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(2)?);
+        assert!(owner.states.command_ingress.pending_reconciliation(command));
+        maintain_ready(owner.root).await?;
+        assert_eq!(
+            owner.lose_control_for_cause(*admitted, std::time::Duration::ZERO, None).await,
+            ControlLossResult::Recorded,
+        );
+        let (mut successor, reply) = resume_replay_command(
+            owner, *admitted, command, wire::COMMAND_TYPE_DEPOT_SEARCH, &payload,
+            admitted.continuity.server_sequence,
+        ).await?;
+        assert_eq!(wire::decode_reply(&reply).map_err(debug)?.outcome, wire::Outcome::Rejected);
+        assert_eq!(count(h, "SELECT count(*) FROM game_item_character_depot_locations").await?, 1);
+        assert_eq!(count(h, "SELECT count(*) FROM game_depot_search_retrieve_receipts").await?, 0);
+        let reply = exchange(
+            owner, &mut successor, 3, wire::COMMAND_TYPE_DEPOT_SEARCH, &payload,
+        ).await?;
+        assert_eq!(wire::decode_reply(&reply).map_err(debug)?.retrieved, 3);
+        return Ok(());
+    }
     let first = exchange(
         owner,
         admitted,

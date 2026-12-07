@@ -1249,7 +1249,9 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             }
             ("holder_busy", GuardOutcome::HolderBusy)
         }
-        crate::durability::DurabilityError::RootPassDeadlineExceeded => {
+        crate::durability::DurabilityError::RootPassDeadlineExceeded
+        | crate::durability::DurabilityError::CommitOutcomeUnknown => {
+            // The marker is idempotent. Its COMMIT cannot apply this command.
             ("deadline", GuardOutcome::Deadline)
         }
         crate::durability::DurabilityError::SessionUseAuthorization(
@@ -1261,8 +1263,8 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         | crate::durability::DurabilityError::Database(_)
         | crate::durability::DurabilityError::CommitRejected
         | crate::durability::DurabilityError::CommitTransactionTimeout
-            if crate::gameplay_transport::item_forge::is_command(command.command_type) =>
-        {
+        | crate::durability::DurabilityError::RootTaskFailed
+        | crate::durability::DurabilityError::InvalidStoredState => {
             ("unavailable", GuardOutcome::Deadline)
         }
         _ if routing::npc_trade::packed_command(

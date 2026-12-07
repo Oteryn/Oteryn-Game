@@ -143,6 +143,7 @@ pub(super) async fn recover_on_successor(
     harness: &Harness,
     actor: ExactActorRef,
     session: GameSessionId,
+    index: &ItemDefinitionIndex,
     route_deadline: bool,
 ) -> TestResult {
     let before = armed(owner.owner_now())?;
@@ -164,7 +165,8 @@ pub(super) async fn recover_on_successor(
     let ingress = &owner.states.command_ingress;
     let mut resumed = lost.retained;
     owner.recover_pending_use_receipt(&resumed).await.ok_or("resolve the issued command from its original receipt")?;
-    ingress.recover_trade_continuity(&mut resumed).ok_or("recover the issued ordinal")?;
+    let original = crate::foundation::CommandRef::new(session, crate::foundation::CommandId::new(2)?);
+    assert!(ingress.pending_reconciliation(original), "a durable burn alone cannot complete USE");
 
     // Install the fixture successor after recovering against generation 1.
     let mut tx = harness.pool.begin().await?;
@@ -175,15 +177,43 @@ pub(super) async fn recover_on_successor(
     resumed.continuity.connection_generation = 2;
     resumed.item_fence.as_mut().ok_or("item fence")?.connection_generation =
         crate::foundation::ConnectionGeneration::new(2).map_err(debug)?;
-    {
-        let runtime = owner.runtime.lock().await;
-        let mut states = owner.states.spell_states.lock().await;
-        states.replace_cooldown_transport(actor, session, 2);
-        assert!(owner.finish_resumed_kooldown_aid(&runtime, &mut states, actor, session));
-        assert!(!owner.finish_resumed_kooldown_aid(&runtime, &mut states, actor, session));
-    }
+    owner.runtime.lock().await.record_control_loss(actor, session, crate::foundation::ControlLossMark {
+        epoch: 1, grace_deadline: i64::MAX,
+    }).map_err(debug)?;
+    let epoch = crate::foundation::ControlLossEpochRefV1::new;
+    assert!(owner.restore_committed_resume(resumed, epoch(2).map_err(debug)?, false, 1).await.is_err());
+    assert!(ingress.pending_reconciliation(original));
+    assert_eq!(snapshot(owner, actor, session).await?, before);
+    let death = if route_deadline {
+        None
+    } else {
+        let occurrence = crate::durability::character_death::PlayerDeathOccurrence::from_bytes(id(99))
+            .map_err(debug)?;
+        let cell = owner.runtime.lock().await.borrow_movement_position()
+            .read(actor).map_err(debug)?.position();
+        owner.states.spell_states.lock().await.deaths.push((
+            actor,
+            session,
+            crate::gameplay_transport::actor_spell::PlayerDeath {
+                public_cause: None,
+                occurrence,
+                cell,
+            },
+        ));
+        Some(occurrence)
+    };
+    resumed = owner.restore_committed_resume(resumed, epoch(1).map_err(debug)?, false, 1).await.map_err(debug)?;
+    assert!(ingress.original_terminalized(original));
     let after = snapshot(owner, actor, session).await?;
-    assert!(after.spells.values().all(|due| *due <= owner.owner_now()));
+    if let Some(death) = death {
+        assert_eq!(after, before, "a dead actor cannot receive a cooldown reset");
+        let runtime = owner.runtime.lock().await;
+        owner.states.spell_states.lock().await
+            .respawn(&runtime, actor, session, death, owner.owner_now())
+            .ok_or("respawn the recovered actor")?;
+    } else {
+        assert!(after.spells.values().all(|due| *due <= owner.owner_now()));
+    }
     let replayed = wire::exchange_commands(owner, resumed, [(2, &used), (3, &open)], true).await?;
     assert_eq!(replayed.results, [UseDisposition::Committed, UseDisposition::Committed]);
     assert_eq!(replayed.statuses, [
@@ -191,6 +221,23 @@ pub(super) async fn recover_on_successor(
         crate::foundation::CommandStatus::Accepted,
     ]);
     assert_eq!(harness.count("game_item_use_records").await?, 1);
+    assert_eq!(source_quantity(harness).await?, 0);
+
+    seed_next(harness, index).await?;
+    effect_clock(harness, 86_400).await?;
+    let definition = index.definition_ref(
+        "Item", KOOLDOWN_AID_KEY, index.revision(KOOLDOWN_AID_KEY).ok_or("kooldown revision")?,
+    ).ok_or("kooldown definition")?;
+    let next = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(definition),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }).map_err(debug)?;
+    let next_use = wire::exchange(owner, replayed.retained, &[next]).await?;
+    assert_eq!(next_use.results, [UseDisposition::Committed]);
+    assert_eq!(next_quantity(harness).await?, 0);
+    assert_eq!(harness.count("game_item_use_records").await?, 2);
     Ok(())
 }
 
@@ -309,13 +356,13 @@ pub(super) async fn run(
     let mut retained = lost.retained;
     let ingress = &owner.states.command_ingress;
     owner.recover_pending_use_receipt(&retained).await.ok_or("recover the original activation")?;
-    ingress.recover_trade_continuity(&mut retained).ok_or("restore the recovered ordinal")?;
     {
         let runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.lock().await;
         assert!(owner.finish_resumed_kooldown_aid(&runtime, &mut states, actor, session));
         assert!(!owner.finish_resumed_kooldown_aid(&runtime, &mut states, actor, session));
     }
+    ingress.recover_trade_continuity(&mut retained).ok_or("restore the recovered ordinal")?;
     owner.kooldown_aid_notice(session);
     assert_eq!(
         owner.take_tutorial_notice(session),

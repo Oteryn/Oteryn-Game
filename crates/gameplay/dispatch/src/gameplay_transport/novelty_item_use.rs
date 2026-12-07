@@ -42,6 +42,11 @@ pub(super) fn is_watch_id(id: u16) -> bool {
     matches!(id, 2445..=2448 | 2771 | 2906 | 6091)
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static NOVELTY_RECEIPT_COMMIT_TRANSPORT_LOSS: std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
 fn outcome(disposition: UseDisposition) -> UseOutcome {
     UseOutcome {
         disposition,
@@ -187,24 +192,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target: None,
             intent: encoded,
         };
-        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
+        // A fresh definition USE has issued no mutation. An existing owner
+        // still needs its receipt and cannot use this read-only refusal.
+        let refuse_probe = || {
+            if definition.is_some()
+                && pending_source.is_none()
+                && super::current_write().is_not_issued()
+            {
+                Ok(Some(outcome(UseDisposition::Rejected)))
+            } else {
+                Err(())
+            }
+        };
+        let Some(permit) = self.optional_spell_lane_permit().await else {
+            return refuse_probe();
+        };
         let content = NativeItemWeights(native).for_admission(self);
         // The original bounded USE bytes identify history even when both item and view handle
         // have retired. No current inventory or target read may precede this probe.
-        let replay = self
-            .root
-            .consume_transform_detailed(
-                &permit,
-                self.character,
-                self.holder,
-                fence,
-                request.clone(),
-                native,
-                &content,
-                true,
-            )
-            .await
-            .map_err(|_| ())?;
+        let probe = self.root.consume_transform_detailed(
+            &permit,
+            self.character,
+            self.holder,
+            fence,
+            request.clone(),
+            native,
+            &content,
+            true,
+        );
+        #[cfg(test)]
+        let probe = async {
+            if let Ok(armed) = NOVELTY_RECEIPT_COMMIT_TRANSPORT_LOSS.try_with(Clone::clone) {
+                crate::durability::with_commit_transport_loss(armed, probe).await
+            } else {
+                probe.await
+            }
+        };
+        let Ok(replay) = probe.await else {
+            return refuse_probe();
+        };
         if let Some(receipt) = replay.as_ref() {
             if receipt.disposition == UseDisposition::Committed {
                 if serde_json::from_value::<NoveltyEffects>(receipt.effects.clone()).is_ok() {

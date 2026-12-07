@@ -1,4 +1,4 @@
-//! Exercise the real wire and owner receipt with PostgreSQL's COMMIT already durable.
+//! Exercise the real wire and owner receipt after commit transport failures.
 use super::{TestResult, fixture::debug, item_mutation_receipt::resume_replay_command};
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::{
@@ -65,6 +65,63 @@ pub(super) async fn withdraw(
         assert_eq!(read_result(client, command_id, CommandStatus::DuplicateReplay).await?, reply);
     }
     Ok((wire, transaction))
+}
+
+pub(super) async fn roll_back_withdrawal(
+    fault: &CommitFault,
+    client: &mut DuplexStream,
+    admitted: AdmittedSession,
+    command_id: u64,
+    row: [u8; 16],
+) -> TestResult<Vec<u8>> {
+    let wire = encode_stash_intent(StashIntent {
+        page: 0, action: StashAction::Withdraw { row, amount: 37 },
+    }).map_err(debug)?;
+    let command = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue { command_id, command_type: COMMAND_TYPE_STASH_INTENT, payload: &wire },
+    ).map_err(debug)?;
+    fault.arm_rollback(command_id);
+    write_frame(client, &command).await?;
+    fault.reached().await?;
+    loop {
+        match read_frame(client).await {
+            Ok(frame) => assert_ne!(
+                decode_wire_envelope(&frame).map_err(debug)?.message_type(),
+                MessageType::CommandResult,
+            ),
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(wire),
+            Err(error) => return Err(error.into()),
+        }
+    }
+}
+
+pub(super) async fn verify_rollback(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
+    lost: AdmittedSession,
+    command_id: u64,
+    wire: &[u8],
+) -> TestResult {
+    let original = CommandRef::new(lost.game_session_id, CommandId::new(command_id)?);
+    assert!(owner.states.command_ingress.pending_reconciliation(original));
+    super::maintain_ready(owner.root).await?;
+    assert_eq!(
+        owner.lose_control_for_cause(lost, std::time::Duration::ZERO, None).await,
+        ControlLossResult::Recorded,
+    );
+    let (_, payload) = resume_replay_command(
+        owner, lost, original, COMMAND_TYPE_STASH_INTENT, wire, lost.continuity.server_sequence,
+    ).await?;
+    assert_eq!(decode_stash_reply(&payload).map_err(debug)?.outcome, StashOutcome::Rejected);
+    assert!(owner.states.command_ingress.original_terminalized(original));
+    let quantities: (i64, i64) = sqlx::query_as(
+        "SELECT (SELECT count(*) FROM game_character_stash_entries),
+                (SELECT quantity FROM game_character_stash_balances
+                 WHERE definition_key='oteryn:item.tibia.i3028')",
+    ).fetch_one(pool).await?;
+    assert_eq!(quantities, (1, 100));
+    Ok(())
 }
 
 async fn read_result(client: &mut DuplexStream, id: u64, expected: CommandStatus) -> TestResult<StashReply> {

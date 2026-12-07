@@ -473,9 +473,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|(_, _, gate)| gate.cube_pending.as_ref())
             .filter(|pending| pending.recovered_concoction)
             .map(|pending| pending.request.command_id);
-        command.is_some_and(|command| {
-            self.apply_kooldown_aid(runtime, states, actor, session, command) == Ok(true)
-        })
+        let Some(command) =
+            command.and_then(|command| crate::foundation::CommandId::new(command).ok())
+        else {
+            return false;
+        };
+        if !states.spell_idle(runtime, actor, session)
+            || !runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+        {
+            return false;
+        }
+        let applied =
+            self.apply_kooldown_aid(runtime, states, actor, session, command.get()) == Ok(true);
+        // A durable burn must release its reservation even if the actor can no
+        // longer receive the reset (for example, it died on the lost connection).
+        if applied
+            || states
+                .item_uses
+                .gate(runtime, actor, session)
+                .is_some_and(|gate| gate.finish_cube(command.get(), UseDisposition::Committed))
+        {
+            let _ = self.states.command_ingress.complete_item_use(
+                crate::foundation::CommandRef::new(session, command),
+                UseDisposition::Committed,
+            );
+        }
+        applied
     }
 
     fn apply_kooldown_aid(

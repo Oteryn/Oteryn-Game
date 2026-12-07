@@ -14,6 +14,17 @@ use oteryn_protocol_oteryn::quick_loot::*;
 const PLATINUM_COIN: &str = "oteryn:item.tibia.i3035";
 
 #[test]
+fn quick_loot_review_commit_loss_is_a_sequenced_read_refusal() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run(
+        "quick-loot-review-commit-loss",
+        || scenario_with_loot(LootScenario::ReviewCommitLoss),
+    )
+}
+
+#[test]
 fn quick_loot_postgres_dispatch_assignment_transfer_replay_and_fences() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("quick-loot", scenario)
 }
@@ -111,6 +122,7 @@ enum LootScenario {
     FeatherweightCutoff,
     LegacyReceipt,
     TypeAlias,
+    ReviewCommitLoss,
 }
 
 fn scenario_with_loot(scenario: LootScenario) -> TestResult {
@@ -432,6 +444,13 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             .is_some(),
             "pinned move content"
         );
+        if matches!(scenario, LootScenario::ReviewCommitLoss) {
+            quick_loot_review_commit_loss(&owner, &mut admitted).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if matches!(scenario, LootScenario::LegacyReceipt | LootScenario::TypeAlias) {
             quick_loot_receipt_guard(
                 &owner, &mut admitted, &harness.pool, assign,
@@ -1536,6 +1555,33 @@ async fn quick_loot_suspended_featherweight(
         )],
         "once Featherweight recovers, both entries fit"
     );
+    Ok(())
+}
+
+async fn quick_loot_review_commit_loss(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+    use crate::gameplay_transport::quick_loot::QUICK_LOOT_COMMIT_TRANSPORT_LOSS;
+
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 98, 607])
+            .ok_or("quick loot destination capability")?;
+    let kind = QuickLootAction::ReviewDestinations.command_type();
+    let payload = encode_quick_loot_request(&request(QuickLootAction::ReviewDestinations)).map_err(debug)?;
+    let armed = Arc::new(AtomicBool::new(true));
+    let first = admitted.continuity.next_command_id;
+    let exchange = super::cyclopedia_fixtures::support::exchange;
+    let reply = QUICK_LOOT_COMMIT_TRANSPORT_LOSS.scope(
+        armed.clone(), exchange(owner, admitted, first, kind, &payload),
+    ).await;
+    assert!(!armed.load(Ordering::Relaxed), "the read reached COMMIT");
+    assert_eq!(reply?.0, CommandStatus::Rejected);
+    super::maintain_ready(owner.root).await?;
+    let next = exchange(owner, admitted, first + 1, kind, &payload).await?;
+    assert_eq!(next.0, CommandStatus::Accepted);
+    decode_quick_loot_destinations(&next.1).map_err(debug)?;
     Ok(())
 }
 

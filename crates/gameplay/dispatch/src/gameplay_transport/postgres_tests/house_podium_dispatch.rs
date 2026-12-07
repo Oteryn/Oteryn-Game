@@ -111,7 +111,7 @@ fn house_podium_dispatch_walks_before_querying_distant_podium() -> TestResult {
 }
 
 #[test]
-fn house_podium_projection_read_failure_after_walk_rejects_and_allows_resume_postgres() -> TestResult {
+fn house_podium_projection_read_failure_disconnects_and_allows_resume_postgres() -> TestResult {
     postgres_case("house_podium_walk_read_failure", Case::WalkReadFailed)
 }
 
@@ -134,7 +134,7 @@ fn house_podium_dispatch_malformed_query_closes_connection() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_unavailable_target_sequences_refusal_and_successor() -> TestResult {
+fn house_podium_dispatch_unavailable_target_disconnects_without_a_result() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -143,7 +143,7 @@ fn house_podium_dispatch_unavailable_target_sequences_refusal_and_successor() ->
 }
 
 #[test]
-fn house_podium_dispatch_busy_query_guard_sequences_refusal_and_successor() -> TestResult {
+fn house_podium_dispatch_busy_query_guard_disconnects_without_a_result() -> TestResult {
     postgres_case(
         "house_podium_guard_busy",
         Case::GuardBusy(wire::COMMAND_QUERY),
@@ -151,7 +151,7 @@ fn house_podium_dispatch_busy_query_guard_sequences_refusal_and_successor() -> T
 }
 
 #[test]
-fn house_podium_dispatch_busy_projection_guard_sequences_refusal_and_successor() -> TestResult {
+fn house_podium_dispatch_busy_projection_guard_disconnects_without_a_result() -> TestResult {
     postgres_case(
         "house_podium_projection_guard_busy",
         Case::GuardBusy(wire::COMMAND_PROJECTION),
@@ -561,13 +561,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 ConnectionEnd::AdmittedThenDisconnected(_)
             ));
             assert!(!result.protocol_error);
-            assert_eq!(
-                result.replies,
-                [
-                    (command, CommandStatus::Rejected, Vec::new()),
-                    (command + 1, CommandStatus::Rejected, Vec::new())
-                ],
-            );
+            assert!(result.replies.is_empty(), "a failed Podium read produced a wire result");
             if matches!(case, Case::WalkReadFailed) {
                 assert_eq!(
                     result.steps, 2,
@@ -607,7 +601,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     })?;
                 assert_eq!(resumed.game_session_id, session);
                 assert_eq!(resumed.continuity.connection_generation, generation + 1);
-                assert_eq!(resumed.continuity.next_command_id, command + 2);
+                assert_eq!(resumed.continuity.next_command_id, command + 1);
             }
             return Ok(());
         }

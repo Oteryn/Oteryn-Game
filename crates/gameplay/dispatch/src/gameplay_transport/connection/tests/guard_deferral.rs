@@ -66,6 +66,15 @@ impl FreshAdmissionAuthority for GuardAuthority {
         Some(Vec::new())
     }
 
+    async fn house_sale_command(
+        &self,
+        _: AdmittedSession,
+        _: u64,
+        _: &[u8],
+    ) -> crate::gameplay_transport::house_sale::HouseSaleReply {
+        crate::gameplay_transport::house_sale::HouseSaleReply::Unavailable
+    }
+
     async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
         Ok(Some((1, vec![1])))
     }
@@ -176,6 +185,23 @@ impl FreshAdmissionAuthority for GuardAuthority {
     }
 }
 
+fn qualify_house_scope(admitted: &mut AdmittedSession) -> Result<(), Box<dyn Error>> {
+    use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+    admitted.item_fence = Some(CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(CHARACTER)
+            .map_err(|error| format!("{error:?}"))?,
+        game_session_id: admitted.game_session_id,
+        connection_generation: ConnectionGeneration::new(1)
+            .map_err(|error| format!("{error:?}"))?,
+        character_lease_generation: 1,
+        runtime_scope: RuntimeScopeRefV1::instance(admitted.world_id, uuid_v7(0x66))
+            .map_err(|error| format!("{error:?}"))?,
+        scope_ownership_generation: ScopeOwnershipGeneration::new(1)
+            .map_err(|error| format!("{error:?}"))?,
+    });
+    Ok(())
+}
+
 fn guard_case(
     failure: fn() -> DurabilityError,
     transient: bool,
@@ -249,24 +275,7 @@ fn guard_case(
                     assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
                 }
                 if house {
-                    use crate::foundation::{
-                        ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration,
-                    };
-                    admitted.item_fence = Some(CurrentCharacterItemFence {
-                        character_id: crate::domain::CharacterId::from_bytes(CHARACTER)
-                            .map_err(|error| format!("{error:?}"))?,
-                        game_session_id: admitted.game_session_id,
-                        connection_generation: ConnectionGeneration::new(1)
-                            .map_err(|error| format!("{error:?}"))?,
-                        character_lease_generation: 1,
-                        runtime_scope: RuntimeScopeRefV1::instance(
-                            admitted.world_id,
-                            uuid_v7(0x66),
-                        )
-                        .map_err(|error| format!("{error:?}"))?,
-                        scope_ownership_generation: ScopeOwnershipGeneration::new(1)
-                            .map_err(|error| format!("{error:?}"))?,
-                    });
+                    qualify_house_scope(&mut admitted)?;
                 }
                 let step = u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
                 for activity in [false, true] {
@@ -399,6 +408,89 @@ fn guard_case(
         .join()
         .map_err(|_| "guard test thread panicked")?
         .map_err(Into::into)
+}
+
+#[test]
+fn house_sale_opaque_mutation_failure_disconnects_without_terminalizing()
+-> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::house_sale as wire;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let mut admitted = positioned()?;
+                qualify_house_scope(&mut admitted)?;
+                admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                    crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &[wire::CAPABILITY],
+                )
+                .ok_or("House Sale capability")?;
+                assert!(
+                    admitted
+                        .continuity
+                        .selected_capabilities
+                        .command_selected(wire::COMMAND)
+                );
+                let authority = GuardAuthority {
+                    movement: StepAuthority {
+                        steps: RefCell::new(Vec::new()),
+                        tutorial_notices: Default::default(),
+                    },
+                    failure: Cell::new(None),
+                    activity: false,
+                    retry: false,
+                    commands: Default::default(),
+                };
+                let mut request = wire::HouseSaleRequest::catalogue(String::new());
+                request.action = 2;
+                request.house = "oteryn:content.house.admiral_s_avenue_1".into();
+                request.expected_revision = 1;
+                let payload =
+                    wire::encode_request(&request).map_err(|error| format!("{error:?}"))?;
+                let command = oteryn_protocol_oteryn::encode_client_command(
+                    1,
+                    &oteryn_protocol_oteryn::ClientCommandValue {
+                        command_id: 1,
+                        command_type: wire::COMMAND,
+                        payload: &payload,
+                    },
+                )?;
+                let (end, frames) = drive_session(&authority, admitted, &[command]).await?;
+                assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+                for frame in frames {
+                    assert_ne!(
+                        decode_wire_envelope(&frame)?.message_type(),
+                        MessageType::CommandResult
+                    );
+                }
+                let reference = crate::foundation::CommandRef::new(
+                    admitted.game_session_id,
+                    crate::foundation::CommandId::new(1)?,
+                );
+                assert!(authority.commands.pending_reconciliation(reference));
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "House sale scenario thread panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn unknown_input_marker_commit_rejects_only_the_unissued_gameplay_command()
+-> Result<(), Box<dyn Error>> {
+    for house in [false, true] {
+        guard_case(
+            || DurabilityError::CommitOutcomeUnknown,
+            true,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            &[],
+            house,
+        )?;
+    }
+    Ok(())
 }
 
 #[test]
@@ -706,7 +798,8 @@ fn forge_guard_contention_gets_a_typed_sequenced_refusal() -> Result<(), Box<dyn
 }
 
 #[test]
-fn forge_guard_without_commit_evidence_keeps_the_ordinal_pending() -> Result<(), Box<dyn Error>> {
+fn forge_guard_without_commit_evidence_rejects_the_unissued_command() -> Result<(), Box<dyn Error>>
+{
     use oteryn_protocol_oteryn::item_forge::{
         COMMAND_TYPE_FORGE_DUST_QUERY, COMMAND_TYPE_ITEM_FORGE,
     };
@@ -718,7 +811,7 @@ fn forge_guard_without_commit_evidence_keeps_the_ordinal_pending() -> Result<(),
                 || DurabilityError::RootTaskFailed,
                 || DurabilityError::InvalidStoredState,
             ] {
-                guard_case(outcome, false, command, &[4, 6, 12, 14, 66, 152], house)?;
+                guard_case(outcome, true, command, &[4, 6, 12, 14, 66, 152], house)?;
             }
         }
     }

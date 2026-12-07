@@ -126,9 +126,15 @@ impl State {
         // These legacy owners can lose a write acknowledgement or a later
         // projection. An opaque failure cannot authorize a terminal refusal.
         let unavailable = || {
-            Ok(Dispatch::Interrupted(
-                crate::gameplay_transport::current_write(),
-            ))
+            let write = crate::gameplay_transport::current_write();
+            match write {
+                WriteState::IssuedUnknown(_) | WriteState::Committed(()) => {
+                    Ok(Dispatch::Interrupted(write))
+                }
+                WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {
+                    Err(ServeEnd::Disconnected)
+                }
+            }
         };
         if matches!(
             command.command_type,
@@ -340,7 +346,14 @@ impl State {
                 &mut self.items,
             )
             .await
-            .map_or_else(unavailable, Ok),
+            .map_or_else(
+                || {
+                    Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                        ReceiptReadFailure::Unavailable,
+                    )))
+                },
+                Ok,
+            ),
             97 => {
                 routing::npc_shop::route(authority, self.actor, admitted, command, &mut self.items)
                     .await

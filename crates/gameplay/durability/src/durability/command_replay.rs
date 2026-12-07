@@ -122,6 +122,9 @@ impl DurabilityRoot {
         };
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            if command_type == stash::COMMAND_TYPE_STASH_ROW_ACTION {
+                super::item_loop_move::lock_loop_command(&mut tx, command).await?;
+            }
             let rows = sqlx::query(
                 "SELECT * FROM game_item_route_receipt(encode($1,'hex')::uuid,$2::text::numeric,
                  encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,

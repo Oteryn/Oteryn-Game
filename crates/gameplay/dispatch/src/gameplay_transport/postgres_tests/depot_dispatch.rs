@@ -371,6 +371,8 @@ enum Mode {
     StashFailure(stash_cases::FailureCase),
     StashReceiptIdentity,
     StashCommitLoss { read_fails: bool },
+    StashCommitRollback(stash_cases::Rollback),
+    StashCommitRace,
 }
 
 #[test]
@@ -434,6 +436,33 @@ fn stash_receipt_probe_requires_exact_wire_and_original_fence() -> TestResult {
         "stash-receipt-identity",
         256 << 20,
         || scenario_with_premium(true, false, false, false, false, None, Mode::StashReceiptIdentity),
+    )
+}
+
+#[test]
+fn channel_stash_rolled_back_commit_refuses_the_original_on_resume() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    for rollback in [stash_cases::Rollback::Withdraw, stash_cases::Rollback::LootAdd, stash_cases::Rollback::Retrieve] {
+        super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+            "stash-commit-rollback",
+            256 << 20,
+            move || scenario_with_premium(true, false, false, false, false, None, Mode::StashCommitRollback(rollback)),
+        )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn channel_stash_receipt_waits_for_the_in_flight_writer_commit() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "stash-commit-race",
+        256 << 20,
+        || scenario_with_premium(true, false, false, false, false, None, Mode::StashCommitRace),
     )
 }
 
@@ -540,7 +569,7 @@ fn scenario_with_premium(
         super::reset();
         let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
         assert_eq!(harness.root.active_world_reset_epoch(world_id).await?, None);
-        let recovery = if matches!(mode, Mode::Mail | Mode::RotationReceipts(rotation_receipts::Case::ReadFailure) | Mode::StashCommitLoss { read_fails: true }) {
+        let recovery = if matches!(mode, Mode::Mail | Mode::RotationReceipts(rotation_receipts::Case::ReadFailure) | Mode::StashCommitLoss { read_fails: true } | Mode::StashCommitRollback(_)) {
             let source = super::house_transfer_fixtures::RecoverySource::start(&harness).await?;
             super::house_transfer_fixtures::prepare_owned_session(&harness).await?;
             Some(source)
@@ -1356,6 +1385,20 @@ fn scenario_with_premium(
             if let Mode::StashFailure(case) = mode {
                 stash_cases::read_or_write_failure(&owner, admitted, &harness.pool, handle, case)
                     .await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
+            if mode == Mode::StashCommitRace {
+                stash_cases::receipt_waits_for_commit(&owner, admitted, &harness, handle).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
+            if let Mode::StashCommitRollback(rollback) = mode {
+                stash_cases::rolled_back_stash_command(&owner, admitted, &harness.pool, handle, rollback).await?;
                 drop(owner);
                 drop(authority);
                 drop(seal);

@@ -30,7 +30,15 @@ pub(super) fn is_command(command_type: u32) -> bool {
 }
 
 pub(super) fn result_bytes(admitted: &AdmittedSession, result: ForgeReply) -> Vec<u8> {
-    if let Some(detail) = result.refusal.and_then(|reason| refusal_detail(admitted, reason)) {
+    let reason = match result.refusal {
+        // Earlier servers stored this terminal receipt as Busy. Its immutable
+        // legacy reason distinguishes it from a retryable refusal on every replay.
+        Some(RefusalReason::Busy) if result.payload["reason"] == "COOLDOWN" => {
+            Some(RefusalReason::Cooldown)
+        }
+        reason => reason,
+    };
+    if let Some(detail) = reason.and_then(|reason| refusal_detail(admitted, reason)) {
         return detail;
     }
     result.payload.to_string().into_bytes()
@@ -311,11 +319,13 @@ pub(super) async fn recover_pending(
         refusal_detail(lost, RefusalReason::Busy).unwrap_or_default()
     } else {
         let key = ReceiptKey { command, command_type: COMMAND_TYPE_ITEM_FORGE, payload: &wire };
-        match owner.root.recover_issued_item_forge(key, fence).await.ok()?? {
-            ForgeRecovery::Reply(reply) => result_bytes(lost, reply),
+        match owner.root.recover_issued_item_forge(key, fence).await.ok()? {
+            Some(ForgeRecovery::Reply(reply)) => result_bytes(lost, reply),
             // The owner serialized with the effect transaction and proved that
             // only preparation committed. A new ordinal can finish this occurrence.
-            ForgeRecovery::Prepared => refusal_detail(lost, RefusalReason::Busy).unwrap_or_default(),
+            Some(ForgeRecovery::Prepared) | None => {
+                refusal_detail(lost, RefusalReason::Busy).unwrap_or_default()
+            }
         }
     };
     ingress.complete_reconciled(command, is_refused(&bytes), &bytes)
@@ -330,7 +340,8 @@ fn domain_refusal(error: &ForgeDustLimitError) -> RefusalReason {
         ForgeDustLimitError::InsufficientDust => RefusalReason::InsufficientDust,
         ForgeDustLimitError::MaximumLimitReached => RefusalReason::MaximumDustLimit,
         ForgeDustLimitError::StageChanged => RefusalReason::DustLimitChanged,
-        ForgeDustLimitError::CapacityExceeded | ForgeDustLimitError::Unavailable(_) => RefusalReason::Busy,
+        ForgeDustLimitError::CapacityExceeded => RefusalReason::CapacityExhausted,
+        ForgeDustLimitError::Unavailable(_) => RefusalReason::Busy,
         ForgeDustLimitError::InvalidInput | ForgeDustLimitError::ConflictingOccurrence => {
             RefusalReason::InvalidRequest
         }

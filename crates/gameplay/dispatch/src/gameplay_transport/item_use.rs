@@ -96,6 +96,14 @@ pub(in crate::gameplay_transport) fn lose_next_promotion_scroll_ack() {
     LOSE_PROMOTION_SCROLL_ACK.set(true);
 }
 
+#[derive(Debug)]
+struct RecoveredDrink {
+    command: CommandRef,
+    definition: TypedDefinitionRef,
+    effect: DrinkEffect,
+    reserved: Vec<[u8; 16]>,
+}
+
 /// The item-use state of one present actor; runtime state only (ITEM-USE-0 §9 item 3).
 #[derive(Debug, Default)]
 struct ItemUseGate {
@@ -116,7 +124,7 @@ struct ItemUseGate {
     last_utterance: Option<oteryn_protocol_oteryn::world_object::PotionUtterance>,
     /// W09: retain a Cube PREPARE across cancellation/unknown COMMIT, never re-plan it.
     cube_pending: Option<Box<drome_cube::PendingCubeUse>>,
-    recovered_drink: Option<(u64, TypedDefinitionRef, DrinkEffect)>,
+    recovered_drink: Option<RecoveredDrink>,
     source_pending: Option<Box<soul_war_source::PendingSourceUse>>,
     source_last: Option<(u64, [u8; 32], UseDisposition)>,
     arbaziloth_rod_last: Option<(u64, [u8; 32], UseDisposition)>,
@@ -531,7 +539,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             match receipt {
                 ConsumableReceipt::KooldownAid if committed => {
-                    gate.recover_kooldown_aid(command.command_id, wire);
+                    if gate.last != Some((command.command_id, UseDisposition::Committed)) {
+                        return gate
+                            .recover_kooldown_aid(command.command_id, wire)
+                            .then_some(());
+                    }
                 }
                 ConsumableReceipt::KooldownAid => {
                     gate.finish_cube(command.command_id, disposition);
@@ -544,19 +556,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                 }
                 ConsumableReceipt::Fluid(request, effect) => {
+                    let reserved: Vec<_> = fluid_sources(request).collect();
                     if let Some(effect) = effect
                         && committed
+                        && gate.last != Some((command.command_id, UseDisposition::Committed))
                     {
-                        gate.recovered_drink = Some((
-                            command.command_id,
-                            request.change.definition.clone(),
-                            effect.clone(),
-                        ));
+                        gate.recovered_drink = Some(RecoveredDrink {
+                            command: reference,
+                            definition: request.change.definition.clone(),
+                            effect: effect.clone(),
+                            reserved,
+                        });
+                        return Some(());
                     }
-                    let reserved: Vec<_> = fluid_sources(request).collect();
                     gate.settle_consumable(command.command_id, disposition, &reserved);
                 }
             }
+        } else if committed
+            && matches!(
+                receipt,
+                ConsumableReceipt::KooldownAid | ConsumableReceipt::Fluid(_, Some(_))
+            )
+        {
+            return None;
         }
         ingress.complete_item_use(reference, disposition)
     }
@@ -571,10 +593,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !runtime
             .player_control_facts(actor, session)
             .is_ok_and(|facts| facts.control_loss.is_none())
+            || !states.spell_idle(runtime, actor, session)
         {
             return;
         }
-        if let Some((command_id, definition, effect)) = states
+        if let Some(drink) = states
             .item_uses
             .gate(runtime, actor, session)
             .and_then(|gate| gate.recovered_drink.take())
@@ -585,12 +608,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor,
                 UseCommand {
                     game_session_id: session,
-                    command_id,
+                    command_id: drink.command.command_id().get(),
                     item_fence: None,
                 },
-                &definition,
-                effect,
+                &drink.definition,
+                drink.effect,
             );
+            if let Some(gate) = states.item_uses.gate(runtime, actor, session) {
+                gate.settle_consumable(
+                    drink.command.command_id().get(),
+                    UseDisposition::Committed,
+                    &drink.reserved,
+                );
+            }
+            let _ = self
+                .states
+                .command_ingress
+                .complete_item_use(drink.command, UseDisposition::Committed);
         }
     }
 

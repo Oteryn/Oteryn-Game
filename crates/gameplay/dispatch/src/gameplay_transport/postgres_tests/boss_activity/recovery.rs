@@ -61,6 +61,7 @@ pub(super) async fn assert_recovery(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     source: AdmittedSession,
     admitted: AdmittedSession,
+    stall_marker: bool,
 ) -> TestResult {
     let supported: Vec<u32> = BUNDLE_WORLD_OFFERED_CAPABILITIES
         .iter()
@@ -194,7 +195,20 @@ pub(super) async fn assert_recovery(
     assert_eq!(projected.source_session, *source.game_session_id.as_bytes());
     assert_eq!(projected.session, *resumed.game_session_id.as_bytes());
     assert_eq!(projected.connection_generation, 2);
-    resumed = first_command_with_scope_snapshot(owner, resumed).await?;
+    let first = first_command_with_scope_snapshot(owner, resumed, stall_marker);
+    resumed = if stall_marker {
+        use crate::gameplay_transport::activity_recovery::STALL_ACTIVITY_INPUT_COMMIT;
+        let end = STALL_ACTIVITY_INPUT_COMMIT.scope(std::cell::Cell::new(true), first).await?;
+        let mut key = b"activity-transfer-input-v1".to_vec();
+        key.extend_from_slice(end.game_session_id.as_bytes());
+        assert_eq!(sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM game_durability_admission_lifecycle_receipts WHERE operation_key=$1",
+        ).bind(key).fetch_one(&h.pool).await?, 1);
+        super::super::maintain_ready(owner.root).await?;
+        end
+    } else {
+        first.await?
+    };
     assert_eq!(resumed.continuity.next_command_id, 2);
     let credential = token(204)?;
     assert!(
@@ -517,6 +531,7 @@ pub(super) async fn assert_inherited_protection(
 async fn first_command_with_scope_snapshot(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
+    stall_marker: bool,
 ) -> TestResult<AdmittedSession> {
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async {
@@ -574,6 +589,9 @@ async fn first_command_with_scope_snapshot(
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
                     .map_err(debug)?;
                 assert_eq!(result.command_id, 1);
+                if stall_marker {
+                    assert_eq!(result.status, oteryn_protocol_oteryn::CommandStatus::Rejected);
+                }
                 break;
             }
         }

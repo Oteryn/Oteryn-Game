@@ -28,11 +28,14 @@ pub(super) async fn finish(
         .retain_owner_receipt(fence, command)
         .ok_or(ServeEnd::Disconnected)?;
     // Use the same original identity on this socket and on a replacement.
-    // A miss, mismatch or unreadable receipt must leave the ordinal pending.
-    owner_reply(authority, *admitted, command)
+    // A miss is resolved during replacement admission, which owns settlement.
+    match owner_reply(authority, *admitted, command)
         .await
         .map_err(|_| ServeEnd::Disconnected)?
-        .ok_or(ServeEnd::Disconnected)
+    {
+        OwnerReply::Receipt(reply) => Ok(reply),
+        OwnerReply::ProvenAbsent | OwnerReply::Mismatch => Err(ServeEnd::Disconnected),
+    }
 }
 
 pub(in crate::gameplay_transport) async fn reconcile(
@@ -50,7 +53,7 @@ pub(in crate::gameplay_transport) async fn reconcile(
     };
     // The original receipt fence was captured on the issuing connection. Use
     // neither the replacement's authority nor its input to reconstruct the result.
-    let Some(reply) = owner_reply(
+    let reply = match owner_reply(
         authority,
         AdmittedSession {
             item_fence: Some(pending.fence),
@@ -59,8 +62,29 @@ pub(in crate::gameplay_transport) async fn reconcile(
         command,
     )
     .await?
-    else {
-        return Ok(false);
+    {
+        OwnerReply::Receipt(reply) => reply,
+        OwnerReply::Mismatch => return Ok(false),
+        OwnerReply::ProvenAbsent => match command.command_type {
+            stash::COMMAND_TYPE_STASH_INTENT => {
+                let (intent, _) = stash::decode_stash_query(command.payload)
+                    .map_err(|_| DurabilityError::InvalidStoredState)?;
+                Dispatch::Stash(crate::gameplay_transport::stash::rejected_reply(
+                    intent.page,
+                ))
+            }
+            COMMAND_TYPE_DEPOT_SEARCH => {
+                let payload = oteryn_protocol_oteryn::depot_search::encode_reply(
+                    &crate::gameplay_transport::depot_search::rejected(),
+                )
+                .map_err(|_| DurabilityError::InvalidStoredState)?;
+                Dispatch::Reply(CommandStatus::Rejected, payload)
+            }
+            stash::COMMAND_TYPE_STASH_ROW_ACTION => {
+                Dispatch::Reply(CommandStatus::Rejected, Vec::new())
+            }
+            _ => return Err(DurabilityError::InvalidStoredState),
+        },
     };
     let (status, payload) = match reply {
         Dispatch::Stash(reply) => crate::gameplay_transport::stash::encode_command_reply(&reply)
@@ -73,24 +97,34 @@ pub(in crate::gameplay_transport) async fn reconcile(
         .is_some())
 }
 
+enum OwnerReply {
+    Receipt(Dispatch),
+    ProvenAbsent,
+    Mismatch,
+}
+
 async fn owner_reply(
     authority: &impl FreshAdmissionAuthority,
     original: AdmittedSession,
     command: ClientCommandView<'_>,
-) -> Result<Option<Dispatch>, DurabilityError> {
+) -> Result<OwnerReply, DurabilityError> {
+    if original.item_fence.is_none() {
+        return Err(DurabilityError::InvalidStoredState);
+    }
     let receipt = routing::receipt::probe(authority, original, command).await?;
     Ok(match (command.command_type, receipt) {
         (stash::COMMAND_TYPE_STASH_INTENT, Some(CommandReceipt::Stash(receipt))) => {
             let (intent, _) = stash::decode_stash_query(command.payload)
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
-            Some(Dispatch::Stash(
+            OwnerReply::Receipt(Dispatch::Stash(
                 crate::gameplay_transport::stash::receipt_reply(intent.page, receipt),
             ))
         }
         (
             stash::COMMAND_TYPE_STASH_ROW_ACTION | COMMAND_TYPE_DEPOT_SEARCH,
             Some(CommandReceipt::Payload(payload)),
-        ) => Some(Dispatch::Reply(CommandStatus::Accepted, payload)),
-        _ => None,
+        ) => OwnerReply::Receipt(Dispatch::Reply(CommandStatus::Accepted, payload)),
+        (_, None) => OwnerReply::ProvenAbsent,
+        _ => OwnerReply::Mismatch,
     })
 }

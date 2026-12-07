@@ -465,6 +465,9 @@ pub(super) async fn trade(
             }
         }
     }
+    if matches!(mode, Mode::Packed) && offer.quantity != 1 && offer.sub_type.is_some() {
+        return Err(Box::new(NpcTradeStep::rejected()));
+    }
     let fluid_container =
         crate::content::npc_catalogue::subtype_trades::fluid_container(&offer.item_key);
     if fluid_container && offer.sub_type.is_some_and(|subtype| subtype > 20) {

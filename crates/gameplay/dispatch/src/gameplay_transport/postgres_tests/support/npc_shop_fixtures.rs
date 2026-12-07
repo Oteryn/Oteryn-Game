@@ -338,6 +338,7 @@ pub(super) enum ShopScenario {
     SuspendedCapacity,
     MissingProfile,
     PackedBuy,
+    PackedSubtypes,
     PackedBuyMultiple,
     PackedBuyInsufficientFunds,
     PackedBuyInsufficientCapacity,
@@ -352,6 +353,75 @@ pub(super) enum ShopScenario {
     PackedBuyHolderBusy,
     EquippedSale,
     EquippedSaleBusy,
+}
+
+async fn packed_subtype_offers(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::npc_trade_command::NpcTradeStep;
+    use oteryn_protocol_oteryn::npc_service::NpcTradeIntent;
+
+    let actor = admitted.runtime_actor.ok_or("shop actor")?;
+    let session = admitted.game_session_id;
+    owner.runtime.lock().await.initialize_first_entry_position(actor).map_err(debug)?;
+    seed_main_backpack(h, &[]).await?;
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+        .execute(&h.pool)
+        .await?;
+    super::guild_bank_fixtures::bank_seed::balance(h, id(40), id(41), 1_000_000, 180).await?;
+    let npcs = super::classic_quests_fixtures::install(
+        owner, &admitted, ["oteryn:npc.maria", "oteryn:npc.baltim"],
+    ).await?;
+    let index = owner.active_generation.and_then(|active| active.native_gameplay())
+        .and_then(|native| native.item_index()).ok_or("active item index")?;
+    let mut serial = 0;
+    for (npc, key) in npcs.into_iter().zip(["oteryn:item.tibia.i2880", "oteryn:item.tibia.i50293"]) {
+        let mut window = None;
+        let fence = owner.current_quest_fence(session).await.map_err(|()| "fence")?.ok_or("fence")?;
+        let command = |serial| UseCommand {
+            game_session_id: session, command_id: serial, item_fence: Some(fence.item_fence()),
+        };
+        for text in ["hi", "trade"] {
+            serial += 1;
+            window = owner.npc_talk(
+                actor, command(serial), NpcTalkIntent { npc_actor: npc, text: text.into() },
+            ).await.window;
+        }
+        let window = owner.npc_quote_window(session, &window.ok_or("trade window")?).ok_or("quoted window")?;
+        let (npc_actor, catalogue_revision) = window.open.ok_or("open shop")?;
+        let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| {
+            offer.side == NpcTradeSide::Buy
+                && std::num::NonZeroU32::new(offer.item_definition_ref)
+                    .and_then(|reference| index.definition_at(reference)).is_some_and(|(item, _)| item == key)
+        }).ok_or("subtype offer")?;
+        let quantity = window.details[offer_index].packed.ok_or("packed quote")?.maximum_quantity;
+        assert_eq!(quantity, 1, "{key}");
+        let trade = NpcTradeIntent {
+            npc_actor, catalogue_revision, offer_index: u32::try_from(offer_index)?,
+            side: offer.side, quantity, expected_unit_price: offer.unit_price,
+        };
+        serial += 1;
+        assert!(matches!(
+            owner.npc_trade_with_delivery(actor, command(serial), trade, true).await,
+            NpcTradeStep::Traded,
+        ));
+        let after_purchase = footprint(h).await?;
+        serial += 1;
+        assert!(matches!(
+            owner.npc_trade_with_delivery(
+                actor, command(serial), NpcTradeIntent { quantity: 2, ..trade }, true,
+            ).await,
+            NpcTradeStep::Refused(refusal) if refusal.disposition == NpcIntentDisposition::Rejected,
+        ));
+        assert_eq!(footprint(h).await?, after_purchase);
+        serial += 1;
+        owner.npc_talk(
+            actor, command(serial), NpcTalkIntent { npc_actor: npc, text: "bye".into() },
+        ).await;
+    }
+    Ok(())
 }
 
 pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
@@ -448,6 +518,13 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
         }
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
+        if matches!(case, ShopScenario::PackedSubtypes) {
+            packed_subtype_offers(&h, &owner, deps.admitted).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if matches!(case, ShopScenario::Seasonal) {
             use oteryn_protocol_oteryn::npc_service::NpcTradeIntent;
             let admitted = &deps.admitted;

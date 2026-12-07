@@ -21,6 +21,7 @@ tokio::task_local! {
     pub(in crate::gameplay_transport) static MAP_MINT_ACK_LOST:
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
     pub(in crate::gameplay_transport) static MAP_MINT_ROLLBACK: ();
+    pub(in crate::gameplay_transport) static DOOR_RELOCATION_TRANSPORT_LOSS: Arc<std::sync::atomic::AtomicBool>;
     pub(in crate::gameplay_transport) static MAP_MINT_RECEIPT_BUSY:
         std::sync::Arc<tokio::sync::Notify>;
 }
@@ -314,22 +315,31 @@ pub(super) async fn move_map_item(
             )),
             destination,
         };
-        let result = admission
-            .root
-            .commit_map_item_loop_drop(
-                permit,
-                admission.character,
-                admission.holder,
-                &fence,
-                &NativeItemWeights(native).for_pickup(admission, fence.game_session_id),
-                &mut candidate,
-                pickup,
-                request.slot,
-                &hops,
-                &|| proof.current(admission),
-            )
-            .await;
-        let result = match result {
+        let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+        let current = || proof.current(admission);
+        let write = admission.root.commit_map_item_loop_drop(
+            permit,
+            admission.character,
+            admission.holder,
+            &fence,
+            &weights,
+            &mut candidate,
+            pickup,
+            request.slot,
+            &hops,
+            &current,
+        );
+        #[cfg(test)]
+        let write = async {
+            if matches!(source_origin, Some(SourceItemOrigin::Door { .. }))
+                && let Ok(armed) = DOOR_RELOCATION_TRANSPORT_LOSS.try_with(Clone::clone)
+            {
+                crate::durability::with_commit_transport_loss(armed, write).await
+            } else {
+                write.await
+            }
+        };
+        let result = match write.await {
             Err(MapItemLoopDropError::CommitUncertain(_)) => {
                 if tracks_command {
                     super::super::record_unresolved();
