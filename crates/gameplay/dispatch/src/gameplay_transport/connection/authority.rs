@@ -42,7 +42,15 @@ pub struct DepotObservation {
 pub trait FreshAdmissionAuthority {
     /// Check the exact controller before command ingress reaches any owner hooks.
     fn command_controller_current(&self, admitted: AdmittedSession) -> impl Future<Output = bool> {
-        async move { command_binding_matches(admitted) }
+        async move {
+            command_binding_matches(admitted)
+                // For a transport-only admission, the issuing authority owns actor
+                // validation and there is no controller or retained command binding.
+                || (admitted.runtime_actor.is_some()
+                    && admitted.controller.is_none()
+                    && admitted.item_fence.is_none()
+                    && self.session_commands().is_none())
+        }
     }
 
     /// Returns only the proof durably bound to this admitted controller.
