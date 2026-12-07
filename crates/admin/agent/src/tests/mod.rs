@@ -1,4 +1,5 @@
 mod analytics;
+mod bazaar_custody;
 mod channel;
 mod ops;
 mod postgres;

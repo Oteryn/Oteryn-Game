@@ -10,8 +10,11 @@ macro_rules! closed {
         pub struct $name { $($(#[$meta])* pub $field: $ty),* }
     };
 }
+#[path = "bazaar_custody.rs"]
+mod bazaar_custody;
 #[path = "phase2.rs"]
 mod phase2;
+pub use bazaar_custody::*;
 pub use phase2::*;
 
 closed!(ReadParams { preview_digest: Option<String> });
@@ -161,6 +164,7 @@ operations! {
     AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
+    BazaarCustodyStatusGet => ("bazaar.custody.status.get", 3, Query, R1, "game.bazaar.custody.read", BazaarCustodyParams, BazaarCustodyStatus),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
     OpsAlertsAck => ("ops.alerts.ack", 2, Command, R2, "game.ops.write", AlertAckParams, AlertAckResult),
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
@@ -220,6 +224,9 @@ impl Operation {
     }
 
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
+        if self == Self::BazaarCustodyStatusGet {
+            return bazaar_custody::validate_target(target);
+        }
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
             Self::AnalyticsQuery

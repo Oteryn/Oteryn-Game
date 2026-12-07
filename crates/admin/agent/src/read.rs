@@ -1,5 +1,6 @@
 //! Read executors. The channel owns replay protection and audit writes.
 pub(crate) mod analytics;
+pub(crate) mod bazaar_custody;
 pub(crate) mod database;
 pub(crate) mod ops;
 mod players;
@@ -176,6 +177,10 @@ pub(crate) async fn execute(
                 .await?,
             )
         }
+        Operation::BazaarCustodyStatusGet => R::BazaarCustodyStatusGet(
+            bazaar_custody::status(conn.ok_or(E::AdmTargetUnavailable)?, target, parse(params)?)
+                .await?,
+        ),
         Operation::OpsAlertsList => R::OpsAlertsList(
             ops::alerts(
                 conn.ok_or(E::AdmTargetUnavailable)?,
