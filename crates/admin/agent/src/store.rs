@@ -1,6 +1,9 @@
-use oteryn_admin_contracts::{ErrorCode as E, Request, Response, digest, signed_bytes};
-use sqlx::{PgConnection, PgPool, Row};
-use std::future::Future;
+use oteryn_admin_contracts::{ErrorCode as E, Request, Response, Target, digest, signed_bytes};
+use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
+use std::{future::Future, time::Duration};
+use tokio::time::Instant;
+
+pub(crate) const DATABASE_REPLY_BUDGET: Duration = Duration::from_secs(5);
 
 pub trait NonceStore {
     /// Atomic claim, including expired-row replacement. False is a replay.
@@ -10,7 +13,40 @@ pub trait NonceStore {
         now: i64,
     ) -> impl Future<Output = Result<bool, E>> + Send;
 }
+pub struct AlertAckCommit<'a> {
+    pub request: &'a Request,
+    pub replay_digest: &'a str,
+    pub response: &'a Response,
+    pub worlds: &'a [String],
+    pub nodes: &'a [String],
+    pub signing_key: &'a ed25519_dalek::SigningKey,
+    pub now: i64,
+    pub deadline: tokio::time::Instant,
+}
+/// Whether finalization failed before COMMIT or lost proof of the outcome.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FinishError {
+    /// Finalization stopped before submitting COMMIT.
+    Rejected(E),
+    /// COMMIT was attempted and the durable outcome needs confirmation.
+    CommitUnknown,
+}
+
+impl From<E> for FinishError {
+    fn from(error: E) -> Self {
+        Self::Rejected(error)
+    }
+}
+
 pub trait IdempotencyStore {
+    /// A store without transactional alert ownership cannot acknowledge an alert.
+    fn finish_ack(
+        &mut self,
+        _commit: AlertAckCommit<'_>,
+    ) -> impl Future<Output = Result<Response, FinishError>> + Send {
+        std::future::ready(Err(E::AdmTargetUnavailable.into()))
+    }
+
     /// Rejections have no retained idempotent result, but remain audit evidence.
     fn audit(
         &mut self,
@@ -30,7 +66,8 @@ pub trait IdempotencyStore {
         replay_digest: &str,
         response: &Response,
         now: i64,
-    ) -> impl Future<Output = Result<Response, E>> + Send;
+        deadline: Instant,
+    ) -> impl Future<Output = Result<Response, FinishError>> + Send;
 }
 #[derive(Clone)]
 pub struct PostgresStore {
@@ -44,6 +81,10 @@ impl NonceStore for PostgresStore {
     }
 }
 impl IdempotencyStore for PostgresStore {
+    async fn finish_ack(&mut self, commit: AlertAckCommit<'_>) -> Result<Response, FinishError> {
+        finish_prepared(commit.deadline, self.prepare_ack(&commit)).await
+    }
+
     async fn audit(
         &mut self,
         request: &Request,
@@ -56,7 +97,16 @@ impl IdempotencyStore for PostgresStore {
             .acquire()
             .await
             .map_err(|_| E::AdmTargetUnavailable)?;
-        append_ledger(&mut connection, request, digest, response, now).await
+        append_ledger(
+            &mut connection,
+            request,
+            &request.target,
+            digest,
+            response,
+            now,
+            &[],
+        )
+        .await
     }
     async fn lookup(&mut self, operation_id: &str) -> Result<Option<(String, Response)>, E> {
         let row = sqlx::query(
@@ -82,7 +132,48 @@ impl IdempotencyStore for PostgresStore {
         replay_digest: &str,
         response: &Response,
         now: i64,
-    ) -> Result<Response, E> {
+        deadline: Instant,
+    ) -> Result<Response, FinishError> {
+        finish_prepared(
+            deadline,
+            self.prepare_read_result(request, replay_digest, response, now),
+        )
+        .await
+    }
+}
+
+async fn finish_prepared(
+    deadline: Instant,
+    preparation: impl Future<Output = Result<(Option<Transaction<'static, Postgres>>, Response), E>>,
+) -> Result<Response, FinishError> {
+    let (tx, response) = tokio::time::timeout_at(deadline, preparation)
+        .await
+        .map_err(|_| E::AdmExpired)??;
+    if let Some(tx) = tx {
+        crate::read::check_deadline(deadline)?;
+        commit_retained_result(tx.commit()).await?;
+    }
+    Ok(response)
+}
+
+pub(crate) async fn commit_retained_result(
+    reply: impl Future<Output = Result<(), sqlx::Error>>,
+) -> Result<(), FinishError> {
+    // A disconnected or timed-out COMMIT can already be durable.
+    match tokio::time::timeout(DATABASE_REPLY_BUDGET, reply).await {
+        Ok(Ok(())) => Ok(()),
+        _ => Err(FinishError::CommitUnknown),
+    }
+}
+
+impl PostgresStore {
+    async fn prepare_read_result(
+        &self,
+        request: &Request,
+        replay_digest: &str,
+        response: &Response,
+        now: i64,
+    ) -> Result<(Option<Transaction<'static, Postgres>>, Response), E> {
         let mut tx = self
             .pool
             .begin()
@@ -98,24 +189,185 @@ impl IdempotencyStore for PostgresStore {
                 return Err(E::AdmIdempotencyConflict);
             }
             let value: serde_json::Value = row.try_get("result").map_err(|_| E::AdmInternal)?;
-            return serde_json::from_value(value).map_err(|_| E::AdmInternal);
+            return Ok((
+                None,
+                serde_json::from_value(value).map_err(|_| E::AdmInternal)?,
+            ));
         }
         let params_digest = digest(&request.params).map_err(|_| E::AdmInternal)?;
-        append_ledger(&mut tx, request, &params_digest, response, now).await?;
-        tx.commit().await.map_err(|_| E::AdmInternal)?;
-        Ok(response.clone())
+        append_ledger(
+            &mut tx,
+            request,
+            &request.target,
+            &params_digest,
+            response,
+            now,
+            &[],
+        )
+        .await?;
+        Ok((Some(tx), response.clone()))
+    }
+    async fn prepare_ack(
+        &self,
+        commit: &AlertAckCommit<'_>,
+    ) -> Result<(Option<Transaction<'static, Postgres>>, Response), E> {
+        use oteryn_admin_contracts::{AlertAckParams, AlertAckResult, OperationResult, sign};
+        let r = commit.request;
+        let mut tx = self.pool.begin().await.map_err(ack_error)?;
+        sqlx::query(
+            "SELECT set_config('statement_timeout','5s',true), set_config('TimeZone','UTC',true),
+                    set_config('search_path','pg_catalog,public',true)",
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(ack_error)?;
+        // Serialize the operation before touching the alert. Identical retries can
+        // replay even after scope data is retired; a changed binding never writes.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text,0))")
+            .bind(format!("admin-ack:{}", r.admin_operation_id))
+            .execute(&mut *tx)
+            .await
+            .map_err(ack_error)?;
+        let prior: Option<(String, serde_json::Value)> = sqlx::query_as(
+            "SELECT params_digest,result FROM admin_idempotency WHERE admin_operation_id=$1::uuid LIMIT 1",
+        )
+        .bind(&r.admin_operation_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ack_error)?;
+        if let Some((digest, value)) = prior {
+            if digest != commit.replay_digest {
+                return Err(E::AdmIdempotencyConflict);
+            }
+            let response = serde_json::from_value(value).map_err(|_| E::AdmInternal)?;
+            return Ok((None, response));
+        }
+        if r.dry_run {
+            return Err(E::AdmPreconditionFailed);
+        }
+        if r.target.character_id.is_some() || r.target.account_ref.is_some() {
+            return Err(E::AdmInvalidParams);
+        }
+        let params: AlertAckParams =
+            serde_json::from_value(r.params.clone()).map_err(|_| E::AdmInvalidParams)?;
+        let alert = uuid::Uuid::parse_str(&params.alert_id).map_err(|_| E::AdmInvalidParams)?;
+        let worlds: Vec<_> = commit
+            .worlds
+            .iter()
+            .filter_map(|w| uuid::Uuid::parse_str(w).ok())
+            .collect();
+        let nodes: Vec<_> = commit
+            .nodes
+            .iter()
+            .filter_map(|n| uuid::Uuid::parse_str(n).ok())
+            .collect();
+        let world = r
+            .target
+            .world_id
+            .as_deref()
+            .map(uuid::Uuid::parse_str)
+            .transpose()
+            .map_err(|_| E::AdmInvalidParams)?;
+        let node = r
+            .target
+            .node_id
+            .as_deref()
+            .map(uuid::Uuid::parse_str)
+            .transpose()
+            .map_err(|_| E::AdmInvalidParams)?;
+        let (effective_world, effective_node, existing): (String, Option<String>, Option<String>) = sqlx::query_as(
+            r#"SELECT world_id::text, node_id::text, to_char(acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+               FROM admin_diagnostic_alerts WHERE alert_id=$1 AND world_id=ANY($2)
+                 AND (node_id IS NULL OR node_id=ANY($3)) AND ($4::uuid IS NULL OR world_id=$4)
+                 AND ($5::uuid IS NULL OR node_id=$5) LIMIT 1 FOR UPDATE NOWAIT"#,
+        )
+        .bind(alert)
+        .bind(&worlds)
+        .bind(&nodes)
+        .bind(world)
+        .bind(node)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ack_error)?
+        .ok_or(E::AdmTargetNotFound)?;
+        let first = existing.is_none();
+        let acknowledged_at = if let Some(existing) = existing {
+            existing
+        } else {
+            sqlx::query_scalar(
+                r#"UPDATE admin_diagnostic_alerts SET acknowledged_at=to_timestamp($2::double precision)
+                   WHERE alert_id=$1 RETURNING
+                   to_char(acknowledged_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"#,
+            )
+            .bind(alert).bind(commit.now as f64).fetch_one(&mut *tx).await.map_err(ack_error)?
+        };
+        let effect = first.then_some(LedgerEffect::AlertAcknowledged {
+            alert_id: &params.alert_id,
+            acknowledged_at: &acknowledged_at,
+        });
+        let mut response = commit.response.clone();
+        response.result = Some(OperationResult::OpsAlertsAck(AlertAckResult {
+            alert_id: params.alert_id.clone(),
+            acknowledged_at: acknowledged_at.clone(),
+        }));
+        response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
+        // The normal finish path also reserves with INSERT. This reservation
+        // prevents a concurrent, differently bound operation from winning after
+        // the preflight lookup. A lost reservation rolls the effect back.
+        let inserted = sqlx::query(
+            "INSERT INTO admin_idempotency(admin_operation_id,params_digest,result)
+             VALUES($1::uuid,$2,$3) ON CONFLICT DO NOTHING RETURNING admin_operation_id",
+        )
+        .bind(&r.admin_operation_id)
+        .bind(commit.replay_digest)
+        .bind(serde_json::to_value(&response).map_err(|_| E::AdmInternal)?)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(ack_error)?;
+        if inserted.is_none() {
+            return Err(E::AdmIdempotencyConflict);
+        }
+        let params_digest = digest(&r.params).map_err(|_| E::AdmInternal)?;
+        let resolved_target = Target {
+            world_id: Some(effective_world),
+            node_id: effective_node,
+            ..r.target.clone()
+        };
+        append_ledger(
+            &mut tx,
+            r,
+            &resolved_target,
+            &params_digest,
+            &response,
+            commit.now,
+            effect.as_slice(),
+        )
+        .await?;
+        Ok((Some(tx), response))
     }
 }
-/// Caller-owned transaction: future DB effects must use this same connection.
-pub async fn append_ledger(
+
+#[derive(serde::Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum LedgerEffect<'a> {
+    AlertAcknowledged {
+        alert_id: &'a str,
+        acknowledged_at: &'a str,
+    },
+}
+
+/// Caller-owned transaction: DB effects use this same connection.
+async fn append_ledger(
     tx: &mut PgConnection,
     r: &Request,
+    target: &Target,
     digest: &str,
     response: &Response,
     now: i64,
+    effects: &[LedgerEffect<'_>],
 ) -> Result<(), E> {
     let ledger_id = response.game_ledger_id.as_deref().ok_or(E::AdmInternal)?;
-    let target = serde_json::to_value(&r.target).map_err(|_| E::AdmInternal)?;
+    let target = serde_json::to_value(target).map_err(|_| E::AdmInternal)?;
     let risk = serde_json::to_value(r.risk_class).map_err(|_| E::AdmInternal)?;
     let status = serde_json::to_value(response.status).map_err(|_| E::AdmInternal)?;
     let error = response
@@ -124,10 +376,21 @@ pub async fn append_ledger(
         .map(|e| serde_json::to_value(e.code))
         .transpose()
         .map_err(|_| E::AdmInternal)?;
-    sqlx::query("INSERT INTO admin_command_ledger(ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,canonical_request,signer_key_id,admin_id,risk_class,target,status,error_code,effects,started_at,finished_at,agent_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'[]'::jsonb,to_timestamp($14::double precision),to_timestamp($14::double precision),$15)")
+    sqlx::query("INSERT INTO admin_command_ledger(ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,canonical_request,signer_key_id,admin_id,risk_class,target,status,error_code,effects,started_at,finished_at,agent_id) VALUES($1::uuid,$2::uuid,$3::uuid,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,to_timestamp($15::double precision),to_timestamp($15::double precision),$16)")
         .bind(ledger_id).bind(&r.request_id).bind(&r.admin_operation_id).bind(&r.operation).bind(i32::try_from(r.operation_version).map_err(|_| E::AdmInternal)?)
         .bind(digest).bind(signed_bytes(r).map_err(|_| E::AdmInternal)?).bind(&r.signer_key_id).bind(&r.actor.admin_id).bind(risk.as_str().ok_or(E::AdmInternal)?)
-        .bind(target).bind(status.as_str().ok_or(E::AdmInternal)?).bind(error.as_ref().and_then(|v| v.as_str())).bind(now as f64).bind(&response.agent_id)
+        .bind(target).bind(status.as_str().ok_or(E::AdmInternal)?).bind(error.as_ref().and_then(|v| v.as_str())).bind(sqlx::types::Json(effects)).bind(now as f64).bind(&response.agent_id)
         .execute(tx).await.map_err(|_| E::AdmInternal)?;
     Ok(())
+}
+
+fn ack_error(error: sqlx::Error) -> E {
+    match error {
+        sqlx::Error::Database(ref db)
+            if matches!(db.code().as_deref(), Some("55P03" | "57014")) =>
+        {
+            E::AdmBusy
+        }
+        _ => E::AdmTargetUnavailable,
+    }
 }
