@@ -1254,8 +1254,9 @@ impl PodiumWalk {
         services: &mut house_hireling::State,
         admitted: &mut AdmittedSession,
     ) -> Result<PodiumTurn, ServeEnd> {
-        if !super::command::selected_for_controller(authority, *admitted, self.command()).await? {
-            return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
+        // The original podium query already passed capability selection at ingress.
+        if !Box::pin(authority.command_controller_current(*admitted)).await {
+            return Err(ServeEnd::ControlLost("command_controller_stale"));
         }
         let now = Instant::now();
         let budget = crate::durability::ROOT_RECOVERY_WINDOW;
