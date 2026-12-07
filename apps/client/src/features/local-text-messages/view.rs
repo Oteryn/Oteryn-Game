@@ -49,6 +49,10 @@ impl crate::play::mailbox::Mailbox {
 }
 #[cfg(bevy_shell)]
 impl crate::play::PlayLink {
+    pub(crate) fn world_login_notice(&self, message: String) {
+        crate::play::mailbox::lock(&self.mailbox).window_notice(NoticeKind::System, message);
+    }
+
     #[cfg(test)]
     pub(crate) fn take_window_notices(&self) -> std::collections::VecDeque<WindowNotice> {
         std::mem::take(&mut crate::play::mailbox::lock(&self.mailbox).window_notices)

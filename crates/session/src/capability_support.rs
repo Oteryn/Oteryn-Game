@@ -77,6 +77,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     property_services::pvp_expert::CAPABILITY_PVP_EXPERT_V1,
     oteryn_protocol_oteryn::world_object::CAPABILITY_FIELD_RUNES_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+    oteryn_protocol_oteryn::cyclopedia::CAPABILITY_SUBAREA_V1,
     // CL26s4: boss encounter prerequisite of boss rewards (224).
     property_services::character_info::CAPABILITY_CHARACTER_INFO_V1,
     oteryn_protocol_oteryn::quick_loot::CAPABILITY_QUICK_LOOT_V1,
@@ -326,6 +327,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1,
     property_services::pvp_expert::CAPABILITY_PVP_EXPERT_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+    oteryn_protocol_oteryn::cyclopedia::CAPABILITY_SUBAREA_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_GUILDHALL_V1,
     property_services::guild_war::CAPABILITY_GUILD_WAR_V1,
     property_services::mail::CAPABILITY_MAIL_V1 as u32,

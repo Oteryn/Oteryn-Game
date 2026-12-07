@@ -33,6 +33,8 @@ pub(crate) struct Stack {
     login_refusal: Arc<Mutex<LoginRefusal>>,
     training_roster: Arc<AtomicBool>,
     pub(crate) admissions: Arc<AtomicUsize>,
+    #[cfg(bevy_shell)]
+    pub(crate) world_probes: Arc<AtomicUsize>,
     pub(super) root_path: PathBuf,
     _fixture: tempfile::TempDir,
     pub(super) game_port: u16,
@@ -99,26 +101,45 @@ impl Stack {
         let game_port = game.local_addr()?.port();
         let admissions = Arc::new(AtomicUsize::new(0));
         let counter = Arc::clone(&admissions);
+        let world_probes = Arc::new(AtomicUsize::new(0));
+        let probes = Arc::clone(&world_probes);
         let node = Arc::new(channel_node::Node::default());
         let game_node = Arc::clone(&node);
         servers.spawn(async move {
             while let Ok((tcp, _peer)) = game.accept().await {
+                let Ok(mut stream) = acceptor.accept(tcp).await else {
+                    continue;
+                };
+                let Ok(frame) = oteryn_session::read_frame(&mut stream).await else {
+                    continue;
+                };
+                use oteryn_protocol_oteryn::daily_boost::login as probe;
+                if let Some(world_id) = probe::decode_request(&frame) {
+                    let info = (parse_uuid_v7(WORLD) == Some(world_id)).then(|| {
+                        probes.fetch_add(1, Ordering::SeqCst);
+                        probe::WorldInfo {
+                            players_online: 17,
+                            boost: None,
+                        }
+                    });
+                    if let Some(reply) = probe::encode_reply(&probe::Reply { world_id, info }) {
+                        let _ = oteryn_session::write_frame(&mut stream, &reply).await;
+                    }
+                    let _ = stream.shutdown().await;
+                    continue;
+                }
                 let index = counter.fetch_add(1, Ordering::SeqCst);
                 let code = refusals
                     .get(index)
                     .or(refusals.last())
                     .copied()
                     .unwrap_or(1100);
-                let Ok(mut stream) = acceptor.accept(tcp).await else {
-                    continue;
-                };
                 if two_channels {
-                    let _ = channel_node::serve(&mut stream, &game_node, index).await;
+                    let _ = channel_node::serve(&mut stream, &game_node, index, &frame).await;
                     game_node.disconnects.fetch_add(1, Ordering::SeqCst);
                     let _ = stream.shutdown().await;
                     continue;
                 }
-                let _ = oteryn_session::read_frame(&mut stream).await;
                 if !admitted_frames.is_empty() {
                     for frame in &admitted_frames {
                         let _ = oteryn_session::write_frame(&mut stream, frame).await;
@@ -169,6 +190,8 @@ impl Stack {
             login_refusal,
             training_roster,
             admissions,
+            #[cfg(bevy_shell)]
+            world_probes,
             root_path,
             _fixture: fixture,
             game_port,

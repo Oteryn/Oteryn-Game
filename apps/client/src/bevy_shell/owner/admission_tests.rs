@@ -10,7 +10,16 @@ use std::time::{Duration, Instant};
 
 #[test]
 fn login_form_shows_server_queue_position_and_cancel_stops_admission() -> TestResult {
-    test_thread(|| {
+    login_queue(false)
+}
+
+#[test]
+fn login_form_probes_selected_world_and_renders_online_count() -> TestResult {
+    login_queue(true)
+}
+
+fn login_queue(check_world_probe: bool) -> TestResult {
+    test_thread(move || {
         let refusal = encode_queue_refusal(AdmissionQueue {
             position: 3,
             retry_after_ms: 20_000,
@@ -66,6 +75,17 @@ fn login_form_shows_server_queue_position_and_cancel_stops_admission() -> TestRe
             );
         };
         assert_queue_text(&mut app);
+        if check_world_probe {
+            assert_eq!(
+                stack.world_probes.load(std::sync::atomic::Ordering::SeqCst),
+                1
+            );
+            let world = app.world_mut();
+            assert!(world.query::<&Text>().iter(world).any(|text| {
+                text.0.contains("Players online: 17")
+                    && text.0.contains("No daily boost is available.")
+            }));
+        }
 
         // Reentry after a Channel switch uses the shell while the login window is hidden.
         app.world_mut().non_send_mut::<HostOwner>().login.visible = false;

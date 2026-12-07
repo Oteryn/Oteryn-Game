@@ -71,6 +71,7 @@ pub(super) struct Mailbox {
     pub(super) window_notices:
         std::collections::VecDeque<super::feature_local_text_messages::view::WindowNotice>,
     pub(super) shared_frontend: bool,
+    pub(super) subarea: super::subarea::State,
     pub(super) command_latency: Option<(std::time::Instant, std::time::Duration)>,
     /// The admitted session's byte counters; `None` before admission.
     pub(super) traffic: Option<std::sync::Arc<crate::traffic::Traffic>>,
