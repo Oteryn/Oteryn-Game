@@ -24,9 +24,16 @@ fn standard_world_transfer_is_unsupported_without_mutating_character() -> TestRe
 }
 
 #[test]
-fn standard_world_transfer_gate_precedes_each_obligation_without_mutating_character() -> TestResult {
+fn standard_world_transfer_gate_precedes_each_obligation_without_mutating_character() -> TestResult
+{
     for case in [
-        "ban", "bid", "coin_market", "guild_leader", "guild_member", "house", "market",
+        "ban",
+        "bid",
+        "coin_market",
+        "guild_leader",
+        "guild_member",
+        "house",
+        "market",
         "session",
     ] {
         run(case, "CHAR_CMD_UNSUPPORTED")?;
