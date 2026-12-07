@@ -24,10 +24,11 @@ The publisher registers the stream with the node's runtime database role on
 a separate single-connection pool. It appends FIFO batches of up to 1,000
 events with local counters. It retries an unconfirmed append once with the
 same event values and counts abandoned batches as `publish_failed`.
-PostgreSQL owns capacity rejection and its `spool_full` counter. An idle
-publisher sends a heartbeat every minute. The orderly end of serving drains
-the queue and attempts an empty close. Watermarks remain unset while the
-source coverage is incomplete.
+PostgreSQL owns capacity rejection and its `spool_full` counter. Registration
+and append each have a two-second timeout per attempt. An idle publisher
+sends a heartbeat every minute. On orderly shutdown the node allows up to ten
+seconds to drain the queue and attempt an empty close. Watermarks remain
+unset while the source coverage is incomplete.
 
 Pinned examples follow the G8 envelope. [PLAYER_DIED](fixtures/adm-g9/player-died.json)
 [LEVEL_CHANGED](fixtures/adm-g9/level-changed.json)
