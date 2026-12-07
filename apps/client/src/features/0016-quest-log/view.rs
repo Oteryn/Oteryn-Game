@@ -11,6 +11,9 @@ impl PlayLink {
     /// Presentation visibility only; confirmed quest/tracker state is retained.
     pub fn quest_set_open(&self, open: bool) {
         let mut mailbox = lock(&self.mailbox);
+        if open && !mailbox.quest.open {
+            mailbox.quest.tracker.defer_list_poll(std::time::Instant::now());
+        }
         mailbox.quest.open = open;
         if !open {
             mailbox.quest.tracker_selection = None;
@@ -80,6 +83,9 @@ impl PlayLink {
         {
             panel.tracker_selection = Some(quest);
             panel.mission = Some(mission);
+            if !panel.open {
+                panel.tracker.defer_list_poll(std::time::Instant::now());
+            }
             panel.open = true;
         }
     }

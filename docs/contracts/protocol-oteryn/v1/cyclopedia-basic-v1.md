@@ -93,7 +93,7 @@ and labels Shuffle as Reset POIs.
 Command 6178, capability 57, has an empty request and a two-byte little-endian
 u16 reply containing the current discovery speed contribution (zero when inactive).
 The client queues it after current-location map actions and shows the confirmed
-value in the native hover tooltip and accessible panel text. Legacy 72/73 layouts
+value alongside discovery status in the native map window. Legacy 72/73 layouts
 and receipt replay remain unchanged.
 
 Owner decision 2026-11-25 adopts the T187 interpolation and the

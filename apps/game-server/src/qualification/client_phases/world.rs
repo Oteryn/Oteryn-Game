@@ -4398,9 +4398,10 @@ fn qualification_npc_trade_window(
     oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
     oteryn_protocol_oteryn::npc_service::NpcServiceWireError,
 > {
-    oteryn_protocol_oteryn::npc_service::decode_npc_trade_window_for(
+    oteryn_protocol_oteryn::npc_service::decode_npc_trade_window_selected(
         payload,
         selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1),
+        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1),
     )
 }
 
@@ -4431,7 +4432,26 @@ fn node_boot_codec_npc_window_decodes_negotiated_quotes() -> TestResult {
     assert!(qualification_npc_trade_window(&payload, &[]).is_err());
     assert_eq!(
         qualification_npc_trade_window(&payload, &[trade_details::CAPABILITY_TRADE_DETAILS_V1]),
-        Ok(window)
+        Ok(window.clone())
+    );
+
+    let mut packed_window = window;
+    packed_window.details[0].packed = Some(trade_details::NpcPackedQuote {
+        maximum_quantity: 40,
+        stack_maximum: std::num::NonZeroU32::MIN,
+    });
+    let payload = wire::encode_npc_trade_window_selected(&packed_window, true, true)
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        qualification_npc_trade_window(&payload, &[trade_details::CAPABILITY_TRADE_DETAILS_V1])
+            .is_err()
+    );
+    let selected =
+        select_world_join_capabilities(oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES)?;
+    assert!(selected.contains(&trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1));
+    assert_eq!(
+        qualification_npc_trade_window(&payload, &selected),
+        Ok(packed_window)
     );
     Ok(())
 }
