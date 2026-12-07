@@ -9,20 +9,23 @@ use crate::durability::CheckoutOutcome;
 use crate::durability::raid_schedule::{
     OperatorRaidTrigger, OperatorRaidTriggerError, PreparedOperatorRaid,
 };
-use crate::node::{admin_socket::Scope, uuid_text};
+use crate::node::{
+    admin_socket::{Scope, write_error},
+    uuid_bytes, uuid_text,
+};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use oteryn_admin_contracts::{
     EffectPreview, EffectPreviewImpact, ErrorCode as E, NodeAdminReply as Reply, NodeAdminRequest,
     NodeResult, Operation, Preview,
     adm_g13::{
         RaidScheduleParams, RaidScheduleResult,
-        schedule::{OPERATION, Revisions, job},
+        schedule::{OPERATION, Revisions, job, schedule_id},
     },
     digest,
 };
 use oteryn_gameplay_durability::admin_effects::{
-    Attempt, EffectStageDecision, EffectStageExecution, admit_effect_job, authorize_effect,
-    begin_effect_stage, commit_effect_stage,
+    Attempt, EffectStageDecision, EffectStageExecution, admit_effect_job,
+    authority_deadline_elapsed, authorize_effect, begin_effect_stage, commit_effect_stage,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -112,6 +115,7 @@ pub(in crate::node::admin_socket) async fn admit(
     let targets = authority_targets(&scope.world, &channels);
     let job = job(&params, targets.clone(), &revisions).map_err(internal)?;
     let plan_digest = job.digest().map_err(internal)?;
+    let job_id = job.job_id.clone();
     if plan_digest != params.plan_digest.as_str() {
         return Err(refused(E::AdmPreviewStale));
     }
@@ -157,7 +161,7 @@ pub(in crate::node::admin_socket) async fn admit(
             &plan_digest,
         )
         .await
-        .map_err(read_error)?;
+        .map_err(write_error)?;
         if !ready {
             return Err(refused(E::AdmForbidden));
         }
@@ -167,7 +171,7 @@ pub(in crate::node::admin_socket) async fn admit(
               deadline_ms, selected_revisions)
              VALUES ($1::text::uuid,$2::text::uuid,$3::text::uuid,$4,$5::text::numeric,$6,$7,$8)",
         )
-        .bind(params.schedule_id.as_str())
+        .bind(&job_id)
         .bind(params.stage_id.as_str())
         .bind(&scope.world)
         .bind(raid_key)
@@ -177,12 +181,12 @@ pub(in crate::node::admin_socket) async fn admit(
         .bind(sqlx::types::Json(&revisions))
         .execute(plan.connection())
         .await
-        .map_err(read_error)?;
+        .map_err(write_error)?;
         None
     };
     Ok((
         NodeResult::WorldRaidSchedule(RaidScheduleResult {
-            schedule_id: params.schedule_id,
+            schedule_id: schedule_id(&params.stage_id).map_err(internal)?,
         }),
         preview,
     ))
@@ -206,18 +210,7 @@ fn proposal<'a>(
     key: &'a ProductionKey,
     stage_id: &str,
 ) -> Result<OperatorRaidTrigger<'a>, Reply> {
-    let mut firing_id = [0; 16];
-    let compact = stage_id.replace('-', "");
-    for (index, byte) in firing_id.iter_mut().enumerate() {
-        let offset = index * 2;
-        *byte = u8::from_str_radix(
-            compact
-                .get(offset..offset + 2)
-                .ok_or_else(|| refused(E::AdmInternal))?,
-            16,
-        )
-        .map_err(internal)?;
-    }
+    let firing_id = uuid_bytes(stage_id).ok_or_else(|| refused(E::AdmInternal))?;
     Ok(OperatorRaidTrigger {
         world: context.world,
         channel: context.channel,
@@ -302,11 +295,12 @@ pub(in crate::node) async fn fire_due(context: &Context<'_, '_, '_>) -> Result<(
     };
     match plan {
         Ok(mut plan) => {
+            let channels = channel_revisions(plan.targets());
             let current = revision_cut(
                 &plan,
                 &raid_key,
                 URL_SAFE_NO_PAD.encode(context.bundle_digest),
-                &channel_revisions(plan.targets()),
+                &channels,
             )?;
             let observed = current.digest().map_err(internal)?;
             let execution = EffectStageExecution {
@@ -317,7 +311,15 @@ pub(in crate::node) async fn fire_due(context: &Context<'_, '_, '_>) -> Result<(
                 .await
                 .map_err(read_error)?;
             match decision {
-                Some(EffectStageDecision::Authorized { .. }) => {
+                Some(EffectStageDecision::Authorized { stage }) => {
+                    let targets =
+                        authority_targets(&uuid_text(context.world.as_bytes()), &channels);
+                    if stage["stage_id"].as_str() != Some(stage_id.as_str())
+                        || stage["params"]["raid_key"].as_str() != Some(raid_key.as_str())
+                        || stage["targets"] != Value::Array(targets)
+                    {
+                        return Err(refused(E::AdmPreviewStale));
+                    }
                     let firing_id = uuid_text(&plan.firing().map_err(store_error)?.firing_id);
                     plan.apply().await.map_err(store_error)?;
                     if commit_effect_stage(&mut tx, &execution, &json!({"firing_id": firing_id}))
@@ -354,7 +356,13 @@ pub(in crate::node) async fn fire_due(context: &Context<'_, '_, '_>) -> Result<(
         }
     }
     settle(&mut tx, &schedule_id).await?;
-    tx.commit().await.map_err(|_| Reply::IssuedUnknown)?;
+    tx.commit().await.map_err(|error| {
+        if authority_deadline_elapsed(&error) {
+            refused(E::AdmExpired)
+        } else {
+            Reply::IssuedUnknown
+        }
+    })?;
     Ok(())
 }
 

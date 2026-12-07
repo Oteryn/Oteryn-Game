@@ -247,15 +247,18 @@ async fn execute(
             });
         }
     };
-    match prepare(&mut holder, scope, input).await {
-        Ok(Prepared::Replied(Reply::Completed { receipt })) => spawn::publish(scope, receipt).await,
+    let reply = match prepare(&mut holder, scope, input).await {
         Ok(Prepared::Replied(reply)) => reply,
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
-            Ok(()) => spawn::publish(scope, receipt).await,
+            Ok(()) => Reply::Completed { receipt },
             Err(error) if authority_deadline_elapsed(&error) => refused(E::AdmExpired),
             Err(_) => Reply::IssuedUnknown,
         },
         Err(reply) => reply,
+    };
+    match reply {
+        Reply::Completed { receipt } => spawn::publish(&mut holder, scope, receipt).await,
+        reply => reply,
     }
 }
 

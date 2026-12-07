@@ -10,7 +10,7 @@ use crate::durability::{CheckoutOutcome, DurabilityRoot};
 use crate::foundation::CarrierError;
 use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, RuntimeScopeRefV1};
 use crate::map::{boot::BundleCollisionIndexExt, overlay::TilePos, view::MapFacts};
-use crate::node::{config::AdminConfig, raid_scheduler::RaidScheduler, uuid_text};
+use crate::node::{config::AdminConfig, raid_scheduler::RaidScheduler, uuid_bytes, uuid_text};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use oteryn_admin_contracts::{
     ErrorCode as E, NodeAdminReply as Reply, NodeReceipt, NodeResult, Operation, Preview, Request,
@@ -20,7 +20,7 @@ use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_durability::admin_effects::{Attempt, AuthorityError, authorize_effect};
 use oteryn_gameplay_entities::EncounterSpawnError;
 use serde_json::{Value, json};
-use sqlx::{Acquire, PgTransaction};
+use sqlx::{Acquire, PgConnection, PgTransaction};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
@@ -107,21 +107,7 @@ pub(super) async fn place(
     if URL_SAFE_NO_PAD.encode(context.bundle) != params.expected_bundle_digest.as_str() {
         return Err(refused(E::AdmPreconditionFailed));
     }
-    let current: bool = sqlx::query_scalar(
-        "SELECT game_world_reset_map_epoch_current($1::text::uuid,$2::text::numeric)
-         AND EXISTS (SELECT 1 FROM game_world_reset_active a JOIN game_world_reset_epochs e
-            USING (world_id,reset_epoch) WHERE a.world_id=$1::text::uuid
-            AND a.reset_epoch=$2::text::numeric AND e.target_digest=$3)",
-    )
-    .bind(&scope.world)
-    .bind(context.reset_epoch.to_string())
-    .bind(context.bundle.as_slice())
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(read_error)?;
-    if !current {
-        return Err(refused(E::AdmPreconditionFailed));
-    }
+    current_bundle(tx, context, &scope.world).await?;
     authorize_effect(
         tx,
         request_json,
@@ -153,8 +139,7 @@ pub(super) async fn place(
         SpellItemError::Rejected(_) => refused(E::AdmTargetUnavailable),
         _ => Reply::ReadFailed,
     })?;
-    let id =
-        decode_uuid(&request.admin_operation_id).ok_or_else(|| refused(E::AdmInvalidParams))?;
+    let id = uuid_bytes(&request.admin_operation_id).ok_or_else(|| refused(E::AdmInvalidParams))?;
     let placed = {
         let mut runtime = context
             .runtime
@@ -212,6 +197,29 @@ pub(super) async fn place(
         }),
         None,
     ))
+}
+
+async fn current_bundle(
+    tx: &mut PgConnection,
+    context: &Context<'_>,
+    world: &str,
+) -> Result<(), Reply> {
+    let current: bool = sqlx::query_scalar(
+        "SELECT game_world_reset_map_epoch_current($1::text::uuid,$2::text::numeric)
+         AND EXISTS (SELECT 1 FROM game_world_reset_active a JOIN game_world_reset_epochs e
+            USING (world_id,reset_epoch) WHERE a.world_id=$1::text::uuid
+            AND a.reset_epoch=$2::text::numeric AND e.target_digest=$3)",
+    )
+    .bind(world)
+    .bind(context.reset_epoch.to_string())
+    .bind(context.bundle.as_slice())
+    .fetch_one(tx)
+    .await
+    .map_err(read_error)?;
+    if !current {
+        return Err(refused(E::AdmPreconditionFailed));
+    }
+    Ok(())
 }
 
 fn spawn_error(error: EncounterSpawnError) -> Reply {
@@ -285,24 +293,21 @@ fn address(at: MovementLocalPosition) -> Vec<u8> {
     bytes
 }
 
-fn decode_uuid(value: &str) -> Option<[u8; 16]> {
-    let compact = value.replace('-', "");
-    let mut bytes = [0; 16];
-    for (index, byte) in bytes.iter_mut().enumerate() {
-        let offset = index * 2;
-        *byte = u8::from_str_radix(compact.get(offset..offset + 2)?, 16).ok()?;
-    }
-    (compact.len() == 32).then_some(bytes)
-}
-
-pub(super) async fn publish(scope: &Scope<'_, '_, '_>, receipt: Box<NodeReceipt>) -> Reply {
+pub(super) async fn publish(
+    holder: &mut PgConnection,
+    scope: &Scope<'_, '_, '_>,
+    receipt: Box<NodeReceipt>,
+) -> Reply {
     if let (NodeResult::WorldSpawnCreature(result), Some(context)) = (&receipt.result, &scope.spawn)
     {
-        let Some(id) = decode_uuid(result.spawn_id.as_str()) else {
+        let Some(id) = uuid_bytes(result.spawn_id.as_str()) else {
             return Reply::ReadFailed;
         };
-        let mut runtime = context.runtime.lock().await;
-        if runtime.finish_operator_spawn(id, true).is_err() {
+        let pending = context.runtime.lock().await.pending_operator_spawn() == Some(id);
+        if pending
+            && !matches!(reconcile_on_connection(holder, context, id).await, Ok(true))
+            && context.runtime.lock().await.pending_operator_spawn() == Some(id)
+        {
             return Reply::IssuedUnknown;
         }
     }
@@ -311,16 +316,20 @@ pub(super) async fn publish(scope: &Scope<'_, '_, '_>, receipt: Box<NodeReceipt>
 
 /// Resolve a lost COMMIT or cancelled socket future. The shared ADM World
 /// transaction lock separates a read proving rollback from an in-flight write.
-async fn reconcile(context: &Context<'_>) -> Result<(), Reply> {
-    let pending = context.runtime.lock().await.pending_operator_spawn();
-    let Some(id) = pending else {
-        return Ok(());
-    };
+async fn reconcile(context: &Context<'_>, id: [u8; 16]) -> Result<bool, Reply> {
     let mut holder = match context.root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(holder) => holder,
-        CheckoutOutcome::Busy(_) => return Ok(()),
+        CheckoutOutcome::Busy(_) => return Ok(false),
         CheckoutOutcome::Failed(_) => return Err(Reply::ReadFailed),
     };
+    reconcile_on_connection(&mut holder, context, id).await
+}
+
+async fn reconcile_on_connection(
+    holder: &mut PgConnection,
+    context: &Context<'_>,
+    id: [u8; 16],
+) -> Result<bool, Reply> {
     let mut tx = holder.begin().await.map_err(read_error)?;
     sqlx::query("SET LOCAL lock_timeout = '100ms'")
         .execute(&mut *tx)
@@ -346,7 +355,7 @@ async fn reconcile(context: &Context<'_>) -> Result<(), Reply> {
             .await
             .map_err(read_error)?;
     if !locked {
-        return Ok(());
+        return Ok(false);
     }
     super::check_custody(&mut tx, &scope).await?;
     let exists: bool = sqlx::query_scalar(
@@ -362,6 +371,9 @@ async fn reconcile(context: &Context<'_>) -> Result<(), Reply> {
     .fetch_one(&mut *tx)
     .await
     .map_err(read_error)?;
+    if exists {
+        current_bundle(&mut tx, context, &scope.world).await?;
+    }
     let mut runtime = context
         .runtime
         .try_lock()
@@ -369,7 +381,7 @@ async fn reconcile(context: &Context<'_>) -> Result<(), Reply> {
     runtime
         .finish_operator_spawn(id, exists)
         .map_err(|_| refused(E::AdmTargetUnavailable))?;
-    Ok(())
+    Ok(exists)
 }
 
 pub(in crate::node) async fn run(context: Option<Context<'_>>, stop: &CancellationToken) {
@@ -378,7 +390,10 @@ pub(in crate::node) async fn run(context: Option<Context<'_>>, stop: &Cancellati
         return;
     };
     loop {
-        if let Err(error) = reconcile(&context).await {
+        let pending = context.runtime.lock().await.pending_operator_spawn();
+        if let Some(id) = pending
+            && let Err(error) = reconcile(&context, id).await
+        {
             eprintln!("event=adm_creature_spawn state=reconcile error={error:?}");
         }
         if crate::node::cancellation::first(

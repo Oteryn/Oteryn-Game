@@ -605,4 +605,4 @@ impl ChannelRuntimeV1 {
 
 #[cfg(test)]
 #[path = "raid_spawn_tests.rs"]
-mod tests;
+pub(super) mod tests;

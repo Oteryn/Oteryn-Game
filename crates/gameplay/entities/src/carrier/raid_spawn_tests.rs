@@ -11,7 +11,7 @@ fn id(n: u8) -> [u8; 16] {
     [n, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, n]
 }
 
-fn runtime(generation: u64) -> TestResult<ChannelRuntimeV1> {
+pub(in crate::carrier) fn runtime(generation: u64) -> TestResult<ChannelRuntimeV1> {
     let world = checked(WorldId::decode(&id(1)))?;
     let mut runtime = checked(ChannelRuntimeV1::from_committed_assignment(
         world,

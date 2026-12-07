@@ -169,11 +169,83 @@ impl ChannelRuntimeV1 {
 }
 
 impl ChannelActorCarrier {
+    pub(super) fn occupied_or_operator_reserved(&self) -> usize {
+        self.occupied.len()
+            + self
+                .operator_spawn
+                .as_ref()
+                .map_or(0, |spawn| spawn.actors.len())
+    }
+
     fn release_operator_slot(&mut self, placement: OperatorSpawnActor) {
         self.slots[placement.index as usize] = Slot::VacantReusable {
             generation: placement.actor.0.actor_local_generation.0,
             next_free: self.free_head,
         };
         self.free_head = Some(placement.index);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::carrier::raid_spawn::tests::runtime;
+
+    #[test]
+    fn operator_batch_is_hidden_until_commit_and_leaves_no_reward_projection()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut runtime = runtime(1)?;
+        let spawn = *runtime.binding().world_id().as_bytes();
+        let first = MovementLocalPosition {
+            x: 2,
+            y: 0,
+            floor: 7,
+        };
+        let second = MovementLocalPosition {
+            x: 3,
+            y: 0,
+            floor: 7,
+        };
+        let key = "creature:rat";
+        assert!(
+            runtime
+                .reserve_operator_spawn(spawn, key, &[first, first])
+                .is_err()
+        );
+        assert!(runtime.positioned_actor_census()?.is_empty());
+        assert!(runtime.native_summon_cell_free(first));
+
+        let prepared = runtime
+            .reserve_operator_spawn(spawn, key, &[first, second])
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(runtime.positioned_actor_census()?.is_empty());
+        assert!(!runtime.native_summon_cell_free(first));
+        assert!(runtime.operator_spawn_id(prepared[0].actor).is_none());
+        runtime.finish_operator_spawn(spawn, false)?;
+        assert!(runtime.native_summon_cell_free(first));
+        assert!(runtime.positioned_actor_census()?.is_empty());
+
+        let prepared = runtime
+            .reserve_operator_spawn(spawn, key, &[first, second])
+            .map_err(|error| format!("{error:?}"))?;
+        runtime.finish_operator_spawn(spawn, true)?;
+        runtime.finish_operator_spawn(spawn, true)?;
+        assert_eq!(runtime.positioned_actor_census()?.len(), 2);
+        let actor = prepared[0].actor;
+        assert_eq!(runtime.operator_spawn_id(actor), Some(spawn));
+        assert!(runtime.check_mount_taming_subject(actor, key).is_err());
+        runtime
+            .commit_monster_lab_damage(actor, b"adm-operator-lethal", 20)
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(matches!(
+            runtime
+                .borrow_combat_death()
+                .committed_lethal_receipt(actor),
+            Err(CarrierError::SummonHasNoRewards)
+        ));
+        runtime.remove_dead_operator_creature(actor);
+        assert!(runtime.native_summon_cell_free(first));
+        assert_eq!(runtime.positioned_actor_census()?.len(), 1);
+        Ok(())
     }
 }

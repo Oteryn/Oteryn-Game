@@ -133,7 +133,6 @@ mod monster_summon_admission;
 
 mod native_callback_placement;
 mod native_encounter;
-pub mod operator_spawn;
 
 mod native_summon;
 
@@ -149,6 +148,7 @@ mod native_summon_reconciliation_tests;
 pub mod npc_actor;
 
 mod native_hits;
+pub mod operator_spawn;
 mod owner_views;
 pub use native_hits::CommittedNativeHit;
 
@@ -1896,7 +1896,7 @@ impl ChannelActorCarrier {
             self.validate_current_continuity(continuity)?;
             // `CREATUREAI0-RL-04`, before anything is selected or written.
             self.release_abandoned_encounter_spawns();
-            if self.occupied.len() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX {
+            if self.occupied_or_operator_reserved() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX {
                 return Err(CarrierError::CapacityExceeded);
             }
             let target_identity = creature_target_binding(target_identity)?;

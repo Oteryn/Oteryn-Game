@@ -20,7 +20,7 @@
         "scheduled_at_ms": 1793901600000,
         "start_before_ms": 1793901900000
       },
-      "intent_digest": "GofnzrlEbgx4bupJDOS7yBVZhEAdSXrblfCWEHVKAgI",
+      "intent_digest": "NFAGXeMh5VazLCYmDJKq7Vm7L-wZnwPdjdSLmRyEn9A",
       "operation": "world.raid.schedule",
       "operation_version": 1,
       "target": {
@@ -56,12 +56,11 @@
         "expected_bundle_digest": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
         "expected_channel_set_digest": "2Xh7PlQQmPkH8sjazRyqwgQW7g3RTCXxCjl4OTexfHI",
         "expected_raid_state_digest": "gHGKy7lLs63AyTEe1n3mcZRhZ1REEfGhTIfEMAKniJo",
-        "plan_digest": "RHmO6ieiWAN1Lqa_4v0xvNEXyB9GeWqmeEwzIbHoctE",
+        "plan_digest": "GHVBhp44hLBYEVTWhN6VuTUxIdF3BBE7BCNBA16m1Qo",
         "plan_expires_at": "2026-11-05T18:05:00.000Z",
         "raid_key": "raid:abdendriel.bearsandwasps",
-        "schedule_id": "019a5620-0000-7000-8000-000000000100",
         "scheduled_at_ms": 1793901600000,
-        "stage_id": "01995d43-2944-7000-8000-000000000011",
+        "stage_id": "019a5620-0000-7000-8000-000000000101",
         "start_before_ms": 1793901900000
       },
       "reason": {
@@ -71,7 +70,7 @@
       },
       "request_id": "019a5620-0000-7000-8000-000000000102",
       "risk_class": "R4",
-      "signature": "ixIoV0-Y-JridBi6GDze0vvuT-ZbpRXzvjmGPnBWU8GoAHwDY3-A15jHPrUakWlmZAJPfqwN4vzVcNffiYGCDw",
+      "signature": "t0HtefWBAG_hqenCyKARSu9Gjx7K6Upu9PXTkkoedU914WzhOlpCgyHG-DShVgL0871q5M9cnUT-s8l1_eyxAg",
       "signer_key_id": "fixture-platform-admin-1",
       "target": {
         "account_ref": null,
@@ -87,7 +86,7 @@
       "audit_event_ids": [],
       "completed_at": "2026-11-05T12:00:02Z",
       "dry_run_preview": {
-        "digest": "YTIeSDRfYNARTXVTQpdarUjv8NS5qU0QN6js7c4n-gw",
+        "digest": "iQy_llp41j-mABcKJN4dN6ME7-zuq6byXOYSWNgZmBY",
         "effects": [
           {
             "after_revision": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
@@ -121,7 +120,7 @@
       "progress": null,
       "request_id": "019a5620-0000-7000-8000-000000000102",
       "result": null,
-      "signature": "Q6EXhsIMu3BO95gPmiOSiucB_nkV1wpWegYYo1nL1qmz1aVB55fhTZd7mrTM0_UEU4r7kjO06dTBc2CvBUaRCg",
+      "signature": "rA-mO2taeOHTnQ9e5J89o32inC0KpZKrfbERuWbgU8InqB8CqCEzCRUIOik1W1L_FU5dJ9hAKOOpzIOuW2ofAg",
       "status": "succeeded"
     }
   },
@@ -139,7 +138,7 @@
           "scheduled_at_ms": 1793901600000,
           "start_before_ms": 1793901900000
         },
-        "stage_id": "01995d43-2944-7000-8000-000000000011",
+        "stage_id": "019a5620-0000-7000-8000-000000000101",
         "targets": [
           {
             "account_ref": null,
@@ -211,13 +210,12 @@
       "expected_bundle_digest": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
       "expected_channel_set_digest": "2Xh7PlQQmPkH8sjazRyqwgQW7g3RTCXxCjl4OTexfHI",
       "expected_raid_state_digest": "gHGKy7lLs63AyTEe1n3mcZRhZ1REEfGhTIfEMAKniJo",
-      "plan_digest": "RHmO6ieiWAN1Lqa_4v0xvNEXyB9GeWqmeEwzIbHoctE",
+      "plan_digest": "GHVBhp44hLBYEVTWhN6VuTUxIdF3BBE7BCNBA16m1Qo",
       "plan_expires_at": "2026-11-05T18:05:00.000Z",
-      "preview_digest": "YTIeSDRfYNARTXVTQpdarUjv8NS5qU0QN6js7c4n-gw",
+      "preview_digest": "iQy_llp41j-mABcKJN4dN6ME7-zuq6byXOYSWNgZmBY",
       "raid_key": "raid:abdendriel.bearsandwasps",
-      "schedule_id": "019a5620-0000-7000-8000-000000000100",
       "scheduled_at_ms": 1793901600000,
-      "stage_id": "01995d43-2944-7000-8000-000000000011",
+      "stage_id": "019a5620-0000-7000-8000-000000000101",
       "start_before_ms": 1793901900000
     },
     "reason": {
@@ -227,7 +225,7 @@
     },
     "request_id": "019a5620-0000-7000-8000-000000000100",
     "risk_class": "R4",
-    "signature": "IGfGKW1bBwYJDtUdlA-sif1lN9-zbwgx5DdBxbnIq-nfWFt73mWQb9uz7jUYtWSVM7AuAh1fBLT9238NaXo9DA",
+    "signature": "_jIgqjfRjRItO4JW46D2ycsBrZvEBCHTa1lRBuGiDmmtRxo5hz5lX9yJ6SDV2btqD-u6eMKhnPdh8hsSAHsEBg",
     "signer_key_id": "fixture-platform-admin-1",
     "target": {
       "account_ref": null,

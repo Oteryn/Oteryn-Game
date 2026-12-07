@@ -259,7 +259,8 @@ impl ChannelRuntimeV1 {
         }
         // `CREATUREAI0-RL-04` (Codex 4242954089), as for native summons: it replaces the D57
         // envelope of 64 live creatures.
-        if self.carrier.occupied.len() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX
+        if self.carrier.occupied_or_operator_reserved()
+            >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX
             || (!source_occupied_allowed && !self.native_summon_cell_free(at))
         {
             return Err(E::Native(CarrierError::CapacityExceeded));

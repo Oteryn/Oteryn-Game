@@ -1268,6 +1268,10 @@ impl ChannelActorCarrier {
         actor_ref: ActorRef,
     ) -> Result<CommittedLethalReceipt, CarrierError> {
         let index = self.validate_ref(continuity, actor_ref)?;
+        if matches!(&self.slots[index], Slot::CreatureOccupied { committed, .. } if committed.operator_spawn_id.is_some())
+        {
+            return Err(CarrierError::SummonHasNoRewards);
+        }
         if let Slot::CreatureOccupied { spell_combat, .. } = &self.slots[index]
             && let Some(original) = spell_combat
                 .restored_splinter_death

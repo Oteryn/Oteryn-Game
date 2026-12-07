@@ -1524,7 +1524,7 @@ impl ChannelActorCarrier {
         }
         // `CREATUREAI0-RL-04` (Codex 4242715014), as `admit_creature` checks it, counted after
         // the dead creature has left.
-        if self.occupied.len() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX {
+        if self.occupied_or_operator_reserved() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX {
             return Err(CarrierError::CapacityExceeded);
         }
         let actor = self.admit_inner(

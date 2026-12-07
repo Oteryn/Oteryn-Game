@@ -7,7 +7,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | Path | SHA-256 |
 |---|---|
 | `README.md` | `b795b75a42d127344019bee4ff53d63315135a4a4f10a188747b94003e30c824` |
-| `adm-g13.md` | `169f63ddce1b5e5a239912b5668151f1c6a4c50125391811b2adea06a55faa9c` |
+| `adm-g13.md` | `d1f0a6e2deceb8d96b777c9e8397f4400dfe35d07a902358ede5eca6f7f5d266` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -37,8 +37,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
-| `fixtures/adm-g13/world.raid.schedule.json` | `d86984c3a1f723d62bb6c99d44b607961ea567c99f0c380a8d554ff99759ea3f` |
-| `fixtures/adm-g13/world.raid.schedule.params.schema.json` | `786711d6724b770ffb3cf47a8259e06a9e1dd11bb66ee935a30ec3158b4731ec` |
+| `fixtures/adm-g13/world.raid.schedule.json` | `ca021b77df5c68bbc48a96d3b413699530181198699d5aeb96ea221ba4ff6f1c` |
+| `fixtures/adm-g13/world.raid.schedule.params.schema.json` | `d092fde8f21594059fa624f38ca8889509c770ec1484b0c1c2ddf7a682b3bcb7` |
 | `fixtures/adm-g13/world.raid.schedule.result.schema.json` | `9ca8640084740aacb3296350cdef3ac9b9fca1df6b0fc888ec1b4a617ca90fc4` |
 | `fixtures/adm-g13/world.raid.trigger.json` | `0b5469c95948cdecab16ee1555f3d87e4f3f6209cb4aee53d511090a7daed7a6` |
 | `fixtures/adm-g13/world.raid.trigger.params.schema.json` | `780666a13246d283205798c1078eb01f21194dc4ed80f89fc3393f3e3b1ca9f2` |
@@ -47,7 +47,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g13/world.spawn.creature.params.schema.json` | `76c08abaff4350de1c65a1f08143ed4795c77c26e1f3509b18ef641223efefe4` |
 | `fixtures/adm-g13/world.spawn.creature.result.schema.json` | `a2d85037ac4a0267df29aeaa19f2e2c00259dec7cc661da7e31e45be76c8e089` |
 | `gpo-0.md` | `c4fb34baba56bd9ca2918d8bf8282f311a988e07be13a8e10f1d005cec1c27f1` |
-| `node-admin.command.schema.json` | `ba9088003c93468f9ef8ef1c2287875f7962c9c82c6a00e771b29d3d4607e8c2` |
+| `node-admin.command.schema.json` | `f95072309a3f5617f8c342345d79dfce73cd15c48667ba0fb6bcd1e16dc68a0d` |
 | `node-admin.reply.schema.json` | `20ba47ec18bbfdd76047d36e9b5ed69235d18622ab04a2ff13348429b6864d38` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
 | `node.drain.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
@@ -220,7 +220,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `world.list.result.schema.json` | `cf3698eec3e43029112459f056a13861fa4061d52f6e0c3d7a09b5e32914c0f9` |
 | `world.motd.set.params.schema.json` | `11d330241dde010172f0199a0ae53e825e1fa05342537cbc274e065856c1a8d5` |
 | `world.motd.set.result.schema.json` | `3fec3efb9303068e110d17d6627b49147766cf7dcccb47859daba18d07b1b989` |
-| `world.raid.schedule.params.schema.json` | `786711d6724b770ffb3cf47a8259e06a9e1dd11bb66ee935a30ec3158b4731ec` |
+| `world.raid.schedule.params.schema.json` | `d092fde8f21594059fa624f38ca8889509c770ec1484b0c1c2ddf7a682b3bcb7` |
 | `world.raid.schedule.result.schema.json` | `9ca8640084740aacb3296350cdef3ac9b9fca1df6b0fc888ec1b4a617ca90fc4` |
 | `world.raid.trigger.params.schema.json` | `780666a13246d283205798c1078eb01f21194dc4ed80f89fc3393f3e3b1ca9f2` |
 | `world.raid.trigger.result.schema.json` | `07c647ddc2136bb384a2d2ac4eb487e0476c9b9eafcf2333db849779b13199aa` |

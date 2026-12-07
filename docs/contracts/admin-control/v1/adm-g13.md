@@ -40,12 +40,12 @@ after the operation-specific prefix. Key syntax grants no catalog access.
 | `expected_channel_set_digest` | Game-observed digest of the ordered set of assigned channels and their owner generations for this world. | Both raid commands |
 | `preview_digest` | Digest returned by Game's matching preview. Omit or use null on a dry run. Supply a valid digest on execution. | Both raid commands |
 | `scheduled_at_ms`, `start_before_ms` | Positive Unix milliseconds at most 2^53−1. The scheduler may start the firing once in this half-open window. Start must precede the deadline. | Schedule |
-| `schedule_id`, `stage_id` | Distinct canonical UUIDv7 values. Use the schedule ID as the execution operation ID and the stage ID as the eventual native firing ID. | Schedule |
+| `stage_id` | Canonical UUIDv7 for the native firing. Reserve the execution operation ID ahead of its distinct preview request, then flip the UUID's least significant bit to derive the stage ID. | Schedule |
 | `plan_digest`, `plan_expires_at` | Digest of the immutable GPO-0 job plan and its UTC deadline in canonical `YYYY-MM-DDTHH:MM:SS.sssZ` form. The deadline is the same instant as `start_before_ms`. | Schedule |
 | `channel_id` | Canonical channel UUIDv7. Game checks membership and the current assignment in the signed world. | Spawn |
 | `creature_key` | An `oteryn:creature.` catalog key on the environment's spawn allowlist. | Spawn |
 | `position` | Closed `{x,y,z}` integer anchor. `x` and `y` are signed 32-bit map coordinates and `z` is a signed 16-bit floor. | Spawn |
-| `count` | Integer 1–16. The effective environment policy may set a lower cap. | Spawn |
+| `count` | Integer 1–16. The Channel allows at most 16 active ADM creatures and enforces the native total actor limit. | Spawn |
 
 ### Raid trigger and schedule
 
@@ -73,7 +73,8 @@ one stage, `world.raid.schedule.fire`, with the ordered checked channel target
 cuts. Its expected revision digest binds the bundle, native raid state and
 channel set. The stage's closed params are `raid_key`, `scheduled_at_ms` and
 `start_before_ms`. The reservation excludes competing legacy global firings
-while it is open. Neither operation edits catalog
+while it is open. The stage verifies the same raid state cut that admission
+pinned, with its own reservation excluded from the digest. Neither operation edits catalog
 timers or bypasses the native scheduler's eligibility and exclusion rules.
 
 Recheck target scope, requester and approver grants, bundle, eligibility, reset
@@ -136,10 +137,10 @@ authoritative pre-effect refusals.
 
 | Code | Retryable | Boundary |
 |---|---|---|
-| `ADM_UNKNOWN_OPERATION` | No | Unknown version or disabled operation. |
+| `ADM_UNKNOWN_OPERATION` | No | Unknown operation or version. |
 | `ADM_SIGNER_UNTRUSTED`, `ADM_BAD_SIGNATURE`, `ADM_REPLAY`, `ADM_AGENT_SUPERSEDED` | No | Shared authentication, nonce and delivery fences. |
 | `ADM_INVALID_PARAMS` | No | Wrong shape, extra field, malformed or missing scope, invalid bounds, or unsupported preview mode. |
-| `ADM_FORBIDDEN`, `ADM_RISK_CLASS_MISMATCH`, `ADM_CONTROL_MISSING` | No | Policy, scoped grants, declared risk or required reason, step-up, approval or preview evidence. |
+| `ADM_FORBIDDEN`, `ADM_RISK_CLASS_MISMATCH`, `ADM_CONTROL_MISSING` | No | Environment allowlists, policy, scoped grants, declared risk or required reason, step-up, approval or preview evidence. |
 | `ADM_EXPIRED` | No | The request's signed window has closed or timed out before effect. |
 | `ADM_TARGET_NOT_FOUND` | No | Unknown world, channel outside the world, or unknown catalog key. |
 | `ADM_PRECONDITION_FAILED` | No | Definition is ineligible or disabled in content, requested tile set cannot be used, or schedule window falls outside the current policy. |
@@ -173,11 +174,13 @@ case tests rollback, a stale channel generation, committed wave handoff and
 native step replay through the production durability and runner calls.
 The dispatch case `adm_raid_trigger_spawns_catalog_creatures_through_the_live_raid_driver`
 checks actual creature actors in the Channel after a committed native trigger.
-A production-caller suite must demonstrate success, refusal, bad input,
-exact replay, conflicting reuse, expiry, stale preview and both receipt loss
-and current-owner changes. The spawn case must also prove batch atomicity and
-fencing against a moved channel. Store PostgreSQL scenarios in the mounted
-case directories and run those scenarios on the owning runtime path.
+The mounted signed Node dispatch cases exercise refusal, bad input, exact
+replay, conflicting reuse and expiry through the production executor.
+The raid cases also check stale previews and the schedule case verifies
+that the native scheduler consumes one authorized stage. The spawn case
+checks an all-or-none placement, the exact Channel generation and the
+durable receipt. The Channel carrier test covers hidden reservations,
+rollback and the lethal reward guard.
 
 Use GPO-0's strict `authorize_effect` API in the same transaction as the
 native trigger and ADM receipt. Save the exact target list from the fenced
@@ -191,6 +194,14 @@ Trigger and schedule use GPO-0 approval, typed previews, the effect ledger
 and delivery attempts. Enable their signed trust operation grants and set
 the Game Server `[admin].raid_allowlist` per environment. Also set
 `[admin].raid_schedule_enabled` for schedule admission and consumption.
-Spawn remains a candidate type pending its placement path.
+Enable spawn with its signed trust operation grant and the Game Server
+`[admin].creature_spawn_allowlist`. The current ADM agent has one local
+GameNode route. Spawn uses the Channel owned by that node and refuses an
+assigned Channel on another node with `ADM_TARGET_UNAVAILABLE`. The
+placement uses the current bundle Map and Ground census. It reserves the
+complete batch while the transaction is in flight. The Channel uses the
+durable placement and receipt to publish the actors through the current
+generation or to release the reservation after authoritative rollback.
+Lethal settlement consults the actor's spawn provenance before awards.
 
 [GPO-0 commit-time authority]: https://github.com/Oteryn/Oteryn-Game/blob/b5dbc6542c741751d1e86e6172def94f598a41cb/docs/contracts/admin-control/v1/gpo-0.md#commit-time-authority

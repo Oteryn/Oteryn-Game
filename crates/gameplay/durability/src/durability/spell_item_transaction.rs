@@ -44,6 +44,7 @@ impl From<sqlx::Error> for SpellItemError {
 type Result<T> = std::result::Result<T, SpellItemError>;
 
 mod direct_companion;
+mod operator_spawn;
 mod soul_war_caster;
 pub use direct_companion::{
     CommittedDirectCompanionAcquisition, DirectCompanionAcquisitionSource, DirectCompanionSource,
@@ -51,6 +52,7 @@ pub use direct_companion::{
     direct_companion_source_seal, reconcile_committed_direct_companion_acquisition_in_transaction,
     record_prepared_direct_companion_acquisition_in_transaction,
 };
+pub use operator_spawn::empty_operator_spawn_tiles;
 pub use soul_war_caster::read_current_soul_war_caster_taints_in_transaction;
 
 /// Read immutable source attribution only for an exact current live Ground item.
@@ -4307,9 +4309,6 @@ pub async fn apply_physical_item_line(
     }
     Ok(())
 }
-
-mod operator_spawn;
-pub use operator_spawn::empty_operator_spawn_tiles;
 
 /// Empty-cell projection for a read-only creature pass holding the scope Item lock.
 /// Occupied cells still require the complete current Item qualification below.

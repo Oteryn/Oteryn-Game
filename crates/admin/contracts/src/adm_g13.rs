@@ -138,7 +138,6 @@ pub struct RaidTriggerParams {
 #[serde(deny_unknown_fields)]
 pub struct RaidScheduleParams {
     pub raid_key: RaidKey,
-    pub schedule_id: EnforcementId,
     pub stage_id: EnforcementId,
     pub plan_digest: Digest32,
     #[schemars(regex(
@@ -295,8 +294,9 @@ impl Command {
                 if raid.scheduled_at_ms == 0
                     || raid.scheduled_at_ms >= raid.start_before_ms
                     || raid.start_before_ms > JCS_MAX_MILLIS
-                    || raid.schedule_id.as_str() == raid.stage_id.as_str()
-                    || (!request.dry_run && raid.schedule_id.as_str() != request.admin_operation_id)
+                    || (!request.dry_run
+                        && !schedule::schedule_id(&raid.stage_id)
+                            .is_ok_and(|id| id.as_str() == request.admin_operation_id))
                     || !valid_schedule_deadline(&raid.plan_expires_at)
                 {
                     return Err(E::AdmInvalidParams);

@@ -129,8 +129,10 @@ async fn exercise(h: &Harness, schedule: bool) -> TestResult {
         )
         .fetch_one(&h.pool)
         .await?;
-        preview.params["schedule_id"] = json!(uuid_text(&id(109)));
-        preview.params["stage_id"] = json!(uuid_text(&id(110)));
+        let execution_id = uuid_text(&id(109)).try_into().map_err(debug)?;
+        let stage_id =
+            oteryn_admin_contracts::adm_g13::schedule::schedule_id(&execution_id).map_err(debug)?;
+        preview.params["stage_id"] = json!(stage_id.as_str());
         preview.params["scheduled_at_ms"] = json!(start);
         preview.params["start_before_ms"] = json!(deadline);
         preview.params["plan_expires_at"] = json!(expires);
@@ -259,14 +261,19 @@ async fn exercise(h: &Harness, schedule: bool) -> TestResult {
         assert_eq!(receipts, 1);
         assert_eq!(
             serde_json::to_value(&result.result)?["result"]["schedule_id"],
-            params.schedule_id.as_str()
+            execute.request.admin_operation_id
         );
     }
     let firings = h.root.due_raid_firings(channel).await?;
     assert_eq!(firings.len(), 1);
     assert_eq!(firings[0].1, key);
     if schedule {
-        assert_eq!(firings[0].0, id(110));
+        assert_eq!(
+            uuid_text(&firings[0].0),
+            execute.request.params["stage_id"]
+                .as_str()
+                .ok_or("stage identity missing")?
+        );
     } else {
         assert_eq!(
             serde_json::to_value(result.result)?["result"]["firing_id"],

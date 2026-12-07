@@ -32,9 +32,6 @@
     "raid_key": {
       "$ref": "#/$defs/RaidKey"
     },
-    "schedule_id": {
-      "$ref": "#/$defs/EnforcementId"
-    },
     "scheduled_at_ms": {
       "type": "integer",
       "format": "uint64",
@@ -54,7 +51,6 @@
   "additionalProperties": false,
   "required": [
     "raid_key",
-    "schedule_id",
     "stage_id",
     "plan_digest",
     "plan_expires_at",

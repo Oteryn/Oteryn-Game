@@ -182,7 +182,8 @@ impl ChannelRuntimeV1 {
         // before anything is written; it replaces the D57 envelope of 64 live creatures. Every
         // link names a distinct child that holds a slot until its removal drops the link, so
         // the links are bounded by the same value.
-        if self.carrier.occupied.len() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX
+        if self.carrier.occupied_or_operator_reserved()
+            >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX
             || self.carrier.native_summons.len() >= CREATUREAI0_CREATURE_ACTORS_PER_CHANNEL_MAX
             || (!source_occupied_allowed && !self.native_summon_cell_free(at))
         {
