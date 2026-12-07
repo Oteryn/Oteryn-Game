@@ -338,7 +338,9 @@ impl ContainerPanel {
                 contents: refresh.contents,
             });
             self.page_request = None;
-            self.finish(None);
+            self.finish(Some(crate::localization::tr(
+                "Container page request refused. Retrying…",
+            )));
         } else {
             self.apply_page_result(seek, None);
         }

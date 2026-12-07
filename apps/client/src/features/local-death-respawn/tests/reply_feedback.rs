@@ -17,11 +17,28 @@ fn result(status: CommandStatus, payload: Vec<u8>) -> GatedCommandResult {
 }
 
 #[test]
-fn death_occurrence_failure_is_visible_after_respawn() -> Result<(), String> {
-    for (status, feedback) in [
-        (CommandStatus::Rejected, "The server refused the death occurrence query."),
-        (CommandStatus::Accepted, "The server sent an invalid death occurrence reply."),
-        (CommandStatus::DuplicateOutcomeExpired, "The death occurrence reply has expired."),
+fn death_occurrence_feedback_is_visible_after_respawn() -> Result<(), String> {
+    for (status, payload, feedback) in [
+        (
+            CommandStatus::Accepted,
+            vec![0],
+            "No death occurrence is available.",
+        ),
+        (
+            CommandStatus::Rejected,
+            vec![],
+            "The server refused the death occurrence query.",
+        ),
+        (
+            CommandStatus::Accepted,
+            vec![],
+            "The server sent an invalid death occurrence reply.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            vec![],
+            "The death occurrence reply has expired.",
+        ),
     ] {
         let (link, mut commands, outbox) = play_channel();
         let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
@@ -42,13 +59,18 @@ fn death_occurrence_failure_is_visible_after_respawn() -> Result<(), String> {
         ));
         view.tick(&link).map_err(|e| format!("{e:?}"))?;
         assert!(!view.acknowledge_death(&link), "occurrence is in flight");
-        outbox.death_occurrence_result(&result(status, vec![]));
+        outbox.death_occurrence_result(&result(status, payload));
         assert!(outbox.death_command(&mut commands).is_err());
         view.tick(&link).map_err(|e| format!("{e:?}"))?;
         let notice = view.death_modal_notice().ok_or("death notice")?;
         assert!(notice.contains(feedback), "{notice}");
         assert!(view.acknowledge_death(&link));
         assert!(view.hud_status().contains(feedback));
+        #[cfg(bevy_shell)]
+        assert!(
+            view.death_hud_notice()
+                .is_some_and(|(_, text)| text.contains(feedback))
+        );
 
         outbox.push(vec![SessionEvent::ActorVitals(AppliedDelta {
             server_sequence: 2,
@@ -117,29 +139,49 @@ fn death_protection_refresh_clears_refusal_and_hides_prior_receipt() -> Result<(
 
 #[test]
 fn death_report_empty_or_refused_keeps_acknowledgement_without_loss_lines() -> Result<(), String> {
-    use oteryn_session::{CommandStatus, GatedCommandResult, death_protection::DeathReportReply};
+    use oteryn_session::death_protection::{COMMAND_TYPE_DEATH_REPORT_QUERY, DeathReportReply};
 
-    for status in [CommandStatus::Accepted, CommandStatus::Rejected] {
+    for (status, feedback) in [
+        (CommandStatus::Accepted, "No death report is available."),
+        (
+            CommandStatus::Rejected,
+            "The server refused the death report query.",
+        ),
+    ] {
         let (link, mut commands, outbox) = play_channel();
         let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
         outbox.death_protection_initialize(true);
         outbox.death_report_extensions(true, false, false);
         push_respawn(&outbox, Some(receipt_id(1)));
-        assert!(outbox.death_command(&mut commands).is_ok());
+        assert!(matches!(
+            outbox.death_command(&mut commands),
+            Ok(PlayCommand::Feature(command)) if command.kind == COMMAND_TYPE_DEATH_REPORT_QUERY
+        ));
         outbox.death_report_result(&GatedCommandResult {
             command_id: 1,
             server_sequence: 1,
             status,
-            payload: DeathReportReply(None).encode().ok_or("empty reply")?,
+            payload: if status == CommandStatus::Accepted {
+                DeathReportReply(None).encode().ok_or("empty reply")?
+            } else {
+                vec![]
+            },
         });
         view.tick(&link).map_err(|e| format!("{e:?}"))?;
         let notice = view.death_modal_notice().ok_or("notice")?;
         assert!(notice.contains("Press Enter"));
+        assert!(notice.contains(feedback), "{notice}");
         let notice = notice.to_ascii_lowercase();
         for field in ["experience", "skill", "item", "consumed", "death type"] {
             assert!(!notice.contains(field), "{notice}");
         }
         assert!(view.acknowledge_death(&link));
+        assert!(view.hud_status().contains(feedback));
+        #[cfg(bevy_shell)]
+        assert!(
+            view.death_hud_notice()
+                .is_some_and(|(_, text)| text.contains(feedback))
+        );
     }
     Ok(())
 }
@@ -248,3 +290,39 @@ fn death_report_failure_is_visible_and_acknowledgeable() -> Result<(), String> {
 
 #[path = "authoritative.rs"]
 mod authoritative;
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_death_query_fixture(&self, report: bool) {
+        self.death_protection_initialize(true);
+        self.death_report_extensions(report, !report, false);
+    }
+
+    pub(crate) fn bevy_next_death_query(
+        &self,
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    ) -> Result<PlayCommand, tokio::sync::mpsc::error::TryRecvError> {
+        self.death_command(commands)
+    }
+
+    pub(crate) fn bevy_death_query_reply(
+        &self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        payload: Vec<u8>,
+    ) {
+        use oteryn_session::death_protection::{
+            COMMAND_TYPE_DEATH_OCCURRENCE, COMMAND_TYPE_DEATH_PROTECTION_QUERY,
+            COMMAND_TYPE_DEATH_REPORT_QUERY,
+        };
+        let result = result(CommandStatus::Accepted, payload);
+        match command.kind {
+            COMMAND_TYPE_DEATH_REPORT_QUERY => self.death_report_result(&result),
+            COMMAND_TYPE_DEATH_OCCURRENCE => self.death_occurrence_result(&result),
+            COMMAND_TYPE_DEATH_PROTECTION_QUERY => self.death_protection_result(&result),
+            kind => assert_eq!(
+                kind, COMMAND_TYPE_DEATH_REPORT_QUERY,
+                "expected a death query"
+            ),
+        }
+    }
+}
