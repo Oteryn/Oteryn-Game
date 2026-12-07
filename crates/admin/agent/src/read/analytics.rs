@@ -146,6 +146,10 @@ pub(super) async fn execute(
     if q.id == "gold_sources_sinks" {
         return gold_sources_sinks(conn, world_id, &q, params, context).await;
     }
+    if q.id == HOUSE_OCCUPANCY {
+        return super::adm_g14_house::execute(conn, world_id, params, context, now, watermark)
+            .await;
+    }
     if q.id == KILLS_BY_CREATURE {
         return super::adm_g14::execute(conn, world_id, params, context).await;
     }

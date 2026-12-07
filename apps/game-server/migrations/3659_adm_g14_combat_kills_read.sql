@@ -11,3 +11,14 @@ WHERE NOT days.erased
 
 REVOKE ALL ON admin_read.analytics_creature_daily_kills FROM PUBLIC, oteryn_game_admin_agent;
 GRANT SELECT ON admin_read.analytics_creature_daily_kills TO oteryn_game_admin_read;
+
+-- The property spine enforces that states 3–5 have a canonical owner.
+-- Preserve World totals while keeping character, account, guild and house IDs private.
+CREATE VIEW admin_read.analytics_house_occupancy WITH (security_barrier = true) AS
+SELECT world_id, count(*) FILTER (WHERE state IN (3, 4, 5)) AS occupied, count(*) AS total
+FROM public.game_house_properties
+WHERE state <> 6
+GROUP BY world_id;
+
+REVOKE ALL ON admin_read.analytics_house_occupancy FROM PUBLIC, oteryn_game_admin_agent;
+GRANT SELECT ON admin_read.analytics_house_occupancy TO oteryn_game_admin_read;

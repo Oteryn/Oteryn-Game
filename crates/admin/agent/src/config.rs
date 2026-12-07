@@ -23,6 +23,8 @@ pub struct Config {
     #[serde(default)]
     pub analytics_combat_kills_enabled: bool,
     #[serde(default)]
+    pub analytics_house_occupancy_enabled: bool,
+    #[serde(default)]
     pub analytics_worlds: BTreeMap<String, AnalyticsContext>,
     #[serde(default)]
     pub(crate) diagnostics: crate::read::ops::DiagnosticsConfig,

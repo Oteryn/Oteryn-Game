@@ -66,3 +66,34 @@ a consumer before it dispatches this metric.
 
 No GPO-0 changes are required by this slice. It uses the base ADM verifier,
 read finalizer and delivery journal. It has no host or node admin command.
+
+## `analytics.query` version 1, `house_occupancy`
+
+This R0 query requires `game.analytics.read` and a signed World UUID.
+Node, Character and Account targets must be absent or null. The closed
+request carries `query_id: "house_occupancy"`, `params: {}`, `grain: "day"`
+and a half-open `from`/`to` interval between UTC midnights of at most 400
+days. The interval must contain the read transaction time. Historical-only
+requests, dry runs and supplied preview digests return `ADM_INVALID_PARAMS`
+with a null result.
+
+Success includes `query_id`, applied `filters`, World `context`,
+`metric_revision: "adm-g14-current-nonretired-property-ownership-v1"`,
+`watermark` (the snapshot time) and `completeness: "PARTIAL"` because one
+snapshot cannot establish historical occupancy. The closed `rows` array
+contains one row with the snapshot's UTC day `bucket_start` and decimal
+strings `occupied` and `total`. The property spine contributes one count
+per active private house, shop or guildhall. Owned states count as
+occupied, including grace and release-pending. Retired properties are
+excluded. A World with no nonretired property rows returns two zeroes.
+The aggregate includes no property or owner identifiers.
+
+Shared ADM refusals and retryability are as described above. The current
+snapshot has a fixed row count. The base ADM read finalizer commits the
+signed response, replay binding and ledger entry together and uses the same
+signed World scope. This query reads Game state without changing it.
+Enable using `analytics_house_occupancy_enabled = true` in the agent's
+environment-specific TOML with migration 3659 and the World and policy
+configuration described above. ADM-G8 is the dependency for future spool
+emission and historical telemetry. This snapshot uses the existing
+property spine.

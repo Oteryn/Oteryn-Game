@@ -7,10 +7,12 @@ const METRIC_REVISION: &str = "adm-g14-retained-physical-creature-deaths-v1";
 const DAY_SECONDS: i64 = 86_400;
 
 pub(crate) fn check_request(request: &Request, config: &Config) -> Result<(), E> {
-    if request.params["query_id"] != KILLS_BY_CREATURE {
-        return Ok(());
-    }
-    if !config.analytics_combat_kills_enabled {
+    let enabled = match request.params["query_id"].as_str() {
+        Some(HOUSE_OCCUPANCY) => config.analytics_house_occupancy_enabled,
+        Some(KILLS_BY_CREATURE) => config.analytics_combat_kills_enabled,
+        _ => return Ok(()),
+    };
+    if !enabled {
         return Err(E::AdmUnknownOperation);
     }
     if request.dry_run
@@ -21,12 +23,13 @@ pub(crate) fn check_request(request: &Request, config: &Config) -> Result<(), E>
         return Err(E::AdmInvalidParams);
     }
     uuid(required(&request.target.world_id)?)?;
-    let params: KillsByCreatureParams = parse(&request.params)?;
-    window(&params)?;
+    // The signed request has already passed the closed named-query decoder.
+    let boundary = |key| request.params[key].as_str().ok_or(E::AdmInvalidParams);
+    window(boundary("from")?, boundary("to")?)?;
     Ok(())
 }
 
-fn window(params: &KillsByCreatureParams) -> Result<(i64, i64), E> {
+pub(super) fn window(from: &str, to: &str) -> Result<(i64, i64), E> {
     let boundary = |value| {
         let timestamp = OffsetDateTime::parse(value, &Rfc3339).map_err(|_| E::AdmInvalidParams)?;
         let seconds = timestamp.unix_timestamp();
@@ -39,8 +42,8 @@ fn window(params: &KillsByCreatureParams) -> Result<(i64, i64), E> {
         }
         Ok(seconds)
     };
-    let from = boundary(params.from.as_str())?;
-    let to = boundary(params.to.as_str())?;
+    let from = boundary(from)?;
+    let to = boundary(to)?;
     if to <= from || to - from > 400 * DAY_SECONDS {
         return Err(E::AdmInvalidParams);
     }
@@ -54,7 +57,7 @@ pub(super) async fn execute(
     context: EconomyContext,
 ) -> Result<AnalyticsQueryResult, E> {
     let filters: KillsByCreatureParams = parse(params)?;
-    let (from, to) = window(&filters)?;
+    let (from, to) = window(&filters.from, &filters.to)?;
     sqlx::query("SET LOCAL work_mem = '4MB'")
         .execute(&mut *conn)
         .await
