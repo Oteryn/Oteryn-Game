@@ -1,4 +1,4 @@
-use super::{GmGrantParams, StatsSetParams};
+use super::{GmGrantParams, StatsSetParams, ValueChangeImpact};
 use crate::{ErrorCode, WireError, parse_json};
 use serde_json::{Value, json};
 
@@ -97,7 +97,7 @@ fn g10_signed_vectors_match_production_preview_contract() -> Result<(), WireErro
             verify_signature(&response, &response.signature, &response_key)?;
         }
         let preview = &vector["cases"]["preview"];
-        let artifact: EffectPreview =
+        let artifact: EffectPreview<ValueChangeImpact> =
             serde_json::from_value(vector["preview_digest_input"].clone())?;
         let actual = artifact.digest()?;
         assert_eq!(preview["response"]["dry_run_preview"]["digest"], actual);
@@ -108,7 +108,7 @@ fn g10_signed_vectors_match_production_preview_contract() -> Result<(), WireErro
             .map_err(|_| "matching preview was refused")?;
         let mut changed = vector["preview_digest_input"].clone();
         changed["impact"] = vector["cases"]["stale_preview"]["current_impact"].clone();
-        let changed: EffectPreview = serde_json::from_value(changed)?;
+        let changed: EffectPreview<ValueChangeImpact> = serde_json::from_value(changed)?;
         assert_eq!(
             changed.require_match(&execution),
             Err(ErrorCode::AdmPreviewStale)

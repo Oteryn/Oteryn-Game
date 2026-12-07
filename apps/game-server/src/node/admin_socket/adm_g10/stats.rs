@@ -120,9 +120,9 @@ fn preview_impact(
     environment: &str,
     plan: &CorrectionPlan,
     changes: StatsSetResult,
-) -> PreviewImpact {
+) -> ValueChangeImpact {
     let before = plan.before();
-    PreviewImpact::PlayerStatsSet(Box::new(StatsSetImpact {
+    ValueChangeImpact::PlayerStatsSet(Box::new(StatsSetImpact {
         environment: environment.to_owned(),
         character_revision: before.character_revision.clone(),
         next_character_revision: plan.after().character_revision.clone(),

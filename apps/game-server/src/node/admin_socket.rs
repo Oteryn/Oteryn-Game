@@ -583,7 +583,7 @@ async fn fence_kick(
 async fn bind_effect_preview(
     tx: &mut PgConnection,
     request: &Request,
-    impact: PreviewImpact,
+    impact: impl oteryn_admin_contracts::EffectPreviewImpact,
 ) -> Result<String, Reply> {
     let preview = EffectPreview::new(request, impact).map_err(|_| refused(E::AdmInternal))?;
     let digest = preview.digest().map_err(|_| refused(E::AdmInternal))?;
@@ -624,7 +624,13 @@ async fn set_world_state(
     if let Some(expected) = params.expected_revision.as_deref()
         && previous_revision.unwrap_or("0") != expected
     {
-        return Err(refused(E::AdmPreconditionFailed));
+        return Err(refused(
+            if canonical_preview && params.preview_digest.is_some() {
+                E::AdmPreviewStale
+            } else {
+                E::AdmPreconditionFailed
+            },
+        ));
     }
     let previous_state = previous
         .as_ref()

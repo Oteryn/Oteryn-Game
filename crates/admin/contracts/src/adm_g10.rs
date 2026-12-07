@@ -416,3 +416,19 @@ pub struct StatsSetImpact {
     pub before_capacity: String,
     pub after_capacity: String,
 }
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ValueChangeImpact {
+    PlayerGmGrant(GmGrantImpact),
+    PlayerStatsSet(Box<StatsSetImpact>),
+}
+
+impl crate::EffectPreviewImpact for ValueChangeImpact {
+    fn operation(&self) -> &str {
+        match self {
+            Self::PlayerGmGrant(_) => crate::Operation::PlayerGmGrant.name(),
+            Self::PlayerStatsSet(_) => crate::Operation::PlayerStatsSet.name(),
+        }
+    }
+}

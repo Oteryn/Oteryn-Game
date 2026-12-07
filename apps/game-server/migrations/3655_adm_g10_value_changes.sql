@@ -306,8 +306,8 @@ REVOKE ALL ON FUNCTION game_adm_g10_environment() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_adm_g10_environment() TO oteryn_game_runtime;
 
 -- Prove that the write transaction owns the GPO-0 authorization recorded for
--- the exact registered execution. The audit insert's xmin is this transaction's
--- low 32 bits. A historical authorization never qualifies a fresh write.
+-- the exact registered execution. A retained audit from an earlier
+-- transaction never qualifies a fresh write.
 CREATE FUNCTION game_adm_g10_has_authorization(
     p_environment text, p_operation_id uuid, p_operation text, p_character uuid
 ) RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
@@ -321,7 +321,7 @@ CREATE FUNCTION game_adm_g10_has_authorization(
           AND a.envelope #>> '{target,character_id}'=c.character_id::text
           AND a.envelope #>> '{target,world_id}'=c.world_id::text
           AND a.envelope #>> '{target,account_ref}'=c.account_id::text
-          AND d.xmin::text::numeric=(pg_current_xact_id()::text::numeric % 4294967296)
+          AND d.checked_xact=pg_current_xact_id()
           AND clock_timestamp()<d.expires_at
     )
 $$;

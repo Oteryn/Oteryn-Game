@@ -6,7 +6,7 @@ use crate::durability::admin_value::{
 use crate::durability::{DurabilityError, DurabilityRoot, SqlxFailureClass};
 use oteryn_admin_contracts::adm_g10::{
     GmGrantImpact, GmGrantParams, GmGrantResult, GrantActivation, GrantedRole, NodeGmGrantResult,
-    StatsSetParams,
+    StatsSetParams, ValueChangeImpact,
 };
 use oteryn_admin_contracts::{
     Effect, NodeCommand, NodeResult, Operation, PreviewImpact, PreviewSession, Request, RiskClass,
@@ -191,7 +191,7 @@ async fn grant(
         .await
         .map_err(domain_error)?;
     let revision = plan.grant_revision.to_string();
-    let impact = PreviewImpact::PlayerGmGrant(GmGrantImpact {
+    let impact = ValueChangeImpact::PlayerGmGrant(GmGrantImpact {
         environment: actor.environment.to_owned(),
         roster_revision: plan.roster_revision.clone(),
         enrollment_revision: plan.enrollment_revision.to_string(),

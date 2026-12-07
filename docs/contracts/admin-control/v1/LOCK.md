@@ -41,7 +41,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g10/player.gm.grant.vectors.json` | `5692bb8c15ef60af7bcb94bd9c66b6587cab23d3d9805d6bb9922573873695fb` |
 | `fixtures/adm-g10/player.stats.set.schema.json` | `262ceaecc4d91965233050fce77458ceb4e86fae6a35a07de4eeef99a775acbb` |
 | `fixtures/adm-g10/player.stats.set.vectors.json` | `ce01ab119ee514f419e49cded454fad3d941b438a1243450dec2e5ee778df161` |
-| `gpo-0.md` | `d8e19d5af3c20f5462dd728c17957974d1217bcab204b0a51d0a3707abb32efa` |
+| `gpo-0.md` | `c4fb34baba56bd9ca2918d8bf8282f311a988e07be13a8e10f1d005cec1c27f1` |
 | `node-admin.command.schema.json` | `267af1fccdfe67bf0bb647f5c249238941efde1b832a8e38f499fac42cc57cb4` |
 | `node-admin.reply.schema.json` | `a182cc46ad503afca176fd607433b71d090cfff3ed9b7c695c3068c2d8696c73` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
