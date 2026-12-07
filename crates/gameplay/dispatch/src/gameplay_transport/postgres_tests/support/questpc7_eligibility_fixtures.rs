@@ -22,6 +22,7 @@ const MAYOR_POCARO: Position = Position {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PassageCase {
+    JournalHandoff,
     Opens,
     Refuses,
     StagingAccepted,
@@ -34,10 +35,19 @@ std::thread_local! {
 }
 
 pub(super) fn passage_scenario(case: PassageCase) -> TestResult {
-    super::kill_reward_e2e_fixtures::scenario_thread::run(MAKE_BELIEVE_CASE, move || {
-        PASSAGE_CASE.set(Some(case));
-        super::quest_world_callbacks_fixtures::scenario(MAKE_BELIEVE_CASE, WAYLAND, false)
-    })
+    let stack = if case == PassageCase::JournalHandoff {
+        256 << 20
+    } else {
+        64 << 20
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        MAKE_BELIEVE_CASE,
+        stack,
+        move || {
+            PASSAGE_CASE.set(Some(case));
+            super::quest_world_callbacks_fixtures::scenario(MAKE_BELIEVE_CASE, WAYLAND, false)
+        },
+    )
 }
 
 pub(super) async fn complete_parent_key(
@@ -487,6 +497,7 @@ async fn exercise_passage(
     };
     const ACKNOWLEDGEMENT: &str =
         "You have access to the storehouse where the supply ships for Thalassara are loaded.";
+    const HANDOFF: &[&str] = &["Venore storehouse", "Mayor Pocaro", "Salgadora"];
     let [wayland, unrelated, _] = super::classic_quests_fixtures::install_positions(
         owner,
         admitted,
@@ -592,6 +603,9 @@ async fn exercise_passage(
     }
     talk(wayland, "further").await?;
     talk(wayland, "yes").await?;
+    if case == PassageCase::JournalHandoff {
+        assert_passage_journal(owner, actor, session, &["Wayland", "infiltration"]).await?;
+    }
     if case == PassageCase::StagingAccepted {
         restore_staging_pin(h, QUEST, STAGING_HASH).await?;
         owner.reload_quest_copy(session).await;
@@ -641,6 +655,9 @@ async fn exercise_passage(
             "{lines:?}"
         );
         assert_eq!(confirmed().await?, 1);
+        if case == PassageCase::JournalHandoff {
+            assert_passage_journal(owner, actor, session, HANDOFF).await?;
+        }
         talk(wayland, "yes").await?;
         assert_eq!(
             confirmed().await?,
@@ -672,6 +689,58 @@ async fn exercise_passage(
         entry
     };
     assert_eq!(position().await?, expected, "live storehouse step");
+    if case == PassageCase::JournalHandoff {
+        owner.reload_quest_copy(session).await;
+        assert_passage_journal(owner, actor, session, HANDOFF).await?;
+    }
+    Ok(())
+}
+
+async fn assert_passage_journal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    directions: &[&str],
+) -> TestResult {
+    use crate::gameplay_transport::quest_log::{
+        QuestLogContinuity, QuestLogObservation, QuestLogState,
+    };
+    use oteryn_protocol_oteryn::quest_log::{QuestLogQuery, QuestLogView, decode_quest_log};
+
+    let observation = owner.quest_log_observation(actor, session, None).await;
+    let QuestLogObservation::Changed(source) = &observation else {
+        return Err("Make Believe journal unavailable".into());
+    };
+    let (quest_index, _) = source
+        .titles()
+        .into_iter()
+        .find(|(_, title)| title == "Make Believe")
+        .ok_or("Make Believe journal title")?;
+    let mut continuity = QuestLogContinuity::FRESH;
+    let detail = QuestLogState::default()
+        .query(
+            &mut continuity,
+            &QuestLogQuery::Quest { quest_index },
+            observation,
+        )
+        .ok_or("Make Believe journal query refused")?
+        .map_err(debug)?;
+    let Some(QuestLogView::Line(line)) = decode_quest_log(&detail.payload).map_err(debug)?.view
+    else {
+        return Err("Make Believe journal detail missing".into());
+    };
+    assert!(!line.completed);
+    let [mission] = line.missions.as_slice() else {
+        return Err("Make Believe passage mission missing".into());
+    };
+    assert!(!mission.done);
+    for direction in directions {
+        assert!(
+            mission.text.contains(direction),
+            "missing {direction} in {:?}",
+            mission.text
+        );
+    }
     Ok(())
 }
 
