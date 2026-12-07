@@ -4,6 +4,9 @@
 use super::*;
 use oteryn_session::{CommandStatus, GatedCommandResult};
 
+#[path = "boss_difficulty_tests.rs"]
+mod boss_difficulty_tests;
+
 /// Types `value` into field `index` of the shown form, once the form shows the latest state.
 fn set(app: &mut App, index: usize, value: &str) {
     app.update();
@@ -788,65 +791,6 @@ fn gap_0612_achievement_completion_filter_restarts_server_paging() -> TestResult
         .join()
         .map_err(|_| "achievement completion filter scenario panicked")?
         .map_err(|e| e.to_string().into())
-}
-
-/// Open, Preview, Start and Cancel send the typed boss, context and difficulty.
-#[test]
-fn boss_difficulty_buttons_map_to_their_requests() -> TestResult {
-    use oteryn_client_runtime::boss_difficulty::{Request, encode_request};
-    let (mut app, mut commands, outbox) = capable()?;
-    open_key(
-        &mut app,
-        crate::play::PlayLink::boss_difficulty_input,
-        28,
-        ctrl(),
-    )?;
-    assert!(form_open(&app, "Boss difficulty")?);
-    drain(&mut commands);
-    let context = [1; 16];
-    for (action, wanted) in [
-        (
-            0,
-            Request::OpenWithProgress {
-                boss_key: "oteryn:the_lion".into(),
-            },
-        ),
-        (
-            1,
-            Request::Preview {
-                context,
-                difficulty: 3,
-            },
-        ),
-        (
-            2,
-            Request::Start {
-                context,
-                difficulty: 3,
-            },
-        ),
-        (3, Request::Cancel { context }),
-    ] {
-        set(&mut app, 0, "oteryn:the_lion");
-        set(&mut app, 1, &"01".repeat(16));
-        set(&mut app, 2, "3");
-        click(&mut app, Some(action))?;
-        let PlayCommand::Feature(command) = commands.try_recv()? else {
-            return Err(format!("button {action} sent nothing").into());
-        };
-        assert_eq!(
-            (command.capability, command.kind, command.payload),
-            (
-                225,
-                431,
-                encode_request(&wanted).map_err(|error| format!("{error:?}"))?
-            ),
-            "button {action}"
-        );
-        outbox.bevy_feature_forms_answered();
-        app.update();
-    }
-    Ok(())
 }
 
 /// Select refuses an unknown hireling; the configuration buttons review store actions

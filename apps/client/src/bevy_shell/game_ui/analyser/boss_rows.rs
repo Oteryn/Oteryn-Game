@@ -12,10 +12,10 @@ pub(super) fn replace(
     root: Entity,
     skins: &Skins,
     generation: u64,
-    keys: &[String],
+    rows: &[(String, String)],
 ) {
     commands.entity(root).despawn_children();
-    for key in keys {
+    for (key, label) in rows {
         let row = commands
             .spawn((
                 source::button(skins.buttons.clone(), 240.),
@@ -25,7 +25,7 @@ pub(super) fn replace(
             .id();
         let caption = commands
             .spawn(source::button_caption(
-                &format!("Bosstiary: {key}"),
+                &format!("Bosstiary: {label}"),
                 skins.font.clone(),
             ))
             .id();
@@ -57,8 +57,11 @@ fn open(
     {
         return;
     }
+    let search = oteryn_client_ui::boss_encounter::catalogue_boss_name(&bosses, key)
+        .filter(|name| name.len() <= 48)
+        .unwrap_or(key);
     play.link
-        .boss_encounter_browse(key, BossCategory::All, false);
+        .boss_encounter_browse(search, BossCategory::All, false);
     if owner.settings.preferences.panel_visible("bosstiary") {
         play.link.boss_encounter_request(Intent::Catalogue);
     } else {

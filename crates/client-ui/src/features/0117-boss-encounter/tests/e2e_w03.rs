@@ -84,6 +84,15 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
         selected: true,
         ..BossEncounterPanel::default()
     };
+    let groups: usize = value(expected, "groups")?.parse()?;
+    for index in 0..groups {
+        let (boss, _) = value(expected, &format!("group{index}"))?
+            .split_once('|')
+            .ok_or("group line malformed")?;
+        panel
+            .boss_names
+            .insert(boss.into(), format!("Catalogue name for {boss}"));
+    }
     let open = request(&mut panel, Intent::Rewards).ok_or("reward open request")?;
     assert_eq!((open.capability, open.kind), (117, 340));
     assert!(open.payload.is_empty());
@@ -91,7 +100,6 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
         &mut panel,
         &result(CommandStatus::Accepted, &captured.chest)
     ));
-    let groups: usize = value(expected, "groups")?.parse()?;
     let mut text = format!(
         "Reward groups: {groups} | Server time: {}\r\n",
         value(expected, "now")?
@@ -104,7 +112,7 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
             return Err("group line malformed".into());
         };
         text.push_str(&format!(
-            "{boss} | Death: {death} | Items: {items} | Expires: {expires}\n"
+            "Catalogue name for {boss} | Death: {death} | Items: {items} | Expires: {expires}\n"
         ));
     }
     text.push_str("Use Boss rewards (Ctrl+Shift+1) with a death id to collect.");

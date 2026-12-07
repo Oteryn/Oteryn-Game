@@ -81,7 +81,7 @@ fn pc05_boss_activity_refusal_and_reconnect_scenario() -> Result<(), Error> {
                         )
                         .await
                         .checked()?;
-                        assert!(link.boss_encounter_panel().summary.contains("Cooldown"));
+                        assert_eq!(link.boss_encounter_panel().summary, "A party member is still on cooldown for this boss.");
                         send(
                             &link,
                             &exchanges,
@@ -145,7 +145,7 @@ fn pc05_boss_activity_refusal_and_reconnect_scenario() -> Result<(), Error> {
                             vec![0; 26],
                             "Boss slots: Updated",
                         ),
-                        (Intent::Rewards, 340, vec![], chest, "boss:test"),
+                        (Intent::Rewards, 340, vec![], chest, "Test | Death:"),
                     ] {
                         send(
                             &link,
@@ -324,10 +324,9 @@ fn endgame_native_selection_submits_each_source_boss_and_browses_rewards() -> Re
                             )
                             .await
                             .checked()?;
-                            assert!(
-                                link.boss_encounter_panel()
-                                    .summary
-                                    .contains("ContentUnavailable")
+                            assert_eq!(
+                                link.boss_encounter_panel().summary,
+                                "This boss room is currently unavailable."
                             );
                             // An unavailable source room must remain a visible refusal, never
                             // advance local quest state or silently choose another boss.
@@ -519,7 +518,11 @@ fn run_endgame_chain(
                     )
                     .await?;
                     let panel = link.boss_encounter_panel();
-                    assert!(panel.summary.contains(&reward.boss_key));
+                    let expected = match chain {
+                        EndgameChain::SoulWar => "Goshnar S Megalomania Green",
+                        EndgameChain::RottenBlood => "Bakragore",
+                    };
+                    assert!(panel.summary.contains(expected));
                     assert_eq!(panel.rewards.ok_or("final boss reward view")?.entries, [reward]);
                     drop(link);
                     task.await.checked()?;

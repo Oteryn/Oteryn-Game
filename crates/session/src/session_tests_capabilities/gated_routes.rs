@@ -154,6 +154,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (199, &[387, 388], &[]),
         (504, &[6243], &[]),
         (224, &[428, 429, 430], &[]),
+        // Advertised 225 still sends command 431 through the gated feature route.
         (225, &[431], &[]),
         (230, &[440], &[]),
         (233, &[447], &[]),
