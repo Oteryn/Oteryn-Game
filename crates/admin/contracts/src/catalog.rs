@@ -27,6 +27,40 @@ pub use adm_g14::*;
 pub use adm_g14_house::*;
 pub use phase2::*;
 
+closed!(CharacterDeletionStatusParams {
+    #[schemars(regex(
+        pattern = "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    ))]
+    schedule_operation_id: String,
+    #[schemars(regex(pattern = "^[A-Za-z0-9._:-]{1,128}$"))]
+    case_ref: String
+});
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    tag = "lifecycle",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    deny_unknown_fields
+)]
+pub enum CharacterDeletionStatus {
+    DeletionPending {
+        deletion_effective_at: String,
+        character_revision: String,
+        projection_epoch: String,
+        projection_revision: String,
+        source_observed_at: String,
+    },
+    Deleted {
+        deletion_effective_at: String,
+        character_revision: String,
+        projection_epoch: String,
+        projection_revision: String,
+        source_observed_at: String,
+        tombstone_ref: String,
+        finalized_at: String,
+    },
+}
+
 closed!(ReadParams { preview_digest: Option<String> });
 closed!(Page { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String> });
 closed!(PlayerSearch { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String>, name_prefix: Option<String>, character_id: Option<String>, account_ref: Option<String>, ip_hash: Option<String> });
@@ -164,6 +198,7 @@ macro_rules! operations {
 }
 
 operations! {
+    CharacterDeletionStatusGet => ("character.deletion.status.get", 1, Query, R1, "game.player.deletion.status.read", CharacterDeletionStatusParams, CharacterDeletionStatus),
     OpsOverviewGet => ("ops.overview.get", 1, Query, R0, "game.ops.read", ReadParams, Overview),
     WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
     WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
@@ -256,6 +291,11 @@ impl Operation {
             | Self::WorldRestart
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
+            Self::CharacterDeletionStatusGet => {
+                present(&target.world_id)
+                    && present(&target.account_ref)
+                    && present(&target.character_id)
+            }
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::NodeEnroll | Self::NodeRemove => valid_node_identity_target(target),
             Self::PlayerCharacterGet
@@ -298,7 +338,8 @@ impl Operation {
                     || (matches!(self, Self::WorldGet | Self::WorldList)
                         && target.node_id.is_some())
             }
-            Self::PlayerCharacterGet
+            Self::CharacterDeletionStatusGet
+            | Self::PlayerCharacterGet
             | Self::PlayerInventoryGet
             | Self::PlayerSearch
             | Self::SanctionList => target.node_id.is_some(),

@@ -1,3 +1,5 @@
+#[path = "character_deletion_status.rs"]
+mod character_deletion_status;
 use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},

@@ -741,6 +741,84 @@
         "last_logins"
       ]
     },
+    "CharacterDeletionStatus": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "character_revision": {
+              "type": "string"
+            },
+            "deletion_effective_at": {
+              "type": "string"
+            },
+            "lifecycle": {
+              "type": "string",
+              "const": "DELETION_PENDING"
+            },
+            "projection_epoch": {
+              "type": "string"
+            },
+            "projection_revision": {
+              "type": "string"
+            },
+            "source_observed_at": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "lifecycle",
+            "deletion_effective_at",
+            "character_revision",
+            "projection_epoch",
+            "projection_revision",
+            "source_observed_at"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "character_revision": {
+              "type": "string"
+            },
+            "deletion_effective_at": {
+              "type": "string"
+            },
+            "finalized_at": {
+              "type": "string"
+            },
+            "lifecycle": {
+              "type": "string",
+              "const": "DELETED"
+            },
+            "projection_epoch": {
+              "type": "string"
+            },
+            "projection_revision": {
+              "type": "string"
+            },
+            "source_observed_at": {
+              "type": "string"
+            },
+            "tombstone_ref": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "lifecycle",
+            "deletion_effective_at",
+            "character_revision",
+            "projection_epoch",
+            "projection_revision",
+            "source_observed_at",
+            "tombstone_ref",
+            "finalized_at"
+          ]
+        }
+      ]
+    },
     "Completeness": {
       "type": "string",
       "enum": [
@@ -1084,7 +1162,10 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "DELETION_SCHEDULE_SUPERSEDED",
+        "DELETION_STATUS_UNAVAILABLE",
+        "SCOPE_DENIED"
       ]
     },
     "ErrorDetail": {
@@ -2405,6 +2486,9 @@
     },
     "OperationResult": {
       "anyOf": [
+        {
+          "$ref": "#/$defs/CharacterDeletionStatus"
+        },
         {
           "$ref": "#/$defs/Overview"
         },

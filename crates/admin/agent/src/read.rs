@@ -2,6 +2,7 @@
 pub(crate) mod adm_g14;
 mod adm_g14_house;
 pub(crate) mod analytics;
+pub(crate) mod character_deletion_status;
 pub(crate) mod bazaar_custody;
 pub(crate) mod backup;
 pub(crate) mod database;
@@ -140,6 +141,11 @@ pub(crate) async fn execute(
         .filter_map(|id| Uuid::parse_str(id).ok())
         .collect();
 
+    if op == Operation::CharacterDeletionStatusGet {
+        return Ok(R::CharacterDeletionStatusGet(
+            character_deletion_status::execute(request, pool, deadline).await?,
+        ));
+    }
     if op == Operation::OpsMetricsSeries {
         return Ok(R::OpsMetricsSeries(ops::metrics(
             config,
