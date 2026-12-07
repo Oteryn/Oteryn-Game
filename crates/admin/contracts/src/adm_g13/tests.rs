@@ -139,16 +139,53 @@ fn raid_and_spawn_wire_enforces_bounds_and_preview_modes() -> Result<(), WireErr
             .ok_or("raid params are not an object")?
             .remove("preview_digest");
         assert_eq!(execution_params, preview_request.params);
+        let artifact = &vector["dry_run"]["effect_preview"];
+        assert_eq!(artifact["contract"], "oteryn.admin-effect-preview.v1");
+        assert_eq!(artifact["operation"], preview_request.operation);
         assert_eq!(
-            preview.digest,
-            digest(&json!({
-                "operation": preview_request.operation,
-                "operation_version": preview_request.operation_version,
-                "world_id": preview_request.target.world_id,
-                "params": preview_request.params,
-                "effects": preview.effects,
-            }))?
+            artifact["operation_version"],
+            preview_request.operation_version
         );
+        assert_eq!(
+            artifact["target"],
+            serde_json::to_value(&preview_request.target)?
+        );
+        // Fixture conformance against the published GPO-0 intent format.
+        let intent = digest(&(
+            "oteryn.adm-effect-intent.v1",
+            &preview_request.operation,
+            preview_request.operation_version,
+            &preview_request.actor.admin_id,
+            &preview_request.actor.permission,
+            &preview_request.reason,
+            preview_request.risk_class,
+            &preview_request.target,
+            &preview_request.params,
+        ))?;
+        assert_eq!(artifact["intent_digest"], intent);
+        let kind = if preview_request.operation == "world.raid.trigger" {
+            "raid_trigger"
+        } else {
+            "raid_schedule"
+        };
+        assert_eq!(artifact["impact"]["kind"], kind);
+        assert_eq!(
+            artifact["impact"]["raid_key"],
+            preview_request.params["raid_key"]
+        );
+        assert_eq!(
+            artifact["impact"]["bundle_digest"],
+            preview_request.params["expected_bundle_digest"]
+        );
+        assert_eq!(
+            artifact["impact"]["raid_state_digest"],
+            preview_request.params["expected_raid_state_digest"]
+        );
+        assert_eq!(
+            digest(&artifact["impact"]["channels"])?,
+            preview_request.params["expected_channel_set_digest"]
+        );
+        assert_eq!(preview.digest, digest(artifact)?);
         assert_eq!(request.params["preview_digest"], preview.digest);
         request.dry_run = true;
         assert!(matches!(

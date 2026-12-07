@@ -7,7 +7,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | Path | SHA-256 |
 |---|---|
 | `README.md` | `b795b75a42d127344019bee4ff53d63315135a4a4f10a188747b94003e30c824` |
-| `adm-g13.md` | `5ede225b885f529ba8e6b1661fd1c87320b59e16aa364a3fa98d6eb9909113ad` |
+| `adm-g13.md` | `fc21a50baf743bc1b133a49fb1f9d862a6a118b2f47be235d4e7a9f07d688e75` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -37,10 +37,10 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
-| `fixtures/adm-g13/world.raid.schedule.json` | `91d5bce9d5cdecd3762a9a4580eff0e0a149070b1796c1163c5420c273278b90` |
+| `fixtures/adm-g13/world.raid.schedule.json` | `9cf13df9b01f191aac7e64686dbf98565fcefa85d1638e409dc229b74ef9f122` |
 | `fixtures/adm-g13/world.raid.schedule.params.schema.json` | `7f8b4a972d785fcbc0849a3097e1593fe236dda549cf317df245284717ba74cd` |
 | `fixtures/adm-g13/world.raid.schedule.result.schema.json` | `9ca8640084740aacb3296350cdef3ac9b9fca1df6b0fc888ec1b4a617ca90fc4` |
-| `fixtures/adm-g13/world.raid.trigger.json` | `2975183049f20600dd5d5c3a5d2e589ed8dae80042c73ff8e58dc92a06771d64` |
+| `fixtures/adm-g13/world.raid.trigger.json` | `0b5469c95948cdecab16ee1555f3d87e4f3f6209cb4aee53d511090a7daed7a6` |
 | `fixtures/adm-g13/world.raid.trigger.params.schema.json` | `780666a13246d283205798c1078eb01f21194dc4ed80f89fc3393f3e3b1ca9f2` |
 | `fixtures/adm-g13/world.raid.trigger.result.schema.json` | `07c647ddc2136bb384a2d2ac4eb487e0476c9b9eafcf2333db849779b13199aa` |
 | `fixtures/adm-g13/world.spawn.creature.json` | `0bd021c905aec158064b0cc5836cccee79e497a266cff1804a8c38c23d597f95` |

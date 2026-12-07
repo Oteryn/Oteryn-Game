@@ -85,10 +85,13 @@ hold the bundle digest, raid state digest and channel owner generation,
 respectively. The plan exposes the intended operation, timing and raid key
 from the signed request and the pinned catalog/scope from these rows.
 `after_revision` mirrors pinned read dependencies, and is null for the raid
-state whose revision is allocated at commit. The signed preview digest binds
-the operation and version, world, canonical params excluding
-`preview_digest`, and the ordered effect rows. Game recomputes from current
-facts while holding the effect fence. Changed evidence makes the digest stale.
+state whose revision is allocated at commit. The signed preview carries the
+digest of the separate GPO-0 `oteryn.admin-effect-preview.v1` artifact. The
+artifact binds the operation, version, signed target, and canonical effect
+intent. The proposed `raid_trigger` and `raid_schedule` impact variants
+carry the raid key, bundle and raid state digests, and the ordered channel
+UUIDs and owner generations. Game recomputes the artifact from current facts
+while holding the effect fence. Changed evidence makes the digest stale.
 The approver's authorization also binds the exact immutable plan, with a
 distinct operation ID for the execution command. A dry run admits no
 firing or reservation and changes no schedule.
@@ -151,9 +154,10 @@ after resolution under the shared Platform rules.
 
 [Fixtures](fixtures/adm-g13/) contain deterministic test-only signatures for
 the execution examples, refusal alternatives and raid previews, with their
-closed candidate body schemas. The fixture preview binding uses JCS SHA-256 of the named fields
-above. Schema, mode and signature tests cover structure. The wire tests do not
-establish live authority, timing, stale previews, durable effects or replay.
+closed candidate body schemas. Raid preview examples pin the proposed impact
+variants in the shared GPO-0 artifact format. Schema, mode and signature tests
+cover structure. Live authority, timing, stale previews, durable effects and
+replay require the production-caller suite.
 The native trigger prepares a firing and its frozen channel targets in the
 caller’s transaction. The mounted `adm_raid_trigger_commit_makes_a_catalog_wave_visible_to_the_channel_runner`
 case tests rollback, a stale channel generation, committed wave handoff and
@@ -174,12 +178,12 @@ in separate fields. Roll back the staged writes on refusal. GPO-0 checks
 current requester and approver grants against each target and fences
 revocation and expiry through commit. [GPO-0 commit-time authority]
 
-Activation also requires GPO-0's R4 approval evidence bound to the exact
-intent and canonical preview, durable effect ledger and authenticated
-reconciliation, and delivery attempts fenced by owner epoch. Raid execution
-needs bounded deferred-stage authorization with separate deadlines and
-receipts. The draft types and examples sit outside the advertised operation
-catalog and frozen envelope schemas pending those capabilities and Platform
-version negotiation.
+Activation requires integrating the published GPO-0 approval, typed preview,
+effect ledger, and delivery-attempt APIs. GPO-0 currently supports preview
+impacts for kick and world state. Add the raid impact variants before
+exposing the raid profiles. Raid execution also needs bounded deferred-stage
+authorization with separate deadlines and receipts. The draft types and
+examples sit outside the advertised operation catalog and frozen envelope
+schemas pending those capabilities and Platform version negotiation.
 
-[GPO-0 commit-time authority]: https://github.com/Oteryn/Oteryn-Game/blob/12846ca6315ea0024ddf473bc7994a0ef3f82153/docs/contracts/admin-control/v1/gpo-0.md#commit-time-authority
+[GPO-0 commit-time authority]: https://github.com/Oteryn/Oteryn-Game/blob/30c36bfd9f0740c61d6abbc753fbf697d6fff9d3/docs/contracts/admin-control/v1/gpo-0.md#commit-time-authority
