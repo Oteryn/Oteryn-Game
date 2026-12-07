@@ -12,8 +12,8 @@ dry-run receipt carries the signed impact. The ADM-01 result envelope is
 unchanged.
 
 The native systemd unit is `oteryn-game-server.service`. The sudoers fragment
-grants the dedicated local executor account exactly the start and stop
-commands embedded in the systemd adapter. The transport relay needs no sudoers entry. The fragment
+grants the dedicated local executor account exactly the fixed start command.
+The transport relay needs no sudoers entry. The fragment
 is for test/staging only and requires a preinstalled, root-owned native unit
 and launch configuration. Validate the fragment with `visudo -cf FILE` before
 installing it mode 0440. Keep unit, drop-ins, and all executable and configuration

@@ -52,11 +52,22 @@ impl PostgresStore {
         .await
         .map_err(ack_error)?;
         journaled.ok_or(E::AdmIdempotencyConflict)?;
+        if conflict {
+            // Registration may itself create a terminal conflicting attempt.
+            // Persist its ledger evidence before making the journal visible.
+            let resolution = resolve_attempt(&mut tx, request, agent, owner_epoch, None).await?;
+            if !matches!(resolution, StoredEffect::Evidence(proof)
+                if matches!(proof.receipt, Some(EffectLedgerReceipt::NoEffect(_))))
+            {
+                return Err(E::AdmInternal);
+            }
+        }
         tx.commit().await.map_err(ack_error)?;
         if conflict {
-            return Err(E::AdmIdempotencyConflict);
+            Err(E::AdmIdempotencyConflict)
+        } else {
+            Ok(())
         }
-        Ok(())
     }
 
     pub(super) async fn due(&self, agent: &str) -> Result<Vec<PendingResult>, E> {
@@ -88,26 +99,34 @@ impl PostgresStore {
     pub(super) async fn save_delivery(
         &self,
         agent: &str,
-        request_id: &str,
+        owner_epoch: u64,
+        request: &Request,
         body: &Value,
     ) -> Result<Value, E> {
+        // Never pin a response while the command is still pending. The
+        // publication path separately rechecks the owner just before the POST.
         let stored = sqlx::query_scalar(
             "UPDATE admin_result_delivery SET body=COALESCE(body,$3)
-             WHERE agent_id=$1 AND request_id=$2::uuid RETURNING body",
+             WHERE agent_id=$1 AND request_id=$2::uuid AND request=$4
+               AND ($4::jsonb->>'kind' <> 'command' OR game_admin_can_publish_attempt($4,$1,$5))
+             RETURNING body",
         )
         .bind(agent)
-        .bind(request_id)
+        .bind(&request.request_id)
         .bind(body)
+        .bind(Json(request))
+        .bind(i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?)
         .fetch_optional(&self.pool)
         .await
         .map_err(ack_error)?;
         Ok(stored.unwrap_or_else(|| body.clone()))
     }
 
-    pub(super) async fn acknowledge(&self, agent: &str, request_id: &str) -> Result<(), E> {
-        sqlx::query("DELETE FROM admin_result_delivery WHERE agent_id=$1 AND request_id=$2::uuid")
+    pub(super) async fn acknowledge(&self, agent: &str, request: &Request) -> Result<(), E> {
+        sqlx::query("DELETE FROM admin_result_delivery WHERE agent_id=$1 AND request_id=$2::uuid AND request=$3")
             .bind(agent)
-            .bind(request_id)
+            .bind(&request.request_id)
+            .bind(Json(request))
             .execute(&self.pool)
             .await
             .map_err(ack_error)?;

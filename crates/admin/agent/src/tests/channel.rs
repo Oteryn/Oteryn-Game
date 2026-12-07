@@ -94,16 +94,17 @@ impl IdempotencyStore for MemoryStore {
     async fn save_delivery(
         &mut self,
         _: &str,
-        request_id: &str,
+        _: u64,
+        request: &Request,
         body: &serde_json::Value,
     ) -> Result<serde_json::Value, E> {
-        Ok(self.pending.get_mut(request_id).map_or_else(
+        Ok(self.pending.get_mut(&request.request_id).map_or_else(
             || body.clone(),
             |item| item.body.get_or_insert_with(|| body.clone()).clone(),
         ))
     }
-    async fn acknowledge(&mut self, _: &str, request_id: &str) -> Result<(), E> {
-        self.pending.remove(request_id);
+    async fn acknowledge(&mut self, _: &str, request: &Request) -> Result<(), E> {
+        self.pending.remove(&request.request_id);
         Ok(())
     }
     async fn node_receipt(
@@ -212,6 +213,15 @@ pub(super) struct FakeTransport {
     reject_first_result: bool,
     result_ack: Option<serde_json::Value>,
 }
+impl FakeTransport {
+    pub(super) fn take_results(&self) -> Result<Vec<serde_json::Value>, E> {
+        let mut calls = self.calls.lock().map_err(|_| E::AdmInternal)?;
+        Ok(std::mem::take(&mut *calls)
+            .into_iter()
+            .filter_map(|(endpoint, body)| (endpoint == "results").then_some(body))
+            .collect())
+    }
+}
 impl Transport for FakeTransport {
     async fn post(&self, endpoint: &str, body: serde_json::Value) -> Result<serde_json::Value, E> {
         self.calls
@@ -258,7 +268,7 @@ impl Transport for FakeTransport {
     }
 }
 #[derive(Clone)]
-pub(super) struct FixedClock(i64);
+pub(super) struct FixedClock(pub(super) i64);
 impl Clock for FixedClock {
     fn now(&self) -> i64 {
         self.0

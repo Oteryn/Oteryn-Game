@@ -72,7 +72,7 @@ impl WorldRequest {
                 WorldAction::Status => true,
                 WorldAction::Logout { request } => request.is_valid(),
                 WorldAction::Relocate { request } => request.is_valid(&self.world_id),
-                WorldAction::Sanction { decision } => decision.is_valid(&self.world_id),
+                WorldAction::Sanction { decision } => decision.is_valid(),
                 WorldAction::Maintenance {
                     expected_revision, ..
                 } => expected_revision == "0" || v7(expected_revision).is_some(),
@@ -169,7 +169,21 @@ pub async fn submit(
         CheckoutOutcome::Busy(_) => return Err(Failure::NotIssued(Refusal::Busy)),
         CheckoutOutcome::Failed(_) => return Err(Failure::ReadFailed),
     };
-    submit_with_context(&mut connection, request, Some(root), context.as_ref()).await
+    let result = submit_with_context(&mut connection, request, Some(root), context.as_ref()).await;
+    if matches!(result, Err(Failure::NotIssued(Refusal::MissingTemple))) {
+        // The CLI needs this same single holder again after loading the map
+        // and seal. Await the rollback and pool return before it can retry.
+        let returned = connection
+            .return_to_pool_observed_until(std::time::Instant::now() + BUDGET)
+            .await;
+        if !matches!(
+            returned,
+            sqlx::pool::PoolConnectionReturnDisposition::ReturnedToIdle
+        ) {
+            return Err(Failure::ReadFailed);
+        }
+    }
+    result
 }
 
 #[cfg(test)]

@@ -15,7 +15,6 @@ fn offline_mute_apply_and_revoke_encode_for_enforcement_owner() -> Result<(), &'
         account: Some("0193f0c2-0000-7000-8000-000000000003".into()),
         character: Some("0193f0c2-0000-7000-8000-000000000004".into()),
         stream: "0193f0c2-0000-7000-8000-000000000005".into(),
-        additional_worlds: Vec::new(),
         revision: 1,
         prior: None,
         start: Some(1_730_000_000_000),
@@ -31,7 +30,7 @@ fn offline_mute_apply_and_revoke_encode_for_enforcement_owner() -> Result<(), &'
             sanction.start = None;
             sanction.end = None;
         }
-        assert!(sanction.is_valid(&request.world_id));
+        assert!(sanction.is_valid());
         let command = mute_command(&request, &sanction)
             .map_err(|_| "valid offline mute")?
             .ok_or("command")?;

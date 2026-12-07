@@ -34,9 +34,9 @@ The same `offline` command accepts these actions. Each invocation also takes
   Use the current Character recovery event from the retained recovery request.
 - `sanction apply --profile ban-character --character <id> --stream <id>
   --revision <n> --effective-ms <unix-ms>` commits through Game Enforcement.
-  `ban-account` takes `--account <id>` and accepts comma-separated
-  `--also-worlds <ids>` for an account spanning multiple Worlds. All affected
-  Worlds must pass the offline custody check. `mute` takes both selectors and requires `--expires-ms`,
+  The selected World must pass the offline custody check. Account bans are
+  Platform-owned and arrive through the enforcement stream.
+  `mute` takes both selectors and requires `--expires-ms`,
   `--policy-revision`, and `--reason-code`. `sanction revoke` takes the same
   profile and target selectors and uses `--prior <revision>` in place of the
   effective and expiry times. A mute revoke requires the policy revision and reason code. The

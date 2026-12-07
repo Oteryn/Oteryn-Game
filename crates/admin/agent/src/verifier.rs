@@ -137,7 +137,7 @@ pub fn authorize(
     {
         return Err(E::AdmControlMissing);
     }
-    if r.risk_class == RiskClass::R4 && !r.dry_run {
+    if r4_approval_required(r) {
         if !r.approvals.iter().any(|a| {
             a.admin_id != r.actor.admin_id
                 && !a.admin_id.is_empty()
@@ -161,6 +161,10 @@ pub fn authorize(
     }
     digest(&r.params).map_err(|_| E::AdmInvalidParams)
 }
+pub(crate) fn r4_approval_required(r: &Request) -> bool {
+    r.risk_class == RiskClass::R4 && !(r.kind == Kind::Command && r.dry_run)
+}
+
 /// Step 9. Called only after operation controls and preconditions succeeded.
 pub fn idempotency(params_digest: &str, prior: Option<&(String, Response)>) -> Result<Decision, E> {
     if let Some((prior_digest, response)) = prior {

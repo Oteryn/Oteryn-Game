@@ -108,8 +108,8 @@ async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
         .url
         .split_once('@')
         .ok_or("test database address")?;
-    let mut connection =
-        PgConnection::connect(&format!("postgresql://{login}:{password}@{address}")).await?;
+    let offline_url = format!("postgresql://{login}:{password}@{address}");
+    let mut connection = PgConnection::connect(&offline_url).await?;
     let world = uuid_text(&id(WORLD));
     let character = uuid_text(&id(CHARACTER));
     let session = uuid_text(&id(SESSION));
@@ -137,7 +137,6 @@ async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
         account: None,
         character: Some(character.clone()),
         stream: uuid_text(&id(90)),
-        additional_worlds: Vec::new(),
         revision: 1,
         prior: None,
         start: Some(now.checked_mul(1000).ok_or("time")?),
@@ -200,7 +199,7 @@ async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
     ).bind(&session).fetch_one(&h.pool).await?;
     assert!(terminal);
     if kick {
-        relocate(h, &mut connection, make, &world, character).await?;
+        relocate(h, &mut connection, &offline_url, make, &world, character).await?;
     } else {
         assert!(
             matches!(submit_on(&mut connection, &apply).await.map_err(debug)?,
@@ -233,7 +232,6 @@ async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
             account: Some(uuid_text(&id(40))),
             character: Some(character),
             stream: uuid_text(&id(91)),
-            additional_worlds: Vec::new(),
             revision: 1,
             prior: None,
             start: Some(now),
@@ -275,6 +273,7 @@ async fn exercise(h: &Harness, login: &str, kick: bool) -> TestResult {
 async fn relocate(
     h: &Harness,
     connection: &mut PgConnection,
+    offline_url: &str,
     make: impl Fn(u8, WorldAction) -> WorldRequest,
     world: &str,
     character: String,
@@ -336,13 +335,25 @@ async fn relocate(
         submit_with_context(connection, &stale, Some(&h.root), Some(&context)).await,
         Err(Failure::NotIssued(Refusal::StaleTarget))
     ));
-    for _ in 0..2 {
-        assert!(
-            matches!(submit_with_context(connection, &reset, Some(&h.root), Some(&context)).await.map_err(debug)?,
+    // The offline CLI probes for a retained result, then retries with the
+    // loaded temple context on the same one-connection current-thread root.
+    let offline_root = crate::durability::DurabilityRoot::connect_test_runtime(offline_url)?;
+    assert!(offline_root.maintain_ready_once().await?);
+    assert!(matches!(
+        submit(&offline_root, &reset, None).await,
+        Err(Failure::NotIssued(Refusal::MissingTemple))
+    ));
+    assert!(
+        matches!(submit(&offline_root, &reset, Some(context)).await.map_err(debug)?,
             Committed::Character(receipt) if matches!(receipt.effect, CharacterEffect::TempleRelocated { x, y, floor }
                 if (x, y, floor) == (cell.x, cell.y, cell.floor)))
-        );
-    }
+    );
+    assert!(
+        matches!(submit_on(connection, &reset).await.map_err(debug)?,
+            Committed::Character(receipt) if matches!(receipt.effect, CharacterEffect::TempleRelocated { x, y, floor }
+                if (x, y, floor) == (cell.x, cell.y, cell.floor)))
+    );
+    drop(offline_root);
     let stored: (i32, i32, i16, i32, i32, String) = sqlx::query_as(
         "SELECT tile_x,tile_y,tile_floor,health,mana,write_sequence::text
          FROM game_character_last_positions WHERE character_id=$1::text::uuid",

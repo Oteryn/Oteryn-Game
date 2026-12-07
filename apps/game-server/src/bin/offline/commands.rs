@@ -57,13 +57,15 @@ pub(super) fn parse(arguments: &mut Arguments) -> Result<WorldAction, Failure> {
         {
             let revoke = action == "revoke";
             let profile = match arguments.take("profile")?.as_str() {
-                "ban-account" => SanctionProfile::BanAccount,
+                "ban-account" => {
+                    return Err(Failure::Usage(
+                        "account bans are Platform-owned; use the enforcement stream",
+                    ));
+                }
                 "ban-character" => SanctionProfile::BanCharacter,
                 "mute" => SanctionProfile::Mute,
                 _ => {
-                    return Err(Failure::Usage(
-                        "sanction --profile ban-account|ban-character|mute",
-                    ));
+                    return Err(Failure::Usage("sanction --profile ban-character|mute"));
                 }
             };
             let (prior, start, end) = if revoke {
@@ -94,19 +96,12 @@ pub(super) fn parse(arguments: &mut Arguments) -> Result<WorldAction, Failure> {
             } else {
                 None
             };
-            let mut additional_worlds: Vec<String> = arguments
-                .take_optional("also-worlds")
-                .map_or_else(Vec::new, |list| {
-                    list.split(',').map(str::to_owned).collect()
-                });
-            additional_worlds.sort_unstable();
             Ok(WorldAction::Sanction {
                 decision: SanctionRequest {
                     profile,
                     account: arguments.take_optional("account"),
                     character: arguments.take_optional("character"),
                     stream: arguments.take("stream")?,
-                    additional_worlds,
                     revision: number(&arguments.take("revision")?)?,
                     prior,
                     start,

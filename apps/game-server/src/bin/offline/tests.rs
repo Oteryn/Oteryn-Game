@@ -416,3 +416,36 @@ async fn offline_cli_retains_character_and_sanction_selectors_before_issuing()
     }
     Ok(())
 }
+
+#[test]
+fn offline_cli_refuses_platform_owned_account_bans() -> Result<(), Box<dyn std::error::Error>> {
+    for (verb, window) in [("apply", "--effective-ms"), ("revoke", "--prior")] {
+        let mut arguments = Arguments::parse(
+            [
+                "offline",
+                "sanction",
+                verb,
+                "--profile",
+                "ban-account",
+                "--account",
+                "019a5620-0000-7000-8000-000000000030",
+                "--stream",
+                "019a5620-0000-7000-8000-000000000031",
+                "--revision",
+                "2",
+                window,
+                "1",
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+        )
+        .map_err(|_| "valid argument syntax")?;
+        assert!(matches!(
+            commands::parse(&mut arguments),
+            Err(Failure::Usage(
+                "account bans are Platform-owned; use the enforcement stream"
+            ))
+        ));
+    }
+    Ok(())
+}

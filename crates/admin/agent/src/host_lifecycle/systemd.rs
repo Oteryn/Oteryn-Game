@@ -140,11 +140,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deployed_privilege_matches_only_fixed_start_and_stop_commands() {
+    fn deployed_privilege_matches_only_fixed_start_command() {
         let rule = include_str!(
             "../../../../../deploy/admin-host-lifecycle/oteryn-host-lifecycle.sudoers"
         );
-        let expected = [UnitVerb::Start, UnitVerb::Stop].map(|verb| {
+        let expected = [UnitVerb::Start].map(|verb| {
             format!(
                 "oteryn-host-lifecycle ALL=(root) NOPASSWD: {SYSTEMCTL} {} {}",
                 SYSTEM_ARGS.join(" "),

@@ -7,7 +7,6 @@ use crate::durability::platform_streams::{
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SanctionProfile {
-    BanAccount,
     BanCharacter,
     Mute,
 }
@@ -19,8 +18,6 @@ pub struct SanctionRequest {
     pub account: Option<String>,
     pub character: Option<String>,
     pub stream: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub additional_worlds: Vec<String>,
     pub revision: i64,
     pub prior: Option<i64>,
     pub start: Option<i64>,
@@ -30,20 +27,10 @@ pub struct SanctionRequest {
 }
 
 impl SanctionRequest {
-    pub fn is_valid(&self, primary_world: &str) -> bool {
+    pub fn is_valid(&self) -> bool {
         let account = self.account.as_deref();
         let character = self.character.as_deref();
         if v7(&self.stream).is_none()
-            || self.additional_worlds.len() > 32
-            || self
-                .additional_worlds
-                .iter()
-                .any(|id| id == primary_world || v7(id).is_none())
-            || !self
-                .additional_worlds
-                .windows(2)
-                .all(|pair| pair[0] < pair[1])
-            || (self.profile != SanctionProfile::BanAccount && !self.additional_worlds.is_empty())
             || self.revision <= 0
             || account.is_some_and(|id| v7(id).is_none())
             || character.is_some_and(|id| v7(id).is_none())
@@ -67,12 +54,6 @@ impl SanctionRequest {
                         && self.mute_reason_code.is_some_and(|code| code > 0)
                         && (self.prior.is_some() || self.end.is_some())
                 }
-                SanctionProfile::BanAccount => {
-                    account.is_some()
-                        && character.is_none()
-                        && self.mute_policy.is_none()
-                        && self.mute_reason_code.is_none()
-                }
                 SanctionProfile::BanCharacter => {
                     character.is_some()
                         && self.mute_policy.is_none()
@@ -86,7 +67,6 @@ impl SanctionRequest {
             (SanctionProfile::Mute, false) => Operation::SanctionMute,
             (SanctionProfile::Mute, true) => Operation::SanctionUnmute,
             (_, true) => Operation::SanctionRevoke,
-            (SanctionProfile::BanAccount, false) => Operation::SanctionBanAccount,
             (SanctionProfile::BanCharacter, false) => Operation::SanctionBanCharacter,
         }
     }
@@ -98,17 +78,6 @@ pub(super) async fn decide(
     sanction: &SanctionRequest,
     binding: &str,
 ) -> Result<EnforcementResult, Failure> {
-    let worlds: Vec<String> = std::iter::once(request.world_id.clone())
-        .chain(sanction.additional_worlds.iter().cloned())
-        .collect();
-    for id in &sanction.additional_worlds {
-        let world = v7(id)
-            .and_then(|id| WorldId::decode(&id).ok())
-            .ok_or(Failure::NotIssued(Refusal::InvalidRequest))?;
-        lock_offline_world(tx, world)
-            .await
-            .map_err(character::owner_failed)?;
-    }
     // The world lock covers the selected World. Also refuse open custody
     // elsewhere on the account before entering the shared sanction owner.
     let held_session: bool = sqlx::query_scalar(
@@ -116,12 +85,12 @@ pub(super) async fn decide(
              SELECT FROM game_durability_reconnect_sessions s
               WHERE ($1::text IS NULL OR s.character_id = $1::text::uuid)
                 AND ($2::text IS NULL OR s.account_id = $2::text::uuid)
-                AND s.session_state IN (1, 2) AND ($4 OR NOT (s.world_id = ANY($3::text[]::uuid[])))
+                AND s.session_state IN (1, 2) AND ($4 OR s.world_id <> $3::text::uuid)
          )",
     )
     .bind(&sanction.character)
     .bind(&sanction.account)
-    .bind(&worlds)
+    .bind(&request.world_id)
     .bind(sanction.profile == SanctionProfile::Mute)
     .fetch_one(&mut **tx)
     .await
@@ -129,7 +98,6 @@ pub(super) async fn decide(
     require(!held_session, Refusal::HeldWorld)?;
 
     let profile = match sanction.profile {
-        SanctionProfile::BanAccount => AdminProfile::BanAccount,
         SanctionProfile::BanCharacter => AdminProfile::BanCharacter,
         SanctionProfile::Mute => AdminProfile::Mute,
     };
@@ -144,7 +112,7 @@ pub(super) async fn decide(
             profile,
             account: sanction.account.as_deref(),
             character: sanction.character.as_deref(),
-            worlds: &worlds,
+            worlds: std::slice::from_ref(&request.world_id),
             start: sanction.start,
             end: sanction.end,
             mute: mute.as_ref(),

@@ -125,7 +125,21 @@ impl PostgresStore {
             }
             tx.rollback().await.map_err(ack_error)?;
             response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
-            return Ok((None, response));
+            if attempt == Attempt::Legacy {
+                return Ok((None, response));
+            }
+            // The sanction simulation has rolled back. Retain only its
+            // signed response so recovery can deliver it without resimulation.
+            let mut preview = self.pool.begin().await.map_err(ack_error)?;
+            record_effect_attempt(
+                &mut preview,
+                &request_json,
+                &response.agent_id,
+                &serde_json::to_value(&response).map_err(|_| E::AdmInternal)?,
+            )
+            .await
+            .map_err(attempt_error)?;
+            return Ok((Some(preview), response));
         }
         response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
         let inserted = sqlx::query(
