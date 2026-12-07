@@ -1,6 +1,6 @@
 # Host lifecycle v1 (candidate)
 
-Owner acceptance pending. ImplementationStatus: NOT_STARTED. Executors: PR-F.
+Accepted for test/staging only (owner, 2026-12-07); production needs a separate decision. ImplementationStatus: IN_PROGRESS (executor pending). Executors: PR-F.
 Normative contract: [ADM-03](../../../architecture/ADM-03_HOST_LIFECYCLE_CONTRACT.md).
 This directory is separate from the frozen admin-control v1 contract.
 

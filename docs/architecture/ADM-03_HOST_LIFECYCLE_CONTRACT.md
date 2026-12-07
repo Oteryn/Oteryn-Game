@@ -1,21 +1,21 @@
 # ADM-03: Host lifecycle contract
 
-Status: **candidate contract for owner acceptance**. ImplementationStatus:
-**NOT_STARTED**. PR-B defines wire conformance only; PR-F owns executors.
+Status: **accepted for test/staging only** (owner, 2026-12-07); production needs
+a separate owner decision. ImplementationStatus: **IN_PROGRESS** (executor pending). PR-B defines wire conformance only; PR-F owns executors.
 Owner/coordinator decisions accepted on 2026-12-06: stop/restart are R4 with
 four eyes; deploy is R3 for test and R4 for production; the closed verb enum
 uses nested `action: {verb, arguments}`. These decisions are accepted contract
 policy, not open questions. The remaining candidate and executor gates below
 still apply.
-Owner, 2026-12-07 ("tak, akceptuje 1 2 3"): this contract is accepted for test,
-pre-production and staging; production stays refused until a separate owner decision.
+Owner, 2026-12-07 ("tak, akceptuje 1 2 3"): this contract is accepted for test/staging
+only; production stays refused until a separate owner decision.
 
 No verb is advertised or enabled by this contract's publication. Production
 activation requires separate owner acceptance and rollout authorization.
 
 Source reference, not incorporated text: Oteryn-Platform,
-[`docs/architecture/LIVEOPS_ARCHITECTURE.md`](https://github.com/Oteryn/Oteryn-Platform/blob/b541dbcac9d455339c069e30bb97ebc46196f9ea/docs/architecture/LIVEOPS_ARCHITECTURE.md),
-blob `b541dbcac9d455339c069e30bb97ebc46196f9ea`, **Game-server management**.
+[`docs/architecture/LIVEOPS_ARCHITECTURE.md`](https://github.com/Oteryn/Oteryn-Platform/blob/efa874f3fa2fd179c172231bb855616c01d6eb52/docs/architecture/LIVEOPS_ARCHITECTURE.md#L309),
+commit `efa874f3fa2fd179c172231bb855616c01d6eb52`, **Game-server management**.
 Game-side binding: [ADM-01 §12.4](ADM-01_ADMIN_CONTROL_PLANE_CONTRACT.md#124-host-lifecycle-boundary)
 (the ADM-01 file in this branch is authoritative, including §5 risk semantics).
 Machine contract: [host lifecycle v1](../contracts/admin-host-lifecycle/v1/README.md).
