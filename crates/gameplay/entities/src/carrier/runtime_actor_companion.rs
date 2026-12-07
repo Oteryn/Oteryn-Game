@@ -29,7 +29,34 @@ pub struct FamiliarDefenseClock {
     pub next_due_us: u64,
     pub ordinal: u64,
 }
+const MAGNOLIA: &str = "oteryn:creature.the_moonsnow_magnolia";
+const MAGNOLIA_FIRST_PHASE_MAXIMUM: i64 = 52_000;
+const MAGNOLIA_SECOND_PHASE_MAXIMUM: i64 = 60_000;
+
+fn is_native_magnolia(policy: &CompiledCreaturePolicy) -> bool {
+    policy.definition_key == MAGNOLIA
+        && policy.definition_revision == "definition-r1"
+        && policy.maximum_health == MAGNOLIA_FIRST_PHASE_MAXIMUM
+}
+
 impl CompanionState {
+    // Crystal b8268351 the_moonsnow_magnolia_mechanics.lua:31-78 cancels the
+    // first lethal hit and heals the same actor. ENCOUNTER-RT-0 §17.2 binds
+    // the new maximum to 60,000. Its HP cap carries the phase on this incarnation.
+    pub(super) fn magnolia_lethal_heal(
+        &self,
+        health: i64,
+        maximum: i64,
+        damage: i64,
+    ) -> Option<i64> {
+        (health > 0
+            && damage >= health
+            && maximum == MAGNOLIA_FIRST_PHASE_MAXIMUM
+            && self.master.is_none()
+            && is_native_magnolia(&self.policy))
+        .then_some(MAGNOLIA_SECOND_PHASE_MAXIMUM)
+    }
+
     pub fn current_speed(&self, now_micros: u64) -> Result<i32, CarrierError> {
         let total = i64::from(self.policy.base_speed)
             + i64::from(self.creation_speed_delta)
@@ -863,9 +890,12 @@ impl ChannelRuntimeV1 {
         else {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::NotCreature);
         };
-        // Native profile registration can follow physical encounter admission. Rebinding
-        // the same policy preserves a variant's source-scaled HP and existing conditions.
-        if (spell_combat.echo.is_some() || spell_combat.soulpit.is_some())
+        // Rebinding the same native profile preserves the incarnation's HP cap
+        // and conditions after a source phase or encounter scaling.
+        if (spell_combat.echo.is_some()
+            || spell_combat.soulpit.is_some()
+            || (is_native_magnolia(&policy)
+                && spell_combat.maximum_health == MAGNOLIA_SECOND_PHASE_MAXIMUM))
             && let Some(existing) = companion
         {
             return if existing.policy.as_ref() == policy.as_ref()

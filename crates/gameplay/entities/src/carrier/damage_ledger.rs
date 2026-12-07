@@ -990,6 +990,23 @@ impl ChannelActorCarrier {
                 },
             }
         }
+        let magnolia_maximum = match &self.slots[index] {
+            Slot::CreatureOccupied {
+                companion: Some(companion),
+                spell_combat,
+                ..
+            } if !health_change_resolved => companion.magnolia_lethal_heal(
+                damage_phase_health,
+                spell_combat.maximum_health,
+                actual_damage,
+            ),
+            _ => None,
+        };
+        if let Some(maximum) = magnolia_maximum {
+            damage_phase_health = maximum;
+            actual_damage = 0;
+            source_damage_canceled = true;
+        }
         let next = damage_phase_health
             .checked_sub(actual_damage)
             .ok_or(CarrierError::DamageOverflow)?
@@ -1098,6 +1115,9 @@ impl ChannelActorCarrier {
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
         }
         spell_combat.arbaziloth_shields = arbaziloth_shields;
+        if let Some(maximum) = magnolia_maximum {
+            spell_combat.maximum_health = maximum;
+        }
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }

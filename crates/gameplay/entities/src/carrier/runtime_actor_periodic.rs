@@ -32,6 +32,7 @@ pub struct PreparedCreaturePeriodicTurn {
     after: CompanionState,
     conditions_after: super::runtime_actor_conditions::ActorConditionState,
     health_after: i64,
+    maximum_health_after: i64,
     stamp: RuntimeWorkStamp,
     ticks: Vec<ConditionTick<ExactActorRef>>,
     next_ordinal: u64,
@@ -406,32 +407,45 @@ impl ChannelRuntimeV1 {
                     // Source combatBlockHit heals before residual damage; each
                     // real tick caps independently, and lethal never resurrects.
                     let healing = if let Some(tag) = soulpit {
-                        tag.incoming_health_change(healing, health_after, before.maximum_health)?
+                        tag.incoming_health_change(
+                            healing,
+                            health_after,
+                            current_type.maximum_health,
+                        )?
                     } else {
                         healing
                     };
                     let health_before_healing = health_after;
                     health_after = health_after
                         .saturating_add(healing)
-                        .min(before.maximum_health);
+                        .min(current_type.maximum_health);
                     let damage = health_events.apply(
                         self,
                         actor,
                         &mut after,
                         &mut health_after,
-                        before.maximum_health,
+                        current_type.maximum_health,
                         tick,
                         tick_index,
                         damage,
                         now_us,
                     )?;
                     current_type.state.policy = after.policy.clone();
-                    let healed = health_after.saturating_sub(health_before_healing);
                     let damage = if let Some(tag) = soulpit {
-                        tag.incoming_health_change(damage, health_after, before.maximum_health)?
+                        tag.incoming_health_change(
+                            damage,
+                            health_after,
+                            current_type.maximum_health,
+                        )?
                     } else {
                         damage
                     };
+                    let damage = settle_magnolia_periodic_damage(
+                        &mut current_type,
+                        &mut health_after,
+                        damage,
+                    );
+                    let healed = health_after.saturating_sub(health_before_healing);
                     let applied = damage.min(health_after).max(0);
                     had_damage |= applied > 0;
                     if applied > 0 {
@@ -489,7 +503,7 @@ impl ChannelRuntimeV1 {
                         actor,
                         &mut after,
                         &mut health_after,
-                        before.maximum_health,
+                        current_type.maximum_health,
                         tick,
                         tick_index,
                         damage,
@@ -497,10 +511,20 @@ impl ChannelRuntimeV1 {
                     )?;
                     current_type.state.policy = after.policy.clone();
                     let damage = if let Some(tag) = soulpit {
-                        tag.incoming_health_change(damage, health_after, before.maximum_health)?
+                        tag.incoming_health_change(
+                            damage,
+                            health_after,
+                            current_type.maximum_health,
+                        )?
                     } else {
                         damage
                     };
+                    let health_before_lethal = health_after;
+                    let damage = settle_magnolia_periodic_damage(
+                        &mut current_type,
+                        &mut health_after,
+                        damage,
+                    );
                     had_damage |= damage > 0;
                     if damage > 0 {
                         after.conditions.remove_type(
@@ -523,7 +547,8 @@ impl ChannelRuntimeV1 {
                         source: tick.provenance.source,
                         element: None,
                         damage: u64::try_from(damage.min(health_after).max(0)).unwrap_or(0),
-                        healing: 0,
+                        healing: u64::try_from(health_after.saturating_sub(health_before_lethal))
+                            .unwrap_or(0),
                     });
                     health_after = health_after
                         .checked_sub(damage)
@@ -714,6 +739,7 @@ impl ChannelRuntimeV1 {
             after,
             conditions_after,
             health_after,
+            maximum_health_after: current_type.maximum_health,
             stamp,
             ticks,
             next_ordinal,
@@ -841,6 +867,7 @@ impl ChannelRuntimeV1 {
         committed.next_ordinal = prepared.next_ordinal;
         *damage_contributors = prepared.damage_contributors;
         *health = prepared.health_after;
+        spell_combat.maximum_health = prepared.maximum_health_after;
         committed.conditions = prepared.conditions_after;
         if prepared.health_after == 0 {
             committed.conditions.die();
@@ -859,6 +886,23 @@ impl ChannelRuntimeV1 {
             health_after: prepared.health_after,
             ticks: prepared.ticks,
         })
+    }
+}
+
+fn settle_magnolia_periodic_damage(
+    target: &mut CompanionSnapshot,
+    health: &mut i64,
+    damage: i64,
+) -> i64 {
+    if let Some(maximum) = target
+        .state
+        .magnolia_lethal_heal(*health, target.maximum_health, damage)
+    {
+        target.maximum_health = maximum;
+        *health = maximum;
+        0
+    } else {
+        damage
     }
 }
 
