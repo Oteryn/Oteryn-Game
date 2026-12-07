@@ -287,7 +287,7 @@ BEGIN
         WHERE attempt.operation_id = v_operation_id
           AND attempt.state = 'committed'
           AND attempt.xmin = pg_current_xact_id()::xid
-          AND authority.xmin = pg_current_xact_id()::xid
+          AND authority.checked_xact = pg_current_xact_id()
           AND authority.permission = 'game.world.admin'
           AND authority.approval_revision IS NOT NULL
           AND authority.requester = attempt.envelope #>> '{actor,admin_id}'
