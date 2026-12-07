@@ -1641,7 +1641,14 @@ pub async fn decide_character_service_for_node(
 ) -> Decision {
     let (command, operation_id, source_revision) = entry;
     let prior = match root
-        .replay_character_service(authority, proof, command, operation_id, input)
+        .replay_character_service(
+            authority,
+            proof,
+            command,
+            operation_id,
+            source_revision,
+            input,
+        )
         .await
     {
         Ok(prior) => prior,

@@ -144,6 +144,42 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
         replay, stored,
         "stored receipt must not depend on fresh security availability"
     );
+    assert_eq!(
+        production_server::node::serve::decide_character_service_for_node(
+            &root,
+            &authority,
+            &node,
+            &evidence,
+            "oteryn:character-authority:primary",
+            ("RenameCharacter", &operation, 2),
+            Input::Intent(&raw),
+        )
+        .await,
+        Decision::Conflict,
+        "stored bytes must not override a contradictory listed revision"
+    );
+
+    let oversized_operation = uuid(id(236));
+    let oversized_marker = oteryn_gameplay_durability::durability::character_command::oversized_binding(
+        "RenameCharacter",
+    );
+    sqlx::query("INSERT INTO game_character_service_receipts(operation_id,command,variant,source_revision,intent,receipt,result_code,recovery_generation,decided_at) VALUES($1::uuid,'RenameCharacter','PLATFORM_USER_RENAME',17,$2,'historical oversized refusal','CHAR_CMD_INTENT_INVALID',1,$3)")
+        .bind(&oversized_operation).bind(oversized_marker).bind(now).execute(&pool).await?;
+    assert_eq!(
+        production_server::node::serve::decide_character_service_for_node(
+            &root,
+            &authority,
+            &node,
+            &evidence,
+            "oteryn:character-authority:primary",
+            ("RenameCharacter", &oversized_operation, 17),
+            Input::Oversized,
+        )
+        .await,
+        Decision::Conflict,
+        "an opaque read must not replay a historical oversized refusal"
+    );
+    eprintln!("PG_ASSERT character_services_node_replay_bindings ok");
 
     *stage.lock().map_err(|_| "stage")? = "activation gate";
     assign_world(&pool, &root, &node, 91, 96).await?;
@@ -433,7 +469,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
         .execute(&pool)
         .await?;
     let rollback_operation = uuid(id(232));
-    let rollback_raw=format!(r#"{{"contract_version":2,"command":"ChangeCharacterSex","variant":"PLATFORM_USER_SEX_CHANGE_ROLLBACK","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"15","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","requested_sex":1,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(233)),rollback_operation,character,account,now-1,now+299).into_bytes();
+    let rollback_raw=format!(r#"{{"contract_version":2,"command":"ChangeCharacterSex","variant":"PLATFORM_USER_SEX_CHANGE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"15","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","requested_sex":1,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(233)),rollback_operation,character,account,now-1,now+299).into_bytes();
     let rollback = root
         .decide_character_service(
             &authority,
@@ -451,10 +487,25 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
     .fetch_one(&pool)
     .await?;
     assert_eq!(rollback_receipts, 0);
+    eprintln!("PG_ASSERT character_services_node_disabled_clock_rollback ok");
     sqlx::query("UPDATE service_node_clock SET value=$1")
         .bind(now)
         .execute(&pool)
         .await?;
+    let invalid_operation = uuid(id(234));
+    let invalid_raw=format!(r#"{{"contract_version":2,"command":"RenameCharacter","variant":"PLATFORM_USER_RENAME","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"16","operation_id":"{}","character_id":"{}","account_id":null,"expected_character_revision":"2","requested_name":"Invalid Vale","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(235)),invalid_operation,character,now,now+300).into_bytes();
+    let invalid = root
+        .decide_character_service(
+            &authority,
+            &node,
+            "oteryn:character-authority:primary",
+            ("RenameCharacter", &invalid_operation, 16),
+            Input::Intent(&invalid_raw),
+        )
+        .await;
+    assert!(matches!(invalid,Decision::Publish{ref result_code,..} if result_code=="CHAR_CMD_INTENT_INVALID"));
+    assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid AND variant='PLATFORM_USER_RENAME' AND source_revision=16 AND result_code='CHAR_CMD_INTENT_INVALID'").bind(&invalid_operation).fetch_one(&pool).await?,1);
+    eprintln!("PG_ASSERT character_services_node_attributable_invalid ok");
     let after_disabled: (String, i16, String) = sqlx::query_as(
         "SELECT name,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid",
     )
@@ -495,9 +546,9 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
     );
 
     let replay_operation = uuid(id(211));
-    let replay_raw = b"stored non-allowed command".to_vec();
+    let replay_raw=format!(r#"{{"contract_version":2,"command":"ChangeCharacterSex","variant":"PLATFORM_USER_SEX_CHANGE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"7","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"4","requested_sex":1,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(237)),replay_operation,character,account,now,now+300).into_bytes();
     let replay_bytes = b"exact stored receipt bytes".to_vec();
-    sqlx::query("INSERT INTO game_character_service_receipts(operation_id,command,intent,receipt,result_code,recovery_generation,decided_at) VALUES($1::uuid,'ChangeCharacterSex',$2,$3,'CHAR_CMD_OK',1,$4)").bind(&replay_operation).bind(&replay_raw).bind(&replay_bytes).bind(now).execute(&pool).await?;
+    sqlx::query("INSERT INTO game_character_service_receipts(operation_id,command,variant,source_revision,intent,receipt,result_code,recovery_generation,decided_at) VALUES($1::uuid,'ChangeCharacterSex','PLATFORM_USER_SEX_CHANGE',7,$2,$3,'CHAR_CMD_OK',1,$4)").bind(&replay_operation).bind(&replay_raw).bind(&replay_bytes).bind(now).execute(&pool).await?;
     let non_allowed_replay = root
         .decide_character_service(
             &authority,

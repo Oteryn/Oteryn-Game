@@ -76,6 +76,31 @@ fn character_services_v2_golden_bytes_and_closed_schema() {
 }
 
 #[test]
+fn invalid_payload_retains_only_a_canonical_unique_binding() -> Result<(), SourceError> {
+    let invalid = fixture("invalid-intent");
+    let binding = CharacterCommandIntentV2::binding(&invalid)?;
+    assert_eq!(binding.command, "RenameCharacter");
+    assert_eq!(binding.source_revision, "22");
+    assert_eq!(binding.operation_id, "0192a000-0000-7000-8000-000000000006");
+
+    let duplicate = String::from_utf8(invalid).unwrap_or_default().replacen(
+        "\"operation_id\":",
+        "\"operation_id\":\"0192a000-0000-7000-8000-000000000006\",\"operation_id\":",
+        1,
+    );
+    assert!(CharacterCommandIntentV2::binding(duplicate.as_bytes()).is_err());
+    assert!(CharacterCommandIntentV2::binding(b"not json").is_err());
+    assert!(CharacterCommandIntentV2::binding(&vec![b' '; 4097]).is_err());
+    Ok(())
+}
+
+#[test]
+fn pending_page_rejects_competing_operations_for_one_ordinal() {
+    let page = br#"{"contract_version":2,"pending":[{"command":"RenameCharacter","operation_id":"0192a000-0000-7000-8000-000000000001","source_revision":"19"},{"command":"RenameCharacter","operation_id":"0192a000-0000-7000-8000-000000000002","source_revision":"19"}]}"#;
+    assert!(PendingCharacterCommandsV2::decode(page).is_err());
+}
+
+#[test]
 fn character_authority_binding_fixtures_round_trip_exact_bytes() {
     const ROOT: &str = "../../../docs/contracts/fixtures/character-authority-commands-v2/";
     for (name, receipt) in [
