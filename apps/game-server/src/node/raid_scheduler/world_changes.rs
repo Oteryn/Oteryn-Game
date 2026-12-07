@@ -125,12 +125,12 @@ pub(in crate::node) fn project(
 pub(super) async fn observe(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
-) {
+) -> Result<bool, crate::durability::DurabilityError> {
     let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
     // Database fences are acquired before the brief synchronous runtime projection.
     // A busy Channel retries on the next supervision tick; no DB await holds its mutex.
     let mut context = (scheduler.runtime, scheduler.map, generation);
-    let result = scheduler
+    scheduler
         .root
         .project_world_change_counters(
             scheduler.character,
@@ -157,10 +157,7 @@ pub(super) async fn observe(
                 Ok(())
             },
         )
-        .await;
-    if let Err(error) = result {
-        eprintln!("event=world_change_projection state=retry error={error}");
-    }
+        .await
 }
 
 pub(in crate::node) fn project_map_parts(

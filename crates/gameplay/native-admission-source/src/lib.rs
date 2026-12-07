@@ -8,6 +8,7 @@ pub mod character_services_projection;
 pub mod character_services_v2;
 pub mod coins;
 pub mod descriptor;
+pub mod event_instances;
 pub mod http1_mtls;
 pub mod journal;
 pub mod public_projections;

@@ -1,23 +1,42 @@
 //! Boot composition of the admitted quest state and its source journal.
 
-use super::serve::BootError;
+use super::{
+    boot_report::{self, Step},
+    serve::BootError,
+};
 
+use oteryn_gameplay_dispatch::gameplay_transport::quest_log::QuestLogLines;
+use oteryn_gameplay_quests::quest::{
+    QuestStateCatalogue,
+    loader::{LoweredQuestState, QuestLoadError},
+};
+use std::sync::Arc;
+
+type Loaded = (Arc<QuestStateCatalogue>, QuestLogLines, String);
+
+#[cfg(test)]
 pub(crate) fn load_quest_catalogue(
-    load: impl FnOnce(
-        &str,
-    ) -> Result<
-        oteryn_gameplay_quests::quest::loader::LoweredQuestState,
-        oteryn_gameplay_quests::quest::loader::QuestLoadError,
-    >,
+    load: impl FnOnce(&str) -> Result<LoweredQuestState, QuestLoadError>,
     content_revision: &str,
-) -> Result<
-    (
-        std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>,
-        oteryn_gameplay_dispatch::gameplay_transport::quest_log::QuestLogLines,
-        String,
-    ),
-    BootError,
-> {
+) -> Result<Loaded, BootError> {
+    load_counted(load, content_revision).map(|(loaded, _)| loaded)
+}
+
+pub(super) fn load_boot_quest_catalogue(
+    load: impl FnOnce(&str) -> Result<LoweredQuestState, QuestLoadError>,
+    content_revision: &str,
+) -> Result<Loaded, BootError> {
+    boot_report::start(Step::Quests);
+    let (loaded, count) =
+        boot_report::complete(Step::Quests, load_counted(load, content_revision))?;
+    boot_report::loaded(Step::Quests, count);
+    Ok(loaded)
+}
+
+fn load_counted(
+    load: impl FnOnce(&str) -> Result<LoweredQuestState, QuestLoadError>,
+    content_revision: &str,
+) -> Result<(Loaded, usize), BootError> {
     if !oteryn_gameplay_dispatch::gameplay_transport::validate_quest_reward_offers() {
         return Err(BootError::ContentActivation("quest NPC offer catalogue"));
     }
@@ -48,5 +67,26 @@ pub(crate) fn load_quest_catalogue(
         counts.explicit_computed,
         counts.inexact,
     );
-    Ok((std::sync::Arc::new(catalogue), lines, line))
+    // The weekly Task Board key is appended by the extension above.
+    Ok(((Arc::new(catalogue), lines, line), counts.quests + 1))
+}
+
+#[cfg(test)]
+#[test]
+fn boot_report_records_quest_load_error_code() -> Result<(), serde_json::Error> {
+    let result = load_boot_quest_catalogue(
+        |_| Err(QuestLoadError::Json("malformed fixture".to_owned())),
+        "test.revision",
+    );
+    assert!(matches!(
+        result,
+        Err(BootError::ContentActivation("quest state catalogue"))
+    ));
+    let report = serde_json::to_value(boot_report::snapshot())?;
+    assert!(report["steps"].as_array().is_some_and(|steps| {
+        steps.iter().any(|step| {
+            step["name"] == "quests" && step["status"] == "failed" && step["error_code"] == "E2011"
+        })
+    }));
+    Ok(())
 }
