@@ -15,6 +15,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.contract = CONTRACT.read_text(encoding="utf-8")
+        fixtures = CONTRACT.parent / "fixtures/delivery-dispositions"
+        cls.machine_vectors = json.loads((fixtures / "recovery.json").read_text(encoding="utf-8"))
 
     def vector(self, name):
         _, heading, section = self.contract.partition("### Recovery sequence vectors\n")
@@ -27,7 +29,9 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         digest = base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).decode().rstrip("=")
         self.assertIn(f"SHA-256 `{digest}`", header)
         self.assertIn(name, vectors)
-        return vectors[name]
+        self.assertIn(name, self.machine_vectors)
+        self.assertEqual(self.machine_vectors[name], vectors[name], name)
+        return self.machine_vectors[name]
 
     def rule(self, first_column, keys):
         header = f"| {first_column} |"

@@ -102,7 +102,16 @@
     "invalid_result": {
       "negotiated": "ADM_INVALID_PARAMS",
       "legacy": "mapped_invalid_result",
-      "terminal_transitions": 0
+      "terminal_transitions": 0,
+      "committed_audit": [
+        "console.command.result_refused"
+      ],
+      "request_status_after": "delivered",
+      "results_after": [],
+      "mapping_after": {
+        "fence": "prepared",
+        "settlement": "unsettled"
+      }
     },
     "new_stream_chunk": {
       "legacy": "legacy_new_stream_chunk",
@@ -116,5 +125,14 @@
       "legacy": "exact_stream_duplicate",
       "terminal_transitions": 0
     }
-  }
+  },
+  "bare_recovery_lock_order": [
+    "ownership_lock",
+    "ingress_lock",
+    "lock_request",
+    "dispatch_row",
+    "operator_account_lock",
+    "admin_control_recovery_authorizations_row",
+    "grant_and_outcome_rows"
+  ]
 }

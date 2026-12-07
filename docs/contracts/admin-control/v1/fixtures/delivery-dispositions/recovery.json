@@ -2,7 +2,7 @@
   "ack_lost_after_accept": {
     "dispatch_ref": "704",
     "disposition_id": "019a5620-0000-7000-8000-000000000064",
-    "frame_sha256": "I8voZcGxL6Wa20TEdvYgZcLAqs1rgWkMzJnh2LLQAsw",
+    "frame_sha256": "zwmfKMXN_jIlF7OlBSVkzoylUEJOdtpZVrD1HlU4Q38",
     "terminal_transitions": 1,
     "timeline": [
       "accept_exact_post",
@@ -29,7 +29,7 @@
   "rollover_between_ingress_and_staging": {
     "dispatch_ref": "704",
     "disposition_id": "019a5620-0000-7000-8000-000000000064",
-    "frame_sha256": "I8voZcGxL6Wa20TEdvYgZcLAqs1rgWkMzJnh2LLQAsw",
+    "frame_sha256": "zwmfKMXN_jIlF7OlBSVkzoylUEJOdtpZVrD1HlU4Q38",
     "terminal_transitions": 1,
     "timeline": [
       "commit_ingress",
@@ -84,12 +84,12 @@
   },
   "prepared_bare_post_requires_attested_receipt": {
     "dispatch_ref": "706",
-    "original_request_fingerprint": "IfLhmXRxzCyo5wqQ6-aJ8HUhtRAs477SodSlN1oY6hk",
+    "original_request_fingerprint": "dkk5x-gl1Utnj6tZettvDRbrBAH_UTRcgbLDuhYix-s",
     "original_owner_epoch": 10,
     "attested_history": {
       "dispatch_ref": "704",
       "disposition_id": "019a5620-0000-7000-8000-000000000064",
-      "frame_sha256": "I8voZcGxL6Wa20TEdvYgZcLAqs1rgWkMzJnh2LLQAsw"
+      "frame_sha256": "zwmfKMXN_jIlF7OlBSVkzoylUEJOdtpZVrD1HlU4Q38"
     },
     "attested_result_sha256": "Kwa1jdT1xdIkc8QjArgiatZ7gvnM1WNn9hRLxyBaBA8",
     "post_order": [

@@ -7,6 +7,7 @@ import re
 import unittest
 from datetime import datetime
 from pathlib import Path
+from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[3] / "docs/contracts/admin-control/v1"
 FIXTURES = ROOT / "fixtures/delivery-dispositions"
@@ -155,6 +156,39 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 self.assertEqual(proof["body_sha256"], _digest(_jcs(frame)))
                 self.assertEqual(proof["dispatch_ref"], ref)
 
+    def test_successor_proof_keeps_the_collision_body(self):
+        item = self.wire["701"]
+        section = self.contract.split("Canonical publication proofs before header", 1)[1]
+        section = section.split("Canonical successor grant evidence", 1)[0]
+        proofs = [json.loads(body) for body in re.findall(r"```json\n([^\n]+)\n```", section)]
+        self.assertEqual(len(proofs), 2)
+        self.assertEqual(item["publication"], [
+            {"proof": proof, "header_base64url": _b64(_jcs(proof))} for proof in proofs
+        ])
+        self.assertEqual([(p["publisher_agent_id"], p["publishing_epoch"]) for p in proofs],
+                         [("agent-a", 10), ("agent-b", 11)])
+        self.assertEqual({p["body_sha256"] for p in proofs}, {_digest(_jcs(item["frame"]))})
+        self.assertNotEqual(proofs[0]["signature"], proofs[1]["signature"])
+
+    def test_changed_bytes_keep_id_and_refuse_the_second_body(self):
+        item = self.wire["701"]
+        self.assertIn("changed_bytes", item)
+        changed = item["changed_bytes"]
+        section = self.contract.split("For the changed-bytes vector, ", 1)[1].split("\n", 1)[0]
+        expected = re.search(
+            r"to `([^`]+)`.*frame hash is `([^`]+)`.*proof signature is `([^`]+)`", section
+        )
+        self.assertIsNotNone(expected)
+        changed_at, body_hash, signature = expected.groups()
+        self.assertEqual(changed["frame"], {**item["frame"], "recorded_at": changed_at})
+        self.assertEqual(_digest(_jcs(changed["frame"])), body_hash)
+        original = item["publication"][0]["proof"]
+        self.assertNotEqual(original["body_sha256"], body_hash)
+        self.assertEqual(changed["proof"], {**original, "body_sha256": body_hash, "signature": signature})
+        self.assertEqual(changed["header_base64url"], _b64(_jcs(changed["proof"])))
+        self.assertIn("the changed frame returns 422", section)
+        self.assertEqual(self.http["ADM_IDEMPOTENCY_CONFLICT"]["status"], 422)
+
     def test_exact_http_mapping_and_revision_zero(self):
         table = self.contract.split("## HTTP errors and retry", 1)[1].split("## Conformance", 1)[0]
         cases = re.findall(r"^\| (\d{3}) \| `(ADM_[A-Z_]+)` \| (true|false) \|", table, re.MULTILINE)
@@ -181,10 +215,10 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         section = self.contract.split("## Agent-initiated control evidence exchange", 1)[1].split("## Retention", 1)[0]
         names = set(re.findall(r"^\| `([a-z_]+)` \|", section, re.MULTILINE))
         exchanges = _load(FIXTURES / "control.json")
-        self.assertEqual(names - {"kind"}, set(exchanges))
+        self.assertEqual((names - {"kind"}) | {"recover_bare_disposition"}, set(exchanges))
         self.assertIn("Platform needs no outbound client.", section)
-        for name, item in exchanges.items():
-            self.assertTrue(self.check(f"{name}_exchange", item), name)
+        for name in names - {"kind"}:
+            self.assertTrue(self.check(f"{name}_exchange", exchanges[name]), name)
         history = self.wire["704"]["frame"]["payload"]
         self.assertEqual(exchanges["attest_receipt"]["request"]["evidence"], history["evidence"])
         self.assertEqual(exchanges["bridge_bare_delivery"]["request"]["receipt_base64url"], history["receipt_base64url"])
@@ -197,6 +231,132 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertTrue(_check_schema(node, schema, schema["$defs"]))
         self.assertEqual(_jcs(node["receipt"]), _unb64(history["receipt_base64url"]))
         self.assertFalse(_check_schema({**node, "extra": True}, schema, schema["$defs"]))
+
+    def test_bare_lookup_uses_verified_world_v2_import(self):
+        world = self.wire["704"]
+        original = world["historical_request"]
+        exchanges = _load(FIXTURES / "control.json")
+        lookup = exchanges["lookup_bare_issuance"]
+        bridge = exchanges["bridge_bare_delivery"]
+        self.assertEqual(lookup["response"]["request"], original)
+        self.assertEqual(lookup["request"]["original_request_id"], original["request_id"])
+        self.assertEqual(lookup["response"]["delivered_event_id"], bridge["request"]["delivered_event_id"])
+        self.assertEqual(lookup["response"]["original_agent_id"], bridge["response"]["original_agent_id"])
+        self.assertEqual(lookup["response"]["original_owner_epoch"], bridge["response"]["original_owner_epoch"])
+        self.assertEqual(bridge["response"]["request_fingerprint"], _digest(_jcs(original)))
+        self.assertEqual(bridge["request"]["evidence"]["original_request_fingerprint"], _digest(_jcs(original)))
+        self.assertIn("corroborated v2 import", self.contract)
+        for request in (original, world["request"]):
+            self.assertEqual(request["operation"], "world.state.set")
+            self.assertEqual(request["operation_version"], 2)
+            actor = request["actor"]["admin_id"]
+            self.assertEqual(str(UUID(actor)), actor)
+            self.assertEqual(request["nonce"], _b64(UUID(request["request_id"]).bytes))
+            self.assertTrue(request["params"]["expected_revision"])
+        self.assertEqual(world["request"]["actor"], original["actor"])
+        self.assertEqual(world["request"]["params"], original["params"])
+        params = dict(original["params"])
+        preview = params.pop("preview_digest", None)
+        intent = _digest(_jcs([
+            "oteryn.adm-effect-intent.v1", original["operation"], original["operation_version"],
+            original["actor"]["admin_id"], original["actor"]["permission"], original["reason"],
+            original["risk_class"], original["target"], params,
+        ]))
+        evidence = world["frame"]["payload"]["evidence"]
+        self.assertEqual(evidence["intent_digest"], _digest(_jcs([
+            "oteryn.adm-effect-command.v1", intent, original["dry_run"], preview,
+        ])))
+        receipt = _load(FIXTURES / "node-reply.json")["receipt"]
+        self.assertEqual(receipt["request_id"], original["request_id"])
+        self.assertEqual(receipt["operation_id"], original["admin_operation_id"])
+
+    def test_bare_recovery_consumes_exact_operator_authorization(self):
+        exchanges = _load(FIXTURES / "control.json")
+        recovery = exchanges["recover_bare_disposition"]
+        original = exchanges["lookup_bare_issuance"]["response"]["request"]
+        mapping = exchanges["bridge_bare_delivery"]["response"]
+        action = recovery["operator_action"]
+        authorization = recovery["authorization"]
+        consumed = recovery["authorization_after"]
+        request = recovery["request"]
+        handler = recovery["handler_request"]
+        frame = recovery["frame"]
+        grant = recovery["grant"]
+        self.assertEqual(action, {
+            "method": "POST", "path": f"/console/commands/{original['request_id']}/authorize-recovery",
+            "dispatch_ref": mapping["dispatch_ref"], "session_id": authorization["session_id"],
+            "step_up": {"verifier": "verify_sudo", "factors": ["password", "totp"], "under_account_lock": True},
+            "csrf_required": True, "status": 204, "audit_action": "console.command.recovery_authorized", "rows_created": 1,
+        })
+        self.assertTrue(self.check("bare_recovery_authorization", authorization))
+        self.assertTrue(self.check("bare_recovery_authorization", consumed))
+        self.assertEqual(authorization["request_id"], original["request_id"])
+        self.assertEqual(authorization["capability"], original["actor"]["permission"])
+        self.assertNotEqual(authorization["admin_id"], original["actor"]["admin_id"])
+        self.assertEqual(authorization["dispatch_digest"], _digest(_jcs([
+            "oteryn.admin-bare-recovery-target.v1", original["operation"],
+            original["operation_version"], original["params"], original["target"]["world_id"],
+        ])))
+        time = {key: datetime.fromisoformat(authorization[key]) for key in ("created_at", "expires_at")}
+        now = datetime.fromisoformat(recovery["db_now"])
+        self.assertLessEqual(time["created_at"], now)
+        self.assertLess(now, time["expires_at"])
+        self.assertEqual((time["expires_at"] - time["created_at"]).total_seconds(), 300)
+        self.assertIsNone(authorization["consumed_at"])
+        self.assertEqual(consumed, {**authorization, "consumed_at": recovery["db_now"]})
+        exchange = {"request": request, "response": recovery["response"]}
+        self.assertTrue(self.check("recover_disposition_exchange", exchange))
+        self.assertFalse(self.check("recover_disposition_exchange", {**exchange, "request": handler}))
+        self.assertTrue(self.check("bare_recovery_handler_request", handler))
+        self.assertEqual(handler, {**request, "authorization_id": authorization["id"]})
+        self.assertTrue(self.check("disposition_frame", frame))
+        self.assertEqual(frame["dispatch_ref"], mapping["dispatch_ref"])
+        self.assertEqual(frame["request_fingerprint"], _digest(_jcs(original)))
+        self.assertEqual(frame["request_id"], original["request_id"])
+        self.assertEqual(frame["payload"], self.wire["704"]["frame"]["payload"])
+        attestation = request["recovery"]
+        self.assertEqual(attestation["body_sha256"], _digest(_jcs(frame)))
+        for field in ("dispatch_ref", "request_fingerprint", "route", "disposition_id"):
+            self.assertEqual(attestation[field], frame[field])
+        publication = recovery["publication"]
+        proof = publication["proof"]
+        self.assertTrue(self.check("publication_proof", proof))
+        self.assertEqual(publication["header_base64url"], _b64(_jcs(proof)))
+        for field in ("body_sha256", "dispatch_ref", "request_fingerprint", "route"):
+            self.assertEqual(proof[field], attestation[field])
+        self.assertEqual(grant, {
+            "authorization_id": authorization["id"], "dispatch_ref": frame["dispatch_ref"],
+            "disposition_id": frame["disposition_id"], "body_sha256": attestation["body_sha256"],
+            "publisher_agent_id": proof["publisher_agent_id"], "publishing_epoch": proof["publishing_epoch"],
+            "expires_at": authorization["expires_at"],
+        })
+        self.assertEqual(request["publisher_agent_id"], proof["publisher_agent_id"])
+        self.assertEqual(request["publishing_epoch"], proof["publishing_epoch"])
+        self.assertGreater(proof["publishing_epoch"], mapping["original_owner_epoch"])
+        self.assertEqual(set(recovery["refusals"]["cases"]), {
+            "missing", "ambiguous", "wrong_request", "wrong_dispatch_digest", "wrong_capability",
+            "expires_at_db_now", "already_consumed", "inactive_admin", "lost_capability",
+            "revoked_session", "session_owner_mismatch",
+        })
+        denied = self.http["ADM_FORBIDDEN"]
+        self.assertEqual(recovery["refusals"]["response"], {
+            "status": denied["status"], "body": json.loads(denied["body_utf8"]), "authorizations_consumed": 0,
+            "grants_created": 0, "terminal_transitions": 0,
+        })
+        self.assertEqual(self.policies["bare_recovery_lock_order"], self.policies["ownership_lock_order"] + [
+            "operator_account_lock", "admin_control_recovery_authorizations_row", "grant_and_outcome_rows",
+        ])
+        section = self.contract.split("#### Platform operator authorization for bare recovery", 1)[1]
+        section = section.split("## Agent-initiated control evidence exchange", 1)[0]
+        for phrase in ("fresh `verify_sudo`", "Under the account lock", "sole live candidate",
+                       "its own transaction", "row `FOR UPDATE`", "unexpired, unconsumed row",
+                       "still-active admin with current RBAC", "unexpired, unrevoked session",
+                       "No authorization ID, operator session credential or bearer token goes to Game",
+                       "`consumed_at` and record the frame-bound recovery grant in the same transaction",
+                       "operator account lock → `admin_control_recovery_authorizations` row → grant and outcome rows"):
+            self.assertIn(phrase, section)
+        for value in (grant["body_sha256"], authorization["dispatch_digest"], attestation["signature"], proof["signature"]):
+            self.assertIn(f"`{value}`", self.contract)
 
     def test_epoch_key_retention_payload_and_database_clock_bounds(self):
         for good in (1, MAX_EPOCH):
@@ -219,13 +379,53 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(keys["agent"]["purpose"], "agent_result")
         self.assertNotEqual(keys["control"]["public_key"], keys["agent"]["public_key"])
         self.assertNotEqual(keys["control"]["key_id"], keys["agent"]["key_id"])
-        now = datetime.fromisoformat(self.policies["clock"]["db_now"])
-        for case in self.policies["clock"]["cases"]:
-            skew = (datetime.fromisoformat(case["attested_at"]) - now).total_seconds()
-            self.assertEqual(-300 <= skew <= 30, case["accepted"])
         for phrase in ("30-day window starting at retirement", "24 hours after expiry or revocation",
                        "db_now - 300s <= attested_at <= db_now + 30s"):
             self.assertIn(phrase, self.contract)
+
+    def test_control_clock_skew_pins_inclusive_boundaries(self):
+        clock = self.policies["clock"]
+        now = datetime.fromisoformat(clock["db_now"])
+        self.assertEqual(clock["db_now"], "2026-11-05T12:08:00Z")
+        edges = [(-301, False), (-300, True), (30, True), (31, False)]
+        self.assertEqual(len(clock["cases"]), len(edges))
+        for case, (offset, allowed) in zip(clock["cases"], edges, strict=True):
+            self.assertEqual((datetime.fromisoformat(case["attested_at"]) - now).total_seconds(), offset)
+            self.assertIs(case["accepted"], allowed)
+
+    def test_mapped_progress_and_stream_rows_preserve_settlement(self):
+        mapped = self.policies["mapped_nonterminal"]
+        for status in ("accepted", "in_progress"):
+            with self.subTest(status=status):
+                self.assertIn(status, mapped)
+                self.assertEqual(mapped[status], {
+                    "negotiated": "ADM_PRECONDITION_FAILED", "legacy": "legacy_mapped_progress",
+                    "terminal_transitions": 0,
+                })
+        for case, legacy in (
+            ("new_stream_chunk", "legacy_new_stream_chunk"),
+            ("changed_stream_chunk", "legacy_changed_stream_chunk"),
+            ("exact_stream_duplicate", "exact_stream_duplicate"),
+        ):
+            with self.subTest(case=case):
+                self.assertIn(case, mapped)
+                self.assertEqual(mapped[case], {"legacy": legacy, "terminal_transitions": 0})
+
+    def test_mapped_invalid_result_commits_only_refusal_audit(self):
+        mapped = self.policies["mapped_nonterminal"]
+        self.assertIn("invalid_result", mapped)
+        self.assertEqual(mapped["invalid_result"], {
+            "negotiated": "ADM_INVALID_PARAMS", "legacy": "mapped_invalid_result", "terminal_transitions": 0,
+            "committed_audit": ["console.command.result_refused"], "request_status_after": "delivered",
+            "results_after": [], "mapping_after": {"fence": "prepared", "settlement": "unsettled"},
+        })
+        self.assertEqual(self.http["mapped_invalid_result"], {
+            "status": 400, "body_utf8": '{"error":{"code":"ADM_INVALID_PARAMS","retryable":false}}',
+        })
+        section = self.contract.split("### Prepared mappings, progress and streams", 1)[1]
+        self.assertIn("Commit only the `console.command.result_refused` audit", section)
+        self.assertIn("stays Delivered with an empty result list", section)
+        self.assertIn("refusal produces zero terminal transitions", section)
 
     def test_lock_order_mapped_progress_and_platform_questions(self):
         self.assertEqual(self.policies["ownership_lock_order"],
