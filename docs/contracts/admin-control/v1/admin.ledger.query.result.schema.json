@@ -41,7 +41,15 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "CORRECTION_ALREADY_APPLIED",
+        "INVALID_ITEM_DEFINITION",
+        "INVENTORY_CAPACITY",
+        "ITEM_CUSTODY_MISMATCH",
+        "ITEM_HELD_IN_ESCROW",
+        "LOSS_ALLOWANCE_EXCEEDED",
+        "PROVENANCE_UNVERIFIED",
+        "QUANTITY_LIMIT"
       ]
     },
     "LedgerEntry": {

@@ -32,6 +32,9 @@ use tokio::{
     time::timeout,
 };
 
+#[path = "admin_item_corrections.rs"]
+mod item_corrections;
+
 pub(super) mod adm_g10;
 
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
@@ -211,8 +214,9 @@ impl Validated {
         }
         if adm_g10::handles(op) {
             adm_g10::validate(scope, request, op)?;
-        } else if request.target.account_ref.is_some()
-            || (op != Operation::PlayerKick && request.target.character_id.is_some())
+        } else if !op.is_item_correction()
+            && (request.target.account_ref.is_some()
+                || (op != Operation::PlayerKick && request.target.character_id.is_some()))
         {
             return Err(E::AdmInvalidParams);
         }
@@ -336,12 +340,15 @@ async fn prepare<'a>(
     .map_err(read_error)?;
     check_custody(&mut tx, scope).await?;
     check_expiry(&mut tx, &request.expires_at).await?;
-    let mut target = serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
-    if matches!(input.command, NodeCommand::PlayerKick(_)) {
-        target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
-        target["channel_id"] = json!(scope.channel);
-    }
-    if !Operation::parse(&request.operation).is_some_and(adm_g10::handles) {
+    if !Operation::parse(&request.operation)
+        .is_some_and(|op| adm_g10::handles(op) || op.is_item_correction())
+    {
+        let mut target =
+            serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
+        if matches!(input.command, NodeCommand::PlayerKick(_)) {
+            target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
+            target["channel_id"] = json!(scope.channel);
+        }
         authorize_legacy_effect(&mut tx, &request_json, &[target])
             .await
             .map_err(|error| match error {
@@ -352,6 +359,14 @@ async fn prepare<'a>(
     }
     let canonical_preview = attempt != Attempt::Legacy;
     let (result, preview) = match input.command {
+        NodeCommand::CharacterItemCompensate(_) => {
+            item_corrections::compensate(&mut tx, request, &input.envelope.agent_id, attempt)
+                .await?
+        }
+        NodeCommand::CharacterItemConfiscate(_) => {
+            item_corrections::confiscate(&mut tx, request, &input.envelope.agent_id, attempt)
+                .await?
+        }
         command @ NodeCommand::PlayerGmGrant(_) => {
             adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
         }

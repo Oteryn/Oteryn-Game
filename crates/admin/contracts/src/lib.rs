@@ -3,6 +3,9 @@ pub mod adm_g10;
 mod catalog;
 mod effect;
 mod envelope;
+mod gpo_9;
+#[cfg(test)]
+mod gpo_9_tests;
 mod host_lifecycle;
 mod json;
 mod node_admin;
@@ -16,6 +19,7 @@ pub use catalog::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use effect::*;
 pub use envelope::*;
+pub use gpo_9::*;
 pub use host_lifecycle::*;
 pub use json::parse_json;
 pub use node_admin::*;

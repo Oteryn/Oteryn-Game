@@ -126,15 +126,6 @@ pub fn advertised() -> BTreeSet<String> {
         .collect()
 }
 
-/// The first implemented version is the one sent in the legacy hello.
-fn executor_versions(operation: &str) -> &'static [u32] {
-    if operation == Operation::PlayerKick.name() {
-        &[2]
-    } else {
-        &[1]
-    }
-}
-
 pub struct Agent<T, S, C> {
     pub config: Config,
     pub policy: Policy,
@@ -230,9 +221,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let legacy = WireVersions {
             operations: operations
                 .iter()
-                .map(|operation| OperationVersion {
-                    operation: operation.clone(),
-                    version: executor_versions(operation)[0],
+                .flat_map(|operation| {
+                    self.executor_versions(operation)
+                        .iter()
+                        .map(|&version| OperationVersion {
+                            operation: operation.clone(),
+                            version,
+                        })
                 })
                 .collect(),
             result_schema_revisions: [ResultSchemaRevision::V1.number()].into(),
@@ -249,23 +244,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
 
         let offer = WireVersions {
-            operations: operations
-                .iter()
-                .flat_map(|operation| {
-                    executor_versions(operation)
-                        .iter()
-                        .map(|&version| OperationVersion {
-                            operation: operation.clone(),
-                            version,
-                        })
-                })
-                .collect(),
+            operations: legacy.operations.clone(),
             result_schema_revisions: ResultSchemaRevision::ALL
                 .iter()
                 .map(|r| r.number())
                 .collect(),
         };
-        body["operations"] = json!(offer.operations);
         body["result_schema_revisions"] = json!(offer.result_schema_revisions);
         let reply = self.transport.post("hello", body).await?;
         let negotiated = if reply.is_null() {
@@ -358,6 +342,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             }
             authorized => authorized?,
         };
+        if op == Operation::PlayerInventoryGet && r.operation_version == 2 {
+            crate::read::item_correction::check_request_scope(&self.config, &self.policy, r)?;
+        }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
         // Keep policy-only records from previous agents readable.
@@ -417,6 +404,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
         if r.kind == Kind::Command {
             self.journal(r, &replay_digest, deadline).await?;
+            if op.is_item_correction() && r.dry_run && !r.approvals.is_empty() {
+                return Err(E::AdmControlMissing.into());
+            }
         }
         let retained = tokio::time::timeout_at(
             deadline,
@@ -595,7 +585,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<Response, FinishError> {
         let metadata = oteryn_admin_contracts::adm_g10::result_metadata(&receipt.result)
             .map(|(event, revision)| (event.to_owned(), revision.to_owned()));
-        let result = (!request.dry_run).then(|| receipt.result.into());
+        let result = (!request.dry_run || op.is_item_correction()).then(|| receipt.result.into());
         let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);
@@ -665,10 +655,26 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
     }
 
+    fn executor_versions(&self, operation: &str) -> &'static [u32] {
+        match Operation::parse(operation) {
+            Some(Operation::PlayerKick) => &[2],
+            Some(Operation::PlayerInventoryGet) if self.config.environment_trust.is_some() => {
+                let operations = self.operations();
+                if operations.contains(COMPENSATE_OPERATION)
+                    || operations.contains(CONFISCATE_OPERATION)
+                {
+                    return &[1, 2];
+                }
+                &[1]
+            }
+            _ => &[1],
+        }
+    }
+
     fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
         match &self.negotiated {
             Some(versions) if versions.allows_operation(op.name(), version) => Ok(op),
-            None if Some(&version) == executor_versions(op.name()).first() => Ok(op),
+            None if self.executor_versions(op.name()).contains(&version) => Ok(op),
             None if op == Operation::PlayerKick => Err(E::AdmPreconditionFailed),
             _ => Err(E::AdmUnknownOperation),
         }

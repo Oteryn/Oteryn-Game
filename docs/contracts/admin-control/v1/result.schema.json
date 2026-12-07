@@ -464,6 +464,135 @@
         "last_logins"
       ]
     },
+    "CompensationCandidate": {
+      "type": "object",
+      "properties": {
+        "definition_revision": {
+          "type": "string"
+        },
+        "expected_inventory_revision": {
+          "type": "string"
+        },
+        "expected_loss_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "loss_id": {
+          "type": "string"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "remaining_quantity": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "loss_id",
+        "item_definition_key",
+        "definition_revision",
+        "remaining_quantity",
+        "provenance_ref",
+        "expected_inventory_revision",
+        "expected_loss_revision"
+      ]
+    },
+    "CompensationEffect": {
+      "type": "object",
+      "properties": {
+        "custody_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "loss_revision": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "remaining_quantity": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item_instance_id",
+        "quantity",
+        "inventory_revision",
+        "custody_revision",
+        "loss_revision",
+        "remaining_quantity"
+      ]
+    },
+    "CompensationPreview": {
+      "type": "object",
+      "properties": {
+        "definition_key": {
+          "type": "string"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "loss_id": {
+          "type": "string"
+        },
+        "loss_revision": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "remaining_quantity": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "loss_id",
+        "provenance_ref",
+        "definition_key",
+        "definition_revision",
+        "quantity",
+        "remaining_quantity",
+        "inventory_revision",
+        "loss_revision",
+        "preview"
+      ]
+    },
+    "CompensationResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CompensationEffect"
+        },
+        {
+          "$ref": "#/$defs/CompensationPreview"
+        }
+      ]
+    },
     "Completeness": {
       "type": "string",
       "enum": [
@@ -471,6 +600,148 @@
         "NO_KNOWN_GAP_BEST_EFFORT",
         "PARTIAL",
         "UNKNOWN"
+      ]
+    },
+    "ConfiscationCandidate": {
+      "type": "object",
+      "properties": {
+        "custody_location": {
+          "$ref": "#/$defs/ConfiscationSource"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "expected_custody_revision": {
+          "type": "string"
+        },
+        "expected_inventory_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item_instance_id",
+        "custody_location",
+        "item_definition_key",
+        "definition_revision",
+        "quantity",
+        "provenance_ref",
+        "expected_inventory_revision",
+        "expected_custody_revision"
+      ]
+    },
+    "ConfiscationEffect": {
+      "type": "object",
+      "properties": {
+        "custody_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item_instance_id",
+        "quantity",
+        "inventory_revision",
+        "custody_revision"
+      ]
+    },
+    "ConfiscationPreview": {
+      "type": "object",
+      "properties": {
+        "custody_location": {
+          "$ref": "#/$defs/ConfiscationSource"
+        },
+        "custody_revision": {
+          "type": "string"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "line_id": {
+          "type": "string"
+        },
+        "parent_item_instance_id": {
+          "type": "string"
+        },
+        "placement_ordinal": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item_instance_id",
+        "item_definition_key",
+        "definition_revision",
+        "quantity",
+        "provenance_ref",
+        "line_id",
+        "custody_location",
+        "parent_item_instance_id",
+        "placement_ordinal",
+        "inventory_revision",
+        "custody_revision",
+        "preview"
+      ]
+    },
+    "ConfiscationResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConfiscationEffect"
+        },
+        {
+          "$ref": "#/$defs/ConfiscationPreview"
+        }
+      ]
+    },
+    "ConfiscationSource": {
+      "type": "string",
+      "enum": [
+        "character_backpack"
       ]
     },
     "DatabaseStatus": {
@@ -730,7 +1001,15 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "CORRECTION_ALREADY_APPLIED",
+        "INVALID_ITEM_DEFINITION",
+        "INVENTORY_CAPACITY",
+        "ITEM_CUSTODY_MISMATCH",
+        "ITEM_HELD_IN_ESCROW",
+        "LOSS_ALLOWANCE_EXCEEDED",
+        "PROVENANCE_UNVERIFIED",
+        "QUANTITY_LIMIT"
       ]
     },
     "ErrorDetail": {
@@ -1054,6 +1333,44 @@
         "type_id",
         "count",
         "location"
+      ]
+    },
+    "ItemCorrectionCandidate": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/CompensationCandidate"
+            },
+            "kind": {
+              "type": "string",
+              "const": "compensation"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "candidate"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "candidate": {
+              "$ref": "#/$defs/ConfiscationCandidate"
+            },
+            "kind": {
+              "type": "string",
+              "const": "confiscation"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "kind",
+            "candidate"
+          ]
+        }
       ]
     },
     "ItemSupplyByTypeFilters": {
@@ -1895,6 +2212,12 @@
           "$ref": "#/$defs/AnalyticsQueryResult"
         },
         {
+          "$ref": "#/$defs/CompensationResult"
+        },
+        {
+          "$ref": "#/$defs/ConfiscationResult"
+        },
+        {
           "$ref": "#/$defs/DrainResult"
         },
         {
@@ -1956,6 +2279,9 @@
         },
         {
           "$ref": "#/$defs/WorldStateResult"
+        },
+        {
+          "$ref": "#/$defs/ItemCorrectionCandidate"
         }
       ]
     },

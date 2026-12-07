@@ -1,5 +1,8 @@
 use crate::adm_g10::{GmGrantParams, GmGrantResult, StatsSetParams, StatsSetResult};
-use crate::{RiskClass, WireError};
+use crate::{
+    CompensationParams, CompensationResult, ConfiscationParams, ConfiscationResult, RiskClass,
+    WireError,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -143,7 +146,8 @@ macro_rules! operations {
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
         #[serde(untagged)]
         pub enum OperationResult {
-            $($variant($result)),+
+            $($variant($result)),+,
+            PlayerInventoryV2(crate::ItemCorrectionCandidate),
         }
     };
 }
@@ -165,6 +169,8 @@ operations! {
     AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
+    CharacterItemCompensate => ("character.item.compensate", 3, Command, R3, "game.player.item.compensate", CompensationParams, CompensationResult),
+    CharacterItemConfiscate => ("character.item.confiscate", 3, Command, R4, "game.player.item.confiscate", ConfiscationParams, ConfiscationResult),
     DbMigrationsApply => ("db.migrations.apply", 4, Command, R4, "game.db.admin", ApplyMigrationsParams, ApplyMigrationsResult),
     DbRestore => ("db.restore", 4, Command, R4, "game.db.admin", DatabaseRestoreParams, DatabaseRestoreResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
@@ -206,6 +212,11 @@ impl Operation {
         if self == Self::AnalyticsQuery {
             return Ok(serde_json::from_value::<AnalyticsQueryParams>(params.clone())?.minimum());
         }
+        if self == Self::CharacterItemCompensate {
+            return Ok(
+                serde_json::from_value::<CompensationParams>(params.clone())?.minimum_risk(),
+            );
+        }
         Ok(self.minimum())
     }
 
@@ -213,6 +224,13 @@ impl Operation {
         matches!(
             self,
             Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus
+        )
+    }
+
+    pub fn is_item_correction(self) -> bool {
+        matches!(
+            self,
+            Self::CharacterItemCompensate | Self::CharacterItemConfiscate
         )
     }
 
@@ -242,6 +260,11 @@ impl Operation {
             | Self::WorldRestart
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
+            op if op.is_item_correction() => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::PlayerCharacterGet
             | Self::PlayerCharacterRestore
@@ -263,7 +286,7 @@ impl Operation {
         }
         let incompatible = match self {
             Self::PlayerGmGrant | Self::PlayerStatsSet => target.node_id.is_some(),
-            op if op.is_sanction_write() => target.node_id.is_some(),
+            op if op.is_sanction_write() || op.is_item_correction() => target.node_id.is_some(),
             Self::AdminPolicyGet
             | Self::DbMigrationsApply
             | Self::DbMigrationsList
@@ -302,7 +325,7 @@ impl Operation {
     /// Payload schemas in the contract catalog. Executor support is advertised separately.
     pub fn versions(self) -> &'static [u32] {
         match self {
-            Self::PlayerKick => &[1, 2],
+            Self::PlayerInventoryGet | Self::PlayerKick => &[1, 2],
             _ => &[1],
         }
     }
@@ -314,6 +337,9 @@ impl Operation {
     pub fn validate_versioned_params(self, version: u32, value: &Value) -> Result<(), WireError> {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
+        }
+        if self == Self::PlayerInventoryGet && version == 2 {
+            return decode::<crate::ItemCorrectionLookup>(value);
         }
         if self == Self::PlayerKick && version == 2 {
             return decode::<KickV2Params>(value);

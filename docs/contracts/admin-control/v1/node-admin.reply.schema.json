@@ -99,6 +99,198 @@
         "recipients"
       ]
     },
+    "CompensationEffect": {
+      "type": "object",
+      "properties": {
+        "custody_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "loss_revision": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "remaining_quantity": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item_instance_id",
+        "quantity",
+        "inventory_revision",
+        "custody_revision",
+        "loss_revision",
+        "remaining_quantity"
+      ]
+    },
+    "CompensationPreview": {
+      "type": "object",
+      "properties": {
+        "definition_key": {
+          "type": "string"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "loss_id": {
+          "type": "string"
+        },
+        "loss_revision": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "remaining_quantity": {
+          "type": "integer",
+          "format": "int64"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "loss_id",
+        "provenance_ref",
+        "definition_key",
+        "definition_revision",
+        "quantity",
+        "remaining_quantity",
+        "inventory_revision",
+        "loss_revision",
+        "preview"
+      ]
+    },
+    "CompensationResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CompensationEffect"
+        },
+        {
+          "$ref": "#/$defs/CompensationPreview"
+        }
+      ]
+    },
+    "ConfiscationEffect": {
+      "type": "object",
+      "properties": {
+        "custody_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item_instance_id",
+        "quantity",
+        "inventory_revision",
+        "custody_revision"
+      ]
+    },
+    "ConfiscationPreview": {
+      "type": "object",
+      "properties": {
+        "custody_location": {
+          "$ref": "#/$defs/ConfiscationSource"
+        },
+        "custody_revision": {
+          "type": "string"
+        },
+        "definition_revision": {
+          "type": "string"
+        },
+        "inventory_revision": {
+          "type": "string"
+        },
+        "item_definition_key": {
+          "type": "string"
+        },
+        "item_instance_id": {
+          "type": "string"
+        },
+        "line_id": {
+          "type": "string"
+        },
+        "parent_item_instance_id": {
+          "type": "string"
+        },
+        "placement_ordinal": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "provenance_ref": {
+          "type": "string"
+        },
+        "quantity": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "item_instance_id",
+        "item_definition_key",
+        "definition_revision",
+        "quantity",
+        "provenance_ref",
+        "line_id",
+        "custody_location",
+        "parent_item_instance_id",
+        "placement_ordinal",
+        "inventory_revision",
+        "custody_revision",
+        "preview"
+      ]
+    },
+    "ConfiscationResult": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ConfiscationEffect"
+        },
+        {
+          "$ref": "#/$defs/ConfiscationPreview"
+        }
+      ]
+    },
+    "ConfiscationSource": {
+      "type": "string",
+      "enum": [
+        "character_backpack"
+      ]
+    },
     "DrainResult": {
       "type": "object",
       "properties": {
@@ -169,7 +361,15 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "CORRECTION_ALREADY_APPLIED",
+        "INVALID_ITEM_DEFINITION",
+        "INVENTORY_CAPACITY",
+        "ITEM_CUSTODY_MISMATCH",
+        "ITEM_HELD_IN_ESCROW",
+        "LOSS_ALLOWANCE_EXCEEDED",
+        "PROVENANCE_UNVERIFIED",
+        "QUANTITY_LIMIT"
       ]
     },
     "GmGrantResult": {
@@ -315,6 +515,40 @@
     },
     "NodeResult": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "character.item.compensate"
+            },
+            "result": {
+              "$ref": "#/$defs/CompensationResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "character.item.confiscate"
+            },
+            "result": {
+              "$ref": "#/$defs/ConfiscationResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
         {
           "type": "object",
           "properties": {

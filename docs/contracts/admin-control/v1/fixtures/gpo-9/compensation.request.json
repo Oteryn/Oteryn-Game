@@ -1,0 +1,48 @@
+{
+  "actor": {
+    "admin_id": "gm-894",
+    "ip_hash": "case-network-hash",
+    "mfa_at": "2026-11-28T11:58:00Z",
+    "permission": "game.player.item.compensate",
+    "roles": [
+      "senior_gm"
+    ],
+    "session_ref": "staff-session-214",
+    "step_up_at": "2026-11-28T11:59:00Z"
+  },
+  "admin_operation_id": "38020304-0506-7008-800a-0b0c0d0e0f38",
+  "approvals": [],
+  "contract": "oteryn.admin-control.v1",
+  "dry_run": true,
+  "expires_at": "2026-11-28T12:01:00Z",
+  "issued_at": "2026-11-28T12:00:00Z",
+  "kind": "command",
+  "nonce": "AAECAwQFBgcICQoLDA0ODw",
+  "operation": "character.item.compensate",
+  "operation_version": 1,
+  "params": {
+    "definition_revision": "tibia-i3031-r1",
+    "expected_inventory_revision": "267ebe407acc84979cecddc9036c2f82593e2635efe30f5d14f331233d11c5a6",
+    "expected_loss_revision": "1",
+    "item_definition_key": "oteryn:item.tibia.i3031",
+    "line_id": "34020304-0506-7008-800a-0b0c0d0e0f34",
+    "loss_id": "35020304-0506-7008-800a-0b0c0d0e0f35",
+    "provenance_ref": "33020304-0506-7008-800a-0b0c0d0e0f33",
+    "quantity": 20
+  },
+  "reason": {
+    "code": "CUSTODY_CORRECTION",
+    "text": "Replace the verified stack lost in the recorded retirement.",
+    "ticket_ref": "GM-4828"
+  },
+  "request_id": "37020304-0506-7008-800a-0b0c0d0e0f37",
+  "risk_class": "R3",
+  "signature": "RifKdqQa55bWBHu3XofDOKsCHFeERQxlIEgq8P435YmUUTUhoyzsnuSwQKxrEsl9xs4WpQfRWTRE8tqaVLUmCg",
+  "signer_key_id": "gpo-9-fixture",
+  "target": {
+    "account_ref": "28020304-0506-7008-800a-0b0c0d0e0f28",
+    "character_id": "29020304-0506-7008-800a-0b0c0d0e0f29",
+    "node_id": null,
+    "world_id": "2a020304-0506-7008-800a-0b0c0d0e0f2a"
+  }
+}

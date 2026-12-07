@@ -77,6 +77,8 @@ macro_rules! commands {
 }
 
 commands! {
+    CharacterItemCompensate("character.item.compensate"): CompensationParams => CompensationResult,
+    CharacterItemConfiscate("character.item.confiscate"): ConfiscationParams => ConfiscationResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerGmGrant("player.gm.grant"): GmGrantParams => NodeGmGrantResult,
     PlayerKick("player.kick"): KickParams => KickResult,
@@ -120,6 +122,8 @@ pub enum NodeAdminReply {
 
 /// Operations with a runtime owner wired on this build.
 pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::CharacterItemCompensate,
+    Operation::CharacterItemConfiscate,
     Operation::PlayerGmGrant,
     Operation::PlayerKick,
     Operation::PlayerStatsSet,
