@@ -13,9 +13,7 @@ use crate::durability::{
     CheckoutOutcome, DurabilityError, DurabilityRoot, offline_character::lock_offline_world,
 };
 use crate::foundation::WorldId;
-use oteryn_admin_contracts::{
-    NodeReceipt, NodeResult, Operation, WorldState, WorldStateResult, canonical, digest,
-};
+use oteryn_admin_contracts::{NodeReceipt, NodeResult, WorldState, canonical, digest};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use serde_json::json;
@@ -273,6 +271,16 @@ async fn prepare(
         return Ok(Prepared::Recorded(receipt));
     }
 
+    if matches!(request.action, WorldAction::Maintenance { .. }) {
+        let sqlx::types::Json(receipt) =
+            sqlx::query_scalar("SELECT game_admin_offline_maintenance($1)")
+                .bind(bytes)
+                .fetch_one(&mut **tx)
+                .await
+                .map_err(maintenance_failed)?;
+        return Ok(Prepared::Commit(Committed::Maintenance(receipt)));
+    }
+
     let character_receipt = |id: &str, effect| CharacterReceipt {
         operation_id: request.operation_id.clone(),
         world_id: request.world_id.clone(),
@@ -336,13 +344,20 @@ async fn prepare(
                 Committed::Sanction(receipt),
             )
         }
-        action @ (WorldAction::Status | WorldAction::Maintenance { .. }) => {
+        WorldAction::Status => {
             lock_offline_world(tx, world)
                 .await
                 .map_err(character::owner_failed)?;
-            let (op, risk, effects, receipt) = world_effect(tx, request, &world_id, action).await?;
-            (op, risk, "succeeded", effects, receipt)
+            let report = world_status(tx, request, &world_id).await?;
+            (
+                STATUS,
+                "R0",
+                "succeeded",
+                json!([{ "world_admission_observed": &report }]),
+                Committed::Status(report),
+            )
         }
+        WorldAction::Maintenance { .. } => return Err(Failure::NotIssued(Refusal::InvalidRequest)),
     };
     let (character, account) = match &request.action {
         WorldAction::Logout { request } => (Some(&request.character), None),
@@ -375,18 +390,6 @@ async fn prepare(
     .execute(&mut **tx)
     .await
     .map_err(write_failed)?;
-    if let Committed::Maintenance(receipt) = &receipt {
-        sqlx::query(
-            "INSERT INTO admin_node_receipts(operation_id,request_id,binding,receipt)
-             VALUES($1::text::uuid,$1::text::uuid,$2,$3)",
-        )
-        .bind(&request.operation_id)
-        .bind(&binding)
-        .bind(sqlx::types::Json(receipt))
-        .execute(&mut **tx)
-        .await
-        .map_err(write_failed)?;
-    }
     if matches!(&receipt, Committed::Character(_) | Committed::Sanction(_)) {
         sqlx::query(
             "INSERT INTO admin_command_claims(operation_id,request_id,binding)
@@ -401,12 +404,11 @@ async fn prepare(
     Ok(Prepared::Commit(receipt))
 }
 
-async fn world_effect(
+async fn world_status(
     tx: &mut PgTransaction<'_>,
     request: &WorldRequest,
     world_id: &str,
-    action: &WorldAction,
-) -> Result<(&'static str, &'static str, Value, Committed), Failure> {
+) -> Result<WorldReport, Failure> {
     let (state, revision, observed_at): (Option<String>, Option<String>, String) =
         sqlx::query_as(
             r#"SELECT a.state, a.revision::text,
@@ -422,79 +424,31 @@ async fn world_effect(
         Some(state) => serde_json::from_value(json!(state)).map_err(|_| Failure::ReadFailed)?,
         None => WorldState::Open,
     };
-    let report = WorldReport {
+    Ok(WorldReport {
         operation_id: request.operation_id.clone(),
         world_id: world_id.to_owned(),
         state,
         revision,
         observed_at,
-    };
+    })
+}
 
-    let effect = match action {
-        WorldAction::Status => (
-            STATUS,
-            "R0",
-            json!([{ "world_admission_observed": &report }]),
-            Committed::Status(report),
-        ),
-        WorldAction::Maintenance {
-            enabled,
-            expected_revision,
-        } => {
-            require(
-                report.revision.as_deref().unwrap_or("0") == expected_revision,
-                Refusal::RevisionChanged,
-            )?;
-            let state = if *enabled {
-                require(report.state != WorldState::Closed, Refusal::InvalidState)?;
-                WorldState::Maintenance
-            } else {
-                require(
-                    report.state == WorldState::Maintenance,
-                    Refusal::InvalidState,
-                )?;
-                WorldState::Open
-            };
-            sqlx::query(
-                "INSERT INTO admin_world_admission(world_id,state,revision)
-                 VALUES($1::text::uuid,$2,$3::text::uuid)
-                 ON CONFLICT(world_id) DO UPDATE SET state = EXCLUDED.state, revision = EXCLUDED.revision",
-            )
-            .bind(world_id)
-            .bind(if *enabled { "maintenance" } else { "open" })
-            .bind(&request.operation_id)
-            .execute(&mut **tx)
-            .await
-            .map_err(write_failed)?;
-            let result = NodeResult::WorldStateSet(WorldStateResult {
-                previous_state: report.state,
-                state,
-                sessions_kicked: 0,
-            });
-            let receipt = NodeReceipt {
-                ledger_id: request.operation_id.clone(),
-                request_id: request.operation_id.clone(),
-                operation_id: request.operation_id.clone(),
-                completed_at: sqlx::query_scalar(
-                    r#"SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"#,
-                )
-                .fetch_one(&mut **tx)
-                .await
-                .map_err(read_failed)?,
-                preview: None,
-                preview_revision: None,
-                result,
-            };
-            (
-                Operation::WorldStateSet.name(),
-                "R3",
-                json!([&receipt.result]),
-                Committed::Maintenance(receipt),
-            )
-        }
-        _ => return Err(Failure::NotIssued(Refusal::InvalidRequest)),
+fn maintenance_failed(error: sqlx::Error) -> Failure {
+    let refusal = match error
+        .as_database_error()
+        .and_then(|db| db.code())
+        .as_deref()
+    {
+        Some("OA001") => Refusal::InvalidRequest,
+        Some("OA002") => return Failure::ReadFailed,
+        Some("OA003") => Refusal::UnknownWorld,
+        Some("OA004") => Refusal::HeldWorld,
+        Some("OA005") => Refusal::RevisionChanged,
+        Some("OA006") => Refusal::InvalidState,
+        Some("42501") => Refusal::Forbidden,
+        _ => return write_failed(error),
     };
-    Ok(effect)
+    Failure::NotIssued(refusal)
 }
 
 async fn retained(

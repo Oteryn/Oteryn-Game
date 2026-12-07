@@ -1,5 +1,138 @@
 -- ADM-02 offline emergency authority. Provision membership only for the
 -- authenticated control login used by the root ops CLI.
+-- An offline maintenance request changes the World admission state and
+-- records its claim, receipt and ledger together. The login cannot write
+-- the admission table directly or supply the effect or receipt.
+CREATE FUNCTION game_admin_offline_maintenance(p_canonical_request bytea)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+DECLARE
+    request jsonb;
+    action jsonb;
+    target_world uuid;
+    operation_id uuid;
+    old_state text;
+    old_revision text;
+    new_state text;
+    binding text;
+    result jsonb;
+    receipt jsonb;
+    completed timestamptz;
+BEGIN
+    IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
+        RAISE EXCEPTION 'offline maintenance requires the offline role' USING ERRCODE = '42501';
+    END IF;
+    IF p_canonical_request IS NULL OR octet_length(p_canonical_request) > 8192 THEN
+        RAISE EXCEPTION 'invalid offline maintenance request' USING ERRCODE = 'OA001';
+    END IF;
+    request := convert_from(p_canonical_request, 'UTF8')::jsonb;
+    action := request->'action';
+    IF jsonb_typeof(request) IS DISTINCT FROM 'object'
+       OR request - ARRAY['version','operation_id','world_id','operator','reason','action'] <> '{}'::jsonb
+       OR request->'version' IS DISTINCT FROM '1'::jsonb
+       OR request->>'operator' IS DISTINCT FROM session_user::text
+       OR jsonb_typeof(request->'reason') IS DISTINCT FROM 'string'
+       OR btrim(request->>'reason') = '' OR octet_length(request->>'reason') > 512
+       OR request->>'reason' ~ '[[:cntrl:]]'
+       OR jsonb_typeof(action) IS DISTINCT FROM 'object'
+       OR action - ARRAY['action','enabled','expected_revision'] <> '{}'::jsonb
+       OR action->>'action' IS DISTINCT FROM 'maintenance'
+       OR jsonb_typeof(action->'enabled') IS DISTINCT FROM 'boolean'
+       OR COALESCE(action->>'expected_revision','') = ''
+       OR COALESCE(request->>'world_id','') !~ '^[0-9a-f-]{36}$'
+       OR COALESCE(request->>'operation_id','') !~ '^[0-9a-f-]{36}$' THEN
+        RAISE EXCEPTION 'invalid offline maintenance request' USING ERRCODE = 'OA001';
+    END IF;
+    target_world := (request->>'world_id')::uuid;
+    operation_id := (request->>'operation_id')::uuid;
+    IF target_world::text <> request->>'world_id'
+       OR operation_id::text <> request->>'operation_id'
+       OR NOT public.game_character_is_uuid_v7(target_world)
+       OR NOT public.game_character_is_uuid_v7(operation_id) THEN
+        RAISE EXCEPTION 'invalid offline maintenance identifiers' USING ERRCODE = 'OA001';
+    END IF;
+
+    IF NOT pg_try_advisory_xact_lock(hashtextextended('admin-world:' || target_world::text, 0)) THEN
+        RAISE EXCEPTION 'world maintenance is busy' USING ERRCODE = '55P03';
+    END IF;
+    LOCK TABLE public.game_durability_admission_account_guards,
+               public.game_durability_admission_character_guards,
+               public.game_durability_reconnect_sessions IN EXCLUSIVE MODE NOWAIT;
+    LOCK TABLE public.game_runtime_scope_assignments IN SHARE MODE NOWAIT;
+    IF NOT public.game_node_registration_history_valid() THEN
+        RAISE EXCEPTION 'invalid registration history' USING ERRCODE = 'OA002';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.game_runtime_scope_assignments a
+                   WHERE a.world_id = target_world) THEN
+        RAISE EXCEPTION 'unknown World' USING ERRCODE = 'OA003';
+    END IF;
+    IF EXISTS (
+        SELECT FROM public.game_runtime_scope_assignments a
+        WHERE a.world_id = target_world AND a.state = 1
+          AND NOT EXISTS (
+              SELECT FROM public.game_node_registrations n
+              JOIN public.game_node_registration_endings e USING (node_id)
+              WHERE n.node_id = a.holder_node_id
+                AND n.registration_revision = a.holder_registration_revision
+                AND n.state = e.state AND n.ended_at = e.ended_at
+                AND n.superseded_by IS NOT DISTINCT FROM e.superseded_by
+                AND e.ending_revision > n.registration_revision
+          )
+    ) THEN
+        RAISE EXCEPTION 'World is held' USING ERRCODE = 'OA004';
+    END IF;
+
+    SELECT a.state, a.revision::text INTO old_state, old_revision
+    FROM public.admin_world_admission a WHERE a.world_id = target_world;
+    old_state := COALESCE(old_state, 'open');
+    IF COALESCE(old_revision, '0') <> action->>'expected_revision' THEN
+        RAISE EXCEPTION 'World revision changed' USING ERRCODE = 'OA005';
+    END IF;
+    IF (action->>'enabled')::boolean THEN
+        IF old_state = 'closed' THEN
+            RAISE EXCEPTION 'invalid maintenance transition' USING ERRCODE = 'OA006';
+        END IF;
+        new_state := 'maintenance';
+    ELSE
+        IF old_state <> 'maintenance' THEN
+            RAISE EXCEPTION 'invalid maintenance transition' USING ERRCODE = 'OA006';
+        END IF;
+        new_state := 'open';
+    END IF;
+
+    completed := clock_timestamp();
+    binding := rtrim(translate(encode(sha256(p_canonical_request), 'base64'), '+/', '-_'), '=');
+    result := jsonb_build_object('operation', 'world.state.set',
+        'result', jsonb_build_object('previous_state', old_state, 'state', new_state, 'sessions_kicked', 0));
+    receipt := jsonb_build_object('ledger_id', operation_id, 'request_id', operation_id,
+        'operation_id', operation_id, 'completed_at',
+        to_char(completed AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
+        'preview', NULL, 'result', result);
+
+    INSERT INTO public.admin_world_admission AS admission(world_id, state, revision)
+    VALUES (target_world, new_state, operation_id)
+    ON CONFLICT ON CONSTRAINT admin_world_admission_pkey DO UPDATE
+        SET state = excluded.state, revision = excluded.revision;
+    INSERT INTO public.admin_command_ledger(
+        ledger_id, request_id, admin_operation_id, operation, operation_version, params_digest,
+        canonical_request, signer_key_id, admin_id, risk_class, target, status, effects,
+        started_at, finished_at, agent_id
+    ) VALUES (
+        operation_id, operation_id, operation_id, 'world.state.set', 1, binding,
+        p_canonical_request, 'oteryn-game-ops', session_user, 'R3',
+        jsonb_build_object('world_id', target_world, 'node_id', NULL, 'character_id', NULL, 'account_ref', NULL),
+        'succeeded', jsonb_build_array(result), transaction_timestamp(), completed, 'oteryn-game-ops'
+    );
+    INSERT INTO public.admin_node_receipts(operation_id, request_id, binding, receipt)
+    VALUES (operation_id, operation_id, binding, receipt);
+    RETURN receipt;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION game_admin_offline_maintenance(bytea) FROM PUBLIC;
+
 DO $$
 DECLARE
     group_oid oid;
@@ -30,7 +163,7 @@ BEGIN
             ('admin_command_claims', NULL, 'TABLE', 'INSERT'),
             ('admin_command_ledger', NULL, 'TABLE', 'INSERT'),
             ('admin_node_receipts', NULL, 'TABLE', 'INSERT'),
-            ('admin_world_admission', NULL, 'TABLE', 'INSERT, UPDATE'),
+            ('game_admin_offline_maintenance(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_activity_handoff_groups', NULL, 'TABLE', 'SELECT'),
             ('game_activity_handoff_participants', NULL, 'TABLE', 'SELECT'),
             ('game_activity_runtime_entries', NULL, 'TABLE', 'SELECT'),

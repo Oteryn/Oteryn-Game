@@ -94,6 +94,24 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
     )))
     .execute(&h.pool)
     .await?;
+    let error = sqlx::query("UPDATE admin_world_admission SET state=DEFAULT WHERE false")
+        .execute(&mut connection)
+        .await
+        .expect_err("the offline login must write World state through the procedure");
+    assert_eq!(
+        error.as_database_error().and_then(|error| error.code()).as_deref(),
+        Some("42501")
+    );
+    let error = sqlx::query("SELECT game_admin_offline_maintenance($1)")
+        .bind(oteryn_admin_contracts::canonical(&set)?)
+        .execute(&mut connection)
+        .await
+        .expect_err("calling the procedure directly must still respect World custody");
+    assert_eq!(
+        error.as_database_error().and_then(|error| error.code()).as_deref(),
+        Some("OA004")
+    );
+
     let mut wrong_actor = set.clone();
     wrong_actor.operator = "different-control-login".into();
     assert!(matches!(
