@@ -250,6 +250,13 @@ async fn run(
         assert_eq!(pending, reference);
         assert_eq!(original, payloads[4]);
         assert!(matches!(receipt, UseReceipt::MiningPick { .. }));
+        owner.root.await_ready().await?;
+        assert_eq!(
+            owner
+                .lose_control_for_cause(retained, Duration::ZERO, None)
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
         let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
             owner,
             retained,

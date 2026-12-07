@@ -786,6 +786,7 @@ async fn run(
                     .ok_or("one outstanding rope-pull receipt")?;
                 assert_eq!(pending, reference);
                 assert_eq!(original, payload);
+<<<<<<< ours
                 if authored_pull {
                     assert!(matches!(
                         receipt,
@@ -805,6 +806,26 @@ async fn run(
                             if matches!(receipt.as_ref(), ItemMutationReceipt::RopePull)
                     ));
                 }
+||||||| base
+                assert!(matches!(
+                    receipt,
+                    UseReceipt::ItemMutation(receipt)
+                        if matches!(receipt.as_ref(), ItemMutationReceipt::RopePull)
+                ));
+=======
+                assert!(matches!(
+                    receipt,
+                    UseReceipt::ItemMutation(receipt)
+                        if matches!(receipt.as_ref(), ItemMutationReceipt::RopePull)
+                ));
+                owner.root.await_ready().await?;
+                assert_eq!(
+                    owner
+                        .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                        .await,
+                    crate::gameplay_transport::connection::ControlLossResult::Recorded
+                );
+>>>>>>> incoming
                 let (resumed, replay) =
                     super::item_mutation_receipt::resume_replay_command(
                         &owner,

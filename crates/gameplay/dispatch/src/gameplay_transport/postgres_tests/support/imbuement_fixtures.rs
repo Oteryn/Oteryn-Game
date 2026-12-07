@@ -451,6 +451,13 @@ async fn imbuement_lost_ack(
     assert_eq!(pending, reference);
     assert_eq!(original, payload);
     assert!(matches!(receipt, UseReceipt::Imbuement { binding: retained } if retained == binding));
+    owner.root.await_ready().await?;
+    assert_eq!(
+        owner
+            .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+            .await,
+        crate::gameplay_transport::connection::ControlLossResult::Recorded
+    );
     let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
         owner,
         lost,

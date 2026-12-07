@@ -370,6 +370,13 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             assert_eq!(pending, reference);
             assert_eq!(original, payload);
             assert!(matches!(receipt, UseReceipt::TimedItem { transaction: retained_transaction, binding: retained_binding, reply: TimedReply::Standalone } if retained_transaction == transaction && retained_binding == binding));
+            owner.root.await_ready().await?;
+            assert_eq!(
+                owner
+                    .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                    .await,
+                ControlLossResult::Recorded
+            );
             let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
                 &owner,
                 lost,

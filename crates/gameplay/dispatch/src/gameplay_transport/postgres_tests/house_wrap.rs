@@ -1410,6 +1410,8 @@ async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut adm
         let (pending,original,receipt)=ingress.pending_use_receipt(lost.game_session_id,lost.item_fence).flatten().ok_or("one outstanding dispenser receipt")?;
         assert_eq!(pending,reference);assert_eq!(original,payload);
         assert!(matches!(receipt,UseReceipt::Dispenser(ref intent) if intent == &payload));
+        owner.root.await_ready().await?;
+        assert_eq!(owner.lose_control_for_cause(lost,std::time::Duration::ZERO,None).await,crate::gameplay_transport::connection::ControlLossResult::Recorded);
         let (resumed,replay)=super::item_mutation_receipt::resume_replay_command(owner,lost,reference,oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,&payload,last_sequence).await?;
         assert_eq!(resumed.continuity.next_command_id,command_id+1);assert!(!ingress.pending_reconciliation(reference));
         assert_eq!(oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,UseDisposition::Committed);

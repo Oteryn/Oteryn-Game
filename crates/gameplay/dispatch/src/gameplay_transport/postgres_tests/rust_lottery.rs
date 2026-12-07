@@ -295,6 +295,13 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
             ]
             .concat();
             assert!(matches!(receipt, UseReceipt::ConsumeTransform(ref intent) if intent == &retained_intent));
+            owner.root.await_ready().await?;
+            assert_eq!(
+                owner
+                    .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                    .await,
+                crate::gameplay_transport::connection::ControlLossResult::Recorded
+            );
             let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
                 &owner,
                 lost,
