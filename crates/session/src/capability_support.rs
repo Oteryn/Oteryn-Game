@@ -97,9 +97,11 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::item_forge::CAPABILITY_ITEM_FORGE_V1,
     oteryn_protocol_oteryn::depot_search::CAPABILITY_DEPOT_SEARCH_V1,
     oteryn_protocol_oteryn::store::CAPABILITY_STORE_V1,
+    oteryn_protocol_oteryn::fishing::CAPABILITY_FISHING_V1,
     hireling::CAPABILITY_HIRELING_V1,
     animus_mastery::CAPABILITY_ANIMUS_MASTERY_V1,
     arena::CAPABILITY_ARENA_V1,
+    oteryn_protocol_oteryn::coin_conversion::CAPABILITY_COIN_CONVERSION_V1,
     // CL26s3: native daily reward wall, query, and claim controls.
     oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
     oteryn_protocol_oteryn::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_CARRIED_V1,
