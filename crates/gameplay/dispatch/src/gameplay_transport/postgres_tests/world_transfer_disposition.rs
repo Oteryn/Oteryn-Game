@@ -424,6 +424,23 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             Input::Intent(intent.as_bytes()),
         )
         .await;
+    let command_disabled = !crate::native_admission_source::character_commands::character_service_command_enabled(COMMAND);
+    assert!(command_disabled);
+    if command_disabled {
+        assert!(
+            matches!(&outcome, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_UNSUPPORTED"),
+            "disabled world transfer: {outcome:?}"
+        );
+        let stored: (String, String) = sqlx::query_as(
+            "SELECT world_id::text,character_revision::text FROM game_character_roots
+             WHERE character_id=$1::uuid",
+        )
+        .bind(&character_text)
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(stored, (uuid(from.as_bytes()), revision));
+        return Ok(());
+    }
     if matches!(
         case,
         Case::PendingPrey | Case::PendingCharm | Case::PendingSlot
