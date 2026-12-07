@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},
     config::Config,
-    store::{FinishError, IdempotencyStore, NonceStore, PendingResult},
+    store::{FinishError, IdempotencyStore, NonceStore, PendingResult, StoredEffect},
 };
 use ErrorCode as E;
 use std::{
@@ -36,6 +36,7 @@ pub struct MemoryStore {
     stall_nonce: bool,
     stall_audit: bool,
     trusted_preview: Option<EffectPreview>,
+    effect_reconciliation: bool,
 }
 impl NonceStore for MemoryStore {
     async fn claim_nonce(&mut self, nonce: &str, now: i64) -> Result<bool, E> {
@@ -50,6 +51,21 @@ impl NonceStore for MemoryStore {
     }
 }
 impl IdempotencyStore for MemoryStore {
+    async fn reconcile_local_effect(
+        &self,
+        request: &Request,
+        _: &str,
+        _: u64,
+        close: Option<E>,
+    ) -> Result<StoredEffect, E> {
+        if self.effect_reconciliation
+            && self.pending.contains_key(&request.request_id) == close.is_none()
+        {
+            return Ok(StoredEffect::Unknown);
+        }
+        Ok(StoredEffect::Legacy)
+    }
+
     async fn finish_ack(
         &mut self,
         commit: crate::store::CommandCommit<'_>,
@@ -91,19 +107,39 @@ impl IdempotencyStore for MemoryStore {
     async fn due(&mut self, _: &str) -> Result<Vec<PendingResult>, E> {
         Ok(self.pending.values().take(8).cloned().collect())
     }
+    async fn legacy_delivery_binding(
+        &self,
+        _: &str,
+        request: &Request,
+    ) -> Result<Option<String>, E> {
+        let Some(pending) = self.pending.get(&request.request_id) else {
+            return Ok(None);
+        };
+        let stored = signed_bytes(&pending.request).map_err(|_| E::AdmInternal)?;
+        let incoming = signed_bytes(request).map_err(|_| E::AdmInternal)?;
+        Ok(
+            (stored == incoming && pending.request.signature == request.signature)
+                .then(|| pending.binding.clone()),
+        )
+    }
+
     async fn save_delivery(
         &mut self,
         _: &str,
-        request_id: &str,
+        _: u64,
+        request: &Request,
         body: &serde_json::Value,
     ) -> Result<serde_json::Value, E> {
-        Ok(self.pending.get_mut(request_id).map_or_else(
+        if uuid::Uuid::try_parse(&request.request_id).is_err() {
+            return Err(E::AdmInvalidParams);
+        }
+        Ok(self.pending.get_mut(&request.request_id).map_or_else(
             || body.clone(),
             |item| item.body.get_or_insert_with(|| body.clone()).clone(),
         ))
     }
-    async fn acknowledge(&mut self, _: &str, request_id: &str) -> Result<(), E> {
-        self.pending.remove(request_id);
+    async fn acknowledge(&mut self, _: &str, request: &Request) -> Result<(), E> {
+        self.pending.remove(&request.request_id);
         Ok(())
     }
     async fn node_receipt(
@@ -213,6 +249,15 @@ pub(super) struct FakeTransport {
     result_ack: Option<serde_json::Value>,
     hello_reply: serde_json::Value,
 }
+impl FakeTransport {
+    pub(super) fn take_results(&self) -> Result<Vec<serde_json::Value>, E> {
+        let mut calls = self.calls.lock().map_err(|_| E::AdmInternal)?;
+        Ok(std::mem::take(&mut *calls)
+            .into_iter()
+            .filter_map(|(endpoint, body)| (endpoint == "results").then_some(body))
+            .collect())
+    }
+}
 impl Transport for FakeTransport {
     async fn post(&self, endpoint: &str, body: serde_json::Value) -> Result<serde_json::Value, E> {
         self.calls
@@ -262,7 +307,7 @@ impl Transport for FakeTransport {
     }
 }
 #[derive(Clone)]
-pub(super) struct FixedClock(i64);
+pub(super) struct FixedClock(pub(super) i64);
 impl Clock for FixedClock {
     fn now(&self) -> i64 {
         self.0
@@ -1244,6 +1289,121 @@ async fn generation_only_v1_kick_is_refused_before_socket_dispatch() -> Result<(
     let (_, body) = calls.first().ok_or("missing refusal")?;
     assert_eq!(body["error"]["code"], "ADM_PRECONDITION_FAILED");
     assert!(agent.store.nonces.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn review_delivery_prejournal_command_refusals_are_published() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let mut request = alert_ack_request(&mut agent)?;
+    agent.store.effect_reconciliation = true;
+    agent.config.negotiate_wire_versions = true;
+    agent.transport.hello_reply = json!({
+        "operations": [{"operation":"admin.policy.get", "version":1}],
+        "result_schema_revisions": [1, 2]
+    });
+    agent.hello().await.map_err(|error| format!("{error:?}"))?;
+    resign(&mut request)?;
+    agent
+        .deliver(json!([&request]))
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    request.signature.clear();
+    agent
+        .deliver(json!([&request]))
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+
+    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+    let results: Vec<_> = calls
+        .iter()
+        .filter(|(endpoint, _)| endpoint == "results")
+        .collect();
+    assert_eq!(results.len(), 2);
+    for ((_, body), error) in results
+        .into_iter()
+        .zip(["ADM_UNKNOWN_OPERATION", "ADM_BAD_SIGNATURE"])
+    {
+        assert_eq!(body["error"]["code"], error);
+        assert_eq!(body["result_schema_revision"], 2);
+        assert_eq!(body["request_id"], request.request_id);
+        ResultSchemaRevision::V2.decode(body.clone(), &agent.signing_key.verifying_key())?;
+    }
+    assert!(agent.store.nonces.is_empty());
+    assert!(agent.store.pending.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn review_delivery_replay_does_not_close_a_pending_attempt() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let request = alert_ack_request(&mut agent)?;
+    agent.store.effect_reconciliation = true;
+    agent.store.nonces.insert(request.nonce.clone(), NOW + 60);
+    agent
+        .store
+        .journal("agent", 1, &request, "pending")
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        agent.process(&request).await.err(),
+        Some(E::AdmTargetUnavailable)
+    );
+    assert_eq!(agent.store.rejected_audits, 0);
+    assert!(agent.store.pending.contains_key(&request.request_id));
+    Ok(())
+}
+
+#[tokio::test]
+async fn delta_delivery_refuses_non_uuid_request_id_on_wire() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let mut request = alert_ack_request(&mut agent)?;
+    request.request_id = "invalid-request-id".into();
+    resign(&mut request)?;
+    agent
+        .deliver(json!([&request]))
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(posts.len(), 1);
+    assert_eq!(posts[0]["request_id"], request.request_id);
+    assert_eq!(posts[0]["error"]["code"], "ADM_INVALID_PARAMS");
+    assert!(posts[0]["game_ledger_id"].is_null());
+    verify_signature(
+        &posts[0],
+        posts[0]["signature"].as_str().ok_or("signature")?,
+        &agent.signing_key.verifying_key(),
+    )?;
+    assert!(agent.store.pending.is_empty());
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn delta_delivery_live_legacy_replay_posts_bodyless_retained_result() -> Result<(), WireError>
+{
+    let mut agent = agent()?;
+    agent.store.delay_ack_reply = true;
+    let request = alert_ack_request(&mut agent)?;
+    let retained = agent
+        .process(&request)
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(retained.status, Status::Succeeded);
+    assert!(agent.store.pending[&request.request_id].body.is_none());
+    agent
+        .deliver(json!([&request]))
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(posts, [serde_json::to_value(retained)?]);
+    assert_eq!(agent.store.rejected_audits, 0);
+    assert!(agent.store.pending.is_empty());
     Ok(())
 }
 
