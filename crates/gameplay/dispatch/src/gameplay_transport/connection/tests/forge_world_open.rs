@@ -114,7 +114,7 @@ impl FreshAdmissionAuthority for ForgeAuthority {
 
     async fn house_transfer_input(&self, _: AdmittedSession) -> Result<(), DurabilityError> {
         if self.holder_busy {
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         Ok(())
     }

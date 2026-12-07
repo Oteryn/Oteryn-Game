@@ -26,3 +26,8 @@ pub(crate) use store_grants::{grant_store_hireling, grant_store_hireling_entitle
 
 /// Reserved E12 native item-use cause; never accepted by the generic consumable writer.
 pub const LAMP_USE_CAUSE: u32 = 470;
+
+/// Stable native binding for command 220’s legacy query.
+pub fn legacy_query_binding() -> [u8; 32] {
+    receipts::binding(b"legacy-query-client-input-v1\0")
+}

@@ -37,6 +37,7 @@ struct Plan {
     experience: i64,
     weapon: &'static str,
     spells: &'static [(&'static str, u32, i64)],
+    hold_reward_checkout: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -64,7 +65,20 @@ const PALADIN: Plan = Plan {
         ("candidate:spell/divine_barrage", 70, 175),
         ("candidate:spell/ethereal_barrage", 60, 135),
     ],
+    hold_reward_checkout: false,
 };
+
+#[test]
+fn committed_native_cast_keeps_result_through_reward_holder_expiry_postgres() -> TestResult {
+    scenario(
+        Plan {
+            tag: "crosshair_reward_holder",
+            hold_reward_checkout: true,
+            ..PALADIN
+        },
+        Targeting::ClickHeldTarget,
+    )
+}
 
 #[test]
 fn crosshair_spells_postgres_paladin_barrages_hit_position_target() -> TestResult {
@@ -131,6 +145,7 @@ const MONK: Plan = Plan {
     // A FIST weapon with a known attack: Thousand Fist Blows reads attack_skill.
     weapon: "oteryn:item.tibia.i50157",
     spells: &[("candidate:spell/thousand_fist_blows", 120, 145)],
+    hold_reward_checkout: false,
 };
 
 #[test]
@@ -589,15 +604,16 @@ async fn scenario_inner(
             },
             aim_at_target: false,
         });
-        let results = exchange(
-            &owner,
-            &mut admitted,
-            &[(
-                actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-                payload,
-            )],
-        )
-        .await?;
+        let commands = [(
+            actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            payload,
+        )];
+        let cast = exchange(&owner, &mut admitted, &commands);
+        let results = if plan.hold_reward_checkout {
+            owner.with_cast_reward_holder_busy_for_test(cast).await??
+        } else {
+            cast.await?
+        };
         let disposition = actor_spell::decode_spell_cast_result(&results[0].1).map_err(debug)?;
         let damaged = {
             let runtime = deps.runtime.lock().await;

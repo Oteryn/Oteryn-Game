@@ -214,7 +214,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         Some(
             tokio::time::timeout(std::time::Duration::from_secs(10), async {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some(permit) = self.optional_spell_lane_permit().await else {
                     return outcome(UseDisposition::Rejected);
                 };
                 {
@@ -408,7 +408,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 match result {
                     Ok((mint, notice)) => {
-                        super::quest_collections::after_reward(self, actor, command).await;
+                        super::quest_collections::after_reward(self, command).await;
                         UseOutcome {
                             earned: super::earned_notice(
                                 self.achievements,

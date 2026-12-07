@@ -95,9 +95,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(receipt) => receipt,
                 // The retained step keeps its source; the lane owner retries through the FIFO.
                 Err(crate::durability::spell_item_transaction::SpellItemError::Durability(
-                    crate::durability::DurabilityError::RootUnavailable,
+                    error,
                 )) => {
-                    return Err(crate::gameplay_transport::HolderBusy);
+                    if let Some(busy) = crate::durability::classify_checkout_error(&error) {
+                        return Err(busy);
+                    }
+                    return Ok(false);
                 }
                 Err(error) => {
                     #[cfg(test)]

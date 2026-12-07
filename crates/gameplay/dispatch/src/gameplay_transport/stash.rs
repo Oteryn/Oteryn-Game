@@ -102,7 +102,7 @@ pub(super) async fn execute(
         Err(_) if replay.is_some() => return Ok(reply),
         Err(_) => return Err(DurabilityError::Unavailable),
     }
-    let Some(permit) = admission.spell_lane_permit().await else {
+    let Some(permit) = admission.optional_spell_lane_permit().await else {
         return if replay.is_some() {
             Ok(reply)
         } else {
@@ -137,7 +137,7 @@ pub(super) async fn execute(
             let request = StashRequest {
                 command: reference,
                 intent,
-                wire: Some((COMMAND_TYPE_STASH_INTENT, wire)),
+                wire: Some((COMMAND_TYPE_STASH_INTENT, wire.clone())),
                 source: match selected {
                     Some(ItemKey::Instance(item)) => Some(item),
                     _ => None,
@@ -145,6 +145,11 @@ pub(super) async fn execute(
                 row_open,
                 access_refusal: None,
             };
+            admission.mark_house_command(
+                reference,
+                fence,
+                super::use_receipt_recovery::HouseCommandReceipt::Stash(intent, wire),
+            );
             let weights = NativeItemWeights(native).for_admission(admission);
             let conversion = async {
                 if let Some(id) = hireling {
@@ -275,7 +280,7 @@ pub(super) async fn row_action(
     };
     let reference = CommandRef::new(command.game_session_id, command_id);
     let permit = admission
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or(crate::durability::DurabilityError::Unavailable)?;
     let (native, locker_reachable, hireling) = access(admission, actor, command).await?;
@@ -290,6 +295,15 @@ pub(super) async fn row_action(
         locker_reachable,
         steward: hireling.map(|id| (admission.channel_id, id)),
     };
+    if intent.action.changes_loot_list()
+        && let Some(wire) = &request.wire
+    {
+        admission.mark_house_command(
+            reference,
+            fence,
+            super::use_receipt_recovery::HouseCommandReceipt::StashRow(wire.clone()),
+        );
+    }
     admission
         .root
         .stash_row_action(

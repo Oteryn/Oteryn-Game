@@ -150,15 +150,14 @@ async fn use_crystal(
         owner
             .tame_mount(actor, command, intent, Some(source), None, true)
             .await
+            .map_err(|()| "crystal map USE dispatch")
     } else {
         owner
             .use_event_item(actor, command, intent, Some(source), false)
             .await
+            .map_err(|_| "crystal USE dispatch")
     };
-    let result = outcome
-        .map_err(|()| "crystal USE dispatch")?
-        .ok_or("crystal USE handler")?
-        .disposition;
+    let result = outcome?.ok_or("crystal USE handler")?.disposition;
     assert_eq!(
         result,
         UseDisposition::Committed,

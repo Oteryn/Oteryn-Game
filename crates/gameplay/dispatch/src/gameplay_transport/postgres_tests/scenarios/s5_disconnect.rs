@@ -537,7 +537,7 @@ async fn trade_until_loss(
         assert_eq!(snapshot(h).await?, before);
         drop(client_a);
         // The listener records the same loss when it sees EOF on client_a. While its pass holds
-        // the durability root this call reads `RootUnavailable` and returns `Unknown`, which the
+        // the durability root this call reads `RootNotReady` and returns `Unknown`, which the
         // listener itself retries (control_loss.rs commit_loss_cause); whichever call lands second
         // finds the session already Reconnectable (`NotApplicable`). Retry `Unknown` the same way,
         // then prove the durable loss directly (PC: 6/6 runs hit `Unknown` without the retry).

@@ -21,7 +21,6 @@ use super::npc_command::NpcTradeRefusal;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ITEM_FAMILY;
 use crate::domain::currency::{COIN_DEFINITION_FAMILY, Coin};
-use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::ItemTransferError;
 use crate::durability::npc_trade::{
@@ -100,7 +99,7 @@ const fn side_of(side: NpcTradeSide) -> npc_trade::NpcTradeSide {
 
 /// Whether the committed trade answered this intent: the same kind, offer, side, quantity and price
 /// (the occurrence already binds the NPC actor). A sell-all's stored quantity is the units it sold.
-fn answers(receipt: &NpcTradeReceipt, intent: &NpcTradeIntent, mode: Mode) -> bool {
+pub(super) fn answers(receipt: &NpcTradeReceipt, intent: &NpcTradeIntent, mode: Mode) -> bool {
     let sell_all = matches!(mode, Mode::SellAll { .. });
     receipt.sell_all == sell_all
         && receipt.packed == matches!(mode, Mode::Packed)
@@ -156,6 +155,7 @@ pub(super) async fn recover_packed_trade(
     reconcile_packed_trade(
         &admission.states.command_ingress,
         lost.game_session_id,
+        lost.item_fence,
         async |reference, occurrence| {
             let fence = lost.item_fence.ok_or(NpcTradeError::AuthorityRejected)?;
             admission
@@ -175,13 +175,14 @@ pub(super) async fn recover_packed_trade(
 pub(super) async fn reconcile_packed_trade(
     ingress: &super::session_ingress::SessionCommands,
     session: GameSessionId,
+    original_fence: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
     read_owner: impl AsyncFnOnce(CommandRef, [u8; 16]) -> Result<Option<NpcTradeReceipt>, NpcTradeError>,
 ) -> Option<()> {
     use super::session_ingress::UseReceipt;
     use oteryn_protocol_oteryn::npc_service::decode_npc_trade_intent_for;
 
     let Some((reference, wire, UseReceipt::PackedNpcTrade)) =
-        ingress.pending_use_receipt(session)?
+        ingress.pending_use_receipt(session, original_fence)?
     else {
         return Some(());
     };
@@ -293,9 +294,7 @@ pub(super) async fn trade(
             .await
             .map_err(|_| Box::new(NpcTradeStep::Retryable))?
     } else {
-        admission
-            .spell_lane_permit()
-            .await
+        super::flag_lane_checkout(admission.try_spell_lane_permit().await.checkout_outcome())
             .ok_or_else(|| Box::new(NpcTradeStep::Unknown))?
     };
     let command_ref = CommandRef::new(session, command_id);
@@ -305,6 +304,13 @@ pub(super) async fn trade(
         ingress.set_use_receipt(command_ref, Some(UseReceipt::NpcTrade(intent, mode)));
     }
     let occurrence = occurrence(session, command.command_id, intent.npc_actor);
+    if !matches!(mode, Mode::Packed) {
+        admission.mark_house_command(
+            command_ref,
+            fence,
+            super::use_receipt_recovery::HouseCommandReceipt::NpcTrade(intent, mode),
+        );
+    }
     match admission
         .root
         .read_npc_trade(
@@ -318,7 +324,7 @@ pub(super) async fn trade(
         Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
             ingress.record_write(command_ref, WriteState::Committed);
             if include_equipped {
-                refresh_sold_equipment(admission, actor, session, fence).await?;
+                refresh_sold_equipment(admission, actor, session, fence).await;
             }
             if receipt.npc_key == crate::durability::quest_state::carlos_trade::NPC {
                 drop(permit);
@@ -330,7 +336,8 @@ pub(super) async fn trade(
             });
         }
         Ok(None) => {}
-        Err(NpcTradeError::Unavailable(_)) => {
+        Err(NpcTradeError::Unavailable(error)) => {
+            super::flag_checkout(error);
             return Err(Box::new(NpcTradeStep::unavailable(mode)));
         }
         Ok(Some(_)) | Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
@@ -342,7 +349,8 @@ pub(super) async fn trade(
     .await
     {
         Ok(selection) => selection,
-        Err(NpcTradeError::Unavailable(_)) => {
+        Err(NpcTradeError::Unavailable(error)) => {
+            super::flag_checkout(error);
             return Err(Box::new(NpcTradeStep::unavailable(mode)));
         }
         Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
@@ -534,7 +542,8 @@ pub(super) async fn trade(
             Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
         },
         Ok(None) => return Err(Box::new(NpcTradeStep::rejected())),
-        Err(ItemTransferError::Unavailable(_)) => {
+        Err(ItemTransferError::Unavailable(error)) => {
+            super::flag_checkout(error);
             return Err(Box::new(NpcTradeStep::unavailable(mode)));
         }
         Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
@@ -682,7 +691,9 @@ pub(super) async fn trade(
                 NpcIntentDisposition::InsufficientCapacity,
             ))))
         }
-        (Mode::Packed, Err(NpcTradeError::Unavailable(DurabilityError::RootUnavailable))) => {
+        (Mode::Packed, Err(NpcTradeError::Unavailable(ref error)))
+            if error.is_holder_unavailable() =>
+        {
             Err(Box::new(NpcTradeStep::Retryable))
         }
         (Mode::Packed, Err(NpcTradeError::Unavailable(_))) => {
@@ -727,7 +738,7 @@ pub(super) async fn trade(
     };
     if carlos_sale && outcome.is_ok() {
         drop(permit);
-        admission.refresh_quest_session(session, false).await;
+        super::without_command_parking(admission.refresh_quest_session(session, false)).await;
     }
     if include_equipped && outcome.is_ok() {
         admission
@@ -736,9 +747,15 @@ pub(super) async fn trade(
             .lock()
             .await
             .forget_weapon(actor, session);
-        refresh_sold_equipment(admission, actor, session, fence).await?;
+        refresh_sold_equipment(admission, actor, session, fence).await;
     }
     outcome
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static EQUIPMENT_SALE_RECEIPT:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
 async fn refresh_sold_equipment(
@@ -746,23 +763,36 @@ async fn refresh_sold_equipment(
     actor: ExactActorRef,
     session: GameSessionId,
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-) -> Result<(), Box<NpcTradeStep>> {
-    match super::timed_item_clock::ClockCheckpointError::classify(
-        admission
-            .refresh_clock_equipment_effects(actor, session, fence, false)
-            .await,
-    ) {
-        super::CheckoutOutcome::Acquired(true) => Ok(()),
-        super::CheckoutOutcome::Acquired(false) => Err(Box::new(NpcTradeStep::Unknown)),
-        super::CheckoutOutcome::Busy(busy) => {
-            super::park_command(busy);
-            Err(Box::new(NpcTradeStep::Unknown))
-        }
-        super::CheckoutOutcome::Failed(error) => {
-            error.report();
-            Err(Box::new(NpcTradeStep::Unknown))
-        }
+) {
+    #[cfg(test)]
+    if let Ok(barrier) = EQUIPMENT_SALE_RECEIPT.try_with(std::sync::Arc::clone) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
     }
+    let house = admission
+        .runtime
+        .lock()
+        .await
+        .house_actor_state(actor, session)
+        .is_ok();
+    let refresh = super::without_command_parking(
+        admission.refresh_clock_equipment_effects(actor, session, fence, house),
+    )
+    .await;
+    match super::timed_item_clock::ClockCheckpointError::classify(refresh) {
+        super::CheckoutOutcome::Acquired(true) => return,
+        super::CheckoutOutcome::Acquired(false) | super::CheckoutOutcome::Busy(_) => {}
+        super::CheckoutOutcome::Failed(error) => error.report(),
+    }
+    admission
+        .states
+        .timed_items
+        .sessions
+        .lock()
+        .await
+        .entry(session)
+        .or_default()
+        .equipment_move_refresh_pending = true;
 }
 
 /// The step of a commit result: any committed outcome is `OK`; a storage failure is unknown; every
@@ -783,7 +813,10 @@ fn step_of(
                 .sum(),
             gold: trade.total_gold_units,
         }),
-        Err(NpcTradeError::Unavailable(_)) => Err(Box::new(NpcTradeStep::Unknown)),
+        Err(NpcTradeError::Unavailable(error)) => {
+            super::flag_checkout(error);
+            Err(Box::new(NpcTradeStep::Unknown))
+        }
         Err(_) => Err(Box::new(NpcTradeStep::rejected())),
     }
 }

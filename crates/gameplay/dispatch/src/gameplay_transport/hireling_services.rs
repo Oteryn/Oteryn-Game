@@ -12,6 +12,8 @@ use sha2::{Digest, Sha256};
 
 #[path = "hireling_services/purchase.rs"]
 mod purchase;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use purchase::PURCHASE_ACK_LOST;
 #[path = "hireling_services/trade.rs"]
 mod trade;
 pub(in crate::gameplay_transport) use trade::{authorize_trade, resolve_trade};
@@ -163,11 +165,20 @@ pub(super) async fn talk(
         Action::Trade { category, page } => Some(trade::open(admission, actor, command, intent, context, category, page).await),
         Action::Cook(plan) => Some(purchase::cook(admission, actor, command, intent, context, snapshot, plan).await),
         Action::Package(index) => Some(purchase::package(admission, actor, command, intent, context, snapshot, index).await),
-        Action::ReturnLamp => match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id).await {
+        Action::ReturnLamp => {
+            if let Ok(id) = crate::foundation::CommandId::new(command.command_id) {
+                admission.mark_house_command(
+                    crate::foundation::CommandRef::new(command.game_session_id, id),
+                    fence,
+                    crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::HirelingReturnLamp(snapshot.id),
+                );
+            }
+            match super::super::hireling::return_to_lamp(admission, actor, command, snapshot.id).await {
             Some(oteryn_protocol_oteryn::hireling::management::Reply::Committed)=>{
                 let mut outcome=NpcConversations::bank_reply(intent,"As you wish!".into());outcome.inventory_changed=true;Some(outcome)
             }
             Some(_)=>Some(rejected()),None=>Some(unknown()),
+            }
         },
         Action::Outfit => reply("Choose one of your unlocked appearances in Hireling management.".into()),
         Action::Close => Some(NpcTalkOutcome { unknown: false, inventory_changed: false,

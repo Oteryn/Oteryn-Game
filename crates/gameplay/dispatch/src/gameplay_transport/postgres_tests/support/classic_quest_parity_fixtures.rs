@@ -423,7 +423,7 @@ async fn expire_deposited_sample(
         premium: owner.session_premium_gate(session).await,
     };
     let command = CommandId::new(admitted.continuity.next_command_id).map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("Item writer lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("Item writer lane")?;
     owner
         .root
         .commit_depot_move_at(

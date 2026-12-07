@@ -644,7 +644,7 @@ pub(super) async fn exercise(
             )
             .fetch_one(&h.pool)
             .await?;
-            let permit = owner.spell_lane_permit().await.ok_or("realization lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("realization lane")?;
             assert!(
                 owner
                     .root
@@ -756,7 +756,7 @@ async fn recover_without_projection(owner: &ComposedFreshAdmission<'_, '_, '_>) 
         frame: pin.frame_binding_digest(),
     };
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("current recovery lane")?;
     let fence = CorpseDecayFence {
@@ -897,7 +897,7 @@ async fn seed_fields(
         companion: None,
         direct_companion: None,
     };
-    let permit = owner.spell_lane_permit().await.ok_or("field lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
     let mut tx = h.pool.begin().await?;
     let authority = assert_spell_item_authority_in_transaction(
         &mut tx,

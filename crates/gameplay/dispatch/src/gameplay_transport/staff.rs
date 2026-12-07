@@ -134,7 +134,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .map_err(|error| match error {
                         DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
-                            DurabilityError::RootUnavailable
+                            DurabilityError::RootNotReady
                         }
                         error => error,
                     })
@@ -181,10 +181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .platform_mute_for_session(self.character, session)
                             .await
                             .map_err(|error| match error {
-                                DurabilityError::RootUnavailable
-                                | DurabilityError::Unavailable
-                                | DurabilityError::Database(_)
-                                | DurabilityError::RootPassDeadlineExceeded => {
+                                error if error.is_holder_unavailable() || matches!(error, DurabilityError::Unavailable) || matches!(error, DurabilityError::Database(_)) || matches!(error, DurabilityError::RootPassDeadlineExceeded) => {
                                     AdmissionRefusal::Unavailable
                                 }
                                 _ => AdmissionRefusal::Rejected,

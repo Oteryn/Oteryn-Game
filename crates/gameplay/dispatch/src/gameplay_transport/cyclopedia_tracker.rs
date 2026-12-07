@@ -230,7 +230,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterItemFence,
         kind: TrackerKind,
     ) -> Result<TrackerSnapshot, DurabilityError> {
-        let _permit = self.spell_lane_permit().await.ok_or(DurabilityError::Unavailable)?;
+        let _permit = self.optional_spell_lane_permit().await.ok_or(DurabilityError::Unavailable)?;
         let rewards = self.reward_table();
         let tracked = self
             .root
@@ -349,7 +349,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some((*action, creature_key.as_str()))
             }
         };
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         let tracked = self
             .root
             .cyclopedia_tracker(self.character, self.holder, fence, kind, change, |key| {

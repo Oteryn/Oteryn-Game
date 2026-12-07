@@ -300,7 +300,7 @@ async fn serve(
         client.read_to_end(&mut output).await.expect("read");
         output
     };
-    let (end, output) = join(served, client).await;
+    let (end, output) = join(Box::pin(served), client).await;
     let mut results = Vec::new();
     let (mut snapshot, mut deltas, mut cursor) = (Vec::new(), Vec::new(), 0);
     while cursor < output.len() {

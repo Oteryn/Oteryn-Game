@@ -177,6 +177,18 @@ async fn read_conversion_receipt(
     })))
 }
 
+async fn lock_stash_command(
+    tx: &mut Transaction<'_, Postgres>,
+    command: CommandRef,
+) -> Result<(), DurabilityError> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:stash:' || encode($1,'hex') || ':' || $2,0))")
+        .bind(command.game_session_id().as_bytes().as_slice())
+        .bind(command.command_id().get().to_string())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
 impl DurabilityRoot {
     pub async fn probe_stash_receipt(
         &self,
@@ -205,6 +217,35 @@ impl DurabilityRoot {
             })
             .await
             .map_err(receipt_read_error)
+    }
+
+    /// Read the original mutation before projecting any page on the successor.
+    pub async fn read_stash_conversion_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        wire: &[u8],
+    ) -> Result<Option<StashReceipt>, DurabilityError> {
+        if command.game_session_id() != fence.game_session_id {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        let wire = wire.to_vec();
+        let record = authority.record_for(self).map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &record).await?;
+            lock_stash_command(&mut tx, command).await?;
+            let receipt = match read_conversion_receipt(
+                &mut tx, fence, command, Some((COMMAND_TYPE_STASH_INTENT, &wire)), None,
+            ).await? {
+                Some(CommandReceipt::Stash(receipt)) => Some(receipt),
+                Some(_) => return Err(DurabilityError::InvalidStoredState),
+                None => None,
+            };
+            super::db::commit_semantic_read(tx, deadline).await?;
+            Ok(receipt)
+        })).await
     }
 
     /// One bounded page, including incompatible revisions so stored value never disappears.
@@ -311,8 +352,7 @@ impl DurabilityRoot {
         pass.run_before_pool_return(&mut context,move |holder,deadline,context|Box::pin(async move {
             let mut tx=super::db::begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&record).await?;
-            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:stash:' || encode($1,'hex') || ':' || $2,0))")
-                .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string()).execute(&mut *tx).await?;
+            lock_stash_command(&mut tx, request.command).await?;
             if let Some(previous) = read_conversion_receipt(
                 &mut tx, fence, request.command, request.wire.as_ref().map(|(kind, bytes)| (*kind, bytes.as_slice())), Some(&intent),
             ).await? {
@@ -347,6 +387,7 @@ impl DurabilityRoot {
                 let planned = plan(&mut tx, fence, &request, context.0, context.1, None).await?;
                 writer.write(&mut tx, planned, 0, 0).await?
             };
+            super::db::house_command_commit_issued(request.command);
             super::db::commit_semantic_transaction(tx,deadline).await?;
             Ok(receipt)
         })).await.finish_receipted_write().await

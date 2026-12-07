@@ -156,7 +156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let binding: [u8; 32] =
             Sha256::digest(encode_item_use_intent(&intent).map_err(|_| ())?).into();
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return self.drome_preflight_unavailable(actor, command).await;
         };
         let budget = AdmissionRetryBudget::for_command(self.root);

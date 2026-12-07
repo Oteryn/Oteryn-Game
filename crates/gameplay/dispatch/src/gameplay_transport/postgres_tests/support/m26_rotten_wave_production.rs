@@ -29,7 +29,7 @@ pub(super) async fn check(
             .pending_mutable_placements()
             .is_empty()
     );
-    let permit = owner.spell_lane_permit().await.ok_or("native wave lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("native wave lane")?;
     let mut runtime = owner.runtime.lock().await;
     assert!(
         runtime.encounter_slots().len() > 12,

@@ -571,6 +571,7 @@ impl DurabilityRoot {
                 .bind(fence.connection_generation.get().to_string()).bind(fence.character_lease_generation.to_string())
                 .bind(node.fact().node_id().as_bytes().as_slice()).bind(node.fact().registration_revision().to_string())
                 .execute(&mut *tx).await?;
+            super::db::house_command_commit_issued(source.command);
             commit_semantic_transaction(tx, deadline).await?;
             Ok(Ok(()))
         })).await?
@@ -587,7 +588,18 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
     ) -> Result<Option<BankNpcCompletion>> {
-        self.resume_bound_npc_bank(authority, node, fence, command, None).await
+        self.resume_npc_bank_inner(authority, node, fence, command, None, None).await
+    }
+
+    pub async fn resume_house_npc_bank(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        epoch: crate::foundation::ControlLossEpochRefV1,
+    ) -> Result<Option<BankNpcCompletion>> {
+        self.resume_npc_bank_inner(authority, node, fence, command, Some(epoch), None).await
     }
 
     /// Recover the frozen request of an original talk reservation. Check the
@@ -598,6 +610,18 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
         command: CommandRef,
+        original_npc: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> Result<Option<BankNpcCompletion>> {
+        self.resume_npc_bank_inner(authority, node, fence, command, None, original_npc).await
+    }
+
+    async fn resume_npc_bank_inner(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        loss_epoch: Option<crate::foundation::ControlLossEpochRefV1>,
         original_npc: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     ) -> Result<Option<BankNpcCompletion>> {
         if command.game_session_id() != fence.game_session_id {
@@ -612,6 +636,11 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             lock_npc_bank_command(&mut tx, command).await?;
+            if let Some(epoch) = loss_epoch
+                && !super::house_hireling::fence::assert_house_loss_fence(&mut tx, &node, &fence, epoch).await?
+            {
+                return Ok(Err(BankError::AuthorityRejected));
+            }
             let Some(stored) = read_npc_bank_command(&mut tx, &fence, command).await? else { return Ok(Ok(None)); };
             if original_npc.is_some_and(|npc| npc.identity != stored.npc_identity || npc.generation != stored.npc_generation) {
                 return Ok(Err(BankError::ConflictingOccurrence));

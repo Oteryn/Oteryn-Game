@@ -831,7 +831,7 @@ fn scenario_with_voice(
         }));
         // Transport closes on altered duplicate CommandRef bytes before item dispatch. Probe
         // the durable boundary directly as well, so its own receipt binding is qualified.
-        let permit = restarted.spell_lane_permit().await.ok_or("permit")?;
+        let permit = restarted.optional_spell_lane_permit().await.ok_or("permit")?;
         let scope = crate::durability::terrain_tool::TerrainScope {
             map_revision: crate::map::overlay::map_revision(restored_map.base()),
             content_generation: native.source_digest(),
@@ -1018,7 +1018,7 @@ async fn recover_dead_archer(
         },
         Some(UseReceipt::Terrain),
     );
-    let permit = owner.spell_lane_permit().await.ok_or("terrain lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("terrain lane")?;
     // Commit through the real terrain owner, then lose the connection before
     // dispatch receives the acknowledgement or invokes the quest callback.
     assert_eq!(

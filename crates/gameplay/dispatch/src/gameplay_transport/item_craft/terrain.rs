@@ -239,9 +239,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // A recovered receipt also repairs the Channel's physical projection.
                 // Release the item lane before the existing snapshot owner reacquires it.
                 drop(permit);
-                self.refresh_terrain_tools().await;
-                crate::gameplay_transport::quest_terrain_uses::after_tool(self, actor, command)
-                    .await;
+                crate::gameplay_transport::without_command_parking(async {
+                    self.refresh_terrain_tools().await;
+                    crate::gameplay_transport::quest_terrain_uses::after_tool(self, actor, command)
+                        .await;
+                })
+                .await;
             }
             return Ok(Some(outcome(result)));
         }
@@ -731,14 +734,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(quest_slot);
         drop(permit);
         if result == UseDisposition::Committed {
-            self.refresh_terrain_tools().await;
-            if quest_credit {
-                self.refresh_quest_session(command.game_session_id, false)
-                    .await;
-            } else {
-                crate::gameplay_transport::quest_terrain_uses::after_tool(self, actor, command)
-                    .await;
-            }
+            crate::gameplay_transport::without_command_parking(async {
+                self.refresh_terrain_tools().await;
+                if quest_credit {
+                    self.refresh_quest_session(command.game_session_id, false)
+                        .await;
+                } else {
+                    crate::gameplay_transport::quest_terrain_uses::after_tool(self, actor, command)
+                        .await;
+                }
+            })
+            .await;
         }
         Ok(Some(outcome(result)))
     }

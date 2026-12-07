@@ -722,8 +722,10 @@ pub(super) async fn wire_move(
     let stale = check == MoveCheck::StaleSource;
     let read_failed = check == MoveCheck::ReceiptReadFailed;
     let probe_eof = check == MoveCheck::ProbeBusyEof;
-    let recovering = fault.is_some() || read_failed || probe_eof;
-    let open_id = first_command_id + u64::from(recovering);
+    let interrupted = matches!(fault, Some(HouseMoveCommitFault::LostResponse | HouseMoveCommitFault::Rollback));
+    let recovering = interrupted || read_failed || probe_eof;
+    let step_first = fault.is_some() || read_failed || probe_eof;
+    let open_id = first_command_id + u64::from(step_first);
     let move_id = open_id + 1;
     if fault.is_none() && !probe_eof {
         assert!(admitted.continuity.selected_capabilities.contains(
@@ -751,7 +753,7 @@ pub(super) async fn wire_move(
             LoopMoveResult::Committed,
         );
     };
-    if !recovering {
+    if !step_first {
         move_item(90, 73, 71).await;
     }
     if stale {
@@ -830,7 +832,7 @@ pub(super) async fn wire_move(
             replace_view: None,
         })
         .map_err(debug)?;
-        if recovering {
+        if step_first {
             let step = movement::encode_step_intent(movement::StepDirection::East);
             write_frame(
                 &mut client,
@@ -874,7 +876,7 @@ pub(super) async fn wire_move(
             }
             let reply = decode_command_result(envelope.payload()).map_err(debug)?;
             assert_eq!(reply.status, CommandStatus::Accepted);
-            if recovering && reply.command_id == first_command_id {
+            if step_first && reply.command_id == first_command_id {
                 assert_eq!(
                     movement::decode_step_result(reply.payload).map_err(debug)?,
                     movement::StepDisposition::Moved
@@ -1029,7 +1031,7 @@ pub(super) async fn wire_move(
         let original_move = original_move.ok_or("original House Move payload")?;
         use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
         assert!(matches!(
-            owner.states.command_ingress.pending_use_receipt(current.game_session_id),
+            owner.states.command_ingress.pending_use_receipt(current.game_session_id, current.item_fence),
             Some(Some((pending, wire, UseReceipt::ItemMutation(receipt))))
                 if pending == reference && wire == original_move
                     && if probe_eof {

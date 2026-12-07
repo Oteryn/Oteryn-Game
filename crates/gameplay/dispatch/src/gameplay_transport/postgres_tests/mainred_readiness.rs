@@ -69,7 +69,7 @@ fn mainred_resume_projections_wait_for_real_holder_postgres() -> TestResult {
             for _ in 0..16 {
                 assert!(matches!(
                     crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass()),
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    Err(crate::durability::DurabilityError::RootNotReady)
                 ));
             }
             let projection = reading.await;

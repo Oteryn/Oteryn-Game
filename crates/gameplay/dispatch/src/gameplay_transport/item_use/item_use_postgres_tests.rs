@@ -796,7 +796,7 @@ async fn verify_late_consumable(
         );
         let ingress = &owner.states.command_ingress;
         let (original, wire, _) = ingress
-            .pending_use_receipt(command.game_session_id)
+            .pending_use_receipt(command.game_session_id, command.item_fence)
             .flatten()
             .ok_or("retain the original writes")?;
         assert_eq!(original.command_id().get(), 1);

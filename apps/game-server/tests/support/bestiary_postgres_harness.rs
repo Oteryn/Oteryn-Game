@@ -200,7 +200,7 @@ async fn replay_setup<T, E: std::fmt::Debug>(
 fn setup_transient(error: &DurabilityError) -> bool {
     matches!(
         error,
-        DurabilityError::RootUnavailable
+        DurabilityError::RootNotReady
             | DurabilityError::RootPassDeadlineExceeded
             | DurabilityError::CommitOutcomeUnknown
             | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)

@@ -307,7 +307,7 @@ fn scenario() -> TestResult {
         }
         assert_eq!(snapshot(&h).await?, (1, 10, 1, 1));
         let catalogue = BenevolaHandover::catalogue("content-1").map_err(debug)?;
-        let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
         // Historical Quest receipt replays before the stale pre-write Character revision.
         assert!(matches!(
             h.root

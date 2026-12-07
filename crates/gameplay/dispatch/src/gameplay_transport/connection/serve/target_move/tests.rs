@@ -10,6 +10,7 @@ type TestResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
 #[derive(Clone, Copy)]
 enum WalkCase {
+    HolderBusy,
     InvalidActor,
     FloorChange,
     Recovered,
@@ -94,8 +95,14 @@ impl FreshAdmissionAuthority for WalkOwner {
         let previous = self.steps.get();
         self.steps.set(previous + 1);
         let mut outcome = StepOutcome::rejected();
+        if matches!(self.case, WalkCase::HolderBusy) && previous == 0 {
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+            return (outcome, None, None);
+        }
         if matches!(self.case, WalkCase::FloorChange)
-            || (matches!(self.case, WalkCase::Recovered) && previous > 0)
+            || (matches!(self.case, WalkCase::Recovered | WalkCase::HolderBusy) && previous > 0)
         {
             outcome.disposition = StepDisposition::Moved;
         }
@@ -206,6 +213,19 @@ async fn scenario(case: WalkCase) -> TestResult {
     tick(&mut server, &owner, &mut session)
         .await
         .map_err(|_| "first tick")?;
+    if matches!(case, WalkCase::HolderBusy) {
+        assert_eq!(owner.routes.get(), 1);
+        assert_eq!(owner.steps.get(), 1);
+        let due = session.target_walk.as_ref().ok_or("holder retry")?.due;
+        tokio::time::sleep_until(due).await;
+        tick(&mut server, &owner, &mut session)
+            .await
+            .map_err(|_| "holder retry tick")?;
+        assert_eq!(owner.routes.get(), 1);
+        assert_eq!(owner.steps.get(), 2);
+        assert!(session.target_walk.is_none());
+        return Ok(());
+    }
     if !matches!(
         case,
         WalkCase::Unreachable | WalkCase::FloorChange | WalkCase::InvalidActor
@@ -295,6 +315,11 @@ fn run(case: WalkCase) -> TestResult {
         Ok(result) => result,
         Err(payload) => std::panic::resume_unwind(payload),
     }
+}
+
+#[test]
+fn autowalk_holder_busy_retries_same_step_without_repathing() -> TestResult {
+    run(WalkCase::HolderBusy)
 }
 
 #[test]

@@ -1373,6 +1373,7 @@ impl DurabilityRoot {
                         &request.transaction_id,
                     )
                     .await?;
+                    super::db::house_command_commit_issued(request.command);
                     #[cfg(any(test, feature = "test-support"))]
                     let (commit, stalled) = if STALL_TRADE_COMMIT.try_with(|_| ()).is_ok() {
                         super::with_stalled_commit_response(tx.commit(deadline)).await

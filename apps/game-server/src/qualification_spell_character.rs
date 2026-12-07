@@ -132,23 +132,15 @@ fn retry_holder_waits_after_busy_then_succeeds() -> TestResult {
 pub(super) fn progression_busy(
     error: &crate::durability::character_progression::CharacterProgressionError,
 ) -> bool {
-    matches!(
-        error,
-        crate::durability::character_progression::CharacterProgressionError::Unavailable(
-            crate::durability::DurabilityError::RootUnavailable
-        )
-    )
+    matches!(error, crate::durability::character_progression::CharacterProgressionError::Unavailable(
+            error) if error.is_holder_unavailable())
 }
 
 pub(super) fn authority_busy(
     error: &crate::durability::character_authority::CharacterAuthorityError,
 ) -> bool {
-    matches!(
-        error,
-        crate::durability::character_authority::CharacterAuthorityError::Unavailable(
-            crate::durability::DurabilityError::RootUnavailable
-        )
-    )
+    matches!(error, crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+            error) if error.is_holder_unavailable())
 }
 
 /// The caller must own the actual node proof and independently resolve the

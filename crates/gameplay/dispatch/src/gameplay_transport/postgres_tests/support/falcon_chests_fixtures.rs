@@ -385,7 +385,7 @@ async fn free_one(
             .map(|b| format!("{b:02x}"))
             .collect::<String>()
     );
-    let permit = owner.spell_lane_permit().await.ok_or("lane permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane permit")?;
     let moved = owner
         .root
         .commit_item_loop_move(

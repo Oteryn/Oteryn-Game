@@ -3,8 +3,8 @@ use super::connection::{AdmittedSession, UseCommand};
 use super::item_ref_admission::pinned_index;
 use super::item_view::ItemKey;
 use super::session_ingress::{ItemMutationReceipt, RotationReply};
-use crate::durability::DurabilityError;
 use super::{ComposedFreshAdmission, bundle_map_position, item_transform};
+use crate::durability::DurabilityError;
 use crate::durability::consume_transform::{ConsumeTransformRequest, HouseActionContext};
 use crate::durability::item_rotate::ChannelRotateTarget;
 use crate::durability::terrain_tool::MapMutation;
@@ -63,9 +63,21 @@ pub(super) async fn execute(
     };
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(id).ok()?);
     {
-        match owner.probe_owner_receipt(command, oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE, intent, fence).await {
-            Ok(Some(crate::durability::command_replay::CommandReceipt::Committed)) => return Some(Reply::Committed),
-            Ok(Some(crate::durability::command_replay::CommandReceipt::HouseItem(_))) => return Some(Reply::Committed),
+        match owner
+            .probe_owner_receipt(
+                command,
+                oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE,
+                intent,
+                fence,
+            )
+            .await
+        {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Committed)) => {
+                return Some(Reply::Committed);
+            }
+            Ok(Some(crate::durability::command_replay::CommandReceipt::HouseItem(_))) => {
+                return Some(Reply::Committed);
+            }
             Ok(Some(_)) => return Some(Reply::StaleState),
             Ok(None) => {}
             Err(_) => return Some(Reply::Exhausted),
@@ -124,7 +136,7 @@ pub(super) async fn execute(
         };
     }
 
-    let permit = owner.spell_lane_permit().await?;
+    let permit = owner.optional_spell_lane_permit().await?;
     let (target, origin, generation) = {
         let (mut runtime, states) =
             super::lock_runtime_and_spell_states(&owner.runtime, &owner.states.spell_states).await;
@@ -189,11 +201,14 @@ pub(super) async fn execute(
     let _ground_change =
         super::loop_move::GroundChange((!is_map).then_some(&owner.states.loop_ground));
     let scope = owner.terrain_scope()?;
-    owner.mark_item_mutation(command, ItemMutationReceipt::ChannelRotation {
-        map: is_map,
-        intent: intent.to_vec(),
-        reply: RotationReply::Generic,
-    });
+    owner.mark_item_mutation(
+        command,
+        ItemMutationReceipt::ChannelRotation {
+            map: is_map,
+            intent: intent.to_vec(),
+            reply: RotationReply::Generic,
+        },
+    );
     let result = owner
         .root
         .rotate_channel_item(
@@ -212,7 +227,15 @@ pub(super) async fn execute(
     drop(permit);
     let result = match result {
         Ok(result) => result,
-        Err(DurabilityError::Unavailable | DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => Reply::Exhausted,
+        Err(error)
+            if error.is_holder_unavailable()
+                || matches!(
+                    error,
+                    DurabilityError::Unavailable | DurabilityError::RootPassDeadlineExceeded
+                ) =>
+        {
+            Reply::Exhausted
+        }
         Err(_) => return None,
     };
     if is_map && result == Reply::Committed {
@@ -243,7 +266,7 @@ pub(super) async fn legacy_map_use(
     target: &WorldObjectTarget,
 ) -> Option<Reply> {
     let fence = command.item_fence?;
-    let permit = owner.spell_lane_permit().await?;
+    let permit = owner.optional_spell_lane_permit().await?;
     let native = owner.active_generation?.native_gameplay()?;
     let prepared = {
         let (mut runtime, states) =
@@ -283,15 +306,27 @@ pub(super) async fn legacy_map_use(
     let intent = super::connection::original_wire(command, command_type)
         .or_else(|| oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok())?;
     let scope = owner.terrain_scope()?;
-    owner.mark_item_mutation(command, ItemMutationReceipt::ChannelRotation {
-        map: true,
-        intent: intent.clone(),
-        reply: RotationReply::WorldUse,
-    });
+    owner.mark_item_mutation(
+        command,
+        ItemMutationReceipt::ChannelRotation {
+            map: true,
+            intent: intent.clone(),
+            reply: RotationReply::WorldUse,
+        },
+    );
     let result = owner
         .root
         .rotate_channel_item(
-            &permit, owner.character, owner.holder, fence, command, scope, command_type, intent, prepared, native,
+            &permit,
+            owner.character,
+            owner.holder,
+            fence,
+            command,
+            scope,
+            command_type,
+            intent,
+            prepared,
+            native,
         )
         .await;
     drop(permit);
@@ -301,7 +336,15 @@ pub(super) async fn legacy_map_use(
             owner.states.command_ingress.wait_for_use_receipt(command);
             return None;
         }
-        Err(DurabilityError::Unavailable | DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => Reply::Exhausted,
+        Err(error)
+            if error.is_holder_unavailable()
+                || matches!(
+                    error,
+                    DurabilityError::Unavailable | DurabilityError::RootPassDeadlineExceeded
+                ) =>
+        {
+            Reply::Exhausted
+        }
         Err(_) => return None,
     };
     if result == Reply::Committed {
@@ -317,7 +360,7 @@ async fn rotate_house_instance(
     item: [u8; 16],
     wire: &[u8],
 ) -> Option<Reply> {
-    let _permit = owner.spell_lane_permit().await?;
+    let _permit = owner.optional_spell_lane_permit().await?;
     let context = {
         let runtime = owner.runtime.lock().await;
         match HouseActionContext::from_native_owner(

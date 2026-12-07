@@ -780,7 +780,7 @@ async fn cached_receipt_fences(
         BootstrapSecret, NodeIncarnationProof, NodeRegistrationFact,
     };
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("current spell lane")?;
     let native = owner

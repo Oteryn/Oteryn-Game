@@ -121,8 +121,8 @@ pub(super) fn run(tag: &'static str, case: impl AsyncFnOnce(&Harness) -> TestRes
                 oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
                     Ok(value)
                 }
-                oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-                    Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                    Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
                 }
                 oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
                     Err(error)
@@ -652,8 +652,8 @@ fn native_inbox_runtime_grants_immutability_and_legacy_command_exclusion() -> Te
             .map_err(debug)?;
         let mut connection = (match h.root.checkout_ready().checkout_outcome() {
             oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-                Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
             }
             oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
         })
@@ -855,8 +855,8 @@ fn native_inbox_real_mint_without_receipt_or_without_audit_cannot_commit() -> Te
                 oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
                     Ok(value)
                 }
-                oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-                    Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+                oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                    Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
                 }
                 oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
                     Err(error)

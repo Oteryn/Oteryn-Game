@@ -231,9 +231,8 @@ pub(super) async fn resume_replay_command(
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(reply)
     };
-    let (resumed, reply) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        tokio::join!(serving, driving)
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::try_join!(serving, driving)
     })
-    .await?;
-    Ok((resumed?, reply?))
+    .await?
 }

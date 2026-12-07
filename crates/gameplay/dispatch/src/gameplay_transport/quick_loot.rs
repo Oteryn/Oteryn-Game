@@ -136,7 +136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(_)) | Err(_) => return refused(),
         }
         let actor = admitted.runtime_actor?;
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Ok(permit) = self.spell_lane_permit().await else {
             return refused();
         };
         let runtime = self.runtime.lock().await;
@@ -218,12 +218,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         match result {
             Ok(Ok(result)) => Some((CommandStatus::Accepted, result)),
-            Ok(Err(_))
-            | Err(
-                crate::durability::DurabilityError::Unavailable
-                | crate::durability::DurabilityError::RootUnavailable
-                | crate::durability::DurabilityError::RootPassDeadlineExceeded,
-            ) => refused(),
+            Ok(Err(_)) => refused(),
+            Err(error)
+                if error.is_holder_unavailable()
+                    || matches!(
+                        error,
+                        crate::durability::DurabilityError::Unavailable
+                            | crate::durability::DurabilityError::RootPassDeadlineExceeded
+                    ) =>
+            {
+                refused()
+            }
             // The route probe handles read failures above. Preserve the writer's
             // no-result path after an opaque transactional failure.
             Err(_) => None,

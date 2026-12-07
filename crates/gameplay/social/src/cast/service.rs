@@ -2,7 +2,7 @@
 //! neither world locks nor native actors are retained across storage/network IO.
 use super::*;
 use oteryn_gameplay_durability::durability::{
-    DurabilityError, DurabilityRoot, runtime_scope_assignment::NodeIncarnationProof,
+    DurabilityRoot, runtime_scope_assignment::NodeIncarnationProof,
 };
 use std::sync::Arc;
 use tokio::sync::{mpsc, oneshot};
@@ -142,8 +142,8 @@ async fn run(
             .await
         {
             Ok(worker) => break worker,
-            Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
-                if tokio::time::Instant::now() < deadline =>
+            Err(error)
+                if error.is_holder_unavailable() && tokio::time::Instant::now() < deadline =>
             {
                 let now = tokio::time::Instant::now();
                 root.wait_holder_retry(
@@ -667,7 +667,9 @@ async fn apply_durable_attempt(
                 match root.cast_account_banned(node, *account, a.account).await {
                     Ok(true) => return Err(Error::Unavailable),
                     Ok(false) => {}
-                    Err(DurabilityError::RootUnavailable) => return Ok(DurablePreflight::Busy),
+                    Err(error) if error.is_holder_unavailable() => {
+                        return Ok(DurablePreflight::Busy);
+                    }
                     Err(_) => return Err(Error::Unavailable),
                 }
             }
@@ -688,7 +690,9 @@ async fn apply_durable_attempt(
                 };
                 match root.ban_cast_account(node, account, subject, record).await {
                     Ok(()) => {}
-                    Err(DurabilityError::RootUnavailable) => return Ok(DurablePreflight::Busy),
+                    Err(error) if error.is_holder_unavailable() => {
+                        return Ok(DurablePreflight::Busy);
+                    }
                     Err(_) => return Err(Error::Unavailable),
                 }
                 for held in accounts

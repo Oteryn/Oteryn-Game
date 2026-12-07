@@ -7,6 +7,18 @@ fn offensive_rune_use_dispatch_obeys_open_pvp_and_spends_only_on_hit() -> TestRe
 }
 
 #[test]
+fn committed_offensive_rune_keeps_result_through_reward_holder_expiry_postgres() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
+        super::rune_use_bridge_fixtures::run_case_with_reward_holder(
+            admin,
+            Case::OffensiveRune(3179, OffensiveTarget::Horizontal),
+            true,
+        )
+        .await
+    })
+}
+
+#[test]
 fn offensive_rune_use_dispatch_refuses_six_tiles_north() -> TestResult {
     scenario(3179, OffensiveTarget::Vertical)
 }

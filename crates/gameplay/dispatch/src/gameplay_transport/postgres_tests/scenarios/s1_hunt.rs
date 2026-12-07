@@ -450,7 +450,7 @@ async fn check_pending_featherweight(
         .bind(backpack.as_slice()).fetch_one(&mut *tx).await?;
     tx.commit().await?;
 
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     assert!(owner.checkpoint_imbuement_equipment(actor, session, fence).await);
     let active = owner.observe_inventory_capacity(admitted).await.ok_or("boosted capacity")?;
     assert!(active.free >= loot_weight);

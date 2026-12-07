@@ -128,7 +128,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         else {
             return FencedWheelChange::Rejected;
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return FencedWheelChange::Rejected;
         };
         let Some(item_fence) = self.wheel_change_gate(admitted, true).await else {

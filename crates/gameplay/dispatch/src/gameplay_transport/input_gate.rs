@@ -42,6 +42,11 @@ impl InputGate {
         Some(InputPermit(Some(guard)))
     }
 
+    #[cfg(test)]
+    pub(super) async fn hold_test_writer(&self) -> impl Drop + '_ {
+        self.running.write().await
+    }
+
     pub(super) async fn closed(&self) {
         self.closed.cancelled().await;
     }

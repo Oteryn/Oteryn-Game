@@ -304,7 +304,7 @@ pub trait FreshAdmissionAuthority {
         _command: u64,
         _body: &[u8],
     ) -> impl Future<Output = super::super::house_transfer::TransferResult> {
-        async { Some((None, Vec::new())) }
+        async { crate::gameplay_transport::ReceiptOutcome::Committed((None, Vec::new())) }
     }
     fn gameplay_idle_policy(&self) -> super::GameplayIdlePolicy {
         super::GameplayIdlePolicy::default()
@@ -359,6 +359,12 @@ pub trait FreshAdmissionAuthority {
         &self,
         _session: GameSessionId,
     ) -> impl Future<Output = Option<InputPermit<'_>>> {
+        async { Some(InputPermit::ungated()) }
+    }
+
+    /// Drain an original command under the shutdown gate without admitting its replacement
+    /// as gameplay input or running the replacement's callback reconciliation.
+    fn enter_receipt_recovery(&self) -> impl Future<Output = Option<InputPermit<'_>>> {
         async { Some(InputPermit::ungated()) }
     }
 
@@ -818,7 +824,8 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _visible_target: bool,
-    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+    ) -> impl Future<Output = Result<Option<UseOutcome>, crate::gameplay_transport::ReceiptOutcome>>
+    {
         async { Ok(None) }
     }
 
@@ -1090,22 +1097,31 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// EQUIP-WIRE-1 replay first: the equipment receipt of this command 9's CommandRef, read
-    /// after the TRANSFER replay and before its handle is resolved. `None` when it cannot be
-    /// read: the connection ends before the CommandId is sequenced.
+    /// after the TRANSFER replay and before its handle is resolved.
     fn committed_equipment_move(
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> impl Future<Output = Option<EquipmentMoveReplay>> {
-        async { Some(EquipmentMoveReplay::Absent) }
+    ) -> impl Future<
+        Output = crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+    > {
+        async { crate::gameplay_transport::ReceiptOutcome::not_issued() }
     }
 
     fn probe_equipment_move_receipt(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-    ) -> impl Future<Output = Result<Option<EquipmentMoveReplay>, crate::gameplay_transport::HolderBusy>>
-    {
+    ) -> impl Future<
+        Output = Result<
+            crate::gameplay_transport::ReceiptOutcome<
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+            >,
+            crate::gameplay_transport::HolderBusy,
+        >,
+    > {
         async move { Ok(self.committed_equipment_move(actor, command).await) }
     }
 
@@ -1216,22 +1232,31 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// ITEM-LOOP-1 replay: the item loop receipt of this command 9's CommandRef, read after the
-    /// equipment replay and before its handle is resolved. `None` when it cannot be read: the
-    /// connection ends before the CommandId is sequenced.
+    /// equipment replay and before its handle is resolved.
     fn committed_loop_move(
         &self,
         _actor: ExactActorRef,
         _command: UseCommand,
-    ) -> impl Future<Output = Option<LoopMoveReplay>> {
-        async { Some(LoopMoveReplay::Absent) }
+    ) -> impl Future<
+        Output = crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+    > {
+        async { crate::gameplay_transport::ReceiptOutcome::not_issued() }
     }
 
     fn probe_loop_move_receipt(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-    ) -> impl Future<Output = Result<Option<LoopMoveReplay>, crate::gameplay_transport::HolderBusy>>
-    {
+    ) -> impl Future<
+        Output = Result<
+            crate::gameplay_transport::ReceiptOutcome<
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+            >,
+            crate::gameplay_transport::HolderBusy,
+        >,
+    > {
         async move { Ok(self.committed_loop_move(actor, command).await) }
     }
 
@@ -1242,8 +1267,12 @@ pub trait FreshAdmissionAuthority {
         _actor: ExactActorRef,
         _command: UseCommand,
         _wire: &[u8],
-    ) -> impl Future<Output = Result<Option<LoopMoveReplay>, crate::durability::DurabilityError>>
-    {
+    ) -> impl Future<
+        Output = Result<
+            Option<crate::gameplay_transport::item_move::LoopMoveReplay>,
+            crate::durability::DurabilityError,
+        >,
+    > {
         async { Ok(None) }
     }
 

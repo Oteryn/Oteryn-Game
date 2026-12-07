@@ -12,7 +12,8 @@ use crate::durability::house_scope_handoff::{HouseEntryRefusal, HouseId};
 use crate::durability::house_transfer::{HouseTransferOutcome, HouseTransferRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{
-    CharacterLease, LocalPosition, RuntimeScopeRefV1, ScopeOwnershipGeneration,
+    CharacterLease, CommandId, CommandRef, LocalPosition, RuntimeScopeRefV1,
+    ScopeOwnershipGeneration,
 };
 use oteryn_protocol_oteryn::house_transfer::{
     self as wire, HouseTransferAck, HouseTransferRefusal as Refusal,
@@ -25,6 +26,8 @@ pub(super) use admission::{SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier, Save
 mod movement;
 #[cfg(test)]
 pub(super) use movement::HOUSE_STEP_BUSY;
+#[cfg(test)]
+pub(super) use movement::HOUSE_STEP_PREPARED_LANE;
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
 
@@ -45,9 +48,8 @@ tokio::task_local! {
     pub(super) static RECOVERED_HOUSE_TEST_BARRIER: std::sync::Arc<RecoveredHouseTestBarrier>;
 }
 
-/// A refusal carries an empty payload. None requires recovery because the source
-/// or the outcome of the handoff can no longer be proved.
-pub(super) type TransferResult = Option<(Option<AdmittedSession>, Vec<u8>)>;
+/// Transport-visible result of the handoff after the source checks.
+pub(super) type TransferResult = super::ReceiptOutcome<(Option<AdmittedSession>, Vec<u8>)>;
 
 #[cfg(test)]
 #[derive(Default)]
@@ -59,8 +61,16 @@ pub(super) struct HouseCheckoutBarrier {
 }
 
 #[cfg(test)]
+pub(super) struct HouseTransferLostResponses {
+    pub commit: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    pub source_read: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+#[cfg(test)]
 tokio::task_local! {
+    pub(super) static HOUSE_TRANSFER_LOST_RESPONSES: HouseTransferLostResponses;
     pub(super) static HOUSE_CHECKOUT_BARRIER: std::sync::Arc<HouseCheckoutBarrier>;
+    pub(super) static HOUSE_TRANSFER_COMMIT_UNKNOWN: std::cell::Cell<bool>;
 }
 
 /// A new command stream does not make the same physical player active again
@@ -87,7 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         command: u64,
         body: &[u8],
-    ) -> TransferResult {
+    ) -> Option<(Option<AdmittedSession>, Vec<u8>)> {
         let refusal = |reason: Refusal| Some((None, reason.encode().to_vec()));
         let refuse = || refusal(Refusal::Unavailable);
         let Ok(intent) = wire::decode_house_transfer_intent(body) else {
@@ -197,7 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let Some(lane) = self.spell_lane_permit().await else {
+        let Some(lane) = self.optional_spell_lane_permit().await else {
             return refuse();
         };
         let (mut runtime, spells, attack) = self.runtime_with_combat_states().await;
@@ -386,6 +396,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .then(|| runtime.read_actor_position(actor))
             .transpose()
             .ok()?;
+        let reference = CommandRef::new(session, CommandId::new(command).ok()?);
+        let ingress = &self.states.command_ingress;
+        if super::unresolved_write().is_some() {
+            ingress.remember_use_wire(reference, body)?;
+        }
         let id = runtime.mint_transition_fence().ok()?;
         let transition = crate::foundation::ChannelRuntimeV1::transition_fence(id);
         if intent.exit {
@@ -400,6 +415,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .fence_player_writes(actor, session, transition)
                 .ok()?;
         }
+        ingress.set_use_receipt(
+            reference,
+            Some(super::session_ingress::UseReceipt::HouseTransfer {
+                fence,
+                transition: id,
+                transfer,
+            }),
+        );
         drop((attack, spells, runtime, lane));
         #[cfg(test)]
         let barrier = HOUSE_CHECKOUT_BARRIER.try_with(Clone::clone).ok();
@@ -413,20 +436,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         let committed = budget
             .retry_command_guard(async || {
-                let attempt = self
-                    .root
-                    .commit_house_transfer(
-                        self.character,
-                        self.holder,
-                        request.clone(),
-                        capabilities.current_check(),
-                    )
-                    .await;
+                // Model an ambiguous COMMIT whose transaction did not take effect.
                 #[cfg(test)]
-                if matches!(
-                    attempt,
-                    Err(crate::durability::DurabilityError::RootUnavailable)
-                ) && let Some(barrier) = &barrier
+                if HOUSE_TRANSFER_COMMIT_UNKNOWN
+                    .try_with(|fault| fault.replace(false))
+                    .unwrap_or(false)
+                {
+                    return Ok(HouseTransferOutcome::Failed(
+                        crate::durability::DurabilityError::CommitOutcomeUnknown,
+                    ));
+                }
+                let attempt = self.root.commit_house_transfer(
+                    self.character,
+                    self.holder,
+                    request.clone(),
+                    capabilities.current_check(),
+                );
+                #[cfg(test)]
+                let attempt = async {
+                    if let Ok(armed) =
+                        HOUSE_TRANSFER_LOST_RESPONSES.try_with(|fault| fault.commit.clone())
+                    {
+                        crate::durability::with_commit_transport_loss(armed, attempt).await
+                    } else {
+                        attempt.await
+                    }
+                };
+                let attempt = attempt.await;
+                #[cfg(test)]
+                if attempt
+                    .as_ref()
+                    .is_err_and(|error| error.is_holder_unavailable())
+                    && let Some(barrier) = &barrier
                 {
                     barrier.busy.notify_one();
                 }
@@ -435,40 +476,78 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         drop(budget);
         let (ack, payload) = match committed {
-            Ok(HouseTransferOutcome::Committed(ack, payload)) => (ack, payload),
+            Ok(HouseTransferOutcome::Committed(ack, payload)) => {
+                // Until custody publication has the successor session, keep the
+                // reservation recoverable if the authority cannot finish the handoff.
+                super::record_unresolved();
+                (ack, payload)
+            }
             result => {
-                let store = FreshAdmissionStore::from_root(self.root.clone());
-                let (source, _) = super::AdmissionRetryBudget::for_command(self.root)
-                    .retry_command_guard(async || {
-                        store.current_session_at(admitted.game_session_id).await
-                    })
-                    .await
-                    .ok()?;
-                if source.session_state() != crate::foundation::GameSessionState::Active
-                    || super::item_fence_of(source) != Some(fence)
-                    || source.current_transport() != Some(controller.transport)
-                {
-                    return None;
-                }
-                let _lane = self.spell_lane_permit().await?;
-                let mut runtime = self.runtime.lock().await;
-                if intent.exit {
-                    runtime
-                        .lift_house_player_fence(actor, session, transition)
-                        .ok()?;
-                } else {
-                    runtime.lift_player_fence(actor, session, transition).ok()?;
-                }
-                let reason = match result {
-                    Ok(HouseTransferOutcome::Refused(reason)) => match reason {
+                let definite_refusal = match result {
+                    Ok(HouseTransferOutcome::Refused(reason)) => Some(match reason {
                         HouseEntryRefusal::NoAccess => Refusal::NoAccess,
                         HouseEntryRefusal::InCombat => Refusal::InCombat,
                         HouseEntryRefusal::Busy => Refusal::Busy,
                         HouseEntryRefusal::HouseClosed => Refusal::HouseClosed,
                         HouseEntryRefusal::NoRoom => Refusal::NoRoom,
-                    },
-                    _ => Refusal::Unavailable,
+                    }),
+                    Ok(HouseTransferOutcome::Failed(
+                        crate::durability::DurabilityError::CommitOutcomeUnknown,
+                    )) => {
+                        super::record_unresolved();
+                        None
+                    }
+                    _ => None,
                 };
+                let store = FreshAdmissionStore::from_root(self.root.clone());
+                let readback = super::AdmissionRetryBudget::for_command(self.root)
+                    .retry_command_guard(async || {
+                        let read = store.current_session_at(admitted.game_session_id);
+                        #[cfg(test)]
+                        if let Ok(armed) = HOUSE_TRANSFER_LOST_RESPONSES
+                            .try_with(|fault| fault.source_read.clone())
+                        {
+                            self.root.await_ready().await?;
+                            return crate::durability::with_commit_transport_loss(armed, read)
+                                .await;
+                        }
+                        read.await
+                    })
+                    .await;
+                let reason = match readback {
+                    Ok((source, _)) => {
+                        if source.session_state() != crate::foundation::GameSessionState::Active
+                            || super::item_fence_of(source) != Some(fence)
+                            || source.current_transport() != Some(controller.transport)
+                        {
+                            return None;
+                        }
+                        match definite_refusal {
+                            Some(reason) => reason,
+                            None => Refusal::Unavailable,
+                        }
+                    }
+                    Err(error) => {
+                        super::report_checkout_failure(&error);
+                        // PREPARE refused before APPLY and COMMIT. The exact local
+                        // fence can be lifted even without a source readback.
+                        definite_refusal?;
+                        Refusal::Unavailable
+                    }
+                };
+                let _lane = self.optional_spell_lane_permit().await?;
+                let mut runtime = self.runtime.lock().await;
+                let lifted = if intent.exit {
+                    runtime.lift_house_player_fence(actor, session, transition)
+                } else {
+                    runtime.lift_player_fence(actor, session, transition)
+                };
+                if let Err(error) = lifted {
+                    super::operator_event(&format!(
+                        "event=house_transfer_source_fence_lift_failed error={error:?}"
+                    ));
+                    return None;
+                }
                 return refusal(reason);
             }
         };
@@ -484,7 +563,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let timed = &self.states.timed_items;
         let (lane, mut runtime, mut spells, mut attack, mut clocks) = loop {
-            let lane = self.spell_lane_permit().await?;
+            let lane = self.optional_spell_lane_permit().await?;
             let (runtime, spells, attack) = self.runtime_with_combat_states().await;
             if let Ok(clocks) = timed.sessions.try_lock() {
                 break (lane, runtime, spells, attack, clocks);
@@ -822,7 +901,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(RecoveryCapabilityRequired);
         }
         self.reserve_precondition().await?;
-        let lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
+        let lane = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
         let (runtime, mut states) = self.runtime_with_spell_states().await;
         let (retained_actor, loss) = if let Some((actor, _)) = runtime
             .house_player_for_session(retained_destination)
@@ -1003,6 +1082,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(Rejected);
         }
+        let ingress = &self.states.command_ingress;
+        if let Ok(id) = CommandId::new(recovered.command) {
+            let payload =
+                wire::encode_house_transfer_ack(&recovered.ack).map_err(|_| Unavailable)?;
+            // A live source lost its result before the handoff could publish.
+            // Cold recovery may have no local source ledger.
+            let _ = ingress.complete_house_transfer(
+                CommandRef::new(recovered.source, id),
+                recovered.ack.transfer,
+                false,
+                &payload,
+            );
+        }
         let lease = CharacterLease::new(
             recovered.current.character_id,
             recovered.ack.lease_generation,
@@ -1064,7 +1156,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .transpose()?;
         // Reuse the exact live predecessor if this recovery has a retained actor.
         let predecessor = {
-            let _lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
+            let _lane = self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
             let (runtime, spells) = self.runtime_with_spell_states().await;
             retained_actor.map(|actor| {
                 (
@@ -1170,6 +1262,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     record: &placed,
                     doors: doors.blocking_cells(),
                     except: existing.as_ref().map(|(actor, _)| *actor),
+                    allow_entry_threshold: !recovered.admission_restore,
                     retain_hireling_overlap: existing
                         .as_ref()
                         .is_some_and(|(_, held)| held.position == position),
@@ -1271,10 +1364,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await;
                 let (_, _, installed) = context;
                 busy |= installed.is_none()
-                    && matches!(
-                        result,
-                        Err(crate::durability::DurabilityError::RootUnavailable)
-                    );
+                    && result
+                        .as_ref()
+                        .is_err_and(|error| error.is_holder_unavailable());
                 // SQL cleanup cannot undo a placement already published by the callback.
                 installed.unwrap_or(match result {
                     Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
@@ -1296,10 +1388,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(installed) = installed {
                     installed
                 } else {
-                    busy = matches!(
-                        read,
-                        Err(crate::durability::DurabilityError::RootUnavailable)
-                    );
+                    busy = read
+                        .as_ref()
+                        .is_err_and(|error| error.is_holder_unavailable());
                     match read {
                         Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
                         _ => Err(Unavailable),

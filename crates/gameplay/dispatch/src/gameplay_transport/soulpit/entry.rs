@@ -58,7 +58,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         {
             let mut runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;

@@ -97,7 +97,7 @@ fn run_case(achievement: bool) -> TestResult {
                 let replay = owner.use_cake_world_object(deps.actor,command,&one).await;
                 let replayed_bite = {
                     use crate::durability::{cake_event::CakeBite, terrain_tool::{MapMutation, TerrainScope}};
-                    let permit = owner.spell_lane_permit().await.ok_or("cake lane")?;
+                    let permit = owner.optional_spell_lane_permit().await.ok_or("cake lane")?;
                     owner.root.bite_world_cake(&permit, &authority, owner.holder, fence, CakeBite {
                         command: crate::foundation::CommandRef::new(command.game_session_id, crate::foundation::CommandId::new(command.command_id).map_err(debug)?),
                         intent: oteryn_protocol_oteryn::world_object::encode_use_intent(&one).map_err(debug)?,

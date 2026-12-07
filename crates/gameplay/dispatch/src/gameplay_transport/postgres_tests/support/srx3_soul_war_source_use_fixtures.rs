@@ -13,6 +13,7 @@ pub(super) enum RecoveryPoint {
     AfterWrite,
     AfterWriteWithLoss,
     Handoff,
+    BusyUntilExpiry,
 }
 
 /// Cancel the actual family writer while the original ingress owns its command.
@@ -47,7 +48,38 @@ pub(super) async fn recover_source_use(
         stream.begin(command_id, generation, sequence, false),
         Ok(CommandAction::Execute)
     ));
-    if point == RecoveryPoint::Handoff {
+    if point == RecoveryPoint::BusyUntilExpiry {
+        use crate::gameplay_transport::{COMMAND_HOLDER_WINDOW, PendingCommand, WriteState,
+            detect_parked_command, with_command_identity, with_command_write};
+        use std::sync::Arc;
+        use tokio::sync::Notify;
+        let wire = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(debug)?;
+        let command_view = oteryn_protocol_oteryn::ClientCommandView {
+            command_id,
+            command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+            payload: &wire,
+        };
+        let identity = PendingCommand::from_wire(session, command_view).ok_or("source command identity")?;
+        let barrier = Arc::new((Notify::new(), Notify::new()));
+        let attempt = owner.with_issued_soul_war_source_for_test(reference, Arc::clone(&barrier),
+            with_command_identity(identity, with_command_write(WriteState::not_issued(),
+                detect_parked_command(owner.dispatch_soul_war_source_use(actor, command, intent, None, None)),
+            )),
+        );
+        let contention = async {
+            barrier.0.notified().await;
+            let held = owner.root.issue_ready_semantic_pass().await?;
+            barrier.1.notify_one();
+            tokio::time::sleep(COMMAND_HOLDER_WINDOW).await;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await
+        };
+        let ((result, write), returned) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            tokio::join!(attempt, contention)
+        }).await?;
+        returned?;
+        assert!(result.is_err(), "the issued source must encounter the held holder");
+        assert_eq!(write, WriteState::IssuedUnknown(identity));
+    } else if point == RecoveryPoint::Handoff {
         owner.refuse_soul_war_handoff_once_for_test(reference);
         assert!(
             owner
@@ -65,7 +97,7 @@ pub(super) async fn recover_source_use(
             RecoveryPoint::AfterWrite | RecoveryPoint::AfterWriteWithLoss => {
                 owner.pause_soul_war_after_write_for_test(reference)
             }
-            RecoveryPoint::Handoff => unreachable!(),
+            RecoveryPoint::Handoff | RecoveryPoint::BusyUntilExpiry => unreachable!(),
         };
         let pending = owner.dispatch_soul_war_source_use(actor, command, intent, None, None);
         tokio::pin!(pending);
@@ -105,7 +137,7 @@ pub(super) async fn recover_source_use(
     }
     if point == RecoveryPoint::BeforeNames {
         let permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("source recovery lane")?;
         owner

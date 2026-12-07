@@ -463,7 +463,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         // A queued duplicate may have probed before the first capture committed.

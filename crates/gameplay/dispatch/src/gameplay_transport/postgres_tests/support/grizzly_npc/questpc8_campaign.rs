@@ -921,7 +921,7 @@ async fn teleport(
     admitted: &AdmittedSession,
     destination: MovementLocalPosition,
 ) -> TestResult {
-    let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let map = owner.bundle_map().ok_or("map")?;
     let mut runtime = owner.runtime.lock().await;
     let actor = admitted.runtime_actor.ok_or("hunter")?;

@@ -42,7 +42,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(CharacterProgressionError::InvalidInput)?;
             if death.items.is_some() {
                 let permit = self
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or(CharacterProgressionError::InvalidInput)?;
                 self.apply_player_death_items(&permit, fence, &death)

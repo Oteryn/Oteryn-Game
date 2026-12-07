@@ -64,14 +64,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let runtime = self.runtime.lock().await;
                     match self.root.checkout_semantic_pass().checkout_outcome() {
                         CheckoutOutcome::Acquired(pass) => break (permit, runtime, pass),
-                        CheckoutOutcome::Busy(super::HolderBusy) => drop((runtime, permit)),
+                        CheckoutOutcome::Busy(_) => drop((runtime, permit)),
                         CheckoutOutcome::Failed(error) => {
                             crate::gameplay_transport::report_checkout_failure(&error);
                             return Err(());
                         }
                     }
                 }
-                CheckoutOutcome::Busy(super::HolderBusy) => {
+                CheckoutOutcome::Busy(_) => {
                     if !budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await

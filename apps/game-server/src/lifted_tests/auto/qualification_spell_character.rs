@@ -11,11 +11,11 @@ async fn qualification_holder_busy_retries_then_succeeds() {
     let result = retry_holder(
         None,
         tokio::time::Instant::now() + std::time::Duration::from_secs(1),
-        |error| matches!(error, DurabilityError::RootUnavailable),
+        |error| matches!(error, DurabilityError::RootNotReady),
         async || {
             attempts += 1;
             if attempts == 1 {
-                Err(DurabilityError::RootUnavailable)
+                Err(DurabilityError::RootNotReady)
             } else {
                 Ok(42)
             }
@@ -34,14 +34,14 @@ async fn qualification_holder_busy_stops_at_deadline() {
     let result: Result<(), _> = retry_holder(
         None,
         deadline,
-        |error| matches!(error, DurabilityError::RootUnavailable),
+        |error| matches!(error, DurabilityError::RootNotReady),
         async || {
             attempts += 1;
-            Err(DurabilityError::RootUnavailable)
+            Err(DurabilityError::RootNotReady)
         },
     )
     .await;
-    assert!(matches!(result, Err(DurabilityError::RootUnavailable)));
+    assert!(matches!(result, Err(DurabilityError::RootNotReady)));
     assert!(tokio::time::Instant::now() >= deadline);
     assert_eq!(attempts, 1);
 }
@@ -82,6 +82,32 @@ async fn qualification_holder_nonbusy_error_is_final() {
         }
         assert_eq!(attempts, 1);
     }
+}
+
+#[tokio::test]
+async fn qualification_current_character_retries_typed_holder_busy() {
+    use crate::durability::{DurabilityError, HolderBusy, character_authority::CharacterAuthorityError};
+    use crate::qualification_spell_character::authority_busy;
+
+    let mut attempts = 0;
+    let result = retry_holder(
+        None,
+        tokio::time::Instant::now() + std::time::Duration::from_secs(1),
+        authority_busy,
+        async || {
+            attempts += 1;
+            if attempts == 1 {
+                Err(CharacterAuthorityError::Unavailable(DurabilityError::HolderBusy(
+                    HolderBusy::deadline(),
+                )))
+            } else {
+                Ok(42)
+            }
+        },
+    )
+    .await;
+    assert!(matches!(result, Ok(42)), "{result:?}");
+    assert_eq!(attempts, 2);
 }
 
 #[test]

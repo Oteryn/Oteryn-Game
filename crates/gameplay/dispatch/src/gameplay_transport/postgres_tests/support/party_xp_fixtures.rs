@@ -1505,7 +1505,7 @@ async fn scenario(
                 _ => return Err("queued kill".into()),
             }
         };
-        let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
         let entry = taken.entry().ok_or("entry")?;
         if case.forge() {
             forge_replay = Some(entry.clone());
@@ -1519,11 +1519,11 @@ async fn scenario(
         let retained_dust = super::forge_creature_fixtures::ledger(h).await?;
         let (a, b) = join_two(
             async {
-                let permit=owner.spell_lane_permit().await.ok_or(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)?;
+                let permit=owner.optional_spell_lane_permit().await.ok_or(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)?;
                 owner.settle_party_experience(&permit,entry).await.map(drop)
             },
             async {
-                let permit=owner.spell_lane_permit().await.ok_or(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)?;
+                let permit=owner.optional_spell_lane_permit().await.ok_or(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)?;
                 owner.settle_party_experience(&permit,entry).await.map(drop)
             },
         )

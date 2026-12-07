@@ -81,6 +81,8 @@ struct PendingDelivery {
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
     buffered_step: bool,
+    buffered_guard: Option<u32>,
+    entered_dispatch: bool,
     chat: bool,
     binding: RetainedCommand,
     write: WriteState,
@@ -394,6 +396,35 @@ impl SessionCommands {
             RotationReply::House => (false, house_rotation::Reply::Applied(disposition).encode()?),
         };
         self.complete_reconciled(command, rejected, &payload)
+    }
+
+    pub(super) fn complete_house_transfer(
+        &self,
+        command: crate::foundation::CommandRef,
+        transfer: [u8; 16],
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        if state.active
+            || pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::HouseTransfer { transfer: retained, .. })
+                if retained == transfer)
+        {
+            return None;
+        }
+        state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
+    pub(super) fn complete_house_wrap(
+        &self,
+        command: crate::foundation::CommandRef,
+        reply: oteryn_protocol_oteryn::house_wrap::Reply,
+    ) -> Option<()> {
+        let rejected = matches!(reply, oteryn_protocol_oteryn::house_wrap::Reply::Refused(_));
+        self.complete_reconciled(command, rejected, &reply.encode())
     }
 
     pub(super) fn complete_item_move(
@@ -761,7 +792,8 @@ impl SessionCommandStream {
         match state.ingress.classify_duplicate(id, &identity) {
             DuplicateDisposition::PendingOriginal => {
                 return Ok(if buffered_original {
-                    // Taking the original out of its pacing buffer is not terminal proof.
+                    // Taking a paced STEP clears its movement proof. A command parked
+                    // in the guard retains its proof until actual dispatch begins.
                     let pending = state.pending_delivery.as_mut().ok_or(unavailable)?;
                     if pending.command != command {
                         return Err(unavailable);
@@ -807,6 +839,8 @@ impl SessionCommandStream {
                     selected: self.selected,
                     proven_native: None,
                     buffered_step: false,
+                    buffered_guard: None,
+                    entered_dispatch: false,
                     chat: false,
                     binding: binding(),
                     write: WriteState::NotIssued,
@@ -823,6 +857,74 @@ impl SessionCommandStream {
                 Err(unavailable)
             }
         }
+    }
+
+    pub(super) fn mark_dispatch_entered(&mut self, command_id: u64) {
+        if let Some(entry) = &self.state
+            && let Ok(mut state) = entry.lock()
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == command_id
+        {
+            pending.entered_dispatch = true;
+            pending.buffered_guard = None;
+        }
+    }
+
+    /// Only the common guard can prove the original is still awaiting its first dispatch.
+    pub(super) fn buffer_guard(&mut self, command_id: u64, command_type: u32) -> bool {
+        let Some(entry) = &self.state else {
+            return false;
+        };
+        let Ok(mut state) = entry.lock() else {
+            return false;
+        };
+        let Some(pending) = state.pending_delivery.as_mut() else {
+            return false;
+        };
+        if pending.command != command_id
+            || pending.entered_dispatch
+            || pending.proven_native.is_some()
+        {
+            return false;
+        }
+        pending.buffered_guard = Some(command_type);
+        true
+    }
+
+    pub(super) fn has_buffered_guard(&self, command_id: u64, command_type: u32) -> bool {
+        self.state.as_ref().is_some_and(|entry| {
+            entry.lock().is_ok_and(|state| {
+                state.pending_delivery.is_some_and(|pending| {
+                    pending.command == command_id && pending.buffered_guard == Some(command_type)
+                })
+            })
+        })
+    }
+
+    pub(super) fn cancel_buffered_guard(
+        &mut self,
+        frame: &[u8],
+        generation: u64,
+        sequence: u64,
+    ) -> Option<()> {
+        let command = oteryn_protocol_oteryn::decode_wire_envelope(frame)
+            .and_then(|envelope| envelope.client_command(generation))
+            .ok()?;
+        let pending = self.state.as_ref()?.lock().ok()?.pending_delivery?;
+        if pending.command != command.command_id
+            || pending.buffered_guard != Some(command.command_type)
+        {
+            return None;
+        }
+        let (status, payload) =
+            super::connection::discarded_guard_refusal(self.selected, command.command_type)?;
+        self.cancel_undispatched(
+            command.command_id,
+            generation,
+            sequence,
+            status == oteryn_protocol_oteryn::CommandStatus::Rejected,
+            &payload,
+        )
     }
 
     /// Teardown owns a STEP still in its transport buffer, so it proves that this
@@ -852,6 +954,7 @@ impl SessionCommandStream {
             command.command_id,
             generation,
             server_sequence,
+            true,
             &encode_step_outcome(self.selected.as_slice(), StepDisposition::Rejected, 0),
         )
     }
@@ -863,6 +966,7 @@ impl SessionCommandStream {
         command_id: u64,
         generation: u64,
         server_sequence: u64,
+        rejected: bool,
         payload: &[u8],
     ) -> Option<()> {
         let Some(entry) = &self.state else {
@@ -893,7 +997,7 @@ impl SessionCommandStream {
         // Periodic pushes can advance the wire after the original reservation.
         // Retain the cancellation immediately after the last actual frame.
         state.pending_delivery.as_mut()?.sequence = result_sequence;
-        state.complete_reconciled(id, true, payload)
+        state.complete_reconciled(id, rejected, payload)
     }
 
     /// The receipt proves that this ID belongs to the original NPC command.

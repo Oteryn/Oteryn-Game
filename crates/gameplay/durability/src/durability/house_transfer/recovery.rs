@@ -57,6 +57,46 @@ impl DurabilityRoot {
             .await
     }
 
+    /// Read the original outgoing command, independent of the destination's input
+    /// marker or any earlier inbound transfer. The writer uses the same admission lock.
+    pub async fn read_house_transfer_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        command: crate::foundation::CommandRef,
+        transfer: [u8; 16],
+    ) -> Result<Option<Vec<u8>>, DurabilityError> {
+        let recovery = authority
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    super::super::db::try_lock_admission_relations(&mut tx).await?;
+                    let row: Option<(bool, Option<Vec<u8>>)> = sqlx::query_as(
+                        "SELECT transfer_id=encode($2,'hex')::uuid AND command_id=$3::text::numeric
+                                AND state=2, acknowledgement
+                         FROM game_house_transfer_receipts
+                         WHERE source_game_session_id=encode($1,'hex')::uuid",
+                    )
+                    .bind(command.game_session_id().as_bytes().as_slice())
+                    .bind(transfer.as_slice())
+                    .bind(command.command_id().get().to_string())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    let reply = match row {
+                        None => None,
+                        Some((true, Some(reply))) => Some(reply),
+                        Some(_) => return Err(DurabilityError::InvalidStoredState),
+                    };
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(reply)
+                })
+            })
+            .await
+    }
+
     /// The first destination command acknowledges the scope barrier implicitly.
     /// Journal it before any effect, so restart recovery cannot reset used command
     /// IDs. Also refuse an old connection after transport replacement.

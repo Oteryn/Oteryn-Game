@@ -2020,7 +2020,7 @@ impl DurabilityRoot {
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(result) => Ok(result),
-            CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             CheckoutOutcome::Failed(error) => Err(error),
         }
     }

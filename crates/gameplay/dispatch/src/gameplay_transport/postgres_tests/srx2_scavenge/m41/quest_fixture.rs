@@ -122,7 +122,7 @@ pub(super) async fn npc(
     topic: i32,
     key: &str,
 ) -> TestResult<crate::durability::quest_state::npc_program::NpcProgramCommit> {
-    let permit = owner.spell_lane_permit().await.ok_or("M41 NPC item lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("M41 NPC item lane")?;
     // This transport fixture publishes session 50 and lease generation 2.
     // Resolve live authority independently; only the semantic cursor may be retained for replay.
     let session = crate::foundation::GameSessionId::decode(&id(50)).map_err(debug)?;

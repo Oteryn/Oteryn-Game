@@ -25,7 +25,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn grizzly_boss_pass(
         &self,
     ) -> Result<bool, RespawnExit> {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(false);
         };
         let start = self.background_start("grizzly-phase", 2);
@@ -181,7 +181,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return false,
         };
         if let Some(pending) = pending {
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = self.optional_spell_lane_permit().await else {
                 return false;
             };
             if !self.execute_grizzly_boss(&permit, &pending).await {
@@ -202,7 +202,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // peer's bounded callback-recovery read.
         let entry = match retry_grizzly_lookup(
             self.root,
-            async || self.spell_lane_permit().await,
+            async || self.optional_spell_lane_permit().await,
             async || {
                 self.root
                     .pending_grizzly_boss_entry_for_session(self.character, session)
@@ -248,7 +248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entry = current;
             }
             if entry.state == GrizzlyBossEntryState::ReturnPending {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some(permit) = self.optional_spell_lane_permit().await else {
                     return false;
                 };
                 if !self
@@ -422,7 +422,7 @@ async fn fresh_grizzly_lookup_queues_on_holder_refusal() -> Result<(), Box<dyn s
                         root.checkout_semantic_pass().checkout_outcome(),
                         CheckoutOutcome::Busy(_)
                     ));
-                    Err(DurabilityError::RootUnavailable.into())
+                    Err(DurabilityError::RootNotReady.into())
                 } else {
                     Ok(None)
                 }

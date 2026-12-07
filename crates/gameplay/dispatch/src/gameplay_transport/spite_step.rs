@@ -268,10 +268,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => {
                     let mut runtime = self.runtime.lock().await;
                     let mut states = self.states.spell_states.lock().await;
-                    finish(&mut runtime, &mut states, &pending)
+                    finish(&mut runtime, &mut states, &pending).map_err(super::LaneStepError::from)
                 }
-            }
-            .map_err(|()| LaneStepError::Unavailable);
+            };
         }
         if pending.selected.is_none() {
             let fence = self

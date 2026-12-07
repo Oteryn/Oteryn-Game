@@ -61,6 +61,7 @@ const CLEAR_RESERVE: Duration = Duration::from_millis(1_000);
 pub struct EvidenceUnavailable {
     step: &'static str,
     cause: &'static str,
+    holder_unavailable: bool,
     /// The cause of the last retained-slot replay of this demand that did not
     /// release its slot, when one preceded the failure.
     replay: Option<&'static str>,
@@ -71,19 +72,23 @@ impl EvidenceUnavailable {
         Self {
             step,
             cause,
+            holder_unavailable: false,
             replay: None,
         }
     }
 
     fn durability(step: &'static str, error: &DurabilityError) -> Self {
-        Self::new(step, durability_cause(error))
+        Self {
+            holder_unavailable: error.is_holder_unavailable(),
+            ..Self::new(step, durability_cause(error))
+        }
     }
 
     /// Whether the refresh failed because the durability holder was busy (or not yet ready),
     /// which fails a pass before any SQL runs, so the whole refresh may be run again.
     #[must_use]
     pub fn holder_busy(&self) -> bool {
-        self.cause == durability_cause(&DurabilityError::RootUnavailable)
+        self.holder_unavailable
     }
 
     const fn after(mut self, replay: Option<&'static str>) -> Self {
@@ -114,7 +119,8 @@ const fn durability_cause(error: &DurabilityError) -> &'static str {
         DurabilityError::Migration(_) => "migration",
         DurabilityError::SchemaIncompatible(_) => "schema_incompatible",
         DurabilityError::InvalidConfiguration => "invalid_configuration",
-        DurabilityError::RootUnavailable => "root_unavailable",
+        DurabilityError::RootNotReady => "root_unavailable",
+        DurabilityError::HolderBusy(_) => "holder_busy",
         DurabilityError::RootPassDeadlineExceeded => "pass_deadline",
         DurabilityError::CommitRejected => "commit_rejected",
         DurabilityError::CommitTransactionTimeout => "commit_transaction_timeout",
@@ -840,9 +846,7 @@ mod tests {
         assert!(!outcome_is_ambiguous(&Ok(())));
         assert!(!outcome_is_ambiguous(&Err(DurabilityError::Unavailable)));
         // A pass that was never issued submitted nothing: definite.
-        assert!(!outcome_is_ambiguous(&Err(
-            DurabilityError::RootUnavailable
-        )));
+        assert!(!outcome_is_ambiguous(&Err(DurabilityError::RootNotReady)));
     }
 
     #[test]
@@ -851,7 +855,7 @@ mod tests {
             durability_cause(&DurabilityError::AdmissionGameSessionLedgerExhausted),
             durability_cause(&DurabilityError::Unavailable),
             durability_cause(&DurabilityError::InvalidConfiguration),
-            durability_cause(&DurabilityError::RootUnavailable),
+            durability_cause(&DurabilityError::RootNotReady),
             durability_cause(&DurabilityError::RootPassDeadlineExceeded),
             durability_cause(&DurabilityError::CommitRejected),
             durability_cause(&DurabilityError::CommitOutcomeUnknown),
@@ -895,12 +899,11 @@ mod tests {
 
     #[test]
     fn unavailable_names_its_step_cause_and_prior_replay() {
-        let plain =
-            EvidenceUnavailable::durability("checkpoint", &DurabilityError::RootUnavailable);
+        let plain = EvidenceUnavailable::durability("checkpoint", &DurabilityError::RootNotReady);
         assert_eq!(plain.to_string(), "step=checkpoint cause=root_unavailable");
         assert!(plain.holder_busy());
         assert!(
-            EvidenceUnavailable::durability("pending", &DurabilityError::RootUnavailable)
+            EvidenceUnavailable::durability("pending", &DurabilityError::RootNotReady)
                 .holder_busy()
         );
         assert!(

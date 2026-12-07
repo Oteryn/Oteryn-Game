@@ -430,7 +430,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: u64,
         body: &[u8],
     ) -> super::super::super::house_transfer::TransferResult {
-        self.transfer_house(admitted, command, body).await
+        use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure, WriteState};
+        match self.transfer_house(admitted, command, body).await {
+            Some(reply) => ReceiptOutcome::Committed(reply),
+            None => crate::gameplay_transport::current_write()
+                .observe(WriteState::ReceiptReadFailed(
+                    ReceiptReadFailure::Unavailable,
+                ))
+                .map(|()| (None, Vec::new())),
+        }
     }
     fn channel_list(&self) -> Option<Vec<u8>> {
         Some(oteryn_protocol_oteryn::channel_list::encode_channel_list(
@@ -1066,7 +1074,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: connection::UseCommand,
-    ) -> Option<item_move::EquipmentMoveReplay> {
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
         equipment_move::committed_equipment_move(self, actor, command).await
     }
 
@@ -1074,7 +1083,12 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: connection::UseCommand,
-    ) -> Result<Option<item_move::EquipmentMoveReplay>, crate::gameplay_transport::HolderBusy> {
+    ) -> Result<
+        crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+        crate::gameplay_transport::HolderBusy,
+    > {
         equipment_move::probe_equipment_move_receipt(self, actor, command).await
     }
 
@@ -1164,12 +1178,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: connection::UseCommand,
-    ) -> Option<item_move::LoopMoveReplay> {
+    ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
+    {
         match self.probe_loop_move_receipt(actor, command).await {
             Ok(replay) => replay,
             Err(busy) => {
                 crate::gameplay_transport::park_command(busy);
-                None
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                )
             }
         }
     }
@@ -1178,15 +1195,24 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: connection::UseCommand,
-    ) -> Result<Option<item_move::LoopMoveReplay>, crate::gameplay_transport::HolderBusy> {
+    ) -> Result<
+        crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+        crate::gameplay_transport::HolderBusy,
+    > {
         let replay = loop_move::probe_loop_move_receipt(self, command).await?;
-        if replay == Some(item_move::LoopMoveReplay::Moved)
-            && !quest_collections::finish_replayed_move(
-                self, actor, command,
+        if replay == crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
+            && let Err(error) = quest_collections::finish_replayed_move(self, actor, command,
                 crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::LoopMove,
-            ).await
+                true,
+            )
+            .await
         {
-            return Ok(None);
+            crate::gameplay_transport::flag_checkout(error);
+            return Ok(crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ));
         }
         Ok(replay)
     }
@@ -1232,7 +1258,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         if let Ok(barrier) = HOUSE_MOVE_PROBE_BUSY.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();
             barrier.1.notified().await;
-            return Err(DurabilityError::RootUnavailable);
+            return Err(DurabilityError::RootNotReady);
         }
         let replay = self
             .root
@@ -1394,13 +1420,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         direction: StepDirection,
     ) -> (StepOutcome, Option<Duration>) {
-        if self
-            .runtime
-            .lock()
-            .await
-            .house_actor_state(actor, session)
-            .is_ok()
-        {
+        let is_house = async {
+            self.runtime
+                .lock()
+                .await
+                .house_actor_state(actor, session)
+                .is_ok()
+        };
+        let is_house = match crate::durability::holder_deadline() {
+            Some(deadline) => match tokio::time::timeout_at(deadline, is_house).await {
+                Ok(is_house) => is_house,
+                Err(_) => return (StepOutcome::rejected(), None),
+            },
+            None => is_house.await,
+        };
+        if is_house {
             return self.house_paced_step(actor, session, direction).await;
         }
         self.tutorial_paced_step(actor, session, direction).await
@@ -1825,7 +1859,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
         source: Option<item_view::ItemKey>,
         visible_target: bool,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::WriteState> {
+        use crate::gameplay_transport::{
+            ReceiptReadFailure, WriteState, current_write, unresolved_write,
+        };
         if matches!(
             command.item_fence.map(|fence| fence.runtime_scope),
             Some(crate::foundation::RuntimeScopeRefV1::Instance { .. })
@@ -1846,13 +1883,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 .use_house_event_item(actor, command, &intent, source)
                 .await;
         }
+        // The legacy Channel owners may fail after issuing a write. Keep the
+        // original command when the serve loop supplied a reservation.
+        let legacy_error = |()| {
+            current_write().observe(unresolved_write().unwrap_or(WriteState::ReceiptReadFailed(
+                ReceiptReadFailure::Unavailable,
+            )))
+        };
         if matches!(
             intent.target,
             oteryn_protocol_oteryn::world_object::UseTarget::ItemByDefinition(_)
         ) {
             return self
                 .use_event_item_impl(actor, command, intent, source, visible_target)
-                .await;
+                .await
+                .map_err(legacy_error);
         }
         if let Some(outcome) = self
             .use_bundle_dropdown(
@@ -1871,37 +1916,43 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         if let Some(outcome) = self
             .use_reward_bag_intent(actor, command, &intent, source)
-            .await?
+            .await
+            .map_err(legacy_error)?
         {
             return Ok(Some(outcome));
         }
         if intent.use_with_map_item.is_none()
             && let Some(outcome) = self
                 .use_quest_tool_object(actor, command, &intent, source)
-                .await?
+                .await
+                .map_err(legacy_error)?
         {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
             .use_carried_item_disguise(actor, command, &intent, source)
-            .await?
+            .await
+            .map_err(legacy_error)?
         {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
             .use_carried_quest_item(actor, command, &intent, source, None, None)
-            .await?
+            .await
+            .map_err(legacy_error)?
         {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
             .use_cosmetic_item_impl(actor, command, intent.clone(), source)
-            .await?
+            .await
+            .map_err(legacy_error)?
         {
             return Ok(Some(outcome));
         }
         self.use_event_item_impl(actor, command, intent, source, visible_target)
             .await
+            .map_err(legacy_error)
     }
 
     async fn use_consume_transform(
@@ -2487,7 +2538,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn enter_input(&self, session: GameSessionId) -> Option<input_gate::InputPermit<'_>> {
-        let permit = self.states.input_gate.enter().await?;
+        let permit = self.enter_receipt_recovery().await?;
         if !tokio::time::timeout(
             std::time::Duration::from_secs(10),
             self.reconcile_quest_callbacks(session),
@@ -2498,6 +2549,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         Some(permit)
+    }
+
+    async fn enter_receipt_recovery(&self) -> Option<input_gate::InputPermit<'_>> {
+        self.states.input_gate.enter().await
     }
 
     async fn resume(
@@ -2658,15 +2713,17 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::item_transfer::ItemTransferError,
     > {
         let replay = self.read_committed_item_move(actor, command).await?;
-        if replay.is_some() && !quest_collections::finish_replayed_move(
-            self, actor, command,
-            crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::Transfer,
-        ).await {
-            return Err(
-                crate::durability::item_transfer::ItemTransferError::Unavailable(
-                    crate::durability::DurabilityError::CommitOutcomeUnknown,
-                ),
-            );
+        if replay.is_some() {
+            crate::gameplay_transport::record_committed();
+            quest_collections::finish_replayed_move(
+                self,
+                actor,
+                command,
+                crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::Transfer,
+                true,
+            )
+            .await
+            .map_err(crate::durability::item_transfer::ItemTransferError::Unavailable)?;
         }
         Ok(replay)
     }

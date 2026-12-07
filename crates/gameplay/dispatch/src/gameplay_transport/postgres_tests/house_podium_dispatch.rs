@@ -1,7 +1,7 @@
 //! W18: house-podium commands through framed ingress, composed dispatch, and PostgreSQL.
 use super::fixture::{Harness, debug, id, run};
 use super::house_transfer_fixtures::{
-    RecoverySource, create_other_house_owner, prepare_owned_session,
+    RecoverySource, create_other_house_owner, prepare_owned_session, assert_on_house_entry_threshold,
 };
 use super::{Dependencies, TestResult};
 use crate::content::native_gameplay::test_support::cosmetics_fixture::{
@@ -47,17 +47,25 @@ enum Case {
     Refusals,
     MissingCapability,
     Walk,
+    WalkReadFailed,
     CancelWalk,
     Malformed,
     Unavailable,
     GuardBusy(u32),
     GuardBusyResume,
     NoPath,
+    SetAckLost,
+    ReplayWithoutActor,
 }
 
 #[test]
 fn house_podium_dispatch_query_set_projection_roundtrip_postgres() -> TestResult {
     postgres_case("house_podium_roundtrip", Case::Roundtrip { boss: false })
+}
+
+#[test]
+fn house_podium_set_replays_before_live_actor_validation_postgres() -> TestResult {
+    postgres_case("house_podium_replay_without_actor", Case::ReplayWithoutActor)
 }
 
 #[test]
@@ -103,6 +111,11 @@ fn house_podium_dispatch_walks_before_querying_distant_podium() -> TestResult {
 }
 
 #[test]
+fn house_podium_projection_read_failure_after_walk_rejects_and_allows_resume_postgres() -> TestResult {
+    postgres_case("house_podium_walk_read_failure", Case::WalkReadFailed)
+}
+
+#[test]
 fn house_podium_dispatch_manual_move_cancels_pending_query() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -121,7 +134,7 @@ fn house_podium_dispatch_malformed_query_closes_connection() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_unavailable_target_sends_no_result() -> TestResult {
+fn house_podium_dispatch_unavailable_target_sequences_refusal_and_successor() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -130,7 +143,7 @@ fn house_podium_dispatch_unavailable_target_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
+fn house_podium_dispatch_busy_query_guard_sequences_refusal_and_successor() -> TestResult {
     postgres_case(
         "house_podium_guard_busy",
         Case::GuardBusy(wire::COMMAND_QUERY),
@@ -138,7 +151,7 @@ fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_projection_result() -> TestResult {
+fn house_podium_dispatch_busy_projection_guard_sequences_refusal_and_successor() -> TestResult {
     postgres_case(
         "house_podium_projection_guard_busy",
         Case::GuardBusy(wire::COMMAND_PROJECTION),
@@ -148,6 +161,11 @@ fn house_podium_dispatch_busy_guard_sends_no_projection_result() -> TestResult {
 #[test]
 fn house_podium_dispatch_busy_guard_allows_same_session_resume() -> TestResult {
     postgres_case("house_podium_guard_resume", Case::GuardBusyResume)
+}
+
+#[test]
+fn house_podium_lost_set_ack_and_unreadable_receipt_settles_on_resume_postgres() -> TestResult {
+    postgres_case("house_podium_set_ack_lost", Case::SetAckLost)
 }
 
 #[test]
@@ -204,9 +222,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     // editor can reserve it. Its normal QUERY walk exercises that handoff.
     let walks = matches!(
         case,
-        Case::Walk | Case::CancelWalk | Case::GuardBusyResume | Case::FullRenown
+        Case::Walk | Case::WalkReadFailed | Case::CancelWalk | Case::GuardBusyResume | Case::FullRenown
     );
-    let world = if walks {
+    let reconnects_after_set = matches!(case, Case::SetAckLost);
+    let world = if walks || reconnects_after_set {
         super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
             base.admitted.channel_id,
@@ -247,19 +266,27 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let bytes = serde_json::to_vec(&packet)?;
     let (controller, native_pin) =
         activated_with_optional_cosmetics(base.admitted.world_id, None, (!store_outfit).then_some(bytes.as_slice()));
-    let room = if walks {
+    let room = if walks || reconnects_after_set {
         native_pin.qualified_room().clone()
     } else {
         base.room
     };
     let cells = world.movement_cells(room.movement_cells()).map_err(debug)?;
     let active = controller.active().ok_or("active content")?;
+    let (client_digest, frame_digest) = if reconnects_after_set {
+        (
+            native_pin.identity().client_artifact_digest(),
+            native_pin.frame_binding().digest(),
+        )
+    } else {
+        ([2; 32], [3; 32])
+    };
     let pin = ChannelContentPin::from_activation(
         base.admitted.world_id,
         1,
         active.identity().server_artifact_digest(),
-        [2; 32],
-        [3; 32],
+        client_digest,
+        frame_digest,
         [4; 32],
         (32309, 32805, 7),
     );
@@ -295,7 +322,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         &[], crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", OFFERS,
     ).map_err(debug)?;
-    if walks {
+    if walks || reconnects_after_set {
         super::tutorial_vitals_fixture::publish_native_activation(h, &native_pin).await?;
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
             .bind(id(41).as_slice()).execute(&h.pool).await?;
@@ -361,6 +388,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         SelectedCapabilities::select(owner.offered_capabilities(), selected)
             .ok_or("house podium offer")?;
     let mut admitted = enter_podium_house(&owner, admitted, 2).await?;
+    if reconnects_after_set {
+        assert_on_house_entry_threshold(&owner, admitted).await?;
+    }
 
     let boss = matches!(case, Case::Roundtrip { boss: true });
     let (item_key, podium_kind, display_key) = if full_renown || store_outfit {
@@ -452,6 +482,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         sqlx::query("ALTER FUNCTION game_house_podium_target_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID) RENAME TO test_unavailable_house_podium_target")
             .execute(&h.pool).await?;
     }
+    if matches!(case, Case::WalkReadFailed) {
+        sqlx::query(
+            "ALTER FUNCTION game_house_podium_load_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)
+             RENAME TO test_unavailable_house_podium_load",
+        )
+        .execute(&h.pool)
+        .await?;
+    }
     let item = id(71);
     if matches!(case, Case::GuardBusyResume) {
         let command = admitted.continuity.next_command_id;
@@ -478,13 +516,19 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         &item[..]
     };
-    if matches!(case, Case::Walk) {
+    if matches!(case, Case::Walk | Case::WalkReadFailed) {
         let approach = super::house_transfer_fixtures::with_contended_house_collision(
             h, &owner, HOUSE, owner.plan_house_podium_approach(admitted, id(71)),
         ).await?;
         assert!(matches!(approach, crate::gameplay_transport::house_podium::Approach::Walk(steps) if !steps.is_empty()));
     }
     let command = admitted.continuity.next_command_id;
+    let finish = match case {
+        Case::CancelWalk => FinishConversation::ManualStep,
+        Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed =>
+            FinishConversation::Successor,
+        _ => FinishConversation::Result,
+    };
     let result = conversation(
         &owner,
         &mut admitted,
@@ -494,7 +538,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             _ => wire::COMMAND_QUERY,
         },
         payload,
-        matches!(case, Case::CancelWalk),
+        finish,
         matches!(case, Case::GuardBusy(_) | Case::GuardBusyResume).then_some(h),
     )
     .await?;
@@ -511,15 +555,35 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             assert!(result.replies.is_empty());
             return Ok(());
         }
-        Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume => {
+        Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed => {
             assert!(matches!(
                 result.end,
                 ConnectionEnd::AdmittedThenDisconnected(_)
             ));
             assert!(!result.protocol_error);
-            assert!(result.replies.is_empty());
-            assert_eq!(result.steps, 0);
-            if matches!(case, Case::GuardBusyResume) {
+            if matches!(case, Case::WalkReadFailed) {
+                assert_eq!(
+                    result.replies,
+                    [
+                        (command, CommandStatus::Rejected, Vec::new()),
+                        (command + 1, CommandStatus::Rejected, Vec::new())
+                    ],
+                );
+                assert_eq!(
+                    result.steps, 2,
+                    "the actor must reach the podium before the read fails"
+                );
+                sqlx::query(
+                    "ALTER FUNCTION test_unavailable_house_podium_load(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT)
+                     RENAME TO game_house_podium_load_fenced",
+                )
+                .execute(&h.pool)
+                .await?;
+            } else {
+                assert!(result.replies.is_empty());
+                assert_eq!(result.steps, 0);
+            }
+            if matches!(case, Case::GuardBusyResume | Case::WalkReadFailed) {
                 let session = admitted.game_session_id;
                 let generation = admitted.continuity.connection_generation;
                 assert_eq!(
@@ -546,12 +610,16 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     })?;
                 assert_eq!(resumed.game_session_id, session);
                 assert_eq!(resumed.continuity.connection_generation, generation + 1);
+                if matches!(case, Case::WalkReadFailed) {
+                assert_eq!(resumed.continuity.next_command_id, command + 2);
+                } else {
                 assert_eq!(resumed.continuity.next_command_id, command + 1);
                 assert_eq!(
                     exchange(&owner, &mut resumed, command, wire::COMMAND_QUERY, payload)
                         .await?,
                     Some((CommandStatus::DuplicateReplay, Vec::new()))
                 );
+                }
             }
             return Ok(());
         }
@@ -622,6 +690,56 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     seed_kills(h, display_key, threshold, boss).await?;
     let command = admitted.continuity.next_command_id;
+    if matches!(case, Case::SetAckLost) {
+        return resume_lost_podium_set(h, &owner, admitted, &set).await;
+    }
+    if matches!(case, Case::ReplayWithoutActor) {
+        use crate::durability::command_replay::ReceiptKey;
+        use crate::foundation::{CommandId, CommandRef};
+        use crate::gameplay_transport::{
+            house_podium::Request,
+            session_ingress::{CommandAction, SessionCommandStream},
+        };
+        let mut stream = SessionCommandStream::open(Some(&owner.states.command_ingress), &admitted)
+            .ok_or("original podium stream")?;
+        assert!(matches!(
+            stream.begin(
+                command,
+                admitted.continuity.connection_generation,
+                admitted.continuity.server_sequence,
+                false,
+            ),
+            Ok(CommandAction::Execute)
+        ));
+        let receipt = ReceiptKey {
+            command: CommandRef::new(admitted.game_session_id, CommandId::new(command).map_err(debug)?),
+            command_type: wire::COMMAND_SET,
+            payload: &set,
+        };
+        let request = || {
+            wire::SetRequest::decode(&set)
+                .map(Request::Set)
+                .ok_or("original SET payload")
+        };
+        let original = owner.house_podium(admitted, request()?, receipt).await
+            .ok_or("original podium SET")?;
+        assert_eq!(
+            wire::SetResult::decode(&original),
+            Some(wire::SetResult::Accepted { revision: 1 })
+        );
+        admitted.runtime_actor = None;
+        assert_eq!(
+            owner.house_podium(admitted, request()?, receipt).await,
+            Some(original)
+        );
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_house_podium_set_receipts")
+                .fetch_one(&h.pool)
+                .await?,
+            1
+        );
+        return Ok(());
+    }
     let (status, payload) = exchange(&owner, &mut admitted, command, wire::COMMAND_SET, &set)
         .await?
         .ok_or("set command result")?;
@@ -704,6 +822,83 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     .ok_or("unchanged projection result")?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(wire::Projection::decode(&payload), Some(expected));
+    Ok(())
+}
+
+async fn resume_lost_podium_set(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+    set: &[u8],
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::house_podium::PODIUM_SET_LOST_RESPONSE;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
+
+    let command = admitted.continuity.next_command_id;
+    let reference = CommandRef::new(
+        admitted.game_session_id,
+        CommandId::new(command).map_err(debug)?,
+    );
+    let reached = Arc::new(AtomicBool::new(false));
+    let result = PODIUM_SET_LOST_RESPONSE
+        .scope(
+            Arc::clone(&reached),
+            Box::pin(conversation(
+                owner, &mut admitted, command, wire::COMMAND_SET, set,
+                FinishConversation::Result, None,
+            )),
+        )
+        .await?;
+    assert!(reached.load(Ordering::Acquire), "the SET must reach COMMIT");
+    assert!(matches!(
+        result.end,
+        ConnectionEnd::AdmittedThenDisconnected(_)
+    ));
+    assert!(result.replies.is_empty());
+    let revisions: Vec<String> =
+        sqlx::query_scalar("SELECT revision::text FROM game_house_podium_displays")
+            .fetch_all(&h.pool)
+            .await?;
+    assert_eq!(revisions, [String::from("1")]);
+    h.root.await_ready().await?;
+    assert_eq!(
+        owner.lose_control(admitted, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+
+    let read_failed = Arc::new(AtomicBool::new(true));
+    assert_eq!(
+        crate::durability::with_commit_transport_loss(
+            Arc::clone(&read_failed),
+            owner.recover_pending_use_receipt(&admitted),
+        )
+        .await,
+        None
+    );
+    assert!(
+        !read_failed.load(Ordering::Acquire),
+        "the receipt must reach its read boundary"
+    );
+    assert!(owner.states.command_ingress.pending_reconciliation(reference));
+    let (successor, reply) = super::item_mutation_receipt::resume_replay_command(
+        owner,
+        admitted,
+        reference,
+        wire::COMMAND_SET,
+        set,
+        admitted.continuity.server_sequence,
+    )
+    .await?;
+    assert_on_house_entry_threshold(owner, successor).await?;
+    assert_eq!(
+        wire::SetResult::decode(&reply),
+        Some(wire::SetResult::Accepted { revision: 1 })
+    );
+    assert!(!owner.states.command_ingress.pending_reconciliation(reference));
     Ok(())
 }
 
@@ -957,7 +1152,7 @@ async fn exchange(
         command_id,
         command_type,
         payload,
-        false,
+        FinishConversation::Result,
         None,
     )
     .await?
@@ -975,13 +1170,20 @@ struct Conversation {
     post_move_probe: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum FinishConversation {
+    Result,
+    ManualStep,
+    Successor,
+}
+
 async fn conversation(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     command_id: u64,
     command_type: u32,
     payload: &[u8],
-    interrupt: bool,
+    finish: FinishConversation,
     guard_fixture: Option<&Harness>,
 ) -> TestResult<Conversation> {
     let generation = admitted.continuity.connection_generation;
@@ -1047,7 +1249,7 @@ async fn conversation(
                         .map_err(debug)?;
                     if delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY {
                         steps += 1;
-                        if interrupt && steps == 1 {
+                        if finish == FinishConversation::ManualStep && steps == 1 {
                             let manual = encode_client_command(
                                 generation,
                                 &ClientCommandValue {
@@ -1065,13 +1267,30 @@ async fn conversation(
                 MessageType::CommandResult => {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     replies.push((result.command_id, result.status, result.payload.to_vec()));
-                    if !interrupt || steps == 0 {
-                        client.shutdown().await?;
-                    }
-                    if interrupt && result.command_id == command_id + 1 {
-                        // Keep the socket live through the next ready probe, past the
-                        // canceled retry, to detect late movement or a second result.
-                        manual_finished = true;
+                    match finish {
+                        FinishConversation::Successor if result.command_id == command_id => {
+                            if let Some(tx) = guard_lock.take() {
+                                tx.rollback().await?;
+                            }
+                            let successor = encode_client_command(
+                                generation,
+                                &ClientCommandValue {
+                                    command_id: command_id + 1,
+                                    command_type: u32::MAX,
+                                    payload: &[],
+                                },
+                            )
+                            .map_err(debug)?;
+                            write_frame(&mut client, &successor).await?;
+                        }
+                        FinishConversation::ManualStep if steps != 0 => {
+                            if result.command_id == command_id + 1 {
+                                // Keep the socket live through the next ready probe, past the
+                                // canceled retry, to detect late movement or a second result.
+                                manual_finished = true;
+                            }
+                        }
+                        _ => client.shutdown().await?,
                     }
                 }
                 _ => {}

@@ -1356,7 +1356,7 @@ fn m10_move_yellow_pillow_postgres_real_dispatch() -> TestResult {
                         owner_kind: None,
                     }],
                 };
-                let permit = owner.spell_lane_permit().await.ok_or("field lane")?;
+                let permit = owner.optional_spell_lane_permit().await.ok_or("field lane")?;
                 let mut tx = h.pool.begin().await?;
                 sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
                     .execute(&mut *tx)

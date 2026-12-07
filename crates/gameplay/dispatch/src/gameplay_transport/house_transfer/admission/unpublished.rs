@@ -495,6 +495,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         doors: doors.blocking_cells(),
                         except: Some(*actor),
                         retain_hireling_overlap: false,
+                        allow_entry_threshold: false,
                     }
                     .validates(
                         crate::durability::house_transfer::HouseAdmissionRead {
@@ -523,7 +524,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         match (install.2, result) {
             (Some(decision), _) => decision,
             (None, Err(DurabilityError::CommitRejected)) => Ok(false),
-            (None, result) => result.and(Err(DurabilityError::RootUnavailable)),
+            (None, result) => result.and(Err(DurabilityError::RootNotReady)),
         }
     }
 }

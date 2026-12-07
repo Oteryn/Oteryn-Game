@@ -5,7 +5,7 @@ use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::item_timed_runtime::{TimedOperation, TimedRequest};
 use crate::durability::item_timed_state::TimedWriteError;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::{CheckoutOutcome, DurabilityError, HolderBusy};
+use crate::durability::{CheckoutOutcome, DurabilityError};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use sha2::{Digest, Sha256};
 use std::collections::HashSet;
@@ -79,10 +79,16 @@ impl ClockCheckpointError {
     pub(super) fn classify<T>(result: Result<T, Self>) -> CheckoutOutcome<T, Self> {
         match result {
             Ok(value) => CheckoutOutcome::Acquired(value),
-            Err(error) if matches!(error.durability(), Some(DurabilityError::RootUnavailable)) => {
-                CheckoutOutcome::Busy(HolderBusy)
+            Err(error) => {
+                if let Some(busy) = error
+                    .durability()
+                    .and_then(crate::durability::classify_checkout_error)
+                {
+                    CheckoutOutcome::Busy(busy)
+                } else {
+                    CheckoutOutcome::Failed(error)
+                }
             }
-            Err(error) => CheckoutOutcome::Failed(error),
         }
     }
 }
@@ -91,8 +97,8 @@ impl ClockCheckpointError {
 fn holder_fifo_equipment_checkpoint_distinguishes_busy_and_failure() {
     let classify = |error| ClockCheckpointError::classify::<()>(Err(error));
     assert!(matches!(
-        classify(DurabilityError::RootUnavailable.into()),
-        CheckoutOutcome::Busy(HolderBusy)
+        classify(DurabilityError::RootNotReady.into()),
+        CheckoutOutcome::Busy(_)
     ));
     assert!(matches!(
         classify(ClockCheckpointError::rejected("session fence")),
@@ -141,7 +147,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         if !has_timed_items && !has_imbuement_clock {
             return true;
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         let settled = self.checkpoint_timed_equipment(actor, session, true).await;
@@ -210,7 +216,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         next.store(now.saturating_add(1_000), Ordering::Relaxed);
 
         // Prune against a census taken under the same lane that moves a House clock.
-        let Some(census_permit) = self.spell_lane_permit().await else {
+        let Some(census_permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         let mut sessions = {
@@ -268,7 +274,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         if equipment && !self.root.await_scheduled_holder_turn().await {
                             return;
                         }
-                        let Some(_permit) = self.spell_lane_permit().await else {
+                        let Some(_permit) = self.optional_spell_lane_permit().await else {
                             return;
                         };
                         if equipment {
@@ -421,6 +427,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         // An ambiguous expiry may already have burned an equipped item. Reconcile
         // its original receipt before pruning custody; absence from equipment alone
         // cannot prove whether the value-moving transaction committed.
+        let refresh_move = clock.equipment_move_refresh_pending;
         let mut retired_equipment =
             clock.refresh_equipment || (house && clock.items.keys().any(|id| !held.contains(id)));
         for (id, lane) in &clock.items {
@@ -452,6 +459,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             clock.items.retain(|id, _| held.contains(id));
         }
         let mut proficiency_equipment = equipment.clone();
+        let mut retired_items = HashSet::new();
         for item in equipment.items {
             let Some((definition, target)) = facts(native, &item.definition) else {
                 continue;
@@ -549,6 +557,9 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 {
                     retired_equipment |= result.retired;
                     clock.refresh_equipment |= result.retired;
+                    if result.retired {
+                        retired_items.insert(item.item_instance_id);
+                    }
                     lane.at_ms = at;
                     lane.pending = None;
                 }
@@ -564,7 +575,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         drop(clocks);
         if house {
             // Expiry can change the resident's equipment and every derived effect.
-            if !retired_equipment {
+            if !retired_equipment && !refresh_move {
                 return Ok(());
             }
             if !self
@@ -585,36 +596,47 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             {
                 clock.items.retain(|id, _| held.contains(id));
                 clock.refresh_equipment = false;
+                clock.equipment_move_refresh_pending = false;
             }
             return Ok(());
         }
         // Expiry may burn the ring without a client move. Re-read committed custody so
         // its contribution cannot outlive the timed budget. An ordinary checkpoint uses
         // its initial read, also repairing a previous expiry's failed acknowledgement/read.
-        let mut retired_effects = None;
+        let mut reread_error = None;
         if retired_equipment {
             #[cfg(test)]
             if let Ok((entered, proceed)) = RETIRED_EQUIPMENT_READ.try_with(Clone::clone) {
                 entered.notify_one();
                 proceed.notified().await;
             }
-            let equipment = self
+            match self
                 .read_clock_equipment(actor, item_fence, native.source_digest(), false)
-                .await?;
+                .await
+            {
+                Ok(equipment) => proficiency_equipment = equipment,
+                Err(error)
+                    if !retired_items.is_empty()
+                        && error
+                            .durability()
+                            .is_some_and(DurabilityError::is_holder_unavailable) =>
+                {
+                    // The committed burn proves which contributions ended under this spell lane.
+                    // Keep the refresh pending for a complete, current equipment projection.
+                    proficiency_equipment
+                        .items
+                        .retain(|item| !retired_items.contains(&item.item_instance_id));
+                    reread_error = Some(error);
+                }
+                Err(error) => return Err(error),
+            }
             let Some(active) = super::equipment_move::equipment_effects_owner::equipped_mana_shield(
-                &equipment, native,
+                &proficiency_equipment,
+                native,
             ) else {
                 return Err(ClockCheckpointError::rejected("retired equipment shield"));
             };
-            // I05: a burned dwarven ring's suppressdrunk ends with it, like the mana shield.
-            let Some(effects) = super::equipment_move::equipment_effects_owner::equipment_effects(
-                &equipment, native,
-            ) else {
-                return Err(ClockCheckpointError::rejected("retired equipment effects"));
-            };
             active_mana_shield = active;
-            retired_effects = Some(effects);
-            proficiency_equipment = equipment;
         }
         let runtime = self.runtime.lock().await;
         if self
@@ -638,13 +660,20 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         if effects_owner::install_worn_conditions(state, &proficiency_equipment, native).is_none() {
             return Err(ClockCheckpointError::rejected("worn conditions"));
         }
-        if let Some(effects) = retired_effects {
+        if retired_equipment || refresh_move {
+            let Some(effects) = effects_owner::equipment_effects(&proficiency_equipment, native)
+            else {
+                return Err(ClockCheckpointError::rejected("equipment suppressions"));
+            };
             effects_owner::install_suppressions(state, effects);
         }
         state.install_equipped_mana_shield(active_mana_shield);
         drop(states);
         drop(runtime);
-        if retired_equipment
+        if let Some(error) = reread_error {
+            return Err(error);
+        }
+        if (retired_equipment || refresh_move)
             && let Some(clock) = self
                 .states
                 .timed_items
@@ -654,6 +683,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 .get_mut(&session)
         {
             clock.refresh_equipment = false;
+            clock.equipment_move_refresh_pending = false;
         }
         Ok(())
     }

@@ -321,7 +321,7 @@ pub(super) async fn input_item_with_transfer_ordinal(
         )
         .await
         .map_err(|error| format!("input item n={n} at line {}: {error:?}", line!()))?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let ItemMintOutcome::Committed(item) = owner
         .root
         .commit_item_mint(&permit, owner.character, owner.holder, &mut candidate)

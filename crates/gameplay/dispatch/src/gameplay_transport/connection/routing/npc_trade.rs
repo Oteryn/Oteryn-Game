@@ -145,7 +145,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let (status, payload) = super::super::serve::packed_trade_rejection();
                 Dispatch::Reply(status, payload)
             }
-            NpcTradeStep::Unknown => return None,
+            NpcTradeStep::Unknown => {
+                if packed_command(&admitted.continuity.selected_capabilities, command) {
+                    transport::record_unresolved();
+                }
+                return None;
+            }
         }
     })
 }

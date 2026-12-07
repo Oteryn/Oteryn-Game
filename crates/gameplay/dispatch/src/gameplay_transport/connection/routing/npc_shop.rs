@@ -58,18 +58,17 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             NpcShopStep::Sold { .. } => {
                 let mut deltas = Vec::new();
                 if let Some(view) = item_view.as_mut() {
-                    let inventory = item_move::observe_inventory(
-                        authority,
-                        actor,
-                        admitted.game_session_id,
-                        view,
-                    )
-                    .await?;
-                    let Ok(delta) = view.inventory_committed(inventory) else {
-                        return None;
-                    };
-                    admitted.continuity.item_view = view.continuity();
-                    deltas.extend(delta);
+                    let inventory = transport::without_command_parking(item_move::observe_inventory(
+                        authority, actor, admitted.game_session_id, view,
+                    )).await;
+                    if let Some(inventory) = inventory
+                        && let Ok(delta) = view.inventory_committed(inventory)
+                    {
+                        admitted.continuity.item_view = view.continuity();
+                        deltas.extend(delta);
+                    } else {
+                        view.inventory_refresh_pending = true;
+                    }
                 }
                 Dispatch::NpcShop(CommandStatus::Accepted, payload, NpcUpdate::default(), deltas)
             }

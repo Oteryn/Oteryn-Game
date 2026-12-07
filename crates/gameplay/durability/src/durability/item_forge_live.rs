@@ -137,7 +137,7 @@ fn before_forge_receipt_read() -> NativeResult<()> {
             false
         }
     }) == Ok(true) {
-        return Err(DurabilityError::RootUnavailable);
+        return Err(DurabilityError::RootNotReady);
     }
     Ok(())
 }
@@ -221,7 +221,7 @@ impl DurabilityRoot {
             }))
             .await
             .map_err(|error| match error {
-                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded => error,
+                DurabilityError::RootNotReady | DurabilityError::RootPassDeadlineExceeded => error,
                 _ => receipt_read_error(error),
             })
     }

@@ -1,7 +1,9 @@
 //! The existing native death queue credits the personal Kollos objective only.
 use super::{ComposedFreshAdmission, kill_reward::PendingKillSettlement};
 use crate::durability::{
-    character_progression::{CurrentCharacterGameplayFence, ExperienceRewardOccurrence},
+    character_progression::{
+        CharacterProgressionError, CurrentCharacterGameplayFence, ExperienceRewardOccurrence,
+    },
     quest_state::{QuestCause, QuestTransitionOutcome, QuestTransitionRequest},
 };
 use oteryn_gameplay_quests::quest::shared_world_progress;
@@ -13,16 +15,14 @@ pub(super) async fn settle(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     entry: &PendingKillSettlement,
     fence: CurrentCharacterGameplayFence,
-) -> bool {
+) -> Result<(), CharacterProgressionError> {
     let Some(key) = shared_world_progress::kill_objective(&entry.creature) else {
-        return true;
+        return Ok(());
     };
     let Some(catalogue) = &admission.quest_catalogue else {
-        return true;
+        return Ok(());
     };
-    let Ok(occurrence) = ExperienceRewardOccurrence::from_bytes(entry.facts.occurrence) else {
-        return false;
-    };
+    let occurrence = ExperienceRewardOccurrence::from_bytes(entry.facts.occurrence)?;
     let mut slot = admission
         .revision_sequencer
         .acquire(fence.character_id)
@@ -44,12 +44,12 @@ pub(super) async fn settle(
     match outcome {
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
             admission.schedule_quest_refresh(fence.game_session_id);
-            true
+            Ok(())
         }
-        Ok(QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed) => true,
-        Err(_) => {
+        Ok(QuestTransitionOutcome::Refused(_) | QuestTransitionOutcome::ObligationClosed) => Ok(()),
+        Err(error) => {
             admission.schedule_quest_refresh(fence.game_session_id);
-            false
+            Err(error)
         }
     }
 }

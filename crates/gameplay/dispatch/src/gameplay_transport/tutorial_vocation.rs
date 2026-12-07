@@ -174,7 +174,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !same_authority(&initial, &fence) {
             return None;
         }
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
         let native = self.active_generation?.native_gameplay()?;
         let vocation = match &retained {
@@ -323,7 +323,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_character_stance(self.character, fence.character_id)
             .await
             .ok()?;
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         let _slot = self.revision_sequencer.acquire(fence.character_id).await;
         let current = self.npc_vocation_fence(session).await?;
         if !same_authority(&retained.fence, &current)

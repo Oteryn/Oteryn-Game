@@ -1016,6 +1016,20 @@ async fn deadline(
             },
         )
         .await;
+        let parked = crate::gameplay_transport::quest_collections::after_inventory_change(
+            owner,
+            UseCommand {
+                game_session_id: session,
+                command_id: 97001,
+                item_fence: admitted.item_fence,
+            },
+            true,
+        )
+        .await;
+        assert!(
+            parked.is_err_and(|error| error.is_holder_unavailable()),
+            "live replay must get the holder error so it can park"
+        );
         let settled =
             crate::gameplay_transport::quest_collections::settle_owed_collects(owner, session)
                 .await;
@@ -1265,7 +1279,7 @@ async fn inbox_recovery(
     let (stream, reference) = reserve_move(owner, &admitted, ItemMoveDestination::MainBackpack)?;
     owner.mark_item_mutation(reference, ItemMutationReceipt::InboxWithdrawal(parcel));
     {
-        let permit = owner.spell_lane_permit().await.ok_or("Inbox permit")?;
+        let permit = owner.spell_lane_permit().await.map_err(debug)?;
         let native = owner.active_generation
             .and_then(|generation| generation.native_gameplay())
             .ok_or("native Inbox content")?;
@@ -1319,7 +1333,7 @@ async fn inbox_recovery(
                 item_fence: Some(fence),
             },
         ).await;
-        assert_eq!(replay, Some(crate::gameplay_transport::item_move::LoopMoveReplay::Moved));
+        assert_eq!(replay, crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved));
     } else {
         assert_recovered_move(owner, admitted, reference).await?;
     }
@@ -1349,7 +1363,7 @@ async fn assert_contended_inbox_resume(
     let fence = admitted.item_fence.ok_or("original Inbox fence")?;
     let ingress = &owner.states.command_ingress;
     let (pending, wire, _) = ingress
-        .pending_use_receipt(admitted.game_session_id)
+        .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
         .flatten()
         .ok_or("pending Inbox move")?;
     assert_eq!(pending, reference);

@@ -284,6 +284,10 @@ pub struct HolderWaiter {
 }
 
 impl HolderWaiter {
+    pub(super) fn owner(&self) -> OwnerKey {
+        self.owner
+    }
+
     /// Takes a place for the current owner, refused now. `None` when an outer retry of the
     /// same owner already holds its place, or the queue is full.
     pub(super) fn enqueue(

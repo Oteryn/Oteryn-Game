@@ -14,20 +14,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
-    ) -> Result<bool, ()> {
+    ) -> Result<KillOutcome, KillDrainError> {
         let selected = {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.try_lock().map_err(|_| ())?;
             let queue = &states.spite_steps.creatures;
             if !queue.is_pending() || states.source_death_action.is_some() {
-                return Ok(false);
+                return Ok(KillOutcome::Idle);
             }
             let native = self
                 .active_generation
                 .and_then(|active| active.native_gameplay())
                 .ok_or(())?;
             let Some((family, due)) = next_source_work(&runtime, &states, native)? else {
-                return Err(());
+                return Err(KillDrainError::local(()));
             };
             let death_cutoff = runtime
                 .next_source_creature_death()
@@ -35,7 +35,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|notice| notice.enqueued_at_us().ok_or(()))
                 .transpose()?;
             if due > now || death_cutoff.is_some_and(|cutoff| due > cutoff) {
-                return Ok(false);
+                return Ok(KillOutcome::Idle);
             }
             match family {
                 SourceWorkFamily::CreatureStep => SelectedStep::Movement(due),
@@ -45,11 +45,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .is_continuation_of(&runtime, &original)
                         .map_err(|_| ())?
                     {
-                        return Ok(false);
+                        return Ok(KillOutcome::Idle);
                     }
                     SelectedStep::Profile(original)
                 }
-                _ => return Ok(false),
+                _ => return Ok(KillOutcome::Idle),
             }
         };
         match selected {
@@ -62,6 +62,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await?;
             }
         }
-        Ok(true)
+        Ok(KillOutcome::Worked)
     }
 }

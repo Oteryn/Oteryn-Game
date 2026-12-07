@@ -1,13 +1,10 @@
+use crate::gameplay_transport::{ReceiptOutcome, WriteState};
 use super::super::{
     AdmittedSession, ContainerViewState, ExactActorRef, FreshAdmissionAuthority, SessionItemView,
     UseCommand,
 };
 use super::Dispatch;
-use crate::gameplay_transport::{
-    container_view::refresh,
-    hotkey_equip::RejectionStage,
-    item_move::{self, ItemMoveStep},
-};
+use crate::gameplay_transport::{hotkey_equip::RejectionStage, item_move};
 use oteryn_protocol_oteryn::{
     ClientCommandView,
     hotkey_equip::{CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1, TieredRequest},
@@ -21,7 +18,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     item_view: &mut Option<SessionItemView>,
     views: &mut Option<ContainerViewState>,
-) -> Option<Dispatch> {
+) -> Result<Dispatch, crate::durability::HolderBusy> {
     let tiered = admitted
         .continuity
         .selected_capabilities
@@ -32,7 +29,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     }) = TieredRequest::decode_selected(tiered, command.payload)
     else {
         RejectionStage::Payload.log(command.command_id);
-        return Some(Dispatch::ItemMove(
+        return Ok(Dispatch::ItemMove(
             ItemMoveOutcome::Rejected,
             Vec::new(),
             None,
@@ -40,24 +37,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     };
     let (Some(view), Some(views)) = (item_view.as_mut(), views.as_mut()) else {
         RejectionStage::ItemView.log(command.command_id);
-        return Some(Dispatch::ItemMove(
+        return Ok(Dispatch::ItemMove(
             ItemMoveOutcome::Rejected,
             Vec::new(),
             None,
         ));
     };
-    if let Some(ledger) = authority.session_commands() {
-        let reference = crate::foundation::CommandRef::new(
-            admitted.game_session_id,
-            crate::foundation::CommandId::new(command.command_id).ok()?,
-        );
-        ledger.remember_use_wire(reference, command.payload)?;
-        ledger.set_use_receipt(
-            reference,
-            Some(crate::gameplay_transport::session_ingress::UseReceipt::ItemMutation(
-                std::sync::Arc::new(crate::gameplay_transport::session_ingress::ItemMutationReceipt::Move),
-            )),
-        );
+    if !super::item_move::bind_recovery(authority, admitted, command) {
+        return Ok(Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued()));
     }
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
@@ -79,20 +66,23 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     } else {
         authority.hotkey_equip(actor, command, request).await?
     };
+    let outcome = match outcome {
+        ReceiptOutcome::Committed(outcome) => outcome,
+        ReceiptOutcome::NotIssued => return Ok(Dispatch::Interrupted(WriteState::not_issued())),
+        ReceiptOutcome::ReceiptReadFailed(error) => {
+            return Ok(Dispatch::Interrupted(WriteState::ReceiptReadFailed(error)));
+        }
+        ReceiptOutcome::IssuedUnknown(pending) => {
+            return Ok(Dispatch::Interrupted(WriteState::IssuedUnknown(pending)));
+        }
+    };
     let mut deltas = Vec::new();
     if outcome == ItemMoveOutcome::Moved {
-        match item_move::moved(authority, actor, command, view).await {
-            ItemMoveStep::Result(_, updated) => deltas.extend(updated),
-            ItemMoveStep::HolderBusy(busy) => return Some(Dispatch::Retry(busy)),
-            ItemMoveStep::Retry => return Some(Dispatch::Retry(crate::gameplay_transport::HolderBusy)),
-            ItemMoveStep::Refused(_, _) | ItemMoveStep::Disconnect => return None,
-        }
+        deltas.extend(item_move::moved(authority, actor, command, view).await);
         deltas.extend(
-            refresh::refresh(authority, actor, admitted.item_fence, views, view)
-                .await
-                .ok()?,
+            super::item_move::refresh_projection(authority, actor, admitted, views, view).await,
         );
     }
     admitted.continuity.item_view = view.continuity();
-    Some(Dispatch::ItemMove(outcome, deltas, None))
+    Ok(Dispatch::ItemMove(outcome, deltas, None))
 }

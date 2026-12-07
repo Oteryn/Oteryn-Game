@@ -1196,7 +1196,7 @@ async fn mint_feroxa_clear_corpse(
         cause: cause(CORPSE_MATERIALIZATION_PURPOSE_KEY, 0), item: definition("oteryn:item.tibia.i5973"),
         quantity: 1, ground, content_revision: "content-1".into(), ruleset_revision: "ruleset-1".into(), sim_revision: "sim-1".into(),
     }).await.map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("corpse mint permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("corpse mint permit")?;
     let corpse = match h.root.commit_corpse_mint(&permit, owner.character, &h.node, &mut candidate, id(41)).await.map_err(debug)? {
         ItemMintOutcome::Committed(v) => v.item_instance_id,
         other => return Err(debug(other)),

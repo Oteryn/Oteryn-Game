@@ -196,7 +196,7 @@ pub struct BundleFacts {
     unsupported_source_containers: BTreeSet<u64>,
     /// Ascending `(tile, source House id)`, retained from the bundle's tile fact.
     houses: Vec<(TilePos, u32)>,
-    house_doors: Vec<(TilePos, u32, u8)>,
+    house_doors: Vec<(TilePos, u32, u8, Option<u64>)>,
     doors: DoorBook,
     door_entry: BTreeMap<TilePos, Vec<PlacedDoorEntry>>,
     /// Scope-ephemeral fact overrides, like doors; never an ItemInstance owner.
@@ -333,7 +333,7 @@ impl BundleFacts {
             house_doors: self
                 .house_doors
                 .iter()
-                .filter(|(pos, _, _)| inside(*pos))
+                .filter(|(pos, _, _, _)| inside(*pos))
                 .copied()
                 .collect(),
             doors: self.doors.activity_copy(inside),
@@ -381,7 +381,7 @@ impl BundleFacts {
             house_doors: self
                 .house_doors
                 .iter()
-                .filter(|(pos, _, _)| inside(*pos))
+                .filter(|(pos, _, _, _)| inside(*pos))
                 .copied()
                 .collect(),
             doors: self.doors.activity_region(inside),
@@ -592,18 +592,18 @@ impl BundleFacts {
                     .and(action)
                     .map(|action| u32::from(action).saturating_sub(1000));
                 let required_storage = quest.and(action);
+                let key = u8::try_from(ordinal)
+                    .ok()
+                    .filter(|ordinal| *ordinal <= MAX_BASE_ORDINAL)
+                    .and_then(|ordinal| placement_key(pos, ordinal));
                 // Preserve the source House and door numbers before ordinary Channel door
                 // classification deliberately seals House doors.
                 if tile.house != 0
                     && door != PaletteDoor::No
                     && let Some(number) = item.attrs.door.filter(|number| *number != 0)
                 {
-                    self.house_doors.push((pos, tile.house, number));
+                    self.house_doors.push((pos, tile.house, number, key));
                 }
-                let key = u8::try_from(ordinal)
-                    .ok()
-                    .filter(|ordinal| *ordinal <= MAX_BASE_ORDINAL)
-                    .and_then(|ordinal| placement_key(pos, ordinal));
                 // A dropped teleport is a bound, non-materialized placement, never a door.
                 let dropped =
                     key.is_some_and(|key| manifest.dropped_teleports.binary_search(&key).is_ok());
@@ -813,18 +813,24 @@ impl BundleFacts {
 
     /// The one source door at this tile of this exact House. Ambiguous tiles grant nothing.
     pub fn house_door(&self, pos: TilePos, house: u32) -> Option<u32> {
-        let at = self.house_doors.partition_point(|(tile, _, _)| *tile < pos);
-        let (tile, found, number) = *self.house_doors.get(at)?;
+        self.house_door_record(pos, house).map(|(number, _)| number)
+    }
+
+    fn house_door_record(&self, pos: TilePos, house: u32) -> Option<(u32, Option<u64>)> {
+        let at = self
+            .house_doors
+            .partition_point(|(tile, _, _, _)| *tile < pos);
+        let (tile, found, number, key) = *self.house_doors.get(at)?;
         if tile != pos
             || found != house
             || self
                 .house_doors
                 .get(at + 1)
-                .is_some_and(|(tile, _, _)| *tile == pos)
+                .is_some_and(|(tile, _, _, _)| *tile == pos)
         {
             return None;
         }
-        Some(u32::from(number))
+        Some((u32::from(number), key))
     }
 
     /// The doors of the bundle and their current state.
