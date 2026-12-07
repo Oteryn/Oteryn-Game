@@ -38,13 +38,19 @@ def _digest(data):
     return _b64(hashlib.sha256(data).digest())
 
 
-def _sign_platform_fixture(request):
+def _control_statement_is_fresh(attested_at, db_now):
+    delta = datetime.fromisoformat(attested_at) - datetime.fromisoformat(db_now)
+    # The Successor clause in delivery-dispositions.md sets these inclusive limits.
+    return timedelta(seconds=-300) <= delta <= timedelta(seconds=30)
+
+
+def _sign_fixture(signed, seed):
     # PKCS#8 DER wrapping the contract's synthetic Ed25519 seed.
-    private_key = bytes.fromhex("302e020100300506032b657004220420") + bytes.fromhex("11" * 32)
+    private_key = bytes.fromhex("302e020100300506032b657004220420") + bytes.fromhex(seed * 32)
     with TemporaryDirectory() as temp_dir:
-        message = Path(temp_dir) / "request.json"
+        message = Path(temp_dir) / "unsigned.json"
         key_file = Path(temp_dir) / "key.der"
-        message.write_bytes(_jcs({name: value for name, value in request.items() if name != "signature"}))
+        message.write_bytes(_jcs({name: value for name, value in signed.items() if name != "signature"}))
         key_file.write_bytes(private_key)
         result = subprocess.run(
             ["openssl", "pkeyutl", "-sign", "-rawin", "-keyform", "DER",
@@ -52,6 +58,16 @@ def _sign_platform_fixture(request):
             check=True, capture_output=True,
         )
     return _b64(result.stdout)
+
+
+def _sign_platform_fixture(request):
+    return _sign_fixture(request, "11")
+
+
+def _flip_signature(signature):
+    raw = bytearray(_unb64(signature))
+    raw[32] ^= 1
+    return _b64(raw)
 
 
 def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch):
@@ -178,7 +194,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 bundle = poll["history"]
                 self.assertEqual(bundle["evidence"], frame["payload"]["evidence"])
                 self.assertEqual(bundle["receipt_base64url"], frame["payload"]["receipt_base64url"])
-                self.assertEqual(bundle["evidence"]["receipt_sha256"], _digest(_unb64(bundle["receipt_base64url"])))
+                self.check_historical_receipt(bundle)
                 self.check_replay_disclosure_grant(poll, frame)
             for publication in item["publication"]:
                 proof = publication["proof"]
@@ -187,6 +203,64 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 self.assertLessEqual(len(publication["header_base64url"]), 2048)
                 self.assertEqual(proof["body_sha256"], _digest(_jcs(frame)))
                 self.assertEqual(proof["dispatch_ref"], ref)
+
+    def check_historical_receipt(self, bundle):
+        from tools.agents.tests.test_gpo0_publication_signatures import (
+            verify_control_signature,
+            verify_signed_object,
+        )
+
+        evidence = bundle["evidence"]
+        receipt_bytes = _unb64(bundle["receipt_base64url"])
+        self.assertEqual(evidence["receipt_sha256"], _digest(receipt_bytes))
+        environment = self.policies["negotiation"]["environment"]
+        self.assertEqual(evidence["issuer"], f"platform/{environment}")
+        registry = self.policies["key_examples"]
+        self.assertTrue(verify_control_signature(evidence, registry, environment),
+                        "invalid historical evidence signature")
+
+        if evidence["receipt_kind"] == "agent_result":
+            receipt = json.loads(receipt_bytes)
+            original_agent = evidence["original_agent_id"]
+            original_epoch = evidence["original_owner_epoch"]
+            self.assertEqual(receipt["agent_id"], original_agent, "historical receipt claimant mismatch")
+            keys = [
+                entry["public_key"] for entry in registry.values()
+                if entry["environment"] == environment and entry["purpose"] == "agent_result"
+                and (entry["agent_id"], entry["owner_epoch"]) == (original_agent, original_epoch)
+            ]
+            self.assertTrue(len(keys) == 1 and verify_signed_object(receipt, keys[0]),
+                            "invalid historical agent receipt signature")
+
+    def test_historical_evidence_rejects_one_bit_signature_changes(self):
+        control = _load(FIXTURES / "control.json")
+        cases = {
+            "704 replay": self.wire["704"]["frame"]["payload"],
+            "705 replay": self.wire["705"]["frame"]["payload"],
+            "attestation": control["attest_receipt"]["request"],
+            "bridge": control["bridge_bare_delivery"]["request"],
+            "706 settlement": control["recover_bare_disposition"]["frame"]["payload"],
+        }
+        for name, original in cases.items():
+            with self.subTest(bundle=name):
+                bundle = deepcopy(original)
+                evidence = bundle["evidence"]
+                evidence["signature"] = _flip_signature(evidence["signature"])
+                with self.assertRaisesRegex(AssertionError, "invalid historical evidence signature"):
+                    self.check_historical_receipt(bundle)
+
+    def test_705_rejects_one_bit_agent_receipt_signature_change(self):
+        bundle = deepcopy(self.wire["705"]["frame"]["payload"])
+        receipt = json.loads(_unb64(bundle["receipt_base64url"]))
+        receipt["signature"] = _flip_signature(receipt["signature"])
+        receipt_bytes = _jcs(receipt)
+        bundle["receipt_base64url"] = _b64(receipt_bytes)
+        # Refresh and re-sign the enclosing evidence to isolate the receipt signature.
+        evidence = bundle["evidence"]
+        evidence["receipt_sha256"] = _digest(receipt_bytes)
+        evidence["signature"] = _sign_fixture(evidence, "44")
+        with self.assertRaisesRegex(AssertionError, "invalid historical agent receipt signature"):
+            self.check_historical_receipt(bundle)
 
     def check_704_publication_binding(self, item):
         poll = item["poll_item"]
@@ -589,6 +663,9 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         for name in names - {"kind"}:
             self.assertTrue(self.check(f"{name}_exchange", exchanges[name]), name)
         history = self.wire["704"]["frame"]["payload"]
+        for name in ("attest_receipt", "bridge_bare_delivery"):
+            with self.subTest(exchange=name):
+                self.check_historical_receipt(exchanges[name]["request"])
         self.assertEqual(exchanges["attest_receipt"]["request"]["evidence"], history["evidence"])
         self.assertEqual(exchanges["attest_receipt"]["request"]["receipt_base64url"], history["receipt_base64url"])
         self.assertEqual(exchanges["bridge_bare_delivery"]["request"]["receipt_base64url"], history["receipt_base64url"])
@@ -746,6 +823,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(frame["dispatch_ref"], mapping["dispatch_ref"])
         self.assertEqual(frame["request_fingerprint"], _digest(_jcs(original)))
         self.assertEqual(frame["request_id"], original["request_id"])
+        self.check_historical_receipt(frame["payload"])
         self.assertEqual(frame["payload"], self.wire["704"]["frame"]["payload"])
         attestation = request["recovery"]
         self.assertEqual(attestation["body_sha256"], _digest(_jcs(frame)))
@@ -826,6 +904,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         for case, (offset, allowed) in zip(clock["cases"], edges, strict=True):
             self.assertEqual((datetime.fromisoformat(case["attested_at"]) - now).total_seconds(), offset)
             self.assertIs(case["accepted"], allowed)
+            self.assertIs(_control_statement_is_fresh(case["attested_at"], clock["db_now"]), allowed)
 
     def test_mapped_progress_and_stream_rows_preserve_settlement(self):
         mapped = self.policies["mapped_nonterminal"]

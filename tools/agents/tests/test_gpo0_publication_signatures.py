@@ -3,10 +3,12 @@
 import hashlib
 import json
 import unittest
+from datetime import datetime
 
 _WIRE = "fixtures/delivery-dispositions/wire.json"
 _CONTRACT = "delivery-dispositions.md"
 _CONTROL = "fixtures/delivery-dispositions/control.json"
+_POLICIES = "fixtures/delivery-dispositions/policies.json"
 _RECOVERY = "fixtures/delivery-dispositions/recovery.json"
 
 # Public result keys from the contract's fixture keys (seeds 22 and 33).
@@ -15,9 +17,6 @@ FIXTURE_RESULT_KEYS = {
     ("agent-a", 10): "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
     ("agent-b", 11): "F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4",
 }
-
-# Public control-evidence key from the contract's fixture keys (seed 44).
-_FIXTURE_CONTROL_KEY = "11l5O7wTooGagnx2rbb7qKSa7gB_SfLQmS2ZuCWtLEg"
 
 # The 701/704 POST order and authenticated publisher/epoch come from the
 # contract's conformance vectors, independently of the proofs under test.
@@ -129,6 +128,17 @@ def verify_signed_object(value, public_key):
     return verify_ed25519(key, _jcs(unsigned), signature)
 
 
+def verify_control_signature(statement, registry, environment):
+    """Resolve the control-evidence key for the authenticated environment."""
+    keys = [
+        entry["public_key"] for entry in registry.values()
+        if entry["environment"] == environment
+        and entry["key_id"] == statement.get("signer_key_id")
+        and entry["purpose"] == "control_evidence"
+    ]
+    return len(keys) == 1 and verify_signed_object(statement, keys[0])
+
+
 def _publication(wire, dispatch, index):
     item = wire[dispatch]
     if index is None:
@@ -156,7 +166,7 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
         cls.checks = checks
         cls.documents = {path: (checks.ROOT / path).read_bytes() for path in (_WIRE, _CONTRACT)}
         cls.control_documents = {
-            path: (checks.ROOT / path).read_bytes() for path in (_CONTROL, _RECOVERY, _CONTRACT)
+            path: (checks.ROOT / path).read_bytes() for path in (_CONTROL, _RECOVERY, _POLICIES, _WIRE, _CONTRACT)
         }
         cls.lock = (checks.ROOT / "LOCK.md").read_text(encoding="utf-8")
         cls.schema = checks._load(checks.FIXTURES / "contract.schema.json")["$defs"]
@@ -220,8 +230,28 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
             self.assertIn(statement["signature"].encode(), documents[_CONTRACT])
         if name == "706 bare recovery":
             self.assertEqual(exchange["handler_request"][member], statement)
-        self.assertEqual(statement["signer_key_id"], "fixture-control")
-        self.assertTrue(verify_signed_object(statement, _FIXTURE_CONTROL_KEY), "invalid control signature")
+        policies = json.loads(documents[_POLICIES])
+        negotiated = policies["negotiation"]
+        self.assertTrue(
+            verify_control_signature(statement, policies["key_examples"], negotiated["environment"]),
+            "invalid control signature",
+        )
+        if name in ("704 ingress continuation", "704 frame recovery"):
+            grant = json.loads(documents[_WIRE])["704"]["poll_item"]["history"]["grant"]
+            attested_at = datetime.fromisoformat(statement["attested_at"])
+            self.assertTrue(
+                datetime.fromisoformat(grant["issued_at"]) <= attested_at
+                < datetime.fromisoformat(grant["expires_at"]),
+                "704 control statement must be within the disclosure grant",
+            )
+        if name == "706 bare recovery":
+            self.assertTrue(
+                self.checks._control_statement_is_fresh(statement["attested_at"], exchange["db_now"]),
+                "706 control statement violates database clock freshness",
+            )
+        if member == "install":
+            for field in ("environment", "admission_generation"):
+                self.assertEqual(statement[field], negotiated[field], f"install {field} mismatch")
         self.assertEqual(exchange["response"], {"status": "recorded"})
 
     def test_control_statements_verify(self):
@@ -229,35 +259,75 @@ class Gpo0PublicationSignatureTests(unittest.TestCase):
             with self.subTest(statement=name):
                 self.check_control_statement(self.control_documents, self.lock, name)
 
-    def control_signature_flip(self, name):
+    def control_statement_mutation(self, name, **changes):
         checks = self.checks
         path, exchange_path, member = _CONTROL_STATEMENTS[name]
-        exchange = _control_exchange(self.control_documents, path, exchange_path)
-        original_signature = exchange["request"][member]["signature"]
-        signature = bytearray(checks._unb64(original_signature))
-        signature[32] ^= 1
-        changed_signature = checks._b64(signature)
-
-        # Replace every copy in the loaded bytes, including the 706 handler request.
-        documents = {
-            path: data.replace(original_signature.encode(), changed_signature.encode())
-            for path, data in self.control_documents.items()
-        }
+        document = json.loads(self.control_documents[path])
+        exchange = document
+        for field in exchange_path:
+            exchange = exchange[field]
+        statement = exchange["request"][member]
+        original_signature = statement["signature"]
+        statement.update(changes)
+        if "signature" not in changes:
+            # The contract specifies seed 44 for synthetic control statements.
+            statement["signature"] = checks._sign_fixture(statement, "44")
+        if name == "706 bare recovery":
+            exchange["handler_request"][member] = statement
+        documents = dict(self.control_documents)
+        documents[path] = checks._jcs(document)
+        documents[_CONTRACT] = documents[_CONTRACT].replace(
+            original_signature.encode(), statement["signature"].encode()
+        )
         if path == _RECOVERY:
             old_digest = checks._digest(checks._jcs(json.loads(self.control_documents[_RECOVERY])))
-            new_digest = checks._digest(checks._jcs(json.loads(documents[_RECOVERY])))
+            new_digest = checks._digest(documents[_RECOVERY])
             self.assertIn(f"SHA-256 `{old_digest}`".encode(), documents[_CONTRACT])
             documents[_CONTRACT] = documents[_CONTRACT].replace(old_digest.encode(), new_digest.encode())
+        return documents, self.updated_control_lock(documents)
 
+    def updated_control_lock(self, documents):
         lock = self.lock
         for path, data in documents.items():
             lock = lock.replace(_lock_row(path, self.control_documents[path]), _lock_row(path, data))
-        return documents, lock
+        return lock
 
     def assert_control_signature_flip_rejected(self, name):
-        documents, lock = self.control_signature_flip(name)
+        path, exchange_path, member = _CONTROL_STATEMENTS[name]
+        exchange = _control_exchange(self.control_documents, path, exchange_path)
+        signature = self.checks._flip_signature(exchange["request"][member]["signature"])
+        documents, lock = self.control_statement_mutation(name, signature=signature)
         with self.assertRaisesRegex(AssertionError, "invalid control signature"):
             self.check_control_statement(documents, lock, name)
+
+    def test_control_rejects_mutated_key_registry(self):
+        for field, replacement in (
+            ("public_key", FIXTURE_RESULT_KEYS["agent-a", 10]),
+            ("key_id", "unknown-control"),
+            ("environment", "test"),
+            ("purpose", "agent_result"),
+        ):
+            with self.subTest(field=field):
+                policies = json.loads(self.control_documents[_POLICIES])
+                policies["key_examples"]["control"][field] = replacement
+                documents = {**self.control_documents, _POLICIES: self.checks._jcs(policies)}
+                lock = self.updated_control_lock(documents)
+                with self.assertRaisesRegex(AssertionError, "invalid control signature"):
+                    self.check_control_statement(documents, lock, "701 recovery")
+
+    def test_resigned_control_statements_reject_stale_or_misbound_values(self):
+        cases = (
+            ("704 ingress continuation", "attested_at", "2026-11-05T11:54:59Z", "disclosure grant"),
+            ("704 frame recovery", "attested_at", "2026-11-05T11:54:59Z", "disclosure grant"),
+            ("706 bare recovery", "attested_at", "2026-11-05T11:55:00Z", "database clock freshness"),
+            ("install confirmation", "admission_generation", 8, "install admission_generation"),
+            ("install confirmation", "environment", "test", "install environment"),
+        )
+        for name, field, value, message in cases:
+            with self.subTest(statement=name, field=field):
+                documents, lock = self.control_statement_mutation(name, **{field: value})
+                with self.assertRaisesRegex(AssertionError, message):
+                    self.check_control_statement(documents, lock, name)
 
     def test_701_recovery_rejects_signature_flip(self):
         self.assert_control_signature_flip_rejected("701 recovery")

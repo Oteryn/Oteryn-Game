@@ -6,8 +6,9 @@ import json
 import re
 import subprocess
 import unittest
+from calendar import monthrange
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import Mock
@@ -103,6 +104,49 @@ def _authority_record(records, ref):
     return record
 
 
+def _enforce_integer_formats(schema):
+    # The pinned receiver promotes these annotations to numeric constraints.
+    if isinstance(schema, dict):
+        bounds = {
+            "uint16": (0, 2**16 - 1),
+            "uint32": (0, 2**32 - 1),
+            "int32": (-2**31, 2**31 - 1),
+        }.get(schema.get("format"))
+        if bounds is not None:
+            schema.setdefault("minimum", bounds[0])
+            schema.setdefault("maximum", bounds[1])
+        for value in schema.values():
+            _enforce_integer_formats(value)
+    elif isinstance(schema, list):
+        for value in schema:
+            _enforce_integer_formats(value)
+
+
+def _rfc3339_instant(stamp):
+    match = re.fullmatch(
+        r"([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]{2}:[0-9]{2}):([0-5][0-9]|60)"
+        r"(?:\.([0-9]+))?([Zz]|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])",
+        stamp,
+    )
+    if match is None:
+        raise ValueError("expected RFC3339 date, time with seconds, and offset")
+    date, minute, second, fraction, offset = match.groups()
+    leap_second = second == "60"
+    second = "59" if leap_second else second
+    instant = datetime.fromisoformat(f"{date}T{minute}:{second}{offset.upper()}").astimezone(timezone.utc)
+    if leap_second:
+        # The receiver represents a leap second as the last nanosecond of its UTC month.
+        if (instant.hour, instant.minute, instant.day) != (23, 59, monthrange(instant.year, instant.month)[1]):
+            raise ValueError("invalid RFC3339 leap second")
+        return instant, 999_999_999
+    return instant, int((fraction or "").ljust(9, "0")[:9])
+
+
+def _require_valid_result(condition, reason):
+    if not condition:
+        raise AssertionError(f"400 ADM_INVALID_PARAMS: {reason}")
+
+
 class Gpo0RecoveryContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -117,6 +161,11 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             },
         }
         cls.result_schema = json.loads((CONTRACT.parent / "result.schema.json").read_text(encoding="utf-8"))
+        cls.world_state_result_schema = json.loads(
+            (CONTRACT.parent / "world.state.set.result.schema.json").read_text(encoding="utf-8")
+        )
+        _enforce_integer_formats(cls.result_schema)
+        _enforce_integer_formats(cls.world_state_result_schema)
         cls.schema = json.loads((FIXTURES / "contract.schema.json").read_text(encoding="utf-8"))["$defs"]
 
     def vector(self, name):
@@ -437,36 +486,76 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertEqual(publication["header_base64url"], _b64(_jcs(proof)))
         _verify_signature(proof, public_key, "result proof")
         _verify_signature(body, public_key, "result body")
-        self.assertTrue(_check_schema(body, self.result_schema, self.result_schema["$defs"]),
-                        "typed result envelope does not match the ADM result schema")
+        # Platform's typed signed envelope requires even nullable members.
+        missing = self.result_schema["properties"].keys() - body.keys()
+        _require_valid_result(not missing, f"typed result envelope lacks required members {sorted(missing)}")
+        _require_valid_result(
+            _check_schema({**body, "result": None}, self.result_schema, self.result_schema["$defs"]),
+            "typed result envelope does not match the ADM result schema",
+        )
         self.assertEqual(
             (body["request_id"], body["admin_operation_id"], body["agent_id"]),
             (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
             "publication authority: result IDs and claimant",
         )
-        # The pinned receiver qualifies the result before comparing the receipt.
-        completed_at = body.get("completed_at")
-        if completed_at is not None:
-            self.assertLessEqual(
-                datetime.fromisoformat(completed_at),
-                datetime.fromisoformat(vector["negotiated"]["db_now"]),
-                "result qualification: completion is after the fixture clock",
-            )
-        if body["status"] == "rejected":
-            self.assertIsNotNone(body.get("error"), "result qualification: rejection requires an error")
-        elif body["status"] == "succeeded":
-            result = body.get("result")
-            self.assertIsInstance(result, dict, "result qualification: world-state result required")
-            self.assertEqual(
-                result.get("state"), request["params"]["state"],
-                "result qualification: state must match the request",
-            )
+        self.qualify_prepared_result(body, request, vector["negotiated"]["db_now"])
         result_digest = _digest(_jcs(body["result"]))
         self.assertEqual(result_digest, case["result_sha256"])
         agreement = compare_receipt(body, result_digest)
         self.assertIs(case.get("receipt_comparison_reached"), True,
                       "receipt comparison flag disagrees with the observed path")
         return agreement
+
+    def qualify_prepared_result(self, body, request, db_now):
+        # Pinned Platform result_schema.rs qualifies the frame before status and payload.
+        invalid = "result qualification"
+        _require_valid_result(body["dry_run_preview"] is None, f"{invalid}: live command forbids a dry-run preview")
+        completed = None
+        if body["completed_at"] is not None:
+            try:
+                completed = _rfc3339_instant(body["completed_at"])
+            except (ValueError, OverflowError) as exc:
+                raise AssertionError(f"400 ADM_INVALID_PARAMS: {invalid}: invalid RFC3339 completion") from exc
+            issued = _rfc3339_instant(request["issued_at"])
+            # Whole-second Game completions can share a fractional issuance's second.
+            _require_valid_result(
+                completed >= issued or completed == (issued[0], 0),
+                f"{invalid}: completion is before issuance",
+            )
+            _require_valid_result(completed <= _rfc3339_instant(db_now),
+                                  f"{invalid}: completion is after the fixture clock")
+
+        status, result, error, progress = (body[key] for key in ("status", "result", "error", "progress"))
+        if status == "succeeded":
+            # 706 is a live world.state.set v1 command in Delivered, without prior admission.
+            _require_valid_result(completed is not None, f"{invalid}: success requires a completion time")
+            _require_valid_result(completed < _rfc3339_instant(request["expires_at"]),
+                                  f"{invalid}: success completed at or after expiry")
+            _require_valid_result(error is None, f"{invalid}: success forbids an error")
+            _require_valid_result(progress is None, f"{invalid}: success forbids progress")
+            schema = self.world_state_result_schema
+            _require_valid_result(_check_schema(result, schema, schema["$defs"]),
+                                  f"{invalid}: world-state result does not match the stored operation schema")
+            _require_valid_result(result["state"] == request["params"]["state"],
+                                  f"{invalid}: state must match the request")
+        elif status in ("accepted", "in_progress"):
+            _require_valid_result(error is None and result is None and completed is None,
+                                  f"{invalid}: nonterminal status forbids an error, result, or completion")
+            if status == "accepted":
+                _require_valid_result(progress is None, f"{invalid}: accepted status forbids progress")
+            else:
+                _require_valid_result(
+                    progress is not None and 0 < progress["of"] and progress["step"] <= progress["of"],
+                    f"{invalid}: invalid progress",
+                )
+            self.fail("422 ADM_PRECONDITION_FAILED: prepared mapping forbids progress publication")
+        else:
+            if status == "rejected":
+                _require_valid_result(error is not None, f"{invalid}: rejection requires an error")
+            elif status == "failed":
+                _require_valid_result(error is not None, f"{invalid}: failure requires an error")
+            _require_valid_result(result is None, f"{invalid}: terminal refusal forbids a result")
+            _require_valid_result(progress is None, f"{invalid}: terminal refusal forbids progress")
 
     def test_706_authority_mutations_block_receipt_comparison(self):
         vector = self.vector("prepared_bare_post_requires_attested_receipt")
@@ -587,8 +676,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         del missing_error["body"]["error"]
 
         for name, case, reason in (
-            ("wrong_result_digest", wrong_state, "state must match the request"),
-            ("signed_rejection", missing_error, "rejection requires an error"),
+            ("wrong_result_digest", wrong_state, "result qualification: state must match the request"),
+            ("signed_rejection", missing_error, r"typed result envelope lacks required members \['error'\]"),
         ):
             with self.subTest(post=name):
                 _sign_with_original_fixture_key(case["body"])
@@ -596,9 +685,67 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
 
                 compare_receipt = Mock()
                 with self.assertRaisesRegex(
-                    AssertionError, f"result qualification: {reason}",
+                    AssertionError, f"400 ADM_INVALID_PARAMS: {reason}",
                     msg="mutated POST reached receipt comparison",
                 ):
+                    self.compare_prepared_post(
+                        vector, case, frame, self.authority_records, compare_receipt,
+                    )
+                compare_receipt.assert_not_called()
+
+    def test_706_resigned_invalid_posts_are_refused_before_comparison(self):
+        vector = deepcopy(self.vector("prepared_bare_post_requires_attested_receipt"))
+        frame = self.check_frame(vector["attested_history"])
+        request = _authority_record(self.authority_records, vector["negotiated"]["issuance_ref"])["request"]
+        before_issuance = datetime.fromisoformat(request["issued_at"]) - timedelta(seconds=1)
+        expiry = datetime.fromisoformat(request["expires_at"])
+        after_expiry = expiry + timedelta(seconds=1)
+        # Isolate the expiry check from the future-completion check.
+        vector["negotiated"]["db_now"] = (after_expiry + timedelta(seconds=1)).isoformat()
+
+        progress = {"step": 1, "of": 2, "text": "applying"}
+        error = vector["posts"]["signed_rejection"]["body"]["error"]
+        world_result = vector["posts"]["matching_success"]["body"]["result"]
+        restart_result = {
+            "state": world_result["state"],
+            "restarted_node_ids": [],
+            "save_receipt": {"save_receipt_id": "fixture", "saved_at": request["issued_at"]},
+        }
+        for mutation, name, path, replacement in (
+            ("missing nullable member", "signed_rejection", ("effective_revision",), ...),
+            ("missing required result member", "matching_success", ("result", "previous_state"), ...),
+            ("forbidden result member", "matching_success", ("result", "extra"), 0),
+            ("result for another operation", "wrong_result_digest", ("result",), restart_result),
+            ("uint32 overflow", "matching_success", ("result", "sessions_kicked"), 4294967296),
+            ("rejection with result", "signed_rejection", ("result",), world_result),
+            ("rejection with progress", "signed_rejection", ("progress",), progress),
+            ("success with error", "matching_success", ("error",), error),
+            ("success with progress", "wrong_result_digest", ("progress",), progress),
+            ("success without result", "matching_success", ("result",), None),
+            ("success without completion", "matching_success", ("completed_at",), None),
+            ("before issuance", "signed_rejection", ("completed_at",), before_issuance.isoformat()),
+            ("at expiry", "matching_success", ("completed_at",), request["expires_at"]),
+            ("after expiry", "matching_success", ("completed_at",), after_expiry.isoformat()),
+            ("timestamp without seconds", "wrong_result_digest", ("completed_at",),
+             datetime.fromisoformat(request["issued_at"]).isoformat(timespec="minutes")),
+            ("dry-run preview", "matching_success", ("dry_run_preview",), {"effects": [], "digest": "fixture"}),
+        ):
+            with self.subTest(mutation=mutation):
+                case = deepcopy(vector["posts"][name])
+                body = case["body"]
+                parent = body
+                for member in path[:-1]:
+                    parent = parent[member]
+                if replacement is ...:
+                    del parent[path[-1]]
+                else:
+                    parent[path[-1]] = replacement
+                case["result_sha256"] = _digest(_jcs(body["result"]))
+                _sign_with_original_fixture_key(body)
+                _rebind_result_proof(case)
+
+                compare_receipt = Mock(side_effect=AssertionError("receipt comparator called"))
+                with self.assertRaisesRegex(AssertionError, r"^400 ADM_INVALID_PARAMS\b"):
                     self.compare_prepared_post(
                         vector, case, frame, self.authority_records, compare_receipt,
                     )
