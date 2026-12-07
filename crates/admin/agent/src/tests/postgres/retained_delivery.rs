@@ -238,7 +238,7 @@ async fn retained_deliveries(pool: &sqlx::PgPool) -> Result<(), WireError> {
         agent.reconcile().await.map_err(code)?;
         assert_disposition(agent.transport.take_results().map_err(code)?, true)?;
         let pending: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT FROM admin_result_delivery WHERE request_id=$1::uuid)",
+            "SELECT EXISTS(SELECT FROM admin_result_delivery WHERE request_id=$1::uuid AND retry_at <> 'infinity')",
         )
         .bind(&retry.request_id)
         .fetch_one(pool)

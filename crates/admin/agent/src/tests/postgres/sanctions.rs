@@ -651,7 +651,7 @@ async fn delivery_collisions(pool: &sqlx::PgPool) -> Result<(), WireError> {
         // The acknowledgment lands between processing a refusal and publishing it.
         let closed = journal().await?;
         for (changed, body) in refusals {
-            agent.publish(&changed, &body, false).await.map_err(code)?;
+            assert!(agent.publish(&changed, body, false).await.is_none());
             for post in agent.transport.take_results().map_err(code)? {
                 competing_posts.push((original.kind, changed.kind, post["error"]["code"].clone()));
             }

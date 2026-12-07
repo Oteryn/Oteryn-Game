@@ -133,6 +133,7 @@ pub trait IdempotencyStore {
         std::future::ready(Ok(true))
     }
 
+    /// Returns the durable body when the exact delivery row was updated.
     fn save_delivery(
         &mut self,
         agent: &str,

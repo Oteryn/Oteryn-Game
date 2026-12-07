@@ -438,7 +438,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 sqlx::query_scalar::<_, bool>(
                     "SELECT NOT EXISTS(SELECT 1 FROM admin_result_delivery
                      WHERE agent_id=$1 AND request_id=$2::uuid
-                       AND (owner_epoch<>$3 OR request IS DISTINCT FROM $4))",
+                       AND (owner_epoch<>$3 OR request IS DISTINCT FROM $4 OR retry_at='infinity'))",
                 )
                 .bind(&self.config.agent_id)
                 .bind(&request.request_id)

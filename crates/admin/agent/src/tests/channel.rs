@@ -59,6 +59,8 @@ pub struct MemoryStore {
     sanction_preview: Option<Preview>,
     stall_next_due: bool,
     stall_node_receipt: bool,
+    fail_node_receipt: bool,
+    fail_writer_after_node_receipt: bool,
     node_receipt: Option<(String, NodeReceipt)>,
     node_receipt_delay: std::time::Duration,
     stall_nonce: bool,
@@ -134,10 +136,14 @@ impl IdempotencyStore for MemoryStore {
             .take()
             .ok_or(E::AdmTargetUnavailable)?;
         assert!(commit.request.dry_run);
+        let revision = preview
+            .effects
+            .first()
+            .and_then(|effect| effect.before_revision.clone());
         let mut response = commit.response.clone();
         response.game_ledger_id = None;
         response
-            .finish_preview("0".into(), preview)
+            .finish_preview(revision.unwrap_or_else(|| "0".into()), preview)
             .map_err(|_| E::AdmInternal)?;
         response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
         self.writer_offline.store(true, Ordering::Relaxed);
@@ -224,6 +230,25 @@ impl IdempotencyStore for MemoryStore {
             item.row.body.get_or_insert_with(|| body.clone()).clone(),
         ))
     }
+    async fn bound_preview_body(
+        &self,
+        _: &str,
+        epoch: u64,
+        request: &Request,
+        body: &serde_json::Value,
+    ) -> Result<Option<serde_json::Value>, E> {
+        if self.writer_offline.load(Ordering::Relaxed) {
+            return Err(E::AdmTargetUnavailable);
+        }
+        let epoch = i64::try_from(epoch).map_err(|_| E::AdmInvalidParams)?;
+        let pending = self.pending.lock().map_err(|_| E::AdmInternal)?;
+        let envelope = serde_json::to_value(request).map_err(|_| E::AdmInternal)?;
+        Ok(pending
+            .get(&request.request_id)
+            .filter(|item| item.row.owner_epoch == epoch)
+            .filter(|item| serde_json::to_value(&item.row.request).is_ok_and(|r| r == envelope))
+            .map(|item| item.row.body.as_ref().unwrap_or(body).clone()))
+    }
     async fn close_delivery(&mut self, _: &str, epoch: u64, request: &Request) -> Result<(), E> {
         let epoch = i64::try_from(epoch).map_err(|_| E::AdmInvalidParams)?;
         let request_id = &request.request_id;
@@ -241,19 +266,27 @@ impl IdempotencyStore for MemoryStore {
         request: &Request,
         binding: &str,
     ) -> Result<Option<NodeReceipt>, E> {
+        if self.fail_node_receipt {
+            self.writer_offline.store(true, Ordering::Relaxed);
+            return Err(E::AdmTargetUnavailable);
+        }
         if self.stall_node_receipt {
             return std::future::pending().await;
         }
         if !self.node_receipt_delay.is_zero() {
             tokio::time::sleep(self.node_receipt_delay).await;
         }
-        Ok(self
+        let receipt = self
             .node_receipt
             .as_ref()
             .filter(|(stored, receipt)| {
                 stored == binding && receipt.request_id == request.request_id
             })
-            .map(|(_, receipt)| receipt.clone()))
+            .map(|(_, receipt)| receipt.clone());
+        if receipt.is_some() && self.fail_writer_after_node_receipt {
+            self.writer_offline.store(true, Ordering::Relaxed);
+        }
+        Ok(receipt)
     }
 
     async fn audit(&mut self, _: &Request, _: &str, _: &Response, _: i64) -> Result<(), E> {
@@ -1354,6 +1387,51 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
     }
     assert_eq!(agent.store.results.lock().map_err(|_| "poisoned")?.len(), 1);
     assert_eq!(agent.store.rejected_audits, 0);
+
+    // A new command reaches an absent socket while the writer is available.
+    // The receipt lookup fails only after the exact legacy journal is read.
+    drop(listener);
+    agent.store.writer_offline.store(false, Ordering::Relaxed);
+    agent.store.fail_node_receipt = true;
+    agent.transport.result_ack = Some(serde_json::Value::Null);
+    r.dry_run = false;
+    r.request_id = uuid::Uuid::now_v7().to_string();
+    r.admin_operation_id = uuid::Uuid::now_v7().to_string();
+    r.nonce = URL_SAFE_NO_PAD.encode([7; 16]);
+    resign(&mut r)?;
+    agent
+        .deliver(json!([&r]))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|e| format!("{e:?}"))?;
+    let [body] = posts.as_slice() else {
+        return Err("writer failed at receipt lookup and suppressed the not-issued refusal".into());
+    };
+    assert_eq!(body["request_id"], r.request_id);
+    assert_eq!(body["admin_operation_id"], r.admin_operation_id);
+    assert_eq!(body["error"]["code"], "ADM_TARGET_UNAVAILABLE");
+    assert!(body["game_ledger_id"].is_null());
+    verify_signature(
+        body,
+        body["signature"].as_str().ok_or("missing signature")?,
+        &key().verifying_key(),
+    )?;
+
+    agent.store.writer_offline.store(false, Ordering::Relaxed);
+    agent
+        .deliver(json!([&r]))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        agent
+            .transport
+            .take_results()
+            .map_err(|e| format!("{e:?}"))?
+            .is_empty()
+    );
     Ok(())
 }
 
@@ -1720,6 +1798,7 @@ async fn slow_receipt_read_still_delivers_the_committed_world_result() -> Result
     let mut agent = agent()?;
     let mut request = request()?;
     request.operation = Operation::WorldStateSet.name().into();
+    request.kind = Kind::Command;
     let receipt = NodeReceipt {
         ledger_id: uuid::Uuid::now_v7().to_string(),
         request_id: request.request_id.clone(),
@@ -1740,6 +1819,7 @@ async fn slow_receipt_read_still_delivers_the_committed_world_result() -> Result
         .map_err(|e| format!("{e:?}"))?;
     agent.store.node_receipt_delay = Duration::from_millis(4_500);
     agent.store.node_receipt = Some(("committed-world".into(), receipt.clone()));
+    agent.store.fail_writer_after_node_receipt = true;
 
     assert!(
         tokio::time::timeout(Duration::from_secs(7), agent.run())
@@ -2046,8 +2126,67 @@ async fn writer_outage_posts_the_bad_signature_refusal_without_a_ledger() -> Res
     Ok(())
 }
 
-#[tokio::test]
-async fn writer_outage_posts_rollback_only_sanction_previews() -> Result<(), WireError> {
+#[tokio::test(start_paused = true)]
+async fn writer_outage_posts_an_expired_signer_refusal_without_a_ledger() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    enable_environment_trust(
+        &mut agent,
+        "staging",
+        &ed25519_dalek::SigningKey::from_bytes(&[17; 32]),
+        NOW - 1,
+        NOW + 60,
+    )?;
+    let mut request = alert_ack_request(&mut agent)?;
+    agent.policy.signers[0]
+        .not_after
+        .clone_from(&request.issued_at);
+    request.issued_at = "2026-11-05T11:59:59Z".into();
+    resign(&mut request)?;
+    agent.store.writer_offline.store(true, Ordering::Relaxed);
+    agent
+        .deliver(json!([&request]))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        agent
+            .transport
+            .take_results()
+            .map_err(|e| format!("{e:?}"))?
+            .is_empty()
+    );
+    agent
+        .transport
+        .batches
+        .lock()
+        .map_err(|_| "poisoned batches")?
+        .push_back(json!([&request]));
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(6), agent.run())
+            .await
+            .is_err()
+    );
+    let posts = agent
+        .transport
+        .take_results()
+        .map_err(|e| format!("{e:?}"))?;
+    let [body] = posts.as_slice() else {
+        return Err("writer outage suppressed the expired-signer refusal".into());
+    };
+    assert_eq!(body["request_id"], request.request_id);
+    assert_eq!(body["admin_operation_id"], request.admin_operation_id);
+    assert_eq!(body["error"]["code"], "ADM_SIGNER_UNTRUSTED");
+    assert!(body["game_ledger_id"].is_null());
+    verify_signature(
+        body,
+        body["signature"].as_str().ok_or("missing signature")?,
+        &agent.signing_key.verifying_key(),
+    )?;
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn writer_outage_retries_rollback_only_sanction_previews_without_redelivery()
+-> Result<(), WireError> {
     let world = uuid::Uuid::now_v7().to_string();
     for (op, profile, prior) in [
         (Operation::SanctionBanAccount, "ban_account", None),
@@ -2107,10 +2246,18 @@ async fn writer_outage_posts_rollback_only_sanction_previews() -> Result<(), Wir
             effects,
         };
         agent.store.sanction_preview = Some(preview.clone());
+        agent.transport.reject_first_result = true;
         agent
-            .deliver(json!([&r]))
-            .await
-            .map_err(|e| format!("{e:?}"))?;
+            .transport
+            .batches
+            .lock()
+            .map_err(|_| "poisoned batches")?
+            .push_back(json!([&r]));
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_secs(18), agent.run())
+                .await
+                .is_err()
+        );
         assert!(
             agent.store.sanction_preview.is_none(),
             "{} {profile} never reached execution",
@@ -2120,18 +2267,19 @@ async fn writer_outage_posts_rollback_only_sanction_previews() -> Result<(), Wir
             .transport
             .take_results()
             .map_err(|e| format!("{e:?}"))?;
-        let [body] = posts.as_slice() else {
+        let [body, retry] = posts.as_slice() else {
             return Err(format!(
-                "writer outage suppressed the {} {profile} preview",
+                "writer outage lost the {} {profile} preview retry",
                 r.operation
             )
             .into());
         };
+        assert_eq!(body, retry);
         assert_eq!(body["request_id"], r.request_id);
         assert_eq!(body["admin_operation_id"], r.admin_operation_id);
         assert_eq!(body["dry_run_preview"], serde_json::to_value(preview)?);
         assert!(body["game_ledger_id"].is_null());
-        super::assert_platform_preview(body, "0");
+        super::assert_platform_preview(body, &prior.unwrap_or(0).to_string());
         verify_signature(
             body,
             body["signature"].as_str().ok_or("missing signature")?,

@@ -148,20 +148,26 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
             .iter()
             .all(|(route, _)| route != "results")
     );
-    // The original delivery is still pending. Its exact acknowledgement
-    // releases the slot for the logical retry below.
+    // The competing envelope leaves the original delivery open and unchanged.
     let pending: Value =
         sqlx::query_scalar("SELECT request FROM admin_result_delivery WHERE request_id=$1::uuid")
             .bind(&read.request_id)
             .fetch_one(pool)
             .await?;
     assert_eq!(pending, serde_json::to_value(&read)?);
+    let retire_closed = |request: &Request| {
+        sqlx::query("DELETE FROM admin_result_delivery WHERE request_id=$1::uuid AND retry_at='infinity'")
+            .bind(request.request_id.clone())
+    };
+    // Simulate retirement of the acknowledged delivery while retaining its receipt.
     agent.store.close_delivery(&agent_id, epoch, &read).await.map_err(code)?;
+    assert_eq!(retire_closed(&read).execute(pool).await?.rows_affected(), 1);
     refresh(&mut replay, false)?;
     let replayed = agent.process(&replay).await.map_err(code)?;
     assert_eq!(replayed.signature, first.signature, "{:?}", replayed.error);
     assert_eq!(canonical(&replayed)?, canonical(&first)?);
     agent.store.close_delivery(&agent_id, epoch, &replay).await.map_err(code)?;
+    assert_eq!(retire_closed(&replay).execute(pool).await?.rows_affected(), 1);
     replay.params["page_size"] = json!(2);
     refresh(&mut replay, false)?;
     let conflict = agent.process(&replay).await.map_err(code)?;
@@ -192,6 +198,7 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
         json!(source[0].1)
     );
     agent.store.close_delivery(&agent_id, epoch, &restricted).await.map_err(code)?;
+    assert_eq!(retire_closed(&restricted).execute(pool).await?.rows_affected(), 1);
     refresh(&mut restricted, false)?;
     assert_eq!(
         canonical(&agent.process(&restricted).await.map_err(code)?)?,
@@ -214,7 +221,8 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
         sqlx::query(
             "UPDATE admin_result_delivery SET retry_at =
                      CASE WHEN request_id=$1::uuid THEN '-infinity'::timestamptz
-                          ELSE 'infinity'::timestamptz END",
+                          ELSE clock_timestamp()+interval '1 hour' END
+             WHERE retry_at <> 'infinity'",
         )
         .bind(r.request_id.clone())
     };
@@ -233,12 +241,12 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
     };
     let delivered = deliveries()?;
     assert_eq!(delivered, [serde_json::to_value(&revealed)?]);
-    let pending_body: Option<Option<Value>> =
-        sqlx::query_scalar("SELECT body FROM admin_result_delivery WHERE request_id=$1::uuid")
+    let closed_without_body: bool =
+        sqlx::query_scalar("SELECT retry_at='infinity' AND body IS NULL FROM admin_result_delivery WHERE request_id=$1::uuid")
             .bind(&restricted.request_id)
-            .fetch_optional(pool)
+            .fetch_one(pool)
             .await?;
-    assert!(pending_body.is_none());
+    assert!(closed_without_body);
 
     // Leave a second restricted reply pending. Revocation prevents disclosure.
     refresh(&mut restricted, true)?;
