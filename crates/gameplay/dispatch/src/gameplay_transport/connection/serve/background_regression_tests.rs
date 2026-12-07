@@ -76,6 +76,9 @@ struct MoveOwner {
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
     moved: Cell<bool>,
     purchases: Cell<u8>,
+    npc_outcome_unknown: bool,
+    npc_guard_failure: Cell<Option<crate::durability::DurabilityError>>,
+    npc_commands: Option<crate::gameplay_transport::session_ingress::SessionCommands>,
     inventory_busy: Cell<bool>,
     corpse_busy: Cell<bool>,
     corpse_reads: Cell<usize>,
@@ -227,7 +230,9 @@ impl FreshAdmissionAuthority for MoveOwner {
     fn session_commands(
         &self,
     ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
-        (!self.transport_only).then_some(&self.commands)
+        self.npc_commands
+            .as_ref()
+            .or_else(|| (!self.transport_only).then_some(&self.commands))
     }
 
     async fn activity_transfer_input(
@@ -235,6 +240,9 @@ impl FreshAdmissionAuthority for MoveOwner {
         _: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
         self.guard_reads.set(self.guard_reads.get() + 1);
+        if let Some(error) = self.npc_guard_failure.take() {
+            return Err(error);
+        }
         if self.guard_busy.get() || (self.hotkey_ack_lost && self.guard_reads.get() == 1) {
             crate::gameplay_transport::park_command(
                 crate::gameplay_transport::HolderBusy::for_test(),
@@ -417,7 +425,11 @@ impl FreshAdmissionAuthority for MoveOwner {
             oteryn_protocol_oteryn::npc_service::NpcTradeSide::Buy
         );
         self.purchases.set(self.purchases.get() + 1);
-        NpcTradeStep::Traded
+        if self.npc_outcome_unknown {
+            NpcTradeStep::Unknown
+        } else {
+            NpcTradeStep::Traded
+        }
     }
 
     async fn observe_character_equipment(
@@ -2133,4 +2145,153 @@ fn committed_npc_purchases_keep_command_attribution_through_inventory_read_retry
         })?
         .join()
         .map_err(|_| "NPC purchase retry test thread panicked")?
+}
+
+#[test]
+fn packed_npc_unavailability_sequences_a_typed_refusal() -> TestResult {
+    packed_npc_guard_failure(Some(crate::durability::DurabilityError::Unavailable), false)
+}
+
+#[test]
+fn packed_npc_activity_read_failure_sequences_a_typed_refusal() -> TestResult {
+    packed_npc_guard_failure(Some(sqlx::Error::PoolClosed.into()), false)
+}
+
+#[test]
+fn packed_npc_stale_activity_proof_loses_control_without_sequencing() -> TestResult {
+    packed_npc_guard_failure(
+        Some(crate::durability::DurabilityError::SessionUseAuthorization(
+            crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1::StaleAuthority,
+        )),
+        true,
+    )
+}
+
+#[test]
+fn packed_npc_issued_unknown_retains_the_original_for_receipt_recovery() -> TestResult {
+    packed_npc_guard_failure(None, false)
+}
+
+fn packed_npc_guard_failure(
+    failure: Option<crate::durability::DurabilityError>,
+    lost_control: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+    use oteryn_protocol_oteryn::{decode_command_result, npc_service as wire};
+    std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
+        tokio::runtime::Builder::new_current_thread().enable_all().build()?.block_on(async {
+            let issued_unknown = failure.is_none();
+            let authority = MoveOwner {
+                npc_guard_failure: Cell::new(failure),
+                npc_commands: (lost_control || issued_unknown).then(Default::default),
+                npc_outcome_unknown: issued_unknown,
+                transport_only: true,
+                ..Default::default()
+            };
+            let (mut stream, mut client) = tokio::io::duplex(1 << 20);
+            let mut admitted = admitted(false)?;
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES, &[3, 4, 6, 589],
+            ).ok_or("pack capability")?;
+            let actor = admitted.runtime_actor.ok_or("actor")?;
+            let mut session = setup::prepare(
+                &mut stream, &mut admitted, &authority, IDLE_LIVENESS, actor,
+                observation(), integrity::Integrity::default(),
+            ).await.map_err(|_| "setup")?;
+            let payload = wire::encode_npc_trade_intent_for(&wire::NpcTradeIntent {
+                npc_actor: EntityRef { identity: [1; oteryn_protocol_oteryn::world_spatial_entities::ENTITY_IDENTITY_BYTES], generation: 1 },
+                catalogue_revision: 1, offer_index: 0, side: wire::NpcTradeSide::Buy,
+                quantity: 1, expected_unit_price: 10,
+            }, true).map_err(|error| format!("{error:?}"))?;
+            let frame = command_frame(1, wire::COMMAND_TYPE_NPC_TRADE_INTENT, &payload)?;
+            let input = receive(
+                &mut stream, &authority, &mut session,
+                Next::Held(frame, false, tokio::time::Instant::now()),
+            ).await.map_err(|_| "receive NPC purchase")?.ok_or("purchase input")?;
+            let before = session.sequence;
+            let result = command::execute(&mut stream, &authority, &mut session, input).await;
+            if issued_unknown {
+                assert!(matches!(result, Err(ServeEnd::Disconnected)));
+                assert_eq!(authority.purchases.get(), 1);
+                assert_eq!(session.sequence, before);
+                let mut lost = session.admitted;
+                drop(session);
+                let ledger = authority.npc_commands.as_ref().ok_or("command ledger")?;
+                assert!(!ledger.resumable(&lost));
+                let (reference, wire, _) = ledger
+                    .pending_use_receipt(lost.game_session_id, lost.item_fence)
+                    .flatten()
+                    .ok_or("issued purchase must retain its owner receipt and original wire")?;
+                assert_eq!(reference.command_id().get(), 1);
+                assert_eq!(wire, payload);
+
+                use crate::durability::npc_trade::{NpcTradeError, NpcTradeReceipt, NpcTradeSide};
+                use crate::gameplay_transport::npc_trade_command::{occurrence, reconcile_packed_trade};
+                assert!(reconcile_packed_trade(ledger, lost.game_session_id, lost.item_fence, async |_, _| {
+                    Err(NpcTradeError::Unavailable(sqlx::Error::PoolClosed.into()))
+                }).await.is_none());
+                assert!(!ledger.resumable(&lost), "a failed recovery read cannot settle the ordinal");
+
+                let (intent, _) = wire::decode_npc_trade_intent_for(&payload, true)
+                    .map_err(|error| format!("{error:?}"))?;
+                reconcile_packed_trade(ledger, lost.game_session_id, lost.item_fence, async |original, original_occurrence| {
+                    assert_eq!(original, reference);
+                    assert_eq!(original_occurrence, occurrence(lost.game_session_id, 1, intent.npc_actor));
+                    Ok(Some(NpcTradeReceipt {
+                        packed: true,
+                        include_equipped: false,
+                        npc_key: "fixture merchant".into(),
+                        catalogue_revision: intent.catalogue_revision,
+                        offer_index: intent.offer_index,
+                        side: NpcTradeSide::Buy,
+                        quantity: intent.quantity,
+                        unit_price: u64::from(intent.expected_unit_price),
+                        sell_all: false,
+                    }))
+                }).await.ok_or("reconciled purchase receipt")?;
+                ledger.recover_trade_continuity(&mut lost).ok_or("resume counters")?;
+                assert!(ledger.resumable(&lost));
+                assert_eq!(lost.continuity.next_command_id, 2);
+                assert_eq!(lost.continuity.server_sequence, before + 1);
+                let mut replacement = crate::gameplay_transport::session_ingress::SessionCommandStream::open(Some(ledger), &lost)
+                    .ok_or("replacement stream")?;
+                let Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) =
+                    replacement.begin(1, 2, lost.continuity.server_sequence, false)
+                else {
+                    return Err("replacement must replay the receipt-backed result".into());
+                };
+                let envelope = decode_wire_envelope(&frame)?;
+                let reply = decode_command_result(envelope.payload())?;
+                assert_eq!((reply.command_id, reply.status), (1, CommandStatus::DuplicateReplay));
+                assert_eq!(wire::decode_npc_intent_result(reply.payload), Ok(wire::NpcIntentDisposition::Ok));
+                return Ok(());
+            }
+            assert_eq!(authority.purchases.get(), 0, "the guard must prevent issuance");
+            if lost_control {
+                assert!(matches!(result, Err(ServeEnd::ControlLost("activity_transfer_input"))));
+                assert_eq!(session.sequence, before, "a stale stream has no next result");
+                let mut lost = session.admitted;
+                drop(session);
+                let ledger = authority.npc_commands.as_ref().ok_or("command ledger")?;
+                ledger.recover_trade_continuity(&mut lost).ok_or("retained rejection")?;
+                assert!(ledger.resumable(&lost), "an unissued buy must not block the replacement");
+
+                return Ok(());
+            }
+            assert!(result.is_ok(),
+                "a packed purchase must sequence a result during temporary storage unavailability");
+            loop {
+                let frame = tokio::time::timeout(std::time::Duration::from_secs(2),
+                    crate::gameplay_transport::tcp_tls::read_frame(&mut client)).await??;
+                let envelope = decode_wire_envelope(&frame)?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    let reply = decode_command_result(envelope.payload())?;
+                    assert_eq!((reply.command_id, reply.status), (1, CommandStatus::Rejected));
+                    assert_eq!(wire::decode_npc_intent_result(reply.payload),
+                        Ok(wire::NpcIntentDisposition::RateLimited));
+                    return Ok(());
+                }
+            }
+        })
+    })?.join().map_err(|_| "packed NPC refusal test thread")?
 }

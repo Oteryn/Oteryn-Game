@@ -1,4 +1,4 @@
-use super::{TaskBoardPanel, task_board};
+use super::{DailyBountyClaim, TaskBoardPanel, TaskBoardStatus, task_board};
 use oteryn_client_runtime::raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult};
 
 /// Crystal protocolgame.cpp:3437-3588, mapped by task_board_v1.md to Oteryn actions.
@@ -34,7 +34,9 @@ pub fn full_request(panel: &mut TaskBoardPanel, intent: FullIntent) -> Option<Fe
         return None;
     }
     let daily = matches!(intent, FullIntent::ClaimDailyBountyToken);
-    if (elite && !panel.weekly_results_selected) || (daily && !panel.daily_bounty_selected) {
+    if (elite && !panel.weekly_results_selected)
+        || (daily && panel.daily_bounty_claim() != DailyBountyClaim::Available)
+    {
         return None;
     }
     let (action, selection, race) = match intent {
@@ -86,7 +88,7 @@ pub(super) fn command(
     }
     let payload = task_board::full::encode_request(&request).ok()?;
     panel.pending = true;
-    panel.feedback = None;
+    panel.status = TaskBoardStatus::Idle;
     Some(FeatureCommand {
         capability: task_board::CAPABILITY_TASK_BOARD_V1,
         kind: task_board::COMMAND_TYPE_TASK_BOARD,
@@ -94,25 +96,33 @@ pub(super) fn command(
     })
 }
 
-pub fn apply_full_result(panel: &mut TaskBoardPanel, result: &GatedCommandResult) {
+pub fn apply_full_result(panel: &mut TaskBoardPanel, result: &GatedCommandResult) -> bool {
     panel.pending = false;
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.feedback = Some(tr!("The server refused the Task Board action"));
-        return;
+        panel.status = TaskBoardStatus::Refused {
+            command_id: Some(result.command_id),
+            code: None,
+        };
+        return false;
     }
-    let decoded = if panel.markers_selected {
-        task_board::full::decode_reply_with_markers(&result.payload)
-    } else {
-        task_board::full::decode_reply(&result.payload).map(|reply| (reply, Default::default()))
-    };
+    let decoded = task_board::full::decode_reply_with_extensions(
+        &result.payload,
+        panel.markers_selected,
+        panel.daily_bounty_claimed_selected,
+    );
     match decoded {
         Ok((reply, markers)) => {
-            super::apply_weekly(panel, reply);
+            let confirmed = reply.refusal == 0;
+            super::apply_weekly_result(panel, reply, Some(result.command_id));
             panel.markers = markers;
+            confirmed
         }
-        Err(_) => panel.feedback = Some(tr!("The server returned an invalid Task Board reply")),
+        Err(_) => {
+            panel.status = TaskBoardStatus::InvalidReply(result.command_id);
+            false
+        }
     }
 }

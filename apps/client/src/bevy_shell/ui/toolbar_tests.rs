@@ -123,8 +123,9 @@ fn toolbar_opens_window() -> Result<(), Box<dyn std::error::Error>> {
             ),
             Control::StoreInbox => {
                 let play = owner.play.as_ref().ok_or("missing play")?;
-                assert!(play.link.cyclopedia_character_panel().items.open);
-                let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()?
+                assert!(play.link.cyclopedia_character_panel().inbox_items.open);
+                let crate::combat_input::PlayCommand::Feature(command) =
+                    outbox.poll_cyclopedia_command(&mut commands)?
                 else {
                     return Err("expected remote inbox summary request".into());
                 };

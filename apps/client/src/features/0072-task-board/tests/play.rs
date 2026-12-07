@@ -198,7 +198,7 @@ fn full_task_board_reply_reaches_the_play_panel() -> Result<(), Error> {
                     .await?;
                     let panel = link.task_board_panel();
                     assert!(panel.weekly.is_some());
-                    assert_eq!(panel.feedback.is_some(), refused);
+                    assert_eq!(panel.feedback().is_some(), refused);
                     let text = panel_text(&panel);
                     assert!(text.contains("3031: 75/100"));
                     assert!(text.contains("1907"));

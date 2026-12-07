@@ -7,6 +7,8 @@ use oteryn_protocol_oteryn::house_podium::{COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
     COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
 };
+use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
+use oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1;
 use oteryn_protocol_oteryn::zones_nologout::{
     CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
 };
@@ -124,8 +126,7 @@ pub(super) struct Join<'a> {
     pub(super) repaired_io: Option<spell_repair::RepairedIo>,
 }
 
-/// House custody uses the same command ingress and framing, with no Channel
-/// snapshot, combat cadence or Channel mutations while the House owns the slot.
+/// House custody serves commands within the admitted House scope.
 pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
     mut admitted: AdmittedSession,
@@ -511,8 +512,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
-            let mut permit = if limited || receipt_result {
-                None
+            let is_item_move = command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT;
+            let negotiated_house_move = is_item_move
+                && selected.command_selected(command.command_type)
+                && selected.contains(CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1);
+            let is_forge = crate::gameplay_transport::item_forge::is_command(command.command_type);
+            let packed_trade = routing::npc_trade::packed_command(&selected, command);
+            use super::command::GuardOutcome;
+            let (mut permit, mut guard) = if limited || receipt_result {
+                (None, GuardOutcome::Ready)
             } else {
                 match crate::gameplay_transport::within_operation(
                     deadline,
@@ -520,8 +528,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 )
                 .await
                 {
-                    Ok(permit) if Instant::now() < deadline => permit,
-                    Ok(_) | Err(_) => None,
+                    Ok(permit) if Instant::now() < deadline => (permit, GuardOutcome::Ready),
+                    Ok(_) | Err(_) if packed_trade => (None, GuardOutcome::Deadline),
+                    Ok(_) => (None, GuardOutcome::Ready),
+                    Err(_) if negotiated_house_move || is_forge || park.is_some() => {
+                        (None, GuardOutcome::Ready)
+                    }
+                    Err(_) => return Err(ServeEnd::Disconnected),
                 }
             };
             let mut write = write;
@@ -573,16 +586,28 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 None
             };
-            let guard_deferred = if replay.is_none() && permit.is_some() {
-                match crate::gameplay_transport::within_operation(
-                    deadline,
-                    Box::pin(crate::gameplay_transport::detect_parked_command(
-                        super::command::guards(authority, &mut admitted, command, park.is_some()),
-                    )),
-                )
-                .await
+            if replay.is_none() && permit.is_some() {
+                let guards = Box::pin(crate::gameplay_transport::detect_parked_command(
+                    super::command::guards(authority, &mut admitted, command, park.is_some()),
+                ));
+                let owner_classifies_commit = packed_trade || is_forge;
+                let guarded = if owner_classifies_commit {
+                    Ok(crate::durability::with_holder_deadline(deadline, guards).await)
+                } else {
+                    crate::gameplay_transport::within_operation(deadline, guards).await
+                };
+                guard = match guarded
                 {
-                    Ok(Ok(result)) if Instant::now() < deadline => !result?,
+                    Ok(Ok(result)) => {
+                        let result = result.map_err(|end| {
+                            super::command::retain_guard_refusal(&mut commands, &admitted, command, end)
+                        })?;
+                        if !owner_classifies_commit && Instant::now() >= deadline {
+                            GuardOutcome::Deadline
+                        } else {
+                            result
+                        }
+                    }
                     Ok(Err(busy)) if Instant::now() < deadline => {
                         let guarded = write.is_not_issued()
                             && command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
@@ -602,13 +627,26 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         queue.park(buffered);
                         continue;
                     }
-                    Ok(_) | Err(_) => true,
+                    Ok(_) => GuardOutcome::Deadline,
+                    Err(_) if negotiated_house_move || park.is_some() => GuardOutcome::Deadline,
+                    Err(_) => return Err(ServeEnd::Disconnected),
                 }
-            } else {
-                false
-            };
+            }
+            let guard_deferred = !matches!(guard, GuardOutcome::Ready);
+            let move_guard_busy = is_item_move
+                && selected.command_selected(command.command_type)
+                && matches!(guard, GuardOutcome::HolderBusy);
             if guard_deferred {
                 drop(permit.take());
+                if command.command_type == oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
+                    && selected.command_selected(command.command_type)
+                    && write.is_not_issued()
+                {
+                    let _ = commands.cancel_undispatched(
+                        command.command_id, generation, admitted.continuity.server_sequence, true, &[],
+                    );
+                    return Err(ServeEnd::Disconnected);
+                }
             }
             let podium_query = command.command_type == COMMAND_QUERY
                 && selected.command_selected(command.command_type);
@@ -634,6 +672,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 )
                 && super::super::gameplay_idle::meaningful(command, selected.as_slice());
             let mut effects = None;
+            let mut replayed_stash = None;
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
             if replayed.is_none() && permit.is_some() {
@@ -648,15 +687,22 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     services.items.as_mut(),
                 )?;
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
+                if let Dispatch::Stash(reply) = dispatch {
+                    replayed_stash = Some(reply);
+                }
                 (None, payload, status)
-            } else if permit.is_none() {
-                let dispatch = super::wake_exit::resolve(
+            } else if permit.is_none() && !move_guard_busy && !(guard_deferred && podium_query) {
+                let dispatch = if negotiated_house_move && write.is_not_issued() {
+                    Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
+                } else {
+                    super::wake_exit::resolve(
                     &admitted,
                     command,
                     write,
                     false,
                     services.items.as_mut(),
-                )?;
+                )?
+                };
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 (None, payload, status)
             } else if command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
@@ -744,6 +790,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else {
                 let dispatch = if let Some(replay) = replay {
                     replay
+                } else if move_guard_busy {
+                    Dispatch::Retry(crate::gameplay_transport::HolderBusy::deadline())
                 } else if command.command_type == COMMAND_TYPE_LOGOUT_INTENT
                     && selected.command_selected(command.command_type)
                 {
@@ -827,12 +875,16 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         )
                         .await);
                     };
-                    match crate::gameplay_transport::within_operation(
-                        deadline,
-                        authority.house_podium_approach(admitted, item),
-                    )
-                    .await
-                    {
+                    let approach = if guard_deferred {
+                        Ok(Approach::Unavailable)
+                    } else {
+                        crate::gameplay_transport::within_operation(
+                            deadline,
+                            authority.house_podium_approach(admitted, item),
+                        )
+                        .await
+                    };
+                    match approach {
                         Ok(Approach::Ready) => {
                             match crate::gameplay_transport::within_operation(
                                 deadline,
@@ -860,9 +912,18 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         Ok(Approach::NoPath) => {
                             Dispatch::Reply(CommandStatus::Rejected, Vec::new())
                         }
-                        Ok(Approach::Unavailable) => Dispatch::Interrupted(
-                            WriteState::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
-                        ),
+                        Ok(Approach::Unavailable) => {
+                            if write.is_not_issued() {
+                                let _ = commands.cancel_undispatched(
+                                    command.command_id,
+                                    generation,
+                                    admitted.continuity.server_sequence,
+                                    true,
+                                    &[],
+                                );
+                            }
+                            return Err(ServeEnd::Disconnected);
+                        }
                         Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                             ReceiptReadFailure::Deadline,
                         )),
@@ -871,6 +932,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     // These routes may issue a durable mutation. Bound checkout and waits,
                     // then let an issued pass classify COMMIT under its own deadline.
                     let session_id = admitted.game_session_id;
+                    if packed_trade {
+                        routing::npc_trade::retain_packed_trade(authority, &admitted, command)
+                            .ok_or(ServeEnd::Disconnected)?;
+                    }
                     let route = Box::pin(routing::receipt::after_probe(
                         session_id,
                         command,
@@ -888,7 +953,13 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                     deadline,
                                     crate::durability::observe_house_command_commit(
                                         crate::gameplay_transport::command_write::record_house_commit_issue,
-                                        crate::gameplay_transport::detect_parked_command(route),
+                                        async {
+                                            if packed_trade || is_item_move {
+                                                Ok(route.await)
+                                            } else {
+                                                crate::gameplay_transport::detect_parked_command(route).await
+                                            }
+                                        },
                                     ),
                                 ),
                             ),
@@ -897,6 +968,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .await;
                     write = routed_write;
                     match dispatch {
+                        Ok(Err(ServeEnd::Disconnected)) if super::stash_recovery::covers(command.command_type) => {
+                            super::stash_recovery::finish(authority, None, &admitted, &commands, command).await?
+                        }
                         Ok(dispatch) => dispatch?,
                         Err(busy) => {
                             queue.park(super::command::park_retry(
@@ -914,6 +988,29 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         }
                     }
                 };
+                if let Dispatch::Retry(busy) = dispatch {
+                    let guard_buffered = is_item_move && write.is_not_issued()
+                        && commands.buffer_guard(command.command_id, command.command_type);
+                    if is_item_move && write.is_not_issued()
+                        && let Some(ledger) = authority.session_commands()
+                    {
+                        use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
+                        let ordinal = crate::foundation::CommandId::new(command.command_id)
+                            .map_err(|_| ServeEnd::Disconnected)?;
+                        ledger.bind_item_move(&admitted, command).ok_or(ServeEnd::Disconnected)?;
+                        ledger.set_use_receipt(
+                            crate::foundation::CommandRef::new(admitted.game_session_id, ordinal),
+                            Some(UseReceipt::ItemMutation(std::sync::Arc::new(ItemMutationReceipt::UnissuedMove))),
+                        );
+                    }
+                    let mut buffered = super::command::park_retry(
+                        &mut commands, frame, generation, received_at, retry_until,
+                        holder_waiter, write, authority.item_move_holder_root(), busy,
+                    )?;
+                    buffered.eof_recovery |= guard_buffered || is_item_move;
+                    queue.park(buffered);
+                    continue;
+                }
                 let dispatch = super::wake_exit::finish(
                     &admitted,
                     command,
@@ -1005,6 +1102,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 return Err(ServeEnd::LoggedOut);
             }
             super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
+            if let Some(reply) = replayed_stash {
+                services
+                    .replayed_stash(stream, &mut admitted, &reply)
+                    .await?;
+            }
             if second_logout {
                 return Err(close(
                     stream,
@@ -1181,9 +1283,7 @@ impl PodiumWalk {
                     }
                 }
                 Ok(Approach::Walk(_) | Approach::NoPath) => self.refusal(admitted)?,
-                Ok(Approach::Unavailable) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
-                    ReceiptReadFailure::Unavailable,
-                )),
+                Ok(Approach::Unavailable) => return Err(ServeEnd::Disconnected),
                 Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                     ReceiptReadFailure::Deadline,
                 )),

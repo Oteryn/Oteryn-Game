@@ -1,5 +1,7 @@
-//! Phase-one queries. The channel owns replay protection and audit writes.
+//! Read executors. The channel owns replay protection and audit writes.
+pub(crate) mod analytics;
 pub(crate) mod database;
+pub(crate) mod ops;
 mod players;
 mod topology;
 
@@ -13,10 +15,15 @@ use uuid::Uuid;
 pub(crate) const IMPLEMENTED: &[Operation] = &[
     Operation::AdminLedgerQuery,
     Operation::AdminPolicyGet,
+    Operation::AnalyticsQuery,
     Operation::DbMigrationsList,
     Operation::DbStatus,
     Operation::NodeGet,
     Operation::NodeList,
+    Operation::OpsAlertsAck,
+    Operation::OpsAlertsList,
+    Operation::OpsLogsTail,
+    Operation::OpsMetricsSeries,
     Operation::OpsOverviewGet,
     Operation::PlayerCharacterGet,
     Operation::PlayerInventoryGet,
@@ -64,7 +71,7 @@ pub(crate) async fn check_retained_sanctions(
     Ok(())
 }
 
-fn scoped_worlds(
+pub(crate) fn scoped_worlds(
     op: Operation,
     target: &Target,
     config: &Config,
@@ -96,12 +103,12 @@ fn world_ids(worlds: &[String]) -> Vec<Uuid> {
 pub(crate) async fn execute(
     op: Operation,
     request: &Request,
-    config: &Config,
-    policy: &Policy,
+    access: (&Config, &Policy, &ed25519_dalek::SigningKey),
     pool: Option<&PgPool>,
     snapshot: Option<Transaction<'static, Postgres>>,
     deadline: Instant,
 ) -> Result<OperationResult, E> {
+    let (config, policy, signing_key) = access;
     use OperationResult as R;
     check_deadline(deadline)?;
     if op == Operation::AdminPolicyGet {
@@ -118,6 +125,19 @@ pub(crate) async fn execute(
         .filter_map(|id| Uuid::parse_str(id).ok())
         .collect();
 
+    if op == Operation::OpsMetricsSeries {
+        return Ok(R::OpsMetricsSeries(ops::metrics(
+            config,
+            &worlds,
+            target,
+            parse(params)?,
+        )?));
+    }
+    if op == Operation::OpsLogsTail {
+        return Ok(R::OpsLogsTail(
+            ops::logs(config, &worlds, target, parse(params)?).await?,
+        ));
+    }
     if op == Operation::OpsOverviewGet {
         return Ok(R::OpsOverviewGet(
             topology::overview(pool, &worlds, &world_ids, &nodes, deadline).await?,
@@ -134,6 +154,38 @@ pub(crate) async fn execute(
         cursor: None,
     };
     let result = match op {
+        Operation::AnalyticsQuery => {
+            let world = required(&target.world_id)?;
+            if !worlds.iter().any(|id| id == world) {
+                return Err(E::AdmTargetNotFound);
+            }
+            if target.node_id.is_some()
+                || target.character_id.is_some()
+                || target.account_ref.is_some()
+            {
+                return Err(E::AdmInvalidParams);
+            }
+            R::AnalyticsQuery(
+                analytics::execute(
+                    conn.ok_or(E::AdmTargetUnavailable)?,
+                    config,
+                    world,
+                    params,
+                    signing_key,
+                )
+                .await?,
+            )
+        }
+        Operation::OpsAlertsList => R::OpsAlertsList(
+            ops::alerts(
+                conn.ok_or(E::AdmTargetUnavailable)?,
+                &world_ids,
+                &nodes,
+                target,
+                parse(params)?,
+            )
+            .await?,
+        ),
         Operation::WorldList => {
             R::WorldList(topology::world_page(conn, &worlds, parse(params)?).await?)
         }

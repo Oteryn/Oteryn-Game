@@ -108,6 +108,7 @@ pub(super) enum Case {
     PurchaseAckLost { package: bool },
     Steward,
     StewardSuspendedCapacity,
+    StewardCommitLoss { read_fails: bool },
     Furniture,
     LampPending,
     Store,
@@ -140,9 +141,8 @@ pub(super) fn run_case(case: Case) -> TestResult {
 }
 
 pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
-    let stack_mib = if matches!(case, Case::StewardSuspendedCapacity) { 64 } else { 256 };
     std::thread::Builder::new()
-        .stack_size(stack_mib << 20)
+        .stack_size(256 << 20)
         .spawn(move || {
             run(async move |_| {
                 // The fresh-relog composition case obtains its progression from the
@@ -938,6 +938,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     if matches!(case, Case::CookBank) {
         return cook::bank_only_scenario(h, &owner, admitted, deps.actor, hireling).await;
+    }
+    if let Case::StewardCommitLoss { read_fails } = case {
+        return steward::lost_ack(h, &owner, admitted, deps.actor, hireling, read_fails).await;
     }
     if let Case::PurchaseAckLost { package } = case {
         return cook::lost_purchase_ack(h, &owner, admitted, deps.actor, hireling, package).await;

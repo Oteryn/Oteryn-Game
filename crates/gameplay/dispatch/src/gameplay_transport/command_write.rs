@@ -10,6 +10,7 @@ pub enum ReceiptReadFailure {
     Unavailable,
     Deadline,
     RetrySql,
+    RetainedOwner,
 }
 
 /// Identifies the original reservation. The ledger holds the exact original

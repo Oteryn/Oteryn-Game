@@ -30,6 +30,7 @@ use super::item_view::{
     InventoryItems, ItemKey, ItemTargetObservation, ItemViewDelta, SessionItemView, UseItemTarget,
 };
 pub use crate::durability::character_equipment::{EquipmentMoveRefusal, EquipmentMoveReplay};
+use crate::durability::item_loop_move::HouseMoveBinding;
 pub use crate::durability::item_loop_move::{LoopMoveRefusal, LoopMoveReplay};
 use crate::durability::item_transfer::{
     ItemTransferError, ItemTransferOutcome, ItemTransferRefusal,
@@ -105,6 +106,7 @@ pub(super) const fn loop_outcome(refusal: LoopMoveRefusal) -> ItemMoveOutcome {
         LoopMoveRefusal::NotPickupable => ItemMoveOutcome::NotPickupable,
         LoopMoveRefusal::Overweight
         | LoopMoveRefusal::WeightUnknown
+        | LoopMoveRefusal::HouseAccess
         | LoopMoveRefusal::Rejected => ItemMoveOutcome::Rejected,
     }
 }
@@ -115,6 +117,7 @@ pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetai
     match refusal {
         LoopMoveRefusal::Overweight => Some(RefusalDetail::NotEnoughCapacity),
         LoopMoveRefusal::NotPickupable => Some(RefusalDetail::CannotPickup),
+        LoopMoveRefusal::HouseAccess => Some(RefusalDetail::HouseItemMoveDenied),
         _ => None,
     }
 }
@@ -289,6 +292,7 @@ fn refused(outcome: ItemMoveOutcome, detail: Option<RefusalDetail>) -> ItemMoveS
 }
 
 /// One command 9 of an admitted session that selected capability 4.
+#[cfg(test)]
 pub(super) async fn item_move<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -306,6 +310,8 @@ pub(super) async fn item_move<A: FreshAdmissionAuthority>(
         selection,
         stack_count,
         false,
+        false,
+        None,
         view,
     )
     .await
@@ -320,32 +326,23 @@ pub(super) async fn item_move_with_house_capacity<A: FreshAdmissionAuthority>(
     selection: ItemMoveSelection,
     stack_count: bool,
     house_capacity_v2: bool,
+    house_probe_complete: bool,
+    house_views: Option<&super::container_view::ContainerViewState>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
-    if house_capacity_v2 {
-        item_move_inner(
-            authority,
-            actor,
-            command,
-            payload,
-            selection,
-            stack_count,
-            true,
-            view,
-        )
-        .await
-    } else {
-        item_move(
-            authority,
-            actor,
-            command,
-            payload,
-            selection,
-            stack_count,
-            view,
-        )
-        .await
-    }
+    item_move_inner(
+        authority,
+        actor,
+        command,
+        payload,
+        selection,
+        stack_count,
+        house_capacity_v2,
+        house_probe_complete,
+        house_views,
+        view,
+    )
+    .await
 }
 
 pub(super) fn decode_move(
@@ -375,6 +372,8 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     selection: ItemMoveSelection,
     stack_count: bool,
     house_capacity_v2: bool,
+    house_probe_complete: bool,
+    house_views: Option<&super::container_view::ContainerViewState>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
     let decoded = decode_move(payload, selection, stack_count);
@@ -382,14 +381,16 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
         return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
     };
     use super::{ReceiptOutcome, ReceiptReadFailure};
-    match replay(authority, actor, command, view).await {
+    match replay(authority, actor, command, view, house_probe_complete).await {
         Ok(ReceiptOutcome::NotIssued) => {}
         Ok(ReceiptOutcome::Committed(replay)) => return replay,
         Ok(ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetrySql)) => {
             return ItemMoveStep::RetryReceiptSql;
         }
         Ok(ReceiptOutcome::ReceiptReadFailed(
-            ReceiptReadFailure::Unavailable | ReceiptReadFailure::Deadline,
+            ReceiptReadFailure::Unavailable
+            | ReceiptReadFailure::Deadline
+            | ReceiptReadFailure::RetainedOwner,
         )) => return ItemMoveStep::ReceiptUnavailable,
         Ok(ReceiptOutcome::IssuedUnknown(_)) => return ItemMoveStep::IssuedUnknown,
         Err(busy) => return ItemMoveStep::HolderBusy(busy),
@@ -399,9 +400,11 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
         actor,
         command,
         intent,
+        payload,
         selection,
         count,
         house_capacity_v2,
+        house_views,
         view,
     )
     .await
@@ -412,6 +415,7 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
     actor: ExactActorRef,
     command: UseCommand,
     view: &mut SessionItemView,
+    house_probe_complete: bool,
 ) -> Result<super::ReceiptOutcome<ItemMoveStep>, super::HolderBusy> {
     use super::{ReceiptOutcome, ReceiptReadFailure};
     match Box::pin(authority.committed_item_move(actor, command)).await {
@@ -441,11 +445,14 @@ pub(super) async fn replay<A: FreshAdmissionAuthority>(
             )));
         }
     }
-    let probe = Box::pin(authority.committed_equipment_move(actor, command)).await;
+    let probe = Box::pin(authority.probe_equipment_move_receipt(actor, command)).await?;
     if !probe.is_not_issued() {
         return Ok(item_receipt_dispatch(authority, actor, command, view, probe).await);
     }
-    let probe = Box::pin(authority.committed_loop_move(actor, command)).await;
+    if house_probe_complete {
+        return Ok(ReceiptOutcome::not_issued());
+    }
+    let probe = Box::pin(authority.probe_loop_move_receipt(actor, command)).await?;
     Ok(item_receipt_dispatch(authority, actor, command, view, probe).await)
 }
 
@@ -476,13 +483,27 @@ async fn execute_move<A: FreshAdmissionAuthority>(
     actor: ExactActorRef,
     command: UseCommand,
     intent: oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+    payload: &[u8],
     selection: ItemMoveSelection,
     count: Option<u32>,
     house_capacity_v2: bool,
+    house_views: Option<&super::container_view::ContainerViewState>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
     let Some(source) = view.resolve(intent.source) else {
         return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
+    };
+    let source_parent = if let Some(views) = house_views {
+        let Ok(parent) = views.observed_item_parent(source) else {
+            return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
+        };
+        parent
+    } else {
+        None
+    };
+    let binding = HouseMoveBinding {
+        wire: payload,
+        source_parent,
     };
     if count.is_some()
         && (matches!(intent.destination, ItemMoveDestination::Equipment(_))
@@ -521,6 +542,7 @@ async fn execute_move<A: FreshAdmissionAuthority>(
                     None,
                     count,
                     house_capacity_v2,
+                    binding,
                     view,
                 )
                 .await;
@@ -545,6 +567,7 @@ async fn execute_move<A: FreshAdmissionAuthority>(
                 slot,
                 count,
                 house_capacity_v2,
+                binding,
                 view,
             )
             .await;
@@ -562,6 +585,7 @@ async fn execute_move<A: FreshAdmissionAuthority>(
                 None,
                 count,
                 house_capacity_v2,
+                binding,
                 view,
             )
             .await;
@@ -606,6 +630,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
     slot: Option<u32>,
     count: Option<u32>,
     house_capacity_v2: bool,
+    binding: HouseMoveBinding<'_>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
     let supported = matches!(source, ItemKey::Instance(_))
@@ -639,7 +664,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         slot,
     };
     match authority
-        .move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
+        .move_loop_item_from_wire(actor, command, request, house_capacity_v2, binding)
         .await
     {
         LoopMoveResult::Committed => committed(authority, actor, command, view).await,

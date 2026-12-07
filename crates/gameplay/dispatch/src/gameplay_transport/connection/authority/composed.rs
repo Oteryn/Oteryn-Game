@@ -15,7 +15,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Option<crate::durability::command_replay::CommandReceipt>,
         crate::durability::DurabilityError,
     > {
-        use crate::durability::command_replay::ReceiptKey;
+        use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
         let (Some(fence), Ok(id)) = (
             admitted.item_fence,
             crate::foundation::CommandId::new(command.command_id),
@@ -23,8 +23,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let reference = crate::foundation::CommandRef::new(admitted.game_session_id, id);
-        self.root
-            .replay_or_fence(
+        if command.command_type == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH {
+            return depot_search::recover_retrieval(
+                self.root,
                 ReceiptKey {
                     command: reference,
                     command_type: command.command_type,
@@ -33,6 +34,28 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 fence,
             )
             .await
+            .map(|payload| {
+                payload.map(crate::durability::command_replay::CommandReceipt::Payload)
+            });
+        }
+        let receipt = self
+            .root
+            .replay_or_fence(
+                ReceiptKey {
+                    command: reference,
+                    command_type: command.command_type,
+                    payload: command.payload,
+                },
+                fence,
+            )
+            .await?;
+        if let Some(CommandReceipt::KooldownAid) = receipt
+            && let Some(actor) = admitted.runtime_actor
+            && self.pending_kooldown_aid(actor, reference).await
+        {
+            return Ok(None);
+        }
+        Ok(receipt)
     }
 
     async fn repair_pending_spells(&self, admitted: AdmittedSession) -> bool {
@@ -1019,6 +1042,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         equipment_move::committed_equipment_move(self, actor, command).await
     }
 
+    async fn probe_equipment_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+    ) -> Result<
+        crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+        crate::gameplay_transport::HolderBusy,
+    > {
+        equipment_move::probe_equipment_move_receipt(self, actor, command).await
+    }
+
     async fn move_equipment(
         &self,
         actor: ExactActorRef,
@@ -1036,7 +1072,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         item: Option<item_view::ItemKey>,
         row_open: bool,
     ) -> Option<oteryn_protocol_oteryn::stash::StashReply> {
-        stash::execute(self, actor, command, intent, None, item, row_open).await
+        // In-process callers retry on an unavailable turn. The wire route uses stash_filtered.
+        stash::execute(self, actor, command, intent, None, item, row_open)
+            .await
+            .ok()
     }
 
     async fn stash_filtered(
@@ -1047,7 +1086,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         filter: Option<oteryn_protocol_oteryn::stash::StashFilter>,
         item: Option<item_view::ItemKey>,
         row_open: bool,
-    ) -> Option<oteryn_protocol_oteryn::stash::StashReply> {
+    ) -> Result<oteryn_protocol_oteryn::stash::StashReply, crate::durability::DurabilityError> {
         stash::execute(self, actor, command, intent, filter, item, row_open).await
     }
 
@@ -1104,21 +1143,106 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
     ) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>
     {
-        let replay = loop_move::committed_loop_move(self, command).await;
+        match self.probe_loop_move_receipt(actor, command).await {
+            Ok(replay) => replay,
+            Err(busy) => {
+                crate::gameplay_transport::park_command(busy);
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                )
+            }
+        }
+    }
+
+    async fn probe_loop_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+    ) -> Result<
+        crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+        crate::gameplay_transport::HolderBusy,
+    > {
+        let replay = loop_move::probe_loop_move_receipt(self, command).await?;
         if replay == crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
-            && let Err(error) = quest_collections::finish_replayed_move(
-                self,
-                actor,
-                command,
+            && let Err(error) = quest_collections::finish_replayed_move(self, actor, command,
                 crate::durability::quest_state::collect_outcome::RecoverableCollectReceipt::LoopMove,
                 true,
             )
             .await
         {
             crate::gameplay_transport::flag_checkout(error);
-            return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(crate::gameplay_transport::ReceiptReadFailure::Unavailable);
+            return Ok(crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ));
         }
-        replay
+        Ok(replay)
+    }
+
+    async fn committed_house_loop_move(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        wire: &[u8],
+    ) -> Result<Option<item_move::LoopMoveReplay>, crate::durability::DurabilityError> {
+        use crate::durability::{
+            DurabilityError, command_replay::ReceiptKey, consume_transform::HouseReceiptContext,
+        };
+        use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
+        let Some(fence) = command.item_fence else {
+            return Ok(None);
+        };
+        if !matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) {
+            return Ok(None);
+        }
+        let receipt = {
+            let runtime = self.runtime.lock().await;
+            if runtime
+                .house_actor_state(actor, command.game_session_id)
+                .is_err()
+            {
+                return Ok(None);
+            }
+            HouseReceiptContext::from_native_owner(&runtime, actor, command.game_session_id, fence)
+                .map_err(|_| DurabilityError::CommitRejected)?
+        };
+        let id = crate::foundation::CommandId::new(command.command_id)
+            .map_err(|_| DurabilityError::CommitRejected)?;
+        let reference = crate::foundation::CommandRef::new(command.game_session_id, id);
+        use crate::gameplay_transport::session_ingress::ItemMutationReceipt;
+        // Retain the original owner before the read can yield. Only a proven
+        // miss can let the route proceed to a different item-move owner.
+        self.mark_item_mutation(
+            reference,
+            ItemMutationReceipt::HouseMove(receipt.house().clone()),
+        );
+        #[cfg(test)]
+        if let Ok(barrier) = HOUSE_MOVE_PROBE_BUSY.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+            return Err(DurabilityError::RootNotReady);
+        }
+        let replay = self
+            .root
+            .read_house_item_loop_move_receipt(
+                self.character,
+                self.holder,
+                &receipt,
+                ReceiptKey {
+                    command: reference,
+                    command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+                    payload: wire,
+                },
+            )
+            .await;
+        if matches!(replay, Ok(item_move::LoopMoveReplay::Absent)) {
+            self.mark_item_mutation(reference, ItemMutationReceipt::Move);
+        }
+        replay.map(Some)
     }
 
     async fn move_loop_item(
@@ -1127,7 +1251,8 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         request: item_move::LoopMove,
     ) -> item_move::LoopMoveResult {
-        loop_move::move_loop_item_with_house_capacity(self, actor, command, request, false).await
+        loop_move::move_loop_item_with_house_capacity(self, actor, command, request, false, None)
+            .await
     }
 
     /// Carried or reachable proven direct Ground container (capability 14).
@@ -1153,6 +1278,26 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             command,
             request,
             house_capacity_v2,
+            None,
+        )
+        .await
+    }
+
+    async fn move_loop_item_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: connection::UseCommand,
+        request: item_move::LoopMove,
+        house_capacity_v2: bool,
+        binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+    ) -> item_move::LoopMoveResult {
+        loop_move::move_loop_item_with_house_capacity(
+            self,
+            actor,
+            command,
+            request,
+            house_capacity_v2,
+            Some(binding),
         )
         .await
     }
@@ -2625,4 +2770,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         }
         result
     }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static HOUSE_MOVE_PROBE_BUSY: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }

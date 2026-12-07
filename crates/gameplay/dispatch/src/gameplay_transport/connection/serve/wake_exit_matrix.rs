@@ -278,13 +278,13 @@ impl FreshAdmissionAuthority for Authority {
         _: Option<oteryn_protocol_oteryn::stash::StashFilter>,
         _: Option<ItemKey>,
         _: bool,
-    ) -> Option<oteryn_protocol_oteryn::stash::StashReply> {
+    ) -> Result<oteryn_protocol_oteryn::stash::StashReply, crate::durability::DurabilityError> {
         assert!(matches!(
             intent.action,
             oteryn_protocol_oteryn::stash::StashAction::Withdraw { .. }
         ));
         self.observe_opaque_exit();
-        None
+        Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
     }
 
     async fn house_furniture_catalogue(
@@ -538,6 +538,7 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum OpaqueExit {
+    Cancelled,
     Pending,
     PendingThenReplay,
     Rejected,
@@ -658,6 +659,10 @@ fn assert_opaque_house_failure(
                     crate::foundation::CommandId::new(1).map_err(|error| format!("{error:?}"))?,
                 );
                 match expected {
+                    OpaqueExit::Cancelled => {
+                        assert!(!authority.commands.pending_reconciliation(reference));
+                        assert!(authority.commands.original_terminalized(reference));
+                    }
                     OpaqueExit::Pending => {}
                     OpaqueExit::PendingThenReplay => {
                         assert!(authority.commands.pending_reconciliation(reference));
@@ -753,14 +758,14 @@ fn house_podium_set_opaque_mutation_failure_disconnects_without_result() -> Test
 }
 
 #[test]
-fn house_podium_query_unavailable_approach_sequences_refusal_and_successor() -> TestResult {
+fn house_podium_query_unavailable_approach_disconnects_and_retains_refusal() -> TestResult {
     use oteryn_protocol_oteryn::house_podium::{CAPABILITY_HOUSE_PODIUM_V1, COMMAND_QUERY};
     assert_opaque_house_failure(
         CAPABILITY_HOUSE_PODIUM_V1,
         COMMAND_QUERY,
         vec![7; 16],
         true,
-        OpaqueExit::Rejected,
+        OpaqueExit::Cancelled,
     )
 }
 

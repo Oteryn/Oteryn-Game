@@ -30,6 +30,7 @@ fn reply() -> StashResponse {
                     definition_revision: "r1".into(),
                     quantity,
                     migration_required: false,
+                    stack_maximum: None,
                 })
                 .collect(),
         },
@@ -447,6 +448,38 @@ fn stash_amount_text_is_clamped_through_confirm_caller() -> TestResult {
     );
     Ok(())
 }
+#[test]
+fn stash_picker_uses_server_stack_maximum() -> TestResult {
+    let (mut app, mut commands, outbox) = fixture()?;
+    while commands.try_recv().is_ok() {}
+    let mut opened = reply();
+    let row = &mut opened.reply.rows[0];
+    row.stack_maximum = Some(1);
+    row.quantity = stash::MAX_STASH_OUTPUTS + 1;
+    outbox.bevy_stash_result(&opened);
+    app.update();
+
+    click(&mut app, Kind::Row(0))?;
+    let mut query = app
+        .world_mut()
+        .query_filtered::<&mut EditableText, With<Quantity>>();
+    for mut text in query.iter_mut(app.world_mut()) {
+        *text = EditableText::new("999");
+    }
+    click(&mut app, Kind::Confirm)?;
+    let PlayCommand::Stash(command) = commands.try_recv()? else {
+        return Err("withdraw missing".into());
+    };
+    assert_eq!(
+        command.intent.action,
+        stash::StashAction::Withdraw {
+            row: [7; 16],
+            amount: stash::MAX_STASH_OUTPUTS,
+        }
+    );
+    Ok(())
+}
+
 #[test]
 fn stash_shortcut_requests_data_and_escape_closes() -> TestResult {
     let (mut app, mut commands, _) = fixture()?;

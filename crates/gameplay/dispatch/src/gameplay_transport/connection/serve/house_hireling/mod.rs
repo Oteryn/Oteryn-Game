@@ -355,7 +355,7 @@ impl State {
                 &mut self.stash_rows,
             )
             .await
-            .map_or_else(unavailable, Ok),
+            .ok_or(ServeEnd::Disconnected),
             stash::COMMAND_TYPE_STASH_ROW_ACTION => routing::stash::row_action(
                 authority,
                 self.actor,
@@ -364,7 +364,7 @@ impl State {
                 self.stash_rows.as_deref(),
             )
             .await
-            .map_or_else(unavailable, Ok),
+            .ok_or(ServeEnd::Disconnected),
             _ => Ok(Dispatch::Unregistered),
         }
     }
@@ -458,32 +458,7 @@ impl State {
                 self.item_delta(stream, admitted, &delta).await?;
             }
             Dispatch::Stash(reply) => {
-                let revision = self
-                    .stash_revision
-                    .checked_add(1)
-                    .ok_or(ServeEnd::Disconnected)?;
-                let sequence = admitted
-                    .continuity
-                    .server_sequence
-                    .checked_add(1)
-                    .ok_or(ServeEnd::Disconnected)?;
-                let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(&reply)
-                    .map_err(|_| ServeEnd::Disconnected)?;
-                let frame = encode_state_delta(
-                    admitted.continuity.connection_generation,
-                    sequence,
-                    oteryn_protocol_oteryn::stash::DOMAIN_STASH,
-                    self.stash_revision,
-                    revision,
-                    1,
-                    &payload,
-                )
-                .map_err(|_| ServeEnd::Disconnected)?;
-                self.stash_revision = revision;
-                admitted.continuity.server_sequence = sequence;
-                write_frame(stream, &frame)
-                    .await
-                    .map_err(|_| ServeEnd::Disconnected)?;
+                self.stash_delta(stream, admitted, &reply).await?;
                 if reply.outcome == oteryn_protocol_oteryn::stash::StashOutcome::Committed {
                     self.inventory(stream, authority, admitted).await?;
                 }
@@ -499,6 +474,51 @@ impl State {
         )
         .await
         .map_err(|_| ServeEnd::Disconnected)?
+    }
+
+    pub(super) async fn replayed_stash<S: AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut S,
+        admitted: &mut AdmittedSession,
+        reply: &oteryn_protocol_oteryn::stash::StashReply,
+    ) -> Result<(), ServeEnd> {
+        self.stash_rows = None;
+        self.stash_delta(stream, admitted, reply).await
+    }
+
+    async fn stash_delta<S: AsyncWrite + Unpin>(
+        &mut self,
+        stream: &mut S,
+        admitted: &mut AdmittedSession,
+        reply: &oteryn_protocol_oteryn::stash::StashReply,
+    ) -> Result<(), ServeEnd> {
+        let revision = self
+            .stash_revision
+            .checked_add(1)
+            .ok_or(ServeEnd::Disconnected)?;
+        let sequence = admitted
+            .continuity
+            .server_sequence
+            .checked_add(1)
+            .ok_or(ServeEnd::Disconnected)?;
+        let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(reply)
+            .map_err(|_| ServeEnd::Disconnected)?;
+        let frame = encode_state_delta(
+            admitted.continuity.connection_generation,
+            sequence,
+            oteryn_protocol_oteryn::stash::DOMAIN_STASH,
+            self.stash_revision,
+            revision,
+            1,
+            &payload,
+        )
+        .map_err(|_| ServeEnd::Disconnected)?;
+        self.stash_revision = revision;
+        admitted.continuity.server_sequence = sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+        Ok(())
     }
 
     async fn item_delta<S: AsyncWrite + Unpin>(

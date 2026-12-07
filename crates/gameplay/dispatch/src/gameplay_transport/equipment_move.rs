@@ -465,15 +465,57 @@ pub(super) async fn committed_equipment_move(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
     command: UseCommand,
-) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
+) -> super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
+    match probe_equipment_move_receipt(admission, actor, command).await {
+        Ok(replay) => replay,
+        Err(busy) => {
+            super::park_command(busy);
+            super::ReceiptOutcome::ReceiptReadFailed(super::ReceiptReadFailure::Unavailable)
+        }
+    }
+}
+
+/// A busy checkout before the receipt verdict can park for a bounded retry.
+pub(super) async fn probe_equipment_move_receipt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+) -> Result<
+    super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
+    super::HolderBusy,
+> {
     let Some(fence) = command.item_fence else {
-        return crate::gameplay_transport::ReceiptOutcome::not_issued();
+        return Ok(crate::gameplay_transport::ReceiptOutcome::not_issued());
     };
     let Ok(command_id) = CommandId::new(command.command_id) else {
-        return super::ReceiptOutcome::not_issued();
+        return Ok(super::ReceiptOutcome::not_issued());
     };
     use super::{AdmissionRefusal, AdmissionRetryBudget, CheckoutOutcome};
     let budget = AdmissionRetryBudget::for_item_command(admission.root);
+    // The fixture holds the real checkout throughout the first probe's budget.
+    #[cfg(test)]
+    let held = if EQUIPMENT_RECEIPT_BUSY
+        .try_with(|(armed, _)| armed.get())
+        .unwrap_or(false)
+    {
+        let held = match super::fixture_checkout(admission.root.checkout_semantic_pass()) {
+            Ok(held) => held,
+            Err(error) => {
+                super::report_checkout_failure(&error);
+                return Ok(super::ReceiptOutcome::ReceiptReadFailed(
+                    super::ReceiptReadFailure::Unavailable,
+                ));
+            }
+        };
+        EQUIPMENT_RECEIPT_BUSY.with(|(_, close)| {
+            if let Some(close) = close {
+                close.notify_one();
+            }
+        });
+        Some(held)
+    } else {
+        None
+    };
     loop {
         match admission
             .root
@@ -487,22 +529,23 @@ pub(super) async fn committed_equipment_move(
         {
             CheckoutOutcome::Acquired(EquipmentMoveReplay::Moved) => break,
             CheckoutOutcome::Acquired(EquipmentMoveReplay::Absent) => {
-                return super::ReceiptOutcome::not_issued();
+                return Ok(super::ReceiptOutcome::not_issued());
             }
             CheckoutOutcome::Acquired(EquipmentMoveReplay::Conflicting) => {
-                return super::ReceiptOutcome::Committed(
+                return Ok(super::ReceiptOutcome::Committed(
                     oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
-                );
+                ));
             }
             CheckoutOutcome::Busy(busy) => {
                 if !budget
                     .retries_unavailable(AdmissionRefusal::Unavailable)
                     .await
                 {
-                    super::park_command(busy);
-                    return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                        crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-                    );
+                    #[cfg(test)]
+                    if held.is_some() {
+                        EQUIPMENT_RECEIPT_BUSY.with(|(armed, _)| armed.set(false));
+                    }
+                    return Err(busy);
                 }
             }
             CheckoutOutcome::Failed(error)
@@ -513,8 +556,10 @@ pub(super) async fn committed_equipment_move(
             }
             CheckoutOutcome::Failed(error) => {
                 super::report_checkout_failure(&error);
-                return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                return Ok(
+                    crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                        crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                    ),
                 );
             }
         }
@@ -530,22 +575,26 @@ pub(super) async fn committed_equipment_move(
         .get(&session)
         .is_some_and(|clock| clock.equipment_move_refresh_pending)
     {
-        return crate::gameplay_transport::ReceiptOutcome::Committed(
+        return Ok(crate::gameplay_transport::ReceiptOutcome::Committed(
             oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
-        );
+        ));
     }
     let _permit = match admission.try_spell_lane_permit().await.checkout_outcome() {
         CheckoutOutcome::Acquired(permit) => permit,
         CheckoutOutcome::Busy(busy) => {
             super::park_command(busy);
-            return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            return Ok(
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                ),
             );
         }
         CheckoutOutcome::Failed(error) => {
             super::report_checkout_failure(&error);
-            return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            return Ok(
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                ),
             );
         }
     };
@@ -555,23 +604,25 @@ pub(super) async fn committed_equipment_move(
         .await
         .house_actor_state(actor, session)
         .is_ok();
-    match settle_equipment_move(admission, &budget, actor, fence, house).await {
-        CheckoutOutcome::Acquired(()) => crate::gameplay_transport::ReceiptOutcome::Committed(
-            oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
-        ),
-        CheckoutOutcome::Busy(busy) => {
-            super::park_command(busy);
-            crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-            )
-        }
-        CheckoutOutcome::Failed(error) => {
-            error.report();
-            crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-            )
-        }
-    }
+    Ok(
+        match settle_equipment_move(admission, &budget, actor, fence, house).await {
+            CheckoutOutcome::Acquired(()) => crate::gameplay_transport::ReceiptOutcome::Committed(
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
+            ),
+            CheckoutOutcome::Busy(busy) => {
+                super::park_command(busy);
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                )
+            }
+            CheckoutOutcome::Failed(error) => {
+                error.report();
+                crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                )
+            }
+        },
+    )
 }
 
 /// One equip or unequip of command 9 through the equipment owner. A dead actor, a pending spell
@@ -811,15 +862,22 @@ async fn move_equipment_inner(
         CommandRef::new(session, command_id),
         house.then(|| *admission.channel_id.as_bytes()),
     );
-    let commit = || {
-        admission.root.checkout_equipment_intent(
+    let commit = || async {
+        let write = admission.root.checkout_equipment_intent(
             admission.character,
             admission.holder,
             &fence,
             scoped_command,
             &weights,
             (intent.clone(), Some(&elapsed)),
-        )
+        );
+        #[cfg(test)]
+        if EQUIPMENT_ACK_LOSS.try_with(|_| ()).is_ok() {
+            let (result, committed) = crate::durability::with_stalled_commit_response(write).await;
+            EQUIPMENT_ACK_LOSS.with(|armed| armed.set(committed));
+            return result;
+        }
+        write.await
     };
     let committed = if source_selection {
         loop {
@@ -839,7 +897,9 @@ async fn move_equipment_inner(
         commit().await.checkout_outcome()
     };
     if let super::CheckoutOutcome::Acquired(Ok(receipt)) = &committed {
-        super::record_committed();
+        if !house {
+            super::record_committed();
+        }
         admission.commit_moved_imbuements(session, &receipt.removed_from_equipment);
     }
     // ATTACK-2: the swing weapon read before this move is no longer the equipment's, whatever
@@ -857,9 +917,15 @@ async fn move_equipment_inner(
             // the follow-up read cannot produce a client acknowledgement.
             apply_noxious_claw_equip(admission, actor, session, &receipt).await;
             match refreshed {
-                super::CheckoutOutcome::Acquired(()) => EquipmentMoveResult::Committed,
-                // The move receipt is already durable.  A refused reconciliation read is
-                // owed by `equipment_move_refresh_pending`; it cannot erase the known reply.
+                super::CheckoutOutcome::Acquired(()) => {
+                    super::record_committed();
+                    EquipmentMoveResult::Committed
+                }
+                // House retains the committed receipt for publication on resume.
+                super::CheckoutOutcome::Busy(_) if house => {
+                    super::record_unresolved();
+                    EquipmentMoveResult::Unknown
+                }
                 super::CheckoutOutcome::Busy(_) => EquipmentMoveResult::Committed,
                 super::CheckoutOutcome::Failed(error) => {
                     error.report();
@@ -905,6 +971,18 @@ async fn settle_equipment_move(
         .await;
     let refreshed = match checkpoint {
         CheckoutOutcome::Acquired(()) => {
+            #[cfg(test)]
+            let _held =
+                if let Ok(barrier) = EQUIPMENT_PUBLICATION_BUSY.try_with(std::sync::Arc::clone) {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                    match super::fixture_checkout(admission.root.checkout_semantic_pass()) {
+                        Ok(held) => Some(held),
+                        Err(error) => return CheckoutOutcome::Failed(error.into()),
+                    }
+                } else {
+                    None
+                };
             retry
                 .retry_equipment_checkpoint(async || {
                     #[cfg(test)]
@@ -1124,4 +1202,24 @@ mod tests {
             None
         );
     }
+}
+
+#[cfg(test)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum HouseEquipmentFault {
+    AckLoss,
+    PublicationBusy,
+    UnequipPublicationBusy,
+    ReceiptBusy,
+    ReceiptBusyEof,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static EQUIPMENT_RECEIPT_BUSY: (
+        std::cell::Cell<bool>,
+        Option<std::sync::Arc<tokio::sync::Notify>>,
+    );
+    pub(in crate::gameplay_transport) static EQUIPMENT_ACK_LOSS: std::cell::Cell<bool>;
+    pub(in crate::gameplay_transport) static EQUIPMENT_PUBLICATION_BUSY: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }

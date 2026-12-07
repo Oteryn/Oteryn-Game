@@ -6,6 +6,7 @@ use super::*;
 use crate::durability::character_last_position::ScopedLastPosition;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::{ExactActorRef, GameSessionState};
 use crate::gameplay_transport::connection::join_recovery::{
     HouseJoinStage, retain_house_join, retain_house_stage,
@@ -88,7 +89,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 Ok(())
             } else {
-                Err(DurabilityError::Unavailable)
+                Err(DurabilityError::SessionUseAuthorization(
+                    GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                ))
             };
         }
         if !admitted
@@ -99,20 +102,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(());
         }
         let (Some(fence), Some(controller)) = (admitted.item_fence, admitted.controller) else {
-            return Err(DurabilityError::Unavailable);
+            return Err(DurabilityError::SessionUseAuthorization(
+                GameSessionUseAuthorizationErrorV1::StaleAuthority,
+            ));
         };
-        // Every attempt re-proves the fences and transport. The unique ingress
-        // marker can be inserted again after an ambiguous commit acknowledgement.
+        // Re-prove the fences and transport on each retry of the idempotent marker.
         let budget =
             crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(self.root)?;
         budget
-            .retry_command_guard(async || {
+            .retry_input_guard(async || {
                 self.root
                     .note_house_transfer_input(self.holder, fence, controller.transport)
                     .await
                     .map_err(|error| match error {
-                        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-                        | DurabilityError::CommitOutcomeUnknown => DurabilityError::RootNotReady,
+                        DurabilityError::Database(SqlxFailureClass::RetryableStatement) => {
+                            DurabilityError::RootNotReady
+                        }
                         _ => error,
                     })
             })
@@ -564,6 +569,40 @@ mod input_guard_tests {
         AdmissionRetryBudget, COMMAND_HOLDER_WINDOW, RECONCILE_BACKOFF,
     };
     use std::cell::Cell;
+
+    #[tokio::test(start_paused = true)]
+    async fn input_guard_preserves_unknown_commit_if_its_retry_expires()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let session =
+            GameSessionId::decode(&[1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16])?;
+        for recovered in [false, true] {
+            let budget = AdmissionRetryBudget {
+                deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
+                backoff: RECONCILE_BACKOFF,
+                ..AdmissionRetryBudget::new(&session)
+            };
+            let mut attempts = 0;
+            let result = budget
+                .retry_input_guard(async || {
+                    attempts += 1;
+                    if attempts == 1 {
+                        Err(DurabilityError::CommitOutcomeUnknown)
+                    } else if recovered {
+                        Ok(())
+                    } else {
+                        Err(DurabilityError::RootNotReady)
+                    }
+                })
+                .await;
+            assert!(attempts > 1);
+            if recovered {
+                result?;
+            } else {
+                assert!(matches!(result, Err(DurabilityError::CommitOutcomeUnknown)));
+            }
+        }
+        Ok(())
+    }
 
     #[tokio::test(start_paused = true)]
     async fn house_transfer_input_guard_retries_only_holder_failures_within_budget()

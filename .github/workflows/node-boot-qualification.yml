@@ -73,8 +73,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          echo "fe1f1df027a012e269fba8e8088b433ffdaff2a939be4a1a05d7827537455cb0  .github/workflows/node-boot-build.yml" | sha256sum -c -
-          echo "288a79b279ca36544338daf3834bdaec8be9f00e39072f6e8d1770e814e4daa0  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -
+          echo "c5a3b2526a2effb3950a1ca71e4025e8ee056f73a8287e8a7e6d5dcf92031415  .github/workflows/node-boot-build.yml" | sha256sum -c -
+          echo "277e5ad8c5c24e299d2ddd161b29975137982ce2dca59b61ee2de51fee8b8be5  tools/qualification/node_boot/prebuilt.py" | sha256sum -c -
           python3 tools/qualification/node_boot/test_matrix.py
           python3 tools/qualification/node_boot/test_prebuilt.py
           python3 tools/qualification/node_boot/test_shared_prebuilt.py
@@ -157,7 +157,7 @@ jobs:
 
       - name: Install pinned Rust toolchain
         if: matrix.shard.entry == 'game_platform' || matrix.shard.env.NODE_BOOT_SPELLS == '1'
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       # Only spell preflight and portal-specific builds still invoke Cargo here.
       - name: Restore trimmed Cargo cache from protected main
@@ -169,10 +169,10 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
-            rust-linux-v2-1.100.0-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-
 
       - name: Normalize source mtimes for the restored Cargo cache
         if: matrix.shard.entry == 'game_platform' || matrix.shard.env.NODE_BOOT_SPELLS == '1'

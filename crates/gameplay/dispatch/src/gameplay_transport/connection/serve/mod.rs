@@ -34,6 +34,7 @@ mod sidecar;
 mod snapshot;
 mod spell_catalog;
 mod spell_repair;
+pub(in crate::gameplay_transport) mod stash_recovery;
 mod target_move;
 mod wake_exit;
 #[cfg(test)]
@@ -48,6 +49,11 @@ use outbound::write_frame;
 mod result;
 mod route;
 mod use_effects;
+
+/// Routes a storage refusal through the ordinary sequenced USE result.
+pub(crate) fn reject_unavailable_use() -> UseOutcome {
+    UseOutcome::rejected()
+}
 
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending
 /// event is emitted even if it never returns; normal fast calls remain silent.
@@ -793,4 +799,14 @@ pub(in crate::gameplay_transport) async fn regression_routed_step_with_wait<
             _ => return Err("step router did not dispatch"),
         }
     }
+}
+
+/// Sequence a retryable NPC purchase refusal using the existing NPC result codec.
+pub(crate) fn packed_trade_rejection() -> (crate::foundation::CommandStatus, Vec<u8>) {
+    (
+        crate::foundation::CommandStatus::Rejected,
+        oteryn_protocol_oteryn::npc_service::encode_npc_intent_result(
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::RateLimited,
+        ),
+    )
 }

@@ -124,16 +124,8 @@ pub(in super::super) fn result(
             },
             encode_npc_intent_result(*disposition),
         ),
-        Dispatch::Stash(reply) => {
-            let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(reply)
-                .map_err(|_| ServeEnd::Disconnected)?;
-            let decoded = oteryn_protocol_oteryn::stash::decode_stash_reply(&payload)
-                .map_err(|_| ServeEnd::Disconnected)?;
-            if &decoded != reply {
-                return Err(ServeEnd::Disconnected);
-            }
-            (CommandStatus::Accepted, payload)
-        }
+        Dispatch::Stash(reply) => crate::gameplay_transport::stash::encode_command_reply(reply)
+            .map_err(|_| ServeEnd::Disconnected)?,
         Dispatch::Unregistered => (CommandStatus::Rejected, Vec::new()),
         _ => return Err(ServeEnd::Disconnected),
     })

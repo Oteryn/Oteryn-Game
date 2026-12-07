@@ -97,6 +97,16 @@ fn hireling_postgres_steward_native_stash_replay_and_revoked_acl() -> TestResult
     run_case(Case::Steward)
 }
 #[test]
+fn house_stash_post_commit_ack_loss_replays_once() -> TestResult {
+    run_case(Case::StewardCommitLoss { read_fails: false })
+}
+
+#[test]
+fn house_stash_post_commit_probe_failure_resumes_once() -> TestResult {
+    run_case(Case::StewardCommitLoss { read_fails: true })
+}
+
+#[test]
 fn hireling_postgres_trader_wrapped_furniture_native_house_roundtrip() -> TestResult {
     run_case(Case::Furniture)
 }

@@ -4,6 +4,9 @@
 
 pub(super) mod appearance_change;
 mod authority;
+#[cfg(test)]
+pub(super) use authority::HOUSE_MOVE_PROBE_BUSY;
+
 pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
 mod gameplay_idle;
 pub(super) mod join_recovery;
@@ -12,6 +15,19 @@ use join_recovery::{UnpublishedJoin, join_published, join_requires_recovery};
 mod moved_step;
 mod routing;
 pub(super) use routing::receipt::original_wire;
+#[cfg(test)]
+pub(super) async fn route_npc_trade_fixture<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<NpcIntentDisposition> {
+    let actor = admitted.runtime_actor?;
+    match routing::npc_trade::route(authority, actor, admitted, command, &mut None).await? {
+        Dispatch::NpcTrade(disposition, _, _) => Some(disposition),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
@@ -136,12 +152,13 @@ pub(super) async fn test_container_seek_frame<A: FreshAdmissionAuthority>(
     }
 }
 
-mod serve;
+pub(super) mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
 pub(super) use serve::discarded_guard_refusal;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
+pub(crate) use serve::reject_unavailable_use;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum ParkWake {
@@ -1630,7 +1647,15 @@ where
     A: FreshAdmissionAuthority,
 {
     #[cfg(test)]
-    super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
+    {
+        // Deadline fixtures may deliberately hold the root until serving ends.
+        let ready = super::monk_save::postgres_tests::maintain_authority_ready(authority);
+        if let Some(deadline) = deadline {
+            let _ = tokio::time::timeout_at(deadline, ready).await;
+        } else {
+            ready.await;
+        }
+    }
     let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
     if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
         && join_recovery::JOIN_RECOVERY
@@ -1952,6 +1977,8 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
     if let Some(window) = &update.window {
         let details =
             selected.contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+        let packed_quotes = selected
+            .contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1);
         let window = if details {
             authority
                 .npc_quote_window(game_session_id, window)
@@ -1968,8 +1995,12 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
             window_revision,
             to,
             DELTA_TYPE_NPC_TRADE_WINDOW_V1,
-            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_for(&window, details)
-                .ok()?,
+            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_selected(
+                &window,
+                details,
+                packed_quotes,
+            )
+            .ok()?,
         )
         .ok()?;
         (next, window_revision) = (delta_sequence, to);

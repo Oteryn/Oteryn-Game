@@ -11,6 +11,7 @@ use super::{
 
 pub(super) enum Dispatch {
     /// Incomplete command execution must pass through the shared sequenced exit.
+    Retry(crate::gameplay_transport::HolderBusy),
     Interrupted(crate::gameplay_transport::WriteState),
     /// A complete command result with no subsequent mechanic-specific effects.
     Reply(crate::foundation::CommandStatus, Vec<u8>),

@@ -33,7 +33,8 @@ fn store_history_page() -> ResultTest {
 }
 
 #[test]
-fn reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_actions() -> ResultTest {
+fn reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_actions()
+-> ResultTest {
     // audit row L13-233
     let (mut app, mut rx, outbox) = fixture(250)?;
     click(&mut app, Kind::History(false))?;
@@ -47,20 +48,34 @@ fn reordered_store_receipt_balance_history_and_reconnect_do_not_duplicate_value_
     );
     app.update();
     click(&mut app, Kind::Buy)?;
-    let confirm = app.world_mut().query::<(Entity, &Action)>().iter(app.world())
-        .find_map(|(entity, action)| (action.kind == Kind::Confirm).then_some(entity)).ok_or("confirm")?;
+    let confirm = app
+        .world_mut()
+        .query::<(Entity, &Action)>()
+        .iter(app.world())
+        .find_map(|(entity, action)| (action.kind == Kind::Confirm).then_some(entity))
+        .ok_or("confirm")?;
     app.world_mut().trigger(Activate { entity: confirm });
     app.update();
     let purchase = command(&mut rx)?;
     assert!(matches!(purchase.command_type, 185 | 6188));
     // An authoritative catalogue is allowed to overtake the terminal receipt.
-    reply(&outbox, page(200).encode().map_err(|e| format!("{e:?}"))?, CommandStatus::Accepted);
+    reply(
+        &outbox,
+        page(200).encode().map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
     reply(&outbox, vec![], CommandStatus::DuplicateReplay);
     app.update();
-    assert!(rx.try_recv().is_err(), "one terminal receipt cannot enqueue a second purchase");
+    assert!(
+        rx.try_recv().is_err(),
+        "one terminal receipt cannot enqueue a second purchase"
+    );
     app.world_mut().non_send_mut::<HostOwner>().cancel();
     app.update();
-    assert!(rx.try_recv().is_err(), "re-entry does not replay purchase or transfer commands");
+    assert!(
+        rx.try_recv().is_err(),
+        "re-entry does not replay purchase or transfer commands"
+    );
     Ok(())
 }
 #[test]
@@ -510,8 +525,6 @@ fn native_admission_wires_store_checkout_to_the_selected_character() -> ResultTe
         account_services::test_server::{CHARACTER, MockPlatform, coins::PACKAGE, test_thread},
         native_entry::test_support::Stack,
     };
-    use std::time::{Duration, Instant};
-
     test_thread(|| {
         let stack = Stack::start_two_channels()?;
         let mock = MockPlatform::start()?;
@@ -534,9 +547,9 @@ fn native_admission_wires_store_checkout_to_the_selected_character() -> ResultTe
         app.world_mut().non_send_mut::<HostOwner>().play =
             Some(crate::bevy_shell::owner::ActivePlay { view, link });
 
-        let deadline = Instant::now() + Duration::from_secs(5);
         let package = format!("coin.package.{PACKAGE}");
-        loop {
+        let mut opened = false;
+        for _ in 0..100_000 {
             app.update();
             let world = app.world_mut();
             if world
@@ -544,12 +557,13 @@ fn native_admission_wires_store_checkout_to_the_selected_character() -> ResultTe
                 .iter(world)
                 .any(|name| name.as_str() == package)
             {
+                opened = true;
                 break;
             }
-            if Instant::now() >= deadline {
-                return Err("admitted Store launcher did not open the coin catalogue".into());
-            }
             std::thread::yield_now();
+        }
+        if !opened {
+            return Err("admitted Store launcher did not open the coin catalogue".into());
         }
         let request = format!(
             "GET /api/v1/native-account/coin-purchases/catalogue?character_id={CHARACTER} "

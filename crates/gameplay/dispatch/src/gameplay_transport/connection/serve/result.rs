@@ -53,7 +53,7 @@ pub(super) fn encode(
     session.integrity.observe(dispatch);
     inventory_capacity::reread_after_command(session, command.command_type, dispatch);
     let (status, result_payload) = match dispatch {
-        Dispatch::Interrupted(_) => {
+        Dispatch::Interrupted(_) | Dispatch::Retry(_) => {
             return Err(ServeEnd::ControlLost("wake_exit_missing"));
         }
 
@@ -213,19 +213,8 @@ pub(super) fn encode(
             CommandStatus::Accepted,
             encode_container_view_result(*outcome),
         ),
-        Dispatch::Stash(reply) => {
-            let Ok(payload) = oteryn_protocol_oteryn::stash::encode_stash_reply(reply) else {
-                return Err(ServeEnd::Disconnected);
-            };
-            // Validate the complete native result at its production wire boundary.
-            let Ok(decoded) = oteryn_protocol_oteryn::stash::decode_stash_reply(&payload) else {
-                return Err(ServeEnd::Disconnected);
-            };
-            if &decoded != reply {
-                return Err(ServeEnd::Disconnected);
-            }
-            (CommandStatus::Accepted, payload)
-        }
+        Dispatch::Stash(reply) => crate::gameplay_transport::stash::encode_command_reply(reply)
+            .map_err(|_| ServeEnd::Disconnected)?,
         Dispatch::Depot(reply) => {
             let Ok(payload) = oteryn_protocol_oteryn::depot::encode_depot_reply(reply) else {
                 return Err(ServeEnd::Disconnected);

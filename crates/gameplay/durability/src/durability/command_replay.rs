@@ -1,13 +1,16 @@
 //! Immutable command replay at the route boundary, before live custody is consulted.
 use super::{
     DurabilityError, DurabilityRoot,
+    character_forge_dust::ForgeReply,
     consume_transform::ConsumeTransformResult,
     db::{begin_semantic_transaction, commit_semantic_read},
     item_transfer::CurrentCharacterItemFence,
 };
 use crate::foundation::{CommandRef, RuntimeScopeRefV1};
 use oteryn_gameplay_progression::condition_potions::PotionCondition;
-use oteryn_protocol_oteryn::{house_rotation, item_rotate, quick_loot, stash, world_object};
+use oteryn_protocol_oteryn::{
+    house_rotation, item_forge, item_rotate, quick_loot, stash, world_object,
+};
 use sqlx::Row;
 
 #[derive(Clone, Copy)]
@@ -20,9 +23,13 @@ pub struct ReceiptKey<'a> {
 pub enum CommandReceipt {
     Stale,
     Committed,
+    KooldownAid,
     HouseItem(ConsumeTransformResult),
     ConditionPotion(PotionCondition),
     Payload(Vec<u8>),
+    Stash(super::character_stash::StashReceipt),
+    DepotStash(stash::StashOutcome, u32),
+    Forge(Result<ForgeReply, item_forge::RefusalReason>),
 }
 
 impl ReceiptKey<'_> {
@@ -36,6 +43,8 @@ impl ReceiptKey<'_> {
                 | quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS
                 | quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE
                 | stash::COMMAND_TYPE_STASH_ROW_ACTION
+                | stash::COMMAND_TYPE_STASH_INTENT
+                | item_forge::COMMAND_TYPE_ITEM_FORGE
         )
     }
 }
@@ -82,6 +91,17 @@ impl DurabilityRoot {
         key: ReceiptKey<'_>,
         fence: CurrentCharacterItemFence,
     ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        if key.command_type == item_forge::COMMAND_TYPE_ITEM_FORGE {
+            if key.command.game_session_id() != fence.game_session_id {
+                return Ok(Some(CommandReceipt::Stale));
+            }
+            if key.payload.len() != item_forge::REQUEST_BYTES {
+                return Ok(Some(CommandReceipt::Forge(Err(
+                    item_forge::RefusalReason::InvalidRequest,
+                ))));
+            }
+            return Box::pin(self.replay_forge_command(key, fence)).await;
+        }
         if key.command.game_session_id() != fence.game_session_id
             || key.payload.len() > world_object::MAX_USE_INTENT_BYTES
         {
@@ -89,6 +109,9 @@ impl DurabilityRoot {
         }
         if !ReceiptKey::covers(key.command_type) {
             return Ok(None);
+        }
+        if key.command_type == stash::COMMAND_TYPE_STASH_INTENT {
+            return self.probe_stash_receipt(key, fence).await;
         }
         let command = key.command;
         let payload = key.payload.to_vec();
@@ -102,7 +125,10 @@ impl DurabilityRoot {
             let rows = sqlx::query(
                 "SELECT * FROM game_item_route_receipt(encode($1,'hex')::uuid,$2::text::numeric,
                  encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,
-                 $7::text::numeric,$8::text::numeric,$9::text::numeric,$10,$11,$12)",
+                 $7::text::numeric,$8::text::numeric,$9::text::numeric,$10,$11,$12)
+                 UNION ALL
+                 SELECT kind,NULL::bytea,NULL::jsonb,NULL::text FROM game_consumable_route_receipt(
+                  encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$10,$11,$12)",
             )
             .bind(fence.game_session_id.as_bytes().as_slice())
             .bind(command.command_id().get().to_string())
@@ -121,6 +147,7 @@ impl DurabilityRoot {
                 [row] => Some(match row.try_get::<&str, _>("kind")? {
                     "stale" => CommandReceipt::Stale,
                     "use" => CommandReceipt::Committed,
+                    "kooldown_aid" => CommandReceipt::KooldownAid,
                     "house" => CommandReceipt::HouseItem(ConsumeTransformResult {
                         disposition: world_object::UseDisposition::Committed,
                         fresh: false,

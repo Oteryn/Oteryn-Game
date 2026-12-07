@@ -4,7 +4,8 @@ Normative semantics: [ADM-01](../../../architecture/ADM-01_ADMIN_CONTROL_PLANE_C
 
 `oteryn-admin-contracts` owns the closed request/result structures and the
 operation schemas below. The agent advertises and executes
-`admin.policy.get` and the ADM-G3 Phase-1 reads listed below. All Phase-2 entries are available for form generation.
+`admin.policy.get` and the ADM-G3 Phase-1 reads listed below. Phase 2 is accepted as a frozen contract (catalog, schemas and signed vectors);
+its executors remain pending. The entries are available for form generation.
 Schemas are generated with schemars. JCS uses RFC 8785 via serde_jcs, and
 Ed25519 uses the workspace's ed25519-dalek. JSON integers
 are restricted to ±(2^53−1); counts/amounts above that range are decimal strings.
@@ -23,10 +24,27 @@ cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 
 The 86 schema goldens cover two envelopes, 35 operation pairs, and seven
 named-query pairs. Phase-1 envelope vectors live directly under `vectors/`.
-The 52 Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
+The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
 describes parameter validation with the operation available. The agent returns
 `ADM_UNKNOWN_OPERATION` for every Phase-2 request because hello omits all of them.
+
+Each Phase-2 operation also has a `vectors/phase-2/<operation>.result.json`
+body; `analytics.query` has one `<operation>.<query_id>.result.json` per named
+query. These 26 deterministic test-only samples are exact extractions of the
+full `result` objects in the corresponding `-valid.json` vectors. Contract
+tests validate each sample against its exported result schema and typed result,
+and require equality with the signed-vector sample.
+Phase-2 vector results and their exact extractions are schema/wire fixtures,
+not semantic examples of ADM-01 §12.1 completeness. The separate
+`analytics.query.gold_sources_sinks.uncovered.result.json` acceptance sample
+shows §12.1's `PARTIAL` result with no rows for the uncovered `ADMIN` source.
+
+`LOCK.md` lists SHA-256 hashes for every file in this directory tree except
+itself, sorted by relative path. Regenerate it with the command recorded there
+as the last edit after intentional contract updates. The contract test rejects
+byte drift, duplicate or unsorted rows, and missing/extra files. Existing
+consumer pins advance only through their own reviewed update.
 
 Vectors contain deterministic test-only signer material, signed request bytes,
 policy, clock and store/precondition evidence. `expected_error: null` means
@@ -54,6 +72,16 @@ with location and parent ids. ADM-G3 implements the Phase-1 reads below.
 | `sanction.list` | Game staff mutes and account bans, plus the Game projection of Platform sanction decisions. Character bindings must be visible in scope. An account-wide sanction requires a visible Character of that account in scope, matching any signed Character selector. |
 | `admin.ledger.query` | Existing Game ledger, restricted to the result fields. Time ranges are half-open and at most 31 days. |
 | `admin.policy.get` | Pinned local policy. |
+| `ops.metrics.series` | Configured loopback `/metrics` using existing reqwest; exact unlabelled allowlisted names, 10-second collection after first query, 360 samples per series, missing data null. A signed configured Node and policy-scoped source World are required. Windows are at most one hour, steps multiples of 10 seconds. Restart loses history. |
+| `ops.logs.tail` | Configured regular diagnostic file, last 1 MiB, at most 2,000 redacted closed Lines. Token allowlist and unconditional bearer/Authorization/seed rejection precede buffering. Signed Node, World, time, channel and level filters apply. No journald adapter. |
+| `ops.alerts.list` | Agent-local `admin_diagnostic_alerts` through a security-barrier view; World and configured Node scope, bounded keyset pagination. Alert creation is outside this slice. |
+| `ops.alerts.ack` | Scoped agent-local alert acknowledgement, signed retained result, idempotency binding and ledger append commit in one Game PostgreSQL transaction. Identical operation retries replay the recorded response; changed bindings conflict. Dry runs are rejected without effects. |
+| `analytics.query`: `gold_supply` | Current live coin instances plus Account/World bank, guild bank, disband claims and market escrow/held credit through `admin_read` views. Historical-only ranges are rejected; one current bucket is returned with `PARTIAL` completeness. |
+| `analytics.query`: `item_supply_by_type` | Current live instances plus virtual stash quantities, counted once; canonical pinned production keys encode numeric types. Unknown typed keys are excluded, with `PARTIAL` completeness. Historical-only ranges are rejected. |
+| `analytics.query`: `market_price_series`, `market_volume` | Retained executed settlement kinds 2/5 joined to history and offers, deduplicated by settlement transaction ID across both Character sides. Price uses the discrete lower median (an exact integer), minimum and maximum. Volume sums execution quantity and quantity × unit price once. |
+| `analytics.query`: `npc_trade_flow` | Retained NPC receipts, grouped by NPC, item type and direction using actual item units and millisecond timestamps, including extended quantities. |
+| `analytics.query`: `top_wealth` | Current equipment/backpack/depot/inbox custody trees plus Account/World bank assigned once to the lowest visible Character UUID. Guild and unowned ground value are excluded. Actor IDs are HMAC-SHA-256 pseudonyms keyed by a per-UTC-day secret derived from the agent signing key and bound to the World; the metric revision declares this valuation scope. Equal-gold ranks use `md5(order_key || Character UUID)`, where `order_key` is an HMAC-SHA-256 value under a separate purpose label, scoped to the World and UTC day. Character UUID breaks only collisions in that value. |
+| Analytics context and coverage | World launch time and ruleset/content revisions are **operator-configured** per World: existing activation rows expose per-Channel digests/issuance time, not this authoritative World tuple. Missing/future-launch context rejects queries. All six queries report `PARTIAL`: snapshots do not prove historical buckets and retained receipts do not prove global history or historical content interpretation. Current watermark is transaction time; historical watermark is the latest matching retained source timestamp below `to`, or null. Whole-second ranges are half-open, at most 400 days; results are capped at 10,000 rows (oversize results rejected). `gold_sources_sinks` remains unknown/unadvertised for PR-C2. |
 
 The database operations `db.status` and `db.migrations.list` and the local
 `admin.policy.get` are global and require an empty signed target. All other

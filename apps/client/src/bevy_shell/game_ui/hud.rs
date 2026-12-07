@@ -10,6 +10,7 @@ use oteryn_session::{ChaseMode, EntityRef, FightMode};
 mod battle;
 #[path = "hud/blessings.rs"]
 mod blessings;
+mod death_report;
 /// The inventory widget state: minimised to the Soul and Cap boxes, and the blessings panel
 /// opened from its Blessings button (closed by default).
 #[derive(Resource, Default, Clone, Copy, PartialEq, Eq, Debug)]
@@ -102,6 +103,7 @@ pub(super) fn install(app: &mut App) {
         Update,
         (
             project,
+            death_report::project,
             battle::project,
             battle::live_status::project,
             project_expert_group,
@@ -489,7 +491,7 @@ pub(super) fn install_blessings_for_test(app: &mut App) {
 
 #[cfg(test)]
 #[path = "hud/tests.rs"]
-mod tests;
+pub(super) mod tests;
 
 #[derive(Component)]
 struct VipNameLabel {

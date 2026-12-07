@@ -1094,30 +1094,42 @@ tokio::task_local! {
 pub(super) async fn committed_loop_move(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
-) -> crate::gameplay_transport::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
+) -> super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome> {
+    match probe_loop_move_receipt(admission, command).await {
+        Ok(replay) => replay,
+        Err(busy) => {
+            super::park_command(busy);
+            super::ReceiptOutcome::ReceiptReadFailed(super::ReceiptReadFailure::Unavailable)
+        }
+    }
+}
+
+/// A busy checkout before the receipt verdict can park for a bounded retry.
+pub(super) async fn probe_loop_move_receipt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+) -> Result<
+    super::ReceiptOutcome<oteryn_protocol_oteryn::item_view::ItemMoveOutcome>,
+    super::HolderBusy,
+> {
     let Some(fence) = command.item_fence else {
-        return crate::gameplay_transport::ReceiptOutcome::not_issued();
+        return Ok(crate::gameplay_transport::ReceiptOutcome::not_issued());
     };
     let Ok(command_id) = CommandId::new(command.command_id) else {
-        return super::ReceiptOutcome::not_issued();
+        return Ok(super::ReceiptOutcome::not_issued());
     };
     let command = CommandRef::new(command.game_session_id, command_id);
     let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
     let (replay, corpse) = match read_loop_move_receipt(admission, &budget, fence, command).await {
         Ok(super::ReceiptOutcome::Committed(receipt)) => receipt,
-        Ok(super::ReceiptOutcome::NotIssued) => return super::ReceiptOutcome::not_issued(),
+        Ok(super::ReceiptOutcome::NotIssued) => return Ok(super::ReceiptOutcome::not_issued()),
         Ok(super::ReceiptOutcome::ReceiptReadFailed(error)) => {
-            return super::ReceiptOutcome::ReceiptReadFailed(error);
+            return Ok(super::ReceiptOutcome::ReceiptReadFailed(error));
         }
         Ok(super::ReceiptOutcome::IssuedUnknown(pending)) => {
-            return super::ReceiptOutcome::IssuedUnknown(pending);
+            return Ok(super::ReceiptOutcome::IssuedUnknown(pending));
         }
-        Err(busy) => {
-            super::park_command(busy);
-            return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
-            );
-        }
+        Err(busy) => return Err(busy),
     };
     if replay == LoopMoveReplay::Moved {
         super::record_committed();
@@ -1126,8 +1138,10 @@ pub(super) async fn committed_loop_move(
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await
     {
-        return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-            crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+        return Ok(
+            crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+            ),
         );
     }
     if let Some(item) = corpse {
@@ -1136,13 +1150,15 @@ pub(super) async fn committed_loop_move(
             Ok(None) => super::operator_event("event=item_move_projection_failed stage=corpse"),
             Err(busy) => {
                 super::park_command(busy);
-                return crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
-                    crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                return Ok(
+                    crate::gameplay_transport::ReceiptOutcome::ReceiptReadFailed(
+                        crate::gameplay_transport::ReceiptReadFailure::Unavailable,
+                    ),
                 );
             }
         }
     }
-    match replay {
+    Ok(match replay {
         LoopMoveReplay::Moved => super::ReceiptOutcome::Committed(
             oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved,
         ),
@@ -1150,7 +1166,7 @@ pub(super) async fn committed_loop_move(
             oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
         ),
         LoopMoveReplay::Absent => super::ReceiptOutcome::not_issued(),
-    }
+    })
 }
 
 async fn read_loop_move_receipt(
@@ -1337,7 +1353,7 @@ pub(super) async fn move_loop_item(
     let probe = super::quest_collections::collect_probe(admission, &command);
     crate::durability::quest_state::collect_outcome::with_collect_probe(
         probe,
-        move_loop_item_with_receipt_owner(admission, actor, command, request, false),
+        move_loop_item_with_receipt_owner(admission, actor, command, request, false, None),
     )
     .await
     .0
@@ -1349,6 +1365,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     command: UseCommand,
     request: LoopMove,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
 ) -> LoopMoveResult {
     let probe = super::quest_collections::collect_probe(admission, &command);
     let (result, receipt_owner) =
@@ -1360,6 +1377,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 command,
                 request,
                 house_capacity_v2,
+                binding,
             ),
         )
         .await;
@@ -1385,6 +1403,7 @@ async fn move_loop_item_with_receipt_owner(
     command: UseCommand,
     request: LoopMove,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
 ) -> (LoopMoveResult, LoopMoveReceiptOwner) {
     let budget = super::AdmissionRetryBudget::for_item_command(admission.root);
     loop {
@@ -1395,6 +1414,7 @@ async fn move_loop_item_with_receipt_owner(
             command,
             request,
             house_capacity_v2,
+            binding,
             &budget,
             &mut receipt_owner,
         ))
@@ -1427,12 +1447,14 @@ tokio::task_local! {
     pub(super) static DOOR_RELOCATION_PROOF: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn move_loop_item_attempt(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
     request: LoopMove,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
     budget: &super::AdmissionRetryBudget<'_>,
     receipt_owner: &mut LoopMoveReceiptOwner,
 ) -> LoopMoveResult {
@@ -1481,6 +1503,7 @@ async fn move_loop_item_attempt(
             request,
             &permit,
             house_capacity_v2,
+            binding,
         )
         .await;
     }

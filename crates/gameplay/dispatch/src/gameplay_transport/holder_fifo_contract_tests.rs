@@ -18,6 +18,67 @@ fn house_acl_contention_retries_the_required_appearance_read() {
 }
 
 #[test]
+fn house_move_checkout_and_receipt_failures_have_distinct_exits() {
+    let route = include_str!("connection/routing/item_move.rs");
+    let serve = include_str!("connection/serve/house_transfer.rs");
+    let exits = include_str!("connection/serve/wake_exit.rs");
+    assert!(route.contains("ReceiptReadFailure::RetainedOwner"));
+    assert!(exits.contains("ReceiptReadFailure::RetainedOwner"));
+    assert!(exits.contains("WriteState::IssuedUnknown(pending)"));
+    let (_, retry) = serve
+        .split_once("if let Dispatch::Retry(busy) = dispatch")
+        .unwrap_or_default();
+    let (retry, _) = retry
+        .split_once("integrity.observe(&dispatch)")
+        .unwrap_or_default();
+    assert!(retry.contains("queue.park(buffered)"));
+    assert!(retry.contains("write.is_not_issued()"));
+    assert!(retry.contains("ItemMutationReceipt::UnissuedMove"));
+
+    let equipment = include_str!("equipment_move.rs");
+    let (_, busy) = equipment
+        .split_once("super::CheckoutOutcome::Busy(_) if house =>")
+        .unwrap_or_default();
+    assert!(
+        busy.trim_start()
+            .starts_with("{\n                    super::record_unresolved();")
+    );
+}
+
+#[test]
+fn house_move_probe_parks_and_conflicts_keep_the_original_owner_evidence() {
+    let route = include_str!("connection/routing/item_move.rs");
+    let (_, probe) = route
+        .split_once(".committed_house_loop_move(")
+        .unwrap_or_default();
+    let (probe, live) = probe.split_once("async fn route").unwrap_or_default();
+    let decoded = live.find("item_move::decode_move(");
+    let probed = live.find("probe_house_move(");
+    assert!(
+        decoded
+            .zip(probed)
+            .is_some_and(|(decoded, probed)| decoded < probed)
+    );
+    assert!(probe.contains("Ok(Some(LoopMoveReplay::Conflicting))"));
+    assert!(probe.contains("HouseProbe::Conflicting(original)"));
+    assert!(probe.contains("return Err(busy)"));
+    assert!(live.contains("return Dispatch::Retry(busy)"));
+
+    let recovery = include_str!("use_receipt_recovery.rs");
+    assert!(recovery.contains("ItemMutationReceipt::UnissuedMove =>"));
+    assert!(recovery.contains("ReceiptOutcome::NotIssued => return absent()"));
+    let (_, house_receipt) = recovery
+        .split_once("ItemMutationReceipt::HouseMove(house) =>")
+        .unwrap_or_default();
+    let (before_house_read, _) = house_receipt
+        .split_once(".read_house_item_loop_move_receipt(")
+        .unwrap_or_default();
+    assert!(
+        before_house_read.contains(".recover_item_move_outcome(lost, reference, fence, false)")
+    );
+}
+
+#[test]
 fn kept_logout_session_read_uses_the_foreground_holder_queue() {
     let logout = include_str!("logout.rs");
     let (_, finishing) = logout

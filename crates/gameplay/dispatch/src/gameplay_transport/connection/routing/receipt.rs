@@ -5,7 +5,7 @@ use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
 use crate::foundation::{CommandId, CommandRef, CommandStatus, GameSessionId};
 use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure};
 use oteryn_protocol_oteryn::{
-    ClientCommandView, house_rotation,
+    ClientCommandView, house_rotation, item_forge,
     world_object::{
         CAPABILITY_POTION_UTTERANCE_V1, UseDisposition, encode_use_result_with_utterance,
     },
@@ -66,6 +66,20 @@ pub(in crate::gameplay_transport::connection) async fn after_probe<F: Future>(
     }
 }
 
+/// Probe without deciding what an unavailable read means for the reservation.
+pub(in crate::gameplay_transport::connection) async fn probe(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    command: ClientCommandView<'_>,
+) -> Result<Option<CommandReceipt>, crate::durability::DurabilityError> {
+    tokio::time::timeout(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        authority.replay_or_fence(admitted, command),
+    )
+    .await
+    .map_err(|_| crate::durability::DurabilityError::RootPassDeadlineExceeded)?
+}
+
 // Keep the authority's receipt future out of the Channel and House poll frames.
 #[inline(never)]
 pub(in crate::gameplay_transport::connection) fn replay<'a>(
@@ -80,13 +94,24 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
         {
             return ReceiptOutcome::not_issued();
         }
-        let result = tokio::time::timeout(
-            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-            authority.replay_or_fence(*admitted, command),
-        )
-        .await;
+        let result = probe(authority, *admitted, command).await;
+        if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT {
+            use crate::gameplay_transport::stash::{receipt_reply, rejected_reply};
+            use oteryn_protocol_oteryn::stash::decode_stash_query;
+            let page = decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page);
+            return match result {
+                Ok(Some(CommandReceipt::Stash(receipt))) =>
+                    ReceiptOutcome::Committed(Dispatch::Stash(receipt_reply(page, receipt))),
+                Ok(Some(_)) => ReceiptOutcome::Committed(Dispatch::Stash(rejected_reply(page))),
+                Ok(None) => ReceiptOutcome::not_issued(),
+                Err(error) => ReceiptOutcome::ReceiptReadFailed(read_failure(&error)),
+            };
+        }
         match result {
-            Ok(Ok(Some(CommandReceipt::Stale))) => match command.command_type {
+            Ok(Some(CommandReceipt::Stale)) => match command.command_type {
+                item_forge::COMMAND_TYPE_ITEM_FORGE => ReceiptOutcome::Committed(
+                    super::item_forge::refusal(admitted, item_forge::RefusalReason::SessionStale),
+                ),
                 house_rotation::COMMAND => encoded_receipt(
                     house_rotation::Reply::Applied(UseDisposition::StaleState)
                         .encode()
@@ -102,15 +127,21 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
                     ReceiptOutcome::Committed(Dispatch::Reply(CommandStatus::Rejected, Vec::new()))
                 }
             },
-            Ok(Ok(Some(CommandReceipt::Payload(payload)))) => {
+            Ok(Some(CommandReceipt::Forge(result))) => ReceiptOutcome::Committed(match result {
+                Ok(result) => super::item_forge::reply(
+                    crate::gameplay_transport::item_forge::result_bytes(admitted, result),
+                ),
+                Err(reason) => super::item_forge::refusal(admitted, reason),
+            }),
+            Ok(Some(CommandReceipt::Payload(payload))) => {
                 ReceiptOutcome::Committed(Dispatch::Reply(CommandStatus::Accepted, payload))
             }
-            Ok(Ok(Some(_))) if command.command_type == house_rotation::COMMAND => encoded_receipt(
+            Ok(Some(_)) if command.command_type == house_rotation::COMMAND => encoded_receipt(
                 house_rotation::Reply::Applied(UseDisposition::Committed)
                     .encode()
                     .ok_or(ReceiptReadFailure::Unavailable),
             ),
-            Ok(Ok(Some(receipt))) => {
+            Ok(Some(receipt)) => {
                 let utterance = match receipt {
                     CommandReceipt::ConditionPotion(potion)
                         if selected.contains(CAPABILITY_POTION_UTTERANCE_V1) =>
@@ -127,11 +158,17 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
                     utterance,
                 ))
             }
-            Ok(Ok(None)) => ReceiptOutcome::not_issued(),
-            Ok(Err(_)) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable),
-            Err(_) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Deadline),
+            Ok(None) => ReceiptOutcome::not_issued(),
+            Err(error) => ReceiptOutcome::ReceiptReadFailed(read_failure(&error)),
         }
     })
+}
+
+fn read_failure(error: &crate::durability::DurabilityError) -> ReceiptReadFailure {
+    match error {
+        crate::durability::DurabilityError::RootPassDeadlineExceeded => ReceiptReadFailure::Deadline,
+        _ => ReceiptReadFailure::Unavailable,
+    }
 }
 
 fn encoded_receipt<E>(payload: Result<Vec<u8>, E>) -> ReceiptOutcome<Dispatch> {

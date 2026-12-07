@@ -11,6 +11,12 @@ use crate::world_object::{
 use crate::world_spatial::{MAX_STEP_RESULT_BYTES, decode_step_result, encode_step_outcome};
 
 const WITH: &[u32] = &[CAPABILITY_REFUSAL_DETAIL_V1];
+const WITH_HOUSE: &[u32] = &[
+    crate::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+    crate::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    CAPABILITY_REFUSAL_DETAIL_V1,
+    CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+];
 
 /// Canary 47dfd51f `getReturnMessage` (`src/utils/tools.cpp`) and `key_door.lua:32`.
 #[test]
@@ -24,6 +30,7 @@ fn refusal_detail_reference_messages_match_canary() {
         (6, "First go upstairs."),
         (7, "First go downstairs."),
         (8, "It is locked."),
+        (9, "You are not invited to move items in this house."),
     ];
     assert_eq!(RefusalDetail::ALL.len(), expected.len());
     for (detail, (wire, text)) in RefusalDetail::ALL.into_iter().zip(expected) {
@@ -32,7 +39,7 @@ fn refusal_detail_reference_messages_match_canary() {
         assert_eq!(detail.reference_message(), text);
     }
     assert_eq!(RefusalDetail::from_wire(0), None);
-    assert_eq!(RefusalDetail::from_wire(9), None);
+    assert_eq!(RefusalDetail::from_wire(10), None);
 }
 
 /// The golden bytes: without capability 66 every result is the exact pre-66 payload; with it
@@ -84,10 +91,15 @@ fn refusal_detail_golden_result_bytes() {
 fn refusal_detail_strict_suffix() {
     for detail in RefusalDetail::ALL {
         let mut bytes = vec![0x08, 0x03];
-        append_refusal_detail(&mut bytes, WITH, Some(detail));
+        let selected = if detail == RefusalDetail::HouseItemMoveDenied {
+            WITH_HOUSE
+        } else {
+            WITH
+        };
+        append_refusal_detail(&mut bytes, selected, Some(detail));
         assert_eq!(bytes.len(), 2 + MAX_REFUSAL_DETAIL_BYTES);
         assert!(bytes.len() <= MAX_ITEM_MOVE_RESULT_BYTES + MAX_REFUSAL_DETAIL_BYTES);
-        let (rest, split) = split_refusal_detail(&bytes).expect("splits");
+        let (rest, split) = split_item_move_refusal_detail(&bytes).expect("splits");
         assert_eq!(split, Some(detail));
         assert_eq!(
             decode_item_move_result_for(rest, ItemMoveSelection::default()),
@@ -116,7 +128,7 @@ fn refusal_detail_strict_suffix() {
         &[0x08, 0x03, 0x78, 0x02, 0x78, 0x02][..],
         &[0x78, 0x02, 0x08, 0x03],
         &[0x08, 0x03, 0x78, 0x00],
-        &[0x08, 0x03, 0x78, 0x09],
+        &[0x08, 0x03, 0x78, 0x0a],
         &[0x08, 0x03, 0x7a, 0x01, 0x00],
         &[0x08, 0x03, 0x78],
         &[0x08, 0x03, 0x78, 0x82],
@@ -144,6 +156,35 @@ fn refusal_detail_maps_only_refusals() {
     assert_eq!(RefusalDetail::of_use(UseDisposition::Sealed), None);
     assert_eq!(RefusalDetail::of_step(StepDisposition::TooEarly), None);
     assert_eq!(RefusalDetail::of_step(StepDisposition::Rejected), None);
+}
+
+#[test]
+fn ordinary_refusal_decoder_rejects_house_item_move_detail() {
+    // Hotkey equip and other generic refusal consumers use this decoder.
+    assert_eq!(
+        split_refusal_detail(&[0x08, 0x0a, 0x78, 0x09]),
+        Err(CyclopediaWireError::Malformed)
+    );
+}
+
+#[test]
+fn house_item_move_denied_detail_round_trips() -> WireResult<()> {
+    let detail = Some(RefusalDetail::HouseItemMoveDenied);
+    let mut bytes = vec![0x08, 0x09];
+    append_refusal_detail(&mut bytes, &[], detail);
+    assert_eq!(bytes, [0x08, 0x09]);
+
+    let mut legacy = bytes.clone();
+    append_refusal_detail(&mut legacy, WITH, detail);
+    assert_eq!(legacy, [0x08, 0x09, 0x78, 0x01]);
+
+    append_refusal_detail(&mut bytes, WITH_HOUSE, detail);
+    assert_eq!(bytes, [0x08, 0x09, 0x78, 0x09]);
+    let (payload, detail) = split_item_move_refusal_detail(&bytes)?;
+    assert_eq!(payload, [0x08, 0x09]);
+    assert_eq!(detail, Some(RefusalDetail::HouseItemMoveDenied));
+    assert_eq!(RefusalDetail::from_wire(9), detail);
+    Ok(())
 }
 
 /// Canary `actions.cpp:183`: `playerPos.z > pos.z` (the target is above) is `FIRSTGOUPSTAIRS`.

@@ -51,7 +51,16 @@ pub(crate) fn reject_parked_command(
             // The protocol has no terminal status for an uncertain write.
             return Ok(ParkedCommandExit::RecoverReceipt);
         }
+        WriteState::ReceiptReadFailed(
+            crate::gameplay_transport::ReceiptReadFailure::RetainedOwner,
+        ) => {
+            return Ok(ParkedCommandExit::RecoverReceipt);
+        }
         WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}
+    }
+    if routing::npc_trade::packed_command(&selected, command) {
+        let (status, payload) = packed_trade_rejection();
+        return Ok(ParkedCommandExit::Reply(status, payload));
     }
     if command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
         return Ok(
@@ -108,7 +117,10 @@ fn unissued_refusal(
         COMMAND_QUERY | COMMAND_PROJECTION => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
-        command_type if crate::durability::command_replay::ReceiptKey::covers(command_type) => {
+        command_type
+            if crate::durability::command_replay::ReceiptKey::covers(command_type)
+                || crate::gameplay_transport::item_forge::is_command(command_type) =>
+        {
             match integrity::refusal(&selected, command_type) {
                 Dispatch::Reply(status, payload) => ParkedCommandExit::Reply(status, payload),
                 _ => ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new()),
@@ -161,6 +173,26 @@ pub(super) fn resolve(
     channel_step_expiry: bool,
     item_view: Option<&mut SessionItemView>,
 ) -> Result<Dispatch, ServeEnd> {
+    if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT
+        && matches!(
+            state,
+            WriteState::NotIssued
+                | WriteState::ReceiptReadFailed(
+                    crate::gameplay_transport::ReceiptReadFailure::Unavailable
+                        | crate::gameplay_transport::ReceiptReadFailure::Deadline
+                )
+        )
+        && admitted
+            .continuity
+            .selected_capabilities
+            .command_selected(command.command_type)
+    {
+        let page = oteryn_protocol_oteryn::stash::decode_stash_query(command.payload)
+            .map_or(0, |(intent, _)| intent.page);
+        return Ok(Dispatch::Stash(
+            crate::gameplay_transport::stash::rejected_reply(page),
+        ));
+    }
     let exit = super::reject_parked_command(admitted, command, state, channel_step_expiry)
         .map_err(ServeEnd::ControlLost)?;
     Ok(match exit {

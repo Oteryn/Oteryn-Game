@@ -696,7 +696,8 @@ fn npc_quote_boundary(count: u32, maximum_quantity: u32, boundary: [u8; 2]) -> R
             details: vec![
                 NpcQuoteDetails {
                     name: "a".repeat(128),
-                    maximum_quantity
+                    maximum_quantity,
+                    packed: None,
                 };
                 200
             ],
@@ -760,6 +761,18 @@ fn lethal_vitals_delta_exposes_the_occurrence_only_after_negotiation() -> Result
                 assert!(
                     matches!(event?, SessionEvent::ActorVitals(delta) if delta.value == lethal)
                 );
+                let anonymous = ActorVitals {
+                    death_occurrence_id: None,
+                    ..lethal
+                };
+                let payload = actor_spell::encode_actor_vitals(&anonymous)
+                    .map_err(|error| format!("{error:?}"))?;
+                let frame = encode_state_delta(1, 42, 3, 2, 3, 1, &payload)?;
+                assert!(matches!(
+                    session.apply_state_delta(42, decode_wire_envelope(&frame)?.payload())?,
+                    SessionEvent::ActorVitals(delta) if delta.value == anonymous
+                ));
+                assert_eq!(session.actor_vitals(), Some(&anonymous));
             } else {
                 assert!(event.is_err());
                 assert_eq!(

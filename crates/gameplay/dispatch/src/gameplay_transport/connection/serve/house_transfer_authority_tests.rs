@@ -78,9 +78,35 @@ fn house_idle_rechecks_staff_and_account_closure() -> Result<(), String> {
         .map_err(|_| "House authority test panicked".to_owned())?
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum MoveExit {
+    #[default]
+    Moved,
+    InputTimeout,
+    GuardTimeout,
+    GuardBusy,
+    ProbeBusy,
+    WriterBusy,
+    EquipmentProbeBusy,
+    LoopProbeBusy,
+    ProbeFailed,
+    WriterUnknown,
+}
+
+#[derive(Default)]
 struct CommandAuthority {
     reserved: bool,
+    commands: crate::gameplay_transport::session_ingress::SessionCommands,
+    move_exit: MoveExit,
+    busy_seen: Cell<bool>,
+    framed: bool,
     move_seen: Cell<Option<crate::gameplay_transport::item_move::LoopMove>>,
+}
+
+impl CommandAuthority {
+    fn first_busy(&self, exit: MoveExit) -> bool {
+        self.move_exit == exit && !self.busy_seen.replace(true)
+    }
 }
 
 impl FreshAdmissionAuthority for CommandAuthority {
@@ -89,6 +115,89 @@ impl FreshAdmissionAuthority for CommandAuthority {
         _: FreshAdmissionAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+        Ok(Some((1, vec![1])))
+    }
+
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        self.framed.then_some(&self.commands)
+    }
+
+    async fn enter_input(&self, _: GameSessionId) -> Option<InputPermit<'_>> {
+        if self.move_exit == MoveExit::InputTimeout {
+            std::future::pending().await
+        } else {
+            Some(InputPermit::ungated())
+        }
+    }
+
+    async fn activity_transfer_input(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        use crate::durability::DurabilityError;
+        match self.move_exit {
+            MoveExit::GuardTimeout => std::future::pending().await,
+            MoveExit::GuardBusy if self.first_busy(MoveExit::GuardBusy) => {
+                Err(DurabilityError::RootNotReady)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    async fn committed_house_loop_move(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: &[u8],
+    ) -> Result<
+        Option<crate::gameplay_transport::item_move::LoopMoveReplay>,
+        crate::durability::DurabilityError,
+    > {
+        use crate::durability::DurabilityError;
+        match self.move_exit {
+            MoveExit::ProbeBusy if self.first_busy(MoveExit::ProbeBusy) => {
+                Err(DurabilityError::RootNotReady)
+            }
+            MoveExit::ProbeFailed => Err(DurabilityError::Unavailable),
+            _ => Ok(None),
+        }
+    }
+
+    async fn probe_equipment_move_receipt(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+    ) -> Result<
+        crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+        crate::gameplay_transport::HolderBusy,
+    > {
+        if self.first_busy(MoveExit::EquipmentProbeBusy) {
+            return Err(crate::gameplay_transport::HolderBusy::for_test());
+        }
+        Ok(crate::gameplay_transport::ReceiptOutcome::not_issued())
+    }
+
+    async fn probe_loop_move_receipt(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+    ) -> Result<
+        crate::gameplay_transport::ReceiptOutcome<
+            oteryn_protocol_oteryn::item_view::ItemMoveOutcome,
+        >,
+        crate::gameplay_transport::HolderBusy,
+    > {
+        if self.first_busy(MoveExit::LoopProbeBusy) {
+            return Err(crate::gameplay_transport::HolderBusy::for_test());
+        }
+        Ok(crate::gameplay_transport::ReceiptOutcome::not_issued())
     }
 
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
@@ -183,7 +292,20 @@ impl FreshAdmissionAuthority for CommandAuthority {
         request: crate::gameplay_transport::item_move::LoopMove,
     ) -> crate::gameplay_transport::item_move::LoopMoveResult {
         self.move_seen.set(Some(request));
-        crate::gameplay_transport::item_move::LoopMoveResult::Committed
+        use crate::gameplay_transport::item_move::LoopMoveResult;
+        match self.move_exit {
+            MoveExit::WriterBusy if self.first_busy(MoveExit::WriterBusy) => {
+                LoopMoveResult::HolderBusy(crate::gameplay_transport::HolderBusy::for_test())
+            }
+            MoveExit::WriterUnknown => {
+                // Projection can meet a busy holder after the writer issued.
+                crate::gameplay_transport::park_command(
+                    crate::gameplay_transport::HolderBusy::for_test(),
+                );
+                LoopMoveResult::Unknown
+            }
+            _ => LoopMoveResult::Committed,
+        }
     }
 }
 
@@ -241,6 +363,7 @@ fn house_query_mount_and_inscription_routes_return_owner_results() -> Result<(),
         let owner = CommandAuthority {
             reserved: false,
             move_seen: Cell::new(None),
+            ..CommandAuthority::default()
         };
         let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
             .await
@@ -298,6 +421,7 @@ fn house_live_state_reports_own_shield_and_no_follow() -> Result<(), String> {
         let owner = CommandAuthority {
             reserved: false,
             move_seen: Cell::new(None),
+            ..CommandAuthority::default()
         };
         let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
             .await
@@ -330,6 +454,7 @@ fn house_slotted_move_reaches_owner_with_or_without_hirelings() -> Result<(), St
             let owner = CommandAuthority {
                 reserved: false,
                 move_seen: Cell::new(None),
+                ..CommandAuthority::default()
             };
             let (mut state, _) = house_hireling::State::prepare(&owner, actor, &mut admitted)
                 .await
@@ -381,6 +506,7 @@ fn counted_move_checks_trade_reservation_before_reaching_writer() -> Result<(), 
         let owner = CommandAuthority {
             reserved: true,
             move_seen: Cell::new(None),
+            ..CommandAuthority::default()
         };
         let mut view = SessionItemView::resume(admitted.continuity.item_view);
         let inventory = owner
@@ -507,6 +633,7 @@ fn house_store_claim_retry_keeps_serving_during_map_read_failure() -> Result<(),
             inventory: CommandAuthority {
                 reserved: false,
                 move_seen: Cell::new(None),
+                ..CommandAuthority::default()
             },
             map_reads: Cell::new(0),
         };
@@ -1231,6 +1358,404 @@ fn house_receipt_refusal_cancels_due_podium_walk_without_closing_stream() -> Res
     })
 }
 
+#[test]
+fn negotiated_house_move_only_sequences_proven_outcomes() -> Result<(), String> {
+    run_command_test(|| async {
+        use crate::foundation::{CommandId, CommandRef};
+        use oteryn_protocol_oteryn::{
+            ClientCommandValue, decode_command_result, encode_client_command,
+            item_view::{
+                CAPABILITY_ITEM_VIEW_MOVE_V1, COMMAND_TYPE_ITEM_MOVE_INTENT,
+                decode_item_move_result,
+            },
+            refusal_detail::{
+                CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1, CAPABILITY_REFUSAL_DETAIL_V1,
+                split_refusal_detail,
+            },
+            world_object::CAPABILITY_ITEM_USE_V1,
+            world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        };
+        use tokio::io::AsyncWriteExt;
+
+        tokio::time::pause();
+        for (exit, expected) in [
+            (MoveExit::ProbeFailed, None),
+            (MoveExit::WriterUnknown, None),
+            (MoveExit::InputTimeout, Some(ItemMoveOutcome::Rejected)),
+            (MoveExit::GuardTimeout, Some(ItemMoveOutcome::Rejected)),
+            (MoveExit::GuardBusy, Some(ItemMoveOutcome::Moved)),
+            (MoveExit::ProbeBusy, Some(ItemMoveOutcome::Moved)),
+            (MoveExit::WriterBusy, Some(ItemMoveOutcome::Moved)),
+            (MoveExit::EquipmentProbeBusy, Some(ItemMoveOutcome::Moved)),
+            (MoveExit::LoopProbeBusy, Some(ItemMoveOutcome::Moved)),
+            (MoveExit::Moved, Some(ItemMoveOutcome::Moved)),
+        ] {
+            let busy = matches!(
+                exit,
+                MoveExit::GuardBusy
+                    | MoveExit::ProbeBusy
+                    | MoveExit::WriterBusy
+                    | MoveExit::EquipmentProbeBusy
+                    | MoveExit::LoopProbeBusy
+            );
+            // Item use activates the House item view. Spatial entities is
+            // the item-view capability's required prerequisite.
+            let negotiated = [
+                CAPABILITY_ITEM_VIEW_MOVE_V1,
+                CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                CAPABILITY_ITEM_USE_V1,
+                CAPABILITY_REFUSAL_DETAIL_V1,
+                CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+            ];
+            let legacy = &negotiated[..negotiated.len() - 1];
+            let timed_out = matches!(exit, MoveExit::InputTimeout | MoveExit::GuardTimeout);
+            let selections: &[&[u32]] = if busy || timed_out {
+                &[&negotiated, legacy]
+            } else {
+                &[&negotiated]
+            };
+            for selected in selections {
+                let expected = if timed_out && *selected == legacy {
+                    None
+                } else {
+                    expected
+                };
+                let (admitted, _) = command_fixture(selected)?;
+                let authority = CommandAuthority {
+                    move_exit: exit,
+                    framed: true,
+                    ..CommandAuthority::default()
+                };
+                let reference = CommandRef::new(
+                    admitted.game_session_id,
+                    CommandId::new(1).map_err(|err| format!("{err:?}"))?,
+                );
+                let (mut server, mut client) = tokio::io::duplex(1 << 16);
+                let serving = async {
+                    let result = serve(
+                        &mut server,
+                        admitted,
+                        &authority,
+                        &authority,
+                        &mut None,
+                        Join {
+                            policy: IDLE_LIVENESS,
+                            integrity: &mut integrity::Integrity::default(),
+                            require_session_binding: false,
+                            deadline: None,
+                            repaired_io: None,
+                        },
+                    )
+                    .await;
+                    drop(server);
+                    result
+                };
+                let driving = async move {
+                    loop {
+                        let frame = read_frame(&mut client)
+                            .await
+                            .map_err(|err| err.to_string())?;
+                        let envelope =
+                            decode_wire_envelope(&frame).map_err(|err| format!("{err:?}"))?;
+                        if envelope.message_type() == MessageType::SnapshotCommit {
+                            break;
+                        }
+                    }
+                    let frame = encode_client_command(
+                        admitted.continuity.connection_generation,
+                        &ClientCommandValue {
+                            command_id: 1,
+                            command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+                            payload: &[8, 2, 18, 0],
+                        },
+                    )
+                    .map_err(|err| format!("{err:?}"))?;
+                    write_frame(&mut client, &frame)
+                        .await
+                        .map_err(|err| err.to_string())?;
+                    let mut replies = Vec::new();
+                    while let Ok(frame) = read_frame(&mut client).await {
+                        let envelope =
+                            decode_wire_envelope(&frame).map_err(|err| format!("{err:?}"))?;
+                        if envelope.message_type() == MessageType::CommandResult {
+                            let reply = decode_command_result(envelope.payload())
+                                .map_err(|err| format!("{err:?}"))?;
+                            assert_eq!(reply.command_id, 1);
+                            let (payload, _) = split_refusal_detail(reply.payload)
+                                .map_err(|err| format!("{exit:?}: {err:?}"))?;
+                            replies.push(
+                                decode_item_move_result(payload)
+                                    .map_err(|err| format!("{exit:?}: {err:?}"))?,
+                            );
+                            client.shutdown().await.map_err(|err| err.to_string())?;
+                        }
+                    }
+                    Ok::<_, String>(replies)
+                };
+                let (end, replies) = tokio::time::timeout(Duration::from_secs(3), async {
+                    tokio::join!(serving, driving)
+                })
+                .await
+                .map_err(|err| format!("{exit:?}: {err}"))?;
+                let replies = replies?;
+                let Err(end) = end else {
+                    return Err(format!("{exit:?}: expected House disconnect"));
+                };
+                let ConnectionEnd::AdmittedThenDisconnected(lost) = *end else {
+                    return Err(format!("{exit:?}: unexpected end {end:?}"));
+                };
+                assert_eq!(
+                    replies,
+                    expected.into_iter().collect::<Vec<_>>(),
+                    "{exit:?}"
+                );
+                assert_eq!(
+                    lost.continuity.next_command_id,
+                    if expected.is_some() { 2 } else { 1 }
+                );
+                assert_eq!(
+                    authority.commands.pending_reconciliation(reference),
+                    expected.is_none(),
+                    "{exit:?}"
+                );
+                assert_eq!(
+                    authority.move_seen.get().is_some(),
+                    expected == Some(ItemMoveOutcome::Moved) || exit == MoveExit::WriterUnknown,
+                    "{exit:?}"
+                );
+                assert_eq!(
+                    authority.busy_seen.get(),
+                    busy,
+                    "{exit:?}, caps {selected:?}"
+                );
+            }
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn house_packed_purchase_keeps_the_owner_result_after_a_holder_park() -> Result<(), String> {
+    house_packed_purchase(PackedPurchase::Committed)
+}
+
+#[test]
+fn house_packed_purchase_guard_read_failure_is_a_typed_refusal() -> Result<(), String> {
+    house_packed_purchase(PackedPurchase::GuardReadFailed)
+}
+
+#[test]
+fn house_packed_purchase_leaves_the_issued_unknown_ordinal_pending() -> Result<(), String> {
+    house_packed_purchase(PackedPurchase::IssuedUnknown)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PackedPurchase {
+    Committed,
+    GuardReadFailed,
+    IssuedUnknown,
+}
+
+fn house_packed_purchase(outcome: PackedPurchase) -> Result<(), String> {
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, decode_command_result, encode_client_command,
+    };
+    use oteryn_protocol_oteryn::{npc_service as wire, world_spatial_entities::EntityRef};
+    use tokio::io::AsyncWriteExt;
+
+    struct PackedTrade {
+        outcome: PackedPurchase,
+        writes: Cell<usize>,
+        ledger: crate::gameplay_transport::session_ingress::SessionCommands,
+    }
+
+    impl FreshAdmissionAuthority for PackedTrade {
+        fn session_commands(
+            &self,
+        ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+            Some(&self.ledger)
+        }
+
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+            Ok(Some((1, vec![1])))
+        }
+
+        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+            Some(WorldSpatialObservation {
+                content_generation: [1; 32],
+                actor_position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+            })
+        }
+
+        async fn activity_transfer_input(
+            &self,
+            _: AdmittedSession,
+        ) -> Result<(), crate::durability::DurabilityError> {
+            if self.outcome == PackedPurchase::GuardReadFailed {
+                return Err(sqlx::Error::PoolClosed.into());
+            }
+            Ok(())
+        }
+
+        async fn npc_trade_with_delivery(
+            &self,
+            _: ExactActorRef,
+            _: UseCommand,
+            _: wire::NpcTradeIntent,
+            packed: bool,
+        ) -> crate::gameplay_transport::npc_trade_command::NpcTradeStep {
+            assert!(packed);
+            self.writes.set(self.writes.get() + 1);
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+            if self.outcome == PackedPurchase::IssuedUnknown {
+                crate::gameplay_transport::npc_trade_command::NpcTradeStep::Unknown
+            } else {
+                crate::gameplay_transport::npc_trade_command::NpcTradeStep::Traded
+            }
+        }
+    }
+
+    run_command_test(move || async move {
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            oteryn_protocol_oteryn::hireling::CAPABILITY_HIRELING_V1,
+            oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+        ])?;
+        let owner = PackedTrade {
+            outcome,
+            writes: Cell::new(0),
+            ledger: Default::default(),
+        };
+        let payload = wire::encode_npc_trade_intent_for(
+            &wire::NpcTradeIntent {
+                npc_actor: EntityRef {
+                    identity: [1;
+                        oteryn_protocol_oteryn::world_spatial_entities::ENTITY_IDENTITY_BYTES],
+                    generation: 1,
+                },
+                catalogue_revision: 1,
+                offer_index: 0,
+                side: wire::NpcTradeSide::Buy,
+                quantity: 1,
+                expected_unit_price: 10,
+            },
+            true,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            let end = serve(
+                &mut server,
+                admitted,
+                &owner,
+                &owner,
+                &mut None,
+                Join {
+                    policy: IDLE_LIVENESS,
+                    integrity: &mut integrity::Integrity::default(),
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                },
+            )
+            .await;
+            drop(server);
+            end
+        };
+        let driving = async {
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::SnapshotCommit {
+                    break;
+                }
+            }
+            let frame = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: wire::COMMAND_TYPE_NPC_TRADE_INTENT,
+                    payload: &payload,
+                },
+            )
+            .map_err(|e| format!("{e:?}"))?;
+            write_frame(&mut client, &frame)
+                .await
+                .map_err(|e| e.to_string())?;
+            loop {
+                let frame = match read_frame(&mut client).await {
+                    Ok(frame) => frame,
+                    Err(_) if outcome == PackedPurchase::IssuedUnknown => return Ok(()),
+                    Err(error) => return Err(error.to_string()),
+                };
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    assert!(outcome != PackedPurchase::IssuedUnknown);
+                    let reply =
+                        decode_command_result(envelope.payload()).map_err(|e| format!("{e:?}"))?;
+                    let (status, disposition) = if outcome == PackedPurchase::GuardReadFailed {
+                        (
+                            CommandStatus::Rejected,
+                            wire::NpcIntentDisposition::RateLimited,
+                        )
+                    } else {
+                        (CommandStatus::Accepted, wire::NpcIntentDisposition::Ok)
+                    };
+                    assert_eq!((reply.command_id, reply.status), (1, status));
+                    assert_eq!(
+                        wire::decode_npc_intent_result(reply.payload),
+                        Ok(disposition)
+                    );
+                    break;
+                }
+            }
+            client.shutdown().await.map_err(|e| e.to_string())?;
+            Ok::<_, String>(())
+        };
+
+        let (ended, reply) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(serving, driving)
+        })
+        .await
+        .map_err(
+            |_| "House must publish the packed purchase result after the owner's holder wait",
+        )?;
+        reply?;
+        assert_eq!(
+            owner.writes.get(),
+            usize::from(outcome != PackedPurchase::GuardReadFailed),
+            "unexpected packed purchase issuance"
+        );
+        if outcome == PackedPurchase::IssuedUnknown {
+            assert!(
+                matches!(ended, Err(end) if matches!(*end, ConnectionEnd::AdmittedThenDisconnected(_)))
+            );
+            let (reference, wire, _) = owner
+                .ledger
+                .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+                .flatten()
+                .ok_or("House must retain the original receipt key")?;
+            assert_eq!(reference.command_id().get(), 1);
+            assert_eq!(wire, payload);
+        }
+        Ok(())
+    })
+}
+
 // Slice B (#3760) B.3: a podium walk stores the authority's busy STEP as a park
 // and holds one holder ticket.
 struct PodiumWalkAuthority {
@@ -1346,6 +1871,35 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
             Ok::<(), String>(())
         })
         .await
+    })
+}
+
+#[test]
+fn podium_walk_unavailable_approach_disconnects() -> Result<(), String> {
+    run_command_test(|| async {
+        let (mut admitted, actor) = command_fixture(&[])?;
+        let authority = CommandAuthority::default();
+        let (mut services, _) = house_hireling::State::prepare(&authority, actor, &mut admitted)
+            .await
+            .map_err(|_| "prepare")?;
+        let mut walk = PodiumWalk {
+            command_id: 1,
+            item: [7; 16],
+            steps: Default::default(),
+            waiter: None,
+            busy_deadline: None,
+        };
+        assert!(matches!(
+            walk.advance(
+                &mut tokio::io::sink(),
+                &authority,
+                &mut services,
+                &mut admitted
+            )
+            .await,
+            Err(ServeEnd::Disconnected)
+        ));
+        Ok(())
     })
 }
 

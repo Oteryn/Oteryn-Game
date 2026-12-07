@@ -161,6 +161,7 @@ pub(super) async fn move_item(
     request: super::super::item_move::LoopMove,
     permit: &crate::durability::spell_owner_commit::SpellLanePermit,
     house_capacity_v2: bool,
+    binding: Option<crate::durability::item_loop_move::HouseMoveBinding<'_>>,
 ) -> super::super::item_move::LoopMoveResult {
     use super::super::item_move::{LoopMoveRefusal, LoopMoveResult, LoopTarget};
     use crate::durability::item_loop_move::{LoopDestination, LoopMoveRequest};
@@ -226,6 +227,7 @@ pub(super) async fn move_item(
         house_capacity_v2,
         // Capability 510: the placed entry takes the requested slot in the same transaction.
         request.slot,
+        binding,
     );
     #[cfg(test)]
     let write = async {

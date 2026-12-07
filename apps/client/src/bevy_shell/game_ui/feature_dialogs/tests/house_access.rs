@@ -19,6 +19,10 @@ fn house_browser_reviews_and_confirms_transfer() -> TestResult {
     house_window_action("Review transfer", 3, "200")
 }
 #[test]
+fn pr3822_house_catalogue_next_disarms_a_reviewed_transfer() -> TestResult {
+    house_window_action_with_map("Review transfer", 3, "200", ReplyTiming::CatalogueNext)
+}
+#[test]
 fn house_browser_clears_ownership_error_on_reopen() -> TestResult {
     house_window_action("Review move-out", 2, "invalid")
 }
@@ -122,6 +126,7 @@ fn house_window_action(caption: &str, field_index: usize, value: &str) -> TestRe
 #[derive(PartialEq)]
 enum ReplyTiming {
     WithoutMap,
+    CatalogueNext,
     AfterMapProjection,
     BeforeMapProjection,
 }
@@ -132,7 +137,10 @@ fn house_window_action_with_map(
     value: &str,
     timing: ReplyTiming,
 ) -> TestResult {
-    let map_during_read = timing != ReplyTiming::WithoutMap;
+    let map_during_read = matches!(
+        timing,
+        ReplyTiming::AfterMapProjection | ReplyTiming::BeforeMapProjection
+    );
     let reply_before_map_projection = timing == ReplyTiming::BeforeMapProjection;
     use crate::{
         combat_input::PlayCommand,
@@ -157,7 +165,7 @@ fn house_window_action_with_map(
     } else {
         None
     };
-    if caption == "Catalogue filters" {
+    if caption == "Catalogue filters" || timing == ReplyTiming::CatalogueNext {
         link.bevy_house_browser_fixture();
     } else if map_during_read {
         link.bevy_house_map_fixture();
@@ -251,7 +259,8 @@ fn house_window_action_with_map(
         .release(KeyCode::AltLeft);
     press_h(&mut app);
     for expected in [
-        if map_during_read || caption == "Catalogue filters" {
+        if map_during_read || caption == "Catalogue filters" || timing == ReplyTiming::CatalogueNext
+        {
             "Edit House List — Home"
         } else {
             "Edit House List — oteryn:house.test"
@@ -584,6 +593,34 @@ fn house_window_action_with_map(
                     && text.0.contains("2027-01-20 12:00:00 UTC")
                     && text.0.contains("for 200 gold"))
         );
+        if timing == ReplyTiming::CatalogueNext {
+            use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+            use oteryn_session::property_services::house;
+
+            let next = button(&mut app, "Next")?;
+            app.world_mut().trigger(Activate { entity: next });
+            app.update();
+            let PlayCommand::Feature(query) = receiver.try_recv()? else {
+                return Err("catalogue page query".into());
+            };
+            assert!(
+                house::decode_house_query(&query.payload)
+                    .map_err(|error| format!("{error:?}"))?
+                    .cursor
+                    .is_some()
+            );
+            outbox.bevy_properties_result(
+                &query,
+                &GatedCommandResult {
+                    command_id: 2,
+                    server_sequence: 2,
+                    status: CommandStatus::Accepted,
+                    payload: house::encode_house_page(&[], None, false)
+                        .map_err(|error| format!("{error:?}"))?,
+                },
+            );
+            app.update();
+        }
         let confirm = app
             .world_mut()
             .query::<(&Text, &ChildOf)>()
@@ -594,6 +631,14 @@ fn house_window_action_with_map(
             .ok_or("confirm button")?;
         app.world_mut().trigger(Activate { entity: confirm });
         app.update();
+        if timing == ReplyTiming::CatalogueNext {
+            let sent = receiver.try_recv();
+            assert!(
+                sent.is_err(),
+                "catalogue paging left the ownership mutation armed: {sent:?}"
+            );
+            return Ok(());
+        }
     }
     let PlayCommand::Feature(command) = receiver.try_recv()? else {
         return Err("house intent".into());

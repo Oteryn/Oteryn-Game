@@ -13,6 +13,7 @@ pub struct Browser {
     pub sort: u8,
     pub selected: usize,
     pub cursors: Vec<String>,
+    pending_cursors: Option<Vec<String>>,
     pub gender: usize,
     pub direction: u8,
 }
@@ -26,6 +27,7 @@ impl Default for Browser {
             sort: 0,
             selected: 0,
             cursors: vec![String::new()],
+            pending_cursors: None,
             gender: 0,
             direction: 2,
         }
@@ -124,34 +126,35 @@ fn browse_page(
     if !panel.selected || panel.pending {
         return None;
     }
-    let browser = &mut panel.browser;
+    let browser = &panel.browser;
     let view_changed = browser.recent != recent;
     let changed = view_changed
         || browser.category != category
         || browser.search != search
         || browser.sort != sort;
-    if changed || step == 0 {
-        browser.cursors = vec![String::new()];
-    } else if step > 0 {
-        if browser.cursors.len() >= 32 {
-            return None;
-        }
-        let next = &browser.page.as_ref()?.next;
-        if next.is_empty() {
-            return None;
-        }
-        browser.cursors.push(next.clone());
+    let reset = changed || step == 0;
+    let mut cursors = if reset {
+        vec![String::new()]
     } else {
-        if browser.cursors.len() < 2 {
+        browser.cursors.clone()
+    };
+    if !reset && step > 0 {
+        let next = &browser.page.as_ref()?.next;
+        if cursors.len() >= 32 || next.is_empty() {
             return None;
         }
-        browser.cursors.pop();
+        cursors.push(next.clone());
+    } else if !reset {
+        if cursors.len() < 2 {
+            return None;
+        }
+        cursors.pop();
     }
     let query = b::Query {
         category: category.into(),
         search: search.into(),
         sort,
-        cursor: browser.cursors.last()?.clone(),
+        cursor: cursors.last()?.clone(),
     };
     let payload = match query.encode() {
         Ok(payload) => payload,
@@ -160,16 +163,7 @@ fn browse_page(
             return None;
         }
     };
-    if view_changed {
-        browser.page = None;
-        browser.selected = 0;
-        panel.catalogue = None;
-    }
-    browser.recent = recent;
-    browser.category = category.into();
-    browser.search = search.into();
-    browser.sort = sort;
-    super::protocol::request(
+    let command = super::protocol::request(
         panel,
         ServerMechanicCommand {
             capability: if recent {
@@ -184,7 +178,25 @@ fn browse_page(
             },
             payload,
         },
-    )
+    )?;
+    let browser = &mut panel.browser;
+    if view_changed {
+        browser.page = None;
+        browser.selected = 0;
+        panel.catalogue = None;
+    }
+    browser.recent = recent;
+    browser.category = category.into();
+    browser.search = search.into();
+    browser.sort = sort;
+    if reset {
+        browser.cursors = cursors;
+        browser.pending_cursors = None;
+    } else {
+        // Keep the displayed page's history until its replacement is decoded.
+        browser.pending_cursors = Some(cursors);
+    }
+    Some(command)
 }
 pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
     if panel.pending || panel.confirmed_purchase.is_some() {
@@ -215,6 +227,7 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
 }
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
+    let cursors = panel.browser.pending_cursors.take();
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -226,6 +239,9 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         Ok(page) => {
             if panel.confirmed_purchase.is_none() {
                 panel.catalogue = None;
+            }
+            if let Some(cursors) = cursors {
+                panel.browser.cursors = cursors;
             }
             panel.browser.page = Some(page);
             panel.browser.selected = 0;

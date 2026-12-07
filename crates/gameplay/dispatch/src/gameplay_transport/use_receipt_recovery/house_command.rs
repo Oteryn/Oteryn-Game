@@ -26,7 +26,7 @@ pub(in crate::gameplay_transport) enum HouseCommandReceipt {
     HirelingReturnLamp([u8; 16]),
     Bank,
     NpcTrade(NpcTradeIntent, super::super::npc_trade_command::Mode),
-    Stash(oteryn_protocol_oteryn::stash::StashIntent),
+    Stash(oteryn_protocol_oteryn::stash::StashIntent, Vec<u8>),
     StashRow(Vec<u8>),
 }
 
@@ -286,10 +286,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 Some((receipt.is_none(), payload))
             }
-            Kind::Stash(intent) => {
+            Kind::Stash(intent, wire) => {
                 let receipt = match self
                     .root
-                    .read_stash_conversion_receipt(self.character, fence, reference, *intent)
+                    .read_stash_conversion_receipt(self.character, fence, reference, wire)
                     .await
                 {
                     Ok(Some(receipt)) => receipt,

@@ -110,6 +110,7 @@ struct SessionNpc {
     healing_command: Option<u64>,
     /// The NPC and shop selection shown to the session (domain 8).
     window: Option<(EntityRef, TradeWindowSelection)>,
+    window_npc_key: String,
     /// The exact bounded offer list shown in this window, including its rank filter.
     window_offers: Vec<crate::content::ProjectV2ServiceOffer>,
     /// Display cache only; the NPC trade writer independently checks quest points.
@@ -573,6 +574,13 @@ impl NpcConversations {
                 .and_then(|state| state.hireling.as_ref())
                 .is_some_and(|hireling| hireling.npc == npc)
         })
+    }
+
+    pub(super) fn window_npc_key(&self, session: GameSessionId, npc: EntityRef) -> Option<String> {
+        let sessions = self.sessions.lock().ok()?;
+        let state = sessions.get(&session)?;
+        let (window_npc, _) = state.window?;
+        (window_npc == npc).then(|| state.window_npc_key.clone())
     }
 
     /// The negotiated shop extension uses the same range, catalogue and session owner.

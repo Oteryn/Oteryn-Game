@@ -2026,6 +2026,31 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
     }
 
+    /// House and activity input guards journal idempotent ingress markers.
+    /// A successful retry proves the guard; an exhausted retry must preserve
+    /// any earlier ambiguous COMMIT so serving can leave the ordinal pending.
+    async fn retry_input_guard<T>(
+        &self,
+        mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
+    ) -> Result<T, crate::durability::DurabilityError> {
+        use crate::durability::DurabilityError;
+
+        let mut outcome_unknown = false;
+        let result = self
+            .retry_command_guard(async || match step().await {
+                Err(DurabilityError::CommitOutcomeUnknown) => {
+                    outcome_unknown = true;
+                    Err(DurabilityError::RootNotReady)
+                }
+                result => result,
+            })
+            .await;
+        match result {
+            Err(_) if outcome_unknown => Err(DurabilityError::CommitOutcomeUnknown),
+            result => result,
+        }
+    }
+
     /// Repeats an admission `step` that reports any failure as `false` under
     /// [`Self::retries_unavailable`] (NODEBOOT-1). Only for a step that is a read, or an
     /// idempotent fenced write, followed by a runtime install: the step is repeated whole.

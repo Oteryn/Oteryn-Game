@@ -5,6 +5,7 @@ use super::super::recovery_evidence_composition::{
 };
 use super::*;
 use crate::durability::db::commit_semantic_read;
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::foundation::admission_authority_publication::{
     AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1,
 };
@@ -114,7 +115,9 @@ impl DurabilityRoot {
                 // durability connection until the PostgreSQL lock deadline.
                 super::super::db::try_lock_admission_relations(&mut tx).await?;
                 if !prove_current_incarnation(&mut tx, &node).await? {
-                    return Err(DurabilityError::Unavailable);
+                    return Err(DurabilityError::SessionUseAuthorization(
+                        GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                    ));
                 }
                 let transferred: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_house_transfer_receipts WHERE destination_game_session_id=encode($1,'hex')::uuid AND state=2)")
                     .bind(fence.game_session_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
@@ -128,7 +131,9 @@ impl DurabilityRoot {
                         || current.current_character_lease().generation() != fence.character_lease_generation
                         || current.current_runtime_scope() != fence.runtime_scope
                         || current.current_scope_generation() != fence.scope_ownership_generation {
-                        return Err(DurabilityError::Unavailable);
+                        return Err(DurabilityError::SessionUseAuthorization(
+                            GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                        ));
                     }
                     let mut key = b"house-transfer-input-v1".to_vec();
                     key.extend_from_slice(fence.game_session_id.as_bytes());

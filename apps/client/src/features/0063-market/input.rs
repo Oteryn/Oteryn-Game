@@ -184,6 +184,11 @@ pub(super) fn show_market(mailbox: &mut Mailbox) {
         mailbox.stash.return_from_market = true;
         mailbox.stash.open = false;
     }
+    #[cfg(bevy_shell)]
+    if !mailbox.market.open {
+        use crate::play::feature_0199_cyclopedia_character::input::Window;
+        mailbox.cyclopedia_openings.begin(Window::Market);
+    }
     mailbox.market.open = true;
 }
 

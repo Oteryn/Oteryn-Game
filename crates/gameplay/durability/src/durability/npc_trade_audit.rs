@@ -25,6 +25,7 @@ use super::item_mint_audit::{
 };
 use super::item_transfer_audit::{ITEM_LIFECYCLE_RETIRED, OneItemCommandRefV1};
 use super::npc_trade::sell_hireling;
+use oteryn_gameplay_economy::npc_trade as rules;
 use crate::domain::currency::{COIN_DEFINITION_FAMILY, COIN_STACK_MAXIMUM, Coin, FEE_INPUTS_MAX};
 use prost::Message;
 use sha2::{Digest, Sha256};
@@ -46,6 +47,10 @@ pub const PACKAGE_RL01_TOUCHED_ITEM_INSTANCES_MAX: u64 = BUY_RL01_TOUCHED_ITEM_I
 pub const PACKAGE_RL02_LOCATION_CUSTODY_LINES_MAX: u64 = BUY_RL02_LOCATION_CUSTODY_LINES_MAX + 3;
 pub const PACKAGE_RL06_PARTICIPANTS_MAX: u64 = BUY_RL06_PARTICIPANTS_MAX + 3;
 pub const PACKAGE_RL06_EFFECT_WORK_UNITS_MAX: u64 = BUY_RL06_EFFECT_WORK_UNITS_MAX + 6;
+// A packed BUY can mint two full bags plus change from the entire carried coin plan.
+const PACKED_LINE_MAX: u64 = rules::NPC_PACKED_STACKS_MAX as u64 + FEE_INPUTS_MAX as u64 + 2;
+const PACKED_PARTICIPANTS_MAX: u64 = PACKED_LINE_MAX + 2;
+const PACKED_WORK_MAX: u64 = 2 * PACKED_PARTICIPANTS_MAX + FEE_INPUTS_MAX as u64;
 /// SELL rows (NPC-0 §5.5): the item BURN and 3 coin MINTs.
 pub const SELL_RL01_TOUCHED_ITEM_INSTANCES_MAX: u64 = 4;
 pub const SELL_RL02_LOCATION_CUSTODY_LINES_MAX: u64 = 4;
@@ -194,7 +199,7 @@ pub fn npc_trade_usage(value: &OneItemNpcTradeV1) -> TransactionResourceUsage {
         .filter(burn)
         .filter(|line| line.after.as_ref().is_some_and(|after| after.quantity == 0))
         .count() as u64;
-    let bags = u64::from(value.shopping_bag.is_some());
+    let bags = backpack_count(value);
     let children = value
         .hireling_package
         .as_ref()
@@ -225,6 +230,18 @@ pub fn npc_trade_usage(value: &OneItemNpcTradeV1) -> TransactionResourceUsage {
     }
 }
 
+fn backpack_count(value: &OneItemNpcTradeV1) -> u64 {
+    if value.shopping_bag.is_none() {
+        return 0;
+    }
+    let stacks = value
+        .lines
+        .iter()
+        .filter(|line| line.kind == LINE_ITEM_MINT)
+        .count();
+    oteryn_gameplay_economy::npc_trade::packed_backpacks(stacks) as u64
+}
+
 fn check_npc_trade_usage(
     side: u32,
     sell_all: bool,
@@ -240,6 +257,13 @@ fn check_npc_trade_usage(
             PACKAGE_RL02_LOCATION_CUSTODY_LINES_MAX,
             PACKAGE_RL06_PARTICIPANTS_MAX,
             PACKAGE_RL06_EFFECT_WORK_UNITS_MAX,
+        )
+    } else if packed && side == SIDE_BUY {
+        (
+            PACKED_PARTICIPANTS_MAX,
+            PACKED_PARTICIPANTS_MAX,
+            PACKED_PARTICIPANTS_MAX,
+            PACKED_WORK_MAX,
         )
     } else if bulk && side == SIDE_BUY {
         (42, 42, 42, 106)
@@ -267,10 +291,14 @@ fn check_npc_trade_usage(
             SELL_RL06_EFFECT_WORK_UNITS_MAX,
         )
     };
-    let extra = if package { 3 } else { u64::from(packed) };
+    let expansion_valid = if packed {
+        (1..=2).contains(&usage.container_expansion)
+    } else {
+        usage.container_expansion == if package { 3 } else { 0 }
+    };
     if usage.value_lines > u64::from(side == SIDE_BUY)
         || usage.transform_lines != 0
-        || usage.container_expansion != extra
+        || !expansion_valid
     {
         return Err(AuditError::InvalidInput);
     }
@@ -492,13 +520,24 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
             return Err(AuditError::InvalidInput);
         }
     }
-    let bag_fee = if packed { super::npc_trade::shop_options::BAG_PRICE } else { 0 };
+    if packed
+        && value.lines.iter().filter(|line| line.kind == LINE_ITEM_MINT).count()
+            > rules::NPC_PACKED_STACKS_MAX
+    {
+        return Err(AuditError::CapacityExceeded);
+    }
+    let bags = backpack_count(value);
+    let bag_fee = bags * super::npc_trade::shop_options::BAG_PRICE;
     if command.command_id == 0
         || (value.include_equipped && (!sell_all || value.house_key.is_some()))
         || value.runtime_scope_ownership_generation == 0
         || (sell_all && side != SIDE_SELL)
         || !(1..=quantity_max).contains(&value.quantity)
-        || value.unit_price.checked_mul(u64::from(value.quantity)).and_then(|price| price.checked_add(bag_fee)) != Some(value.total_gold_units)
+        || value
+            .unit_price
+            .checked_mul(u64::from(value.quantity))
+            .and_then(|price| price.checked_add(bag_fee))
+            != Some(value.total_gold_units)
         || value.total_gold_units > total_max
     {
         return Err(AuditError::InvalidInput);
@@ -707,9 +746,13 @@ fn check_ordinary_npc_trade(value: &OneItemNpcTradeV1) -> Result<(), AuditError>
     )
 }
 
-/// The RL-07 rows of a trade: a sell-all has its own.
-const fn rl07_bounds(sell_all: bool) -> (usize, usize) {
-    if sell_all {
+/// Larger proven trade shapes share the existing audit-outbox byte ceiling.
+const fn rl07_bounds(trade: &OneItemNpcTradeV1) -> (usize, usize) {
+    if trade.sell_all
+        || trade.shopping_bag.is_some()
+        || trade.hireling_package.is_some()
+        || trade.house_key.is_some()
+    {
         (
             SELL_ALL_RL07_PAYLOAD_BYTES_MAX,
             SELL_ALL_RL07_ENVELOPE_BYTES_MAX,
@@ -724,8 +767,7 @@ const fn rl07_bounds(sell_all: bool) -> (usize, usize) {
 
 /// RL-07 payload gate for the trade shape: size before decode, canonical round trip, closed
 /// shape and per-field bounds.
-/// Bytes over the trade row are admitted only as a valid sell-all: any other failure of them is
-/// `CapacityExceeded`.
+/// Oversize or invalid expanded events above the ordinary trade row report `CapacityExceeded`.
 pub fn decode_npc_trade_payload(wire: &[u8]) -> Result<OneItemNpcTradeV1, AuditError> {
     over_trade_row(wire.len() > NPC_TRADE_RL07_PAYLOAD_BYTES_MAX, || {
         decode_npc_trade_payload_within(wire)
@@ -756,9 +798,7 @@ fn decode_npc_trade_payload_within(wire: &[u8]) -> Result<OneItemNpcTradeV1, Aud
         return Err(AuditError::InvalidInput);
     };
     if wire.len()
-        > rl07_bounds(
-            trade.sell_all || trade.hireling_package.is_some() || trade.house_key.is_some(),
-        )
+        > rl07_bounds(&trade)
         .0
     {
         return Err(AuditError::CapacityExceeded);
@@ -784,9 +824,7 @@ fn decode_npc_trade_envelope_within(
     let value = mint::decode_common_envelope_within(wire, SELL_ALL_RL07_ENVELOPE_BYTES_MAX)?;
     let trade = decode_npc_trade_payload(&value.payload)?;
     if wire.len()
-        > rl07_bounds(
-            trade.sell_all || trade.hireling_package.is_some() || trade.house_key.is_some(),
-        )
+        > rl07_bounds(&trade)
         .1
     {
         return Err(AuditError::CapacityExceeded);
@@ -835,9 +873,7 @@ pub fn encode_npc_trade_event(
         return Err(AuditError::InvalidInput);
     }
     let (world_id, channel_id) = (trade.world_id.clone(), trade.channel_id.clone());
-    let (payload_max, envelope_max) = rl07_bounds(
-        trade.sell_all || trade.hireling_package.is_some() || trade.house_key.is_some(),
-    );
+    let (payload_max, envelope_max) = rl07_bounds(&trade);
     let payload = encode_bounded(
         &OneItemTransactionV1 {
             interpretation_revision: mint::INTERPRETATION_REVISION,
