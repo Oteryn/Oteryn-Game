@@ -1057,3 +1057,42 @@ async fn a_rejected_result_post_keeps_polling_and_retries_the_same_signed_body()
     assert!(agent.store.pending.is_empty());
     Ok(())
 }
+
+#[tokio::test]
+async fn gpo10_only_advertises_enabled_timeline() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let operation = "incident.evidence.timeline.list";
+    agent.hello().await.map_err(|e| format!("{e:?}"))?;
+    let mut request = request()?;
+    request.operation = operation.into();
+    resign(&mut request)?;
+    let result = agent
+        .process(&request)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    assert_eq!(result.error.map(|e| e.code), Some(E::AdmUnknownOperation));
+    agent.policy.operations.insert(
+        operation.into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: RiskClass::R1,
+            allowed_permissions: ["game.incident.evidence.read".into()].into(),
+            worlds: ["w-antica".into()].into(),
+        },
+    );
+    agent.hello().await.map_err(|e| format!("{e:?}"))?;
+    let calls = agent
+        .transport
+        .calls
+        .lock()
+        .map_err(|_| "test transport lock")?;
+    let hellos: Vec<_> = calls.iter().filter(|(name, _)| name == "hello").collect();
+    let claims = |value: &serde_json::Value| {
+        value["operations"].as_array().is_some_and(|ops| {
+            ops.iter()
+                .any(|op| op == &json!({"operation":operation,"version":1}))
+        })
+    };
+    assert!(!claims(&hellos[0].1));
+    assert!(claims(&hellos[1].1));
+    Ok(())
+}

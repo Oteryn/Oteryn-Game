@@ -106,6 +106,11 @@ pub enum ErrorCode {
     AdmAgentSuperseded,
     AdmLimitExceeded,
     AdmInternal,
+    CaseScopeRequired,
+    CursorStale,
+    EventFamilyDenied,
+    EvidenceCutIncomplete,
+    WindowOutsideRetention,
 }
 impl ErrorCode {
     pub fn retryable(self) -> bool {

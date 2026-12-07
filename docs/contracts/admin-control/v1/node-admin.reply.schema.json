@@ -169,7 +169,12 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "CASE_SCOPE_REQUIRED",
+        "CURSOR_STALE",
+        "EVENT_FAMILY_DENIED",
+        "EVIDENCE_CUT_INCOMPLETE",
+        "WINDOW_OUTSIDE_RETENTION"
       ]
     },
     "KickResult": {

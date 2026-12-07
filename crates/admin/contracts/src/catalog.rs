@@ -10,6 +10,9 @@ macro_rules! closed {
         pub struct $name { $($(#[$meta])* pub $field: $ty),* }
     };
 }
+mod incident;
+pub use incident::*;
+
 #[path = "phase2.rs"]
 mod phase2;
 pub use phase2::*;
@@ -152,6 +155,7 @@ operations! {
     NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
     DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
     DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
+    IncidentEvidenceTimelineList => ("incident.evidence.timeline.list", 1, Query, R1, "game.incident.evidence.read", IncidentTimelineParams, IncidentTimelinePage),
     PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
     PlayerCharacterGet => ("player.character.get", 1, Query, R1, "game.player.read", ReadParams, Character),
     PlayerInventoryGet => ("player.inventory.get", 1, Query, R1, "game.player.read", Page, Inventory),

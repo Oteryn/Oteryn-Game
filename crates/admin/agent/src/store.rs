@@ -62,6 +62,10 @@ pub trait IdempotencyStore {
         std::future::ready(Err(E::AdmTargetUnavailable.into()))
     }
 
+    fn incident_pool(&self) -> Option<&PgPool> {
+        None
+    }
+
     fn journal(
         &mut self,
         agent: &str,
@@ -143,6 +147,10 @@ impl IdempotencyStore for PostgresStore {
         commit: CommandCommit<'_>,
     ) -> Result<Response, FinishError> {
         finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
+    }
+
+    fn incident_pool(&self) -> Option<&PgPool> {
+        Some(&self.pool)
     }
 
     async fn journal(&mut self, agent: &str, request: &Request, binding: &str) -> Result<(), E> {
