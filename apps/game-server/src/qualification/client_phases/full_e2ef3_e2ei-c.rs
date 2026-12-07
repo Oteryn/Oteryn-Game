@@ -932,7 +932,7 @@ async fn shop_quiver(
         .session_mut()
         .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = wire::decode_npc_trade_window(&delta.payload)
+    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|error| format!("trade window: {error:?}"))?;
     let (_, revision) = window.open.ok_or("live trade window closed")?;
     for reference in refs {

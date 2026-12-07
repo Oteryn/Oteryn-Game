@@ -86,7 +86,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .read_gated_delta(service::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
     capture("e01-window.bin", &window_delta.payload);
-    let window = service::decode_npc_trade_window(&window_delta.payload)
+    let window = qualification_npc_trade_window(
+        &window_delta.payload,
+        client.selected_capabilities(),
+    )
         .map_err(|error| format!("trade window payload: {error:?}"))?;
     let (index, offer) = window
         .offers
