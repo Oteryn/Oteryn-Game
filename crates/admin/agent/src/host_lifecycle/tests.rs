@@ -95,6 +95,7 @@ struct FakeMachine {
     fail_read: bool,
     fail_launch: bool,
     initial_failed: bool,
+    activation_pending: bool,
     authorization_missing: bool,
     switch_invocation: bool,
     ready: Option<serde_json::Value>,
@@ -112,6 +113,9 @@ impl Machine for FakeMachine {
             } else {
                 UnitState::Stopped
             });
+        }
+        if self.activation_pending && self.reads.get() == 3 {
+            return Ok(UnitState::Unknown);
         }
         let invocation = if self.switch_invocation && self.reads.get() > 3 {
             "new-invocation"
@@ -144,9 +148,9 @@ impl Machine for FakeMachine {
         Ok(37)
     }
 
-    async fn start(&self, _: Instant) -> UnitCall {
+    async fn start(&self, _: Instant) -> Result<UnitCall, HostError> {
         self.starts.set(self.starts.get() + 1);
-        UnitCall::JobCompleted
+        Ok(UnitCall::Acknowledged)
     }
 }
 
@@ -475,6 +479,7 @@ async fn failed_unit_starts_with_fresh_launch_authority() -> Result<(), WireErro
     let authority = TestAuthority::new()?;
     let machine = FakeMachine {
         initial_failed: true,
+        activation_pending: true,
         ready: Some(ready()),
         ..Default::default()
     };
@@ -604,4 +609,96 @@ async fn supervisor_disconnect_does_not_cancel_durably_accepted_start() -> Resul
     assert_eq!(receipt.status, HostReceiptStatus::Succeeded);
     assert_eq!(machine.starts.get(), 1);
     Ok(())
+}
+
+pub(crate) enum StartEvent {
+    AfterAvailability,
+    Enqueue,
+    AfterEnqueue,
+}
+
+/// Drive the signed start through the local PostgreSQL implementation with a
+/// substitute for the systemd unit reads and enqueue acknowledgment.
+pub(crate) async fn postgres_start(
+    target: RuntimeTarget,
+    read_pool: PgPool,
+    failed: bool,
+    event: impl AsyncFn(StartEvent) -> Result<(), WireError>,
+) -> Result<HostReceipt, WireError> {
+    struct TestMachine<F> {
+        local: LocalMachine,
+        event: F,
+        reads: Cell<u32>,
+        quiescent: UnitState,
+        error: Cell<Option<WireError>>,
+    }
+
+    impl<F: AsyncFn(StartEvent) -> Result<(), WireError>> TestMachine<F> {
+        async fn record(&self, event: StartEvent) {
+            if let Err(error) = (self.event)(event).await {
+                self.error.set(Some(error));
+            }
+        }
+    }
+
+    impl<F: AsyncFn(StartEvent) -> Result<(), WireError>> Machine for TestMachine<F> {
+        async fn unit(&self, _: Instant) -> Result<UnitState, ()> {
+            let reads = self.reads.get() + 1;
+            self.reads.set(reads);
+            match reads {
+                1 => Ok(self.quiescent.clone()),
+                2 => {
+                    self.record(StartEvent::AfterAvailability).await;
+                    Ok(self.quiescent.clone())
+                }
+                _ => {
+                    self.record(StartEvent::AfterEnqueue).await;
+                    Err(())
+                }
+            }
+        }
+
+        async fn launch(&self, deadline: Instant) -> Result<Launch, ()> {
+            self.local.launch(deadline).await
+        }
+
+        async fn active_sessions(&self, deadline: Instant) -> Result<u64, ()> {
+            self.local.active_sessions(deadline).await
+        }
+
+        async fn start(&self, deadline: Instant) -> Result<UnitCall, HostError> {
+            self.local
+                .start_with(deadline, async |_| {
+                    self.record(StartEvent::Enqueue).await;
+                    UnitCall::Acknowledged
+                })
+                .await
+        }
+    }
+
+    let machine = TestMachine {
+        local: LocalMachine {
+            target,
+            read_pool,
+            use_sudo: false,
+        },
+        event,
+        reads: Cell::new(0),
+        quiescent: if failed {
+            UnitState::Failed
+        } else {
+            UnitState::Stopped
+        },
+        error: Cell::new(None),
+    };
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let receipt = executor
+        .execute(&authority.start(1, false)?, authority.context(), &machine)
+        .await;
+    if let Some(error) = machine.error.take() {
+        return Err(error);
+    }
+    result(receipt)
 }

@@ -1,6 +1,6 @@
-use oteryn_admin_contracts::{HostId, WireError};
+use oteryn_admin_contracts::{HostError, HostId, WireError};
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgPool, Postgres, Transaction};
 use tokio::time::{Instant, timeout_at};
 use uuid::Uuid;
 
@@ -74,6 +74,27 @@ pub(super) async fn observe(
         Some((false, Some(_), Some(_), _, None)) => Launch::Registered,
         Some(_) => Launch::Unavailable,
     })
+}
+
+pub(super) async fn lock_launch(
+    target: &RuntimeTarget,
+    pool: &PgPool,
+    deadline: Instant,
+) -> Result<Transaction<'static, Postgres>, HostError> {
+    let fence = timeout_at(deadline, async {
+        let mut tx = pool
+            .begin_with("BEGIN ISOLATION LEVEL READ COMMITTED READ WRITE")
+            .await?;
+        let available: bool = sqlx::query_scalar("SELECT admin_read.lock_host_start_launch($1)")
+            .bind(&target.launch_binding)
+            .fetch_one(&mut *tx)
+            .await?;
+        Ok::<_, sqlx::Error>(available.then_some(tx))
+    })
+    .await
+    .map_err(|_| HostError::TargetUnavailable)?
+    .map_err(|_| HostError::TargetUnavailable)?;
+    fence.ok_or(HostError::PreconditionFailed)
 }
 
 impl RuntimeTarget {
