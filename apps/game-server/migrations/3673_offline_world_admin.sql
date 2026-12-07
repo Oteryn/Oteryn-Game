@@ -14,9 +14,24 @@ BEGIN
     IF NOT pg_try_advisory_xact_lock(hashtextextended('admin-world:' || p_world::text, 0)) THEN
         RAISE EXCEPTION 'world maintenance is busy' USING ERRCODE = '55P03';
     END IF;
+    -- Match ADMISSION_RELATIONS_LOCK in the admission owner, including order.
     LOCK TABLE public.game_durability_admission_account_guards,
                public.game_durability_admission_character_guards,
-               public.game_durability_reconnect_sessions IN EXCLUSIVE MODE NOWAIT;
+               public.game_durability_admission_guard_history,
+               public.game_durability_admission_lifecycle_receipts,
+               public.game_durability_admission_runtime_guards,
+               public.game_durability_admission_signing_trust_guards,
+               public.game_durability_control_loss_continuity,
+               public.game_durability_executor_custody,
+               public.game_durability_fresh_admission_receipts,
+               public.game_durability_reconnect_attempts,
+               public.game_durability_reconnect_pending_commands,
+               public.game_durability_reconnect_sessions,
+               public.game_durability_recovery_grant_consumptions,
+               public.game_durability_session_replacements,
+               public.game_durability_session_use_ledgers,
+               public.game_durability_session_use_memberships,
+               public.game_durability_transport_ref_reservations IN EXCLUSIVE MODE NOWAIT;
     LOCK TABLE public.game_runtime_scope_assignments IN SHARE MODE NOWAIT;
     IF NOT public.game_node_registration_history_valid() THEN
         RAISE EXCEPTION 'invalid registration history' USING ERRCODE = 'OA002';
