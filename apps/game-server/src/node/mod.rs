@@ -5,6 +5,7 @@
 mod admin_socket;
 pub mod config;
 pub mod descriptor_facts;
+pub mod offline_admin;
 mod quest_log_content;
 mod runtime_status;
 mod scheduler_diagnostics;

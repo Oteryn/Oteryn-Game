@@ -128,6 +128,7 @@ pub mod npc_purchase;
 pub mod npc_trade;
 pub mod npc_trade_audit;
 pub mod npc_travel;
+pub mod offline_character;
 pub mod offline_training_state;
 pub mod party_pz_fact;
 pub mod player_trade;
