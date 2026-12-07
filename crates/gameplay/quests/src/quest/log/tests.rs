@@ -546,3 +546,48 @@ fn the_worst_case_line_reads_the_longest_entry_of_each_mission() {
         ]
     );
 }
+
+#[test]
+fn threatened_dreams_journal_counts_frazzlemaws_before_silencers() -> Result<(), String> {
+    use crate::quest::threatened_dreams::NIGHTMARE_KILL_COUNTS;
+
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let loaded = loader::load_embedded_quest_log(&lowered)?;
+    let start = "oteryn:quest-progress/quest/u11_40/threatened_dreams/quest_line";
+    let phase = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission02_1";
+    let facts = Session::with(&[
+        (start, 1),
+        (phase, 1),
+        (NIGHTMARE_KILL_COUNTS[0], 150),
+        (NIGHTMARE_KILL_COUNTS[1], 50),
+    ]);
+    let quest = loaded
+        .content
+        .titles(&facts)
+        .into_iter()
+        .find_map(|(index, title)| (title == "Threatened Dreams Quest").then_some(index))
+        .ok_or("Threatened Dreams absent from the journal")?;
+    let line = loaded
+        .content
+        .line(&facts, quest)
+        .ok_or("Threatened Dreams line unavailable")?;
+    let mission = line
+        .missions
+        .into_iter()
+        .find(|mission| mission.name == "Nightmare Intruders")
+        .ok_or("Nightmare Intruders absent from the journal")?;
+    assert!(
+        mission
+            .text
+            .ends_with("You killed 50 weakened frazzlemaws and 150 efeebled silencers.")
+    );
+    let previous = Session::with(&[
+        (start, 1),
+        (phase, 1),
+        (NIGHTMARE_KILL_COUNTS[0], 149),
+        (NIGHTMARE_KILL_COUNTS[1], 50),
+    ]);
+    assert!(loaded.content.progressed(&previous, &facts));
+    Ok(())
+}
