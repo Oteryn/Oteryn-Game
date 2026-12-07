@@ -131,7 +131,10 @@ impl PostgresStore {
                 FROM admin_result_delivery WHERE agent_id=$1 AND request_id=$2::uuid
                 FOR UPDATE
              ), saved AS (
-                UPDATE admin_result_delivery d SET body=COALESCE(d.body,$3),
+                UPDATE admin_result_delivery d SET body=CASE
+                    WHEN d.body->>'request_id' = $4::jsonb->>'request_id'
+                     AND d.body->>'admin_operation_id' = $4::jsonb->>'admin_operation_id'
+                    THEN d.body ELSE $3 END,
                     retry_at=GREATEST(d.retry_at,clock_timestamp()+interval '10 seconds')
                 FROM delivery
                 WHERE d.agent_id=$1 AND d.request_id=$2::uuid AND delivery.exact

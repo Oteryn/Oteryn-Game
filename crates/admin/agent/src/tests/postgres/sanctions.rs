@@ -15,7 +15,7 @@ fn postgres_admin_mute_unmute_and_notation_share_atomic_evidence() -> Result<(),
     run_optional(mute_and_notation)
 }
 
-async fn setup(pool: &sqlx::PgPool) -> Result<Agent<crate::tests::channel::FakeTransport, PostgresStore, crate::tests::channel::FixedClock>, WireError> {
+pub(super) async fn setup(pool: &sqlx::PgPool) -> Result<Agent<crate::tests::channel::FakeTransport, PostgresStore, crate::tests::channel::FixedClock>, WireError> {
     crate::read::database::MIGRATOR.run(pool).await?;
     fixture(pool).await?;
     sqlx::query("INSERT INTO game_character_recovery_admissions(authority_scope_id,recovery_generation,recovery_event_id,predecessor_generation,issued_at,issuer_identity,reconciled_at) VALUES('test',1,$1::uuid,0,1,'test',1)")
@@ -44,11 +44,11 @@ async fn setup(pool: &sqlx::PgPool) -> Result<Agent<crate::tests::channel::FakeT
     })
 }
 
-fn command(op: Operation, target: Value, mut params: Value) -> Result<Request, WireError> {
+pub(super) fn command(op: Operation, target: Value, mut params: Value) -> Result<Request, WireError> {
     let mut r = request()?;
     refresh_delivery(&mut r);
     r.admin_operation_id = uuid::Uuid::now_v7().to_string();
-    if op != Operation::SanctionNotationAdd {
+    if op.is_sanction_write() && op != Operation::SanctionNotationAdd {
         params["operation_id"] = json!(r.admin_operation_id);
     }
     r.kind = Kind::Command;
@@ -63,7 +63,7 @@ fn command(op: Operation, target: Value, mut params: Value) -> Result<Request, W
     Ok(r)
 }
 
-fn refresh_delivery(r: &mut Request) {
+pub(super) fn refresh_delivery(r: &mut Request) {
     let id = uuid::Uuid::now_v7();
     r.request_id = id.to_string();
     r.nonce = URL_SAFE_NO_PAD.encode(id.as_bytes());
