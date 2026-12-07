@@ -1735,6 +1735,14 @@ async fn relocate_saved_house(
     let channel = crate::gameplay_transport::canonical_uuid(owner.channel_id.as_bytes());
     let character = crate::gameplay_transport::canonical_uuid(&id(41));
     let operation = crate::gameplay_transport::canonical_uuid(&id(94));
+    let deployment = format!("test:{}", crate::gameplay_transport::canonical_uuid(&id(96)));
+    let label: String = sqlx::query_scalar(
+        "SELECT format('ALTER DATABASE %I SET oteryn.offline_deployment = %L', current_database(), $1::text)",
+    )
+    .bind(&deployment)
+    .fetch_one(&h.pool)
+    .await?;
+    sqlx::query(sqlx::AssertSqlSafe(label)).execute(&h.pool).await?;
     let recovery = seal.record().recovery_event_id;
     let bundle = [6_u8; 32];
     let public_temple = serde_json::json!({"1": [temple.x, temple.y, temple.floor]});
@@ -1783,7 +1791,7 @@ async fn relocate_saved_house(
            p.character_lease_generation,$5::text::numeric,$6,encode($7,'hex')::uuid,1,
            convert_to(jsonb_build_object(
              'version',1,'operation_id',$8::text,'world_id',$1::text,
-             'operator',session_user,'reason','offline temple regression',
+             'operator',session_user,'reason','offline temple regression','deployment',$9::text,
              'action',jsonb_build_object('action','relocate','request',jsonb_build_object(
                'channel',$2::text,'character',$3::text,'character_revision',$4::text,
                'lease_generation',p.character_lease_generation,'write_sequence',$5::text,
@@ -1799,6 +1807,7 @@ async fn relocate_saved_house(
     .bind(bundle.as_slice())
     .bind(recovery.as_slice())
     .bind(operation)
+    .bind(deployment)
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(placed, (temple.x, temple.y, temple.floor));
