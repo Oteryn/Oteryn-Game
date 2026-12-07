@@ -990,14 +990,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     .close_delivery(&self.config.agent_id, self.config.owner_epoch, request),
             )
             .await;
-        } else if retry_save && let Some(body) = &retry {
-            // Hand an unacknowledged preview to durable reconciliation if the writer recovered.
-            if matches!(
+        } else if retry_save
+            && let Some(body) = &retry
+            && matches!(
                 self.save_delivery(request, body).await,
                 Ok(DeliverySave::Exact(_))
-            ) {
-                return None;
-            }
+            )
+        {
+            // Hand an unacknowledged preview to durable reconciliation if the writer recovered.
+            return None;
         }
         if close { None } else { retry }
     }
