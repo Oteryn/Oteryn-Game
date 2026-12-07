@@ -167,7 +167,7 @@ async fn acquire(
         .session_mut()
         .read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window = wire::decode_npc_trade_window(&delta.payload)
+    let window = qualification_npc_trade_window(&delta.payload, client.selected_capabilities())
         .map_err(|error| format!("trade window decode: {error:?}"))?;
     let (offer_index, offer) = window
         .offers

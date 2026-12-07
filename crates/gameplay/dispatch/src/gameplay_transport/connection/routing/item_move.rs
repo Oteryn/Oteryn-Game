@@ -96,7 +96,7 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
     }
 }
 
-pub(super) fn bind_recovery(
+pub(in super::super) fn bind_recovery(
     authority: &impl FreshAdmissionAuthority,
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,

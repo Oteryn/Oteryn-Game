@@ -2,14 +2,15 @@
 mod vip_presence;
 
 use super::*;
-use crate::gameplay_transport::operator_event;
-use crate::gameplay_transport::record_join_progress;
+use crate::gameplay_transport::{ReceiptOutcome, operator_event, record_join_progress};
 
 mod achievement_notices;
 mod activity_transfer;
 mod analyser;
 mod autowalk;
 mod command;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use command::PARK_HOUSE_MOVE_GUARD;
 mod creature_push;
 mod cyclopedia_tracker;
 mod forge;
@@ -70,6 +71,76 @@ where
         .join()
         .map_err(|_| "connection test thread panicked")?
         .map_err(Into::into)
+}
+
+/// State established on the first admission of one network frame.
+#[derive(Clone, Copy)]
+pub(super) struct FrameAdmission {
+    activity_at: tokio::time::Instant,
+    receipt_deadline: tokio::time::Instant,
+    execution_deadline: Option<tokio::time::Instant>,
+    // Set on the first issued park and retained across receipt-only turns.
+    issued_recovery_deadline: Option<tokio::time::Instant>,
+    limited: bool,
+    activity_recorded: bool,
+    receipt_pending: bool,
+    holder_turned: bool,
+}
+
+impl FrameAdmission {
+    fn new(
+        activity_at: tokio::time::Instant,
+        receipt_deadline: tokio::time::Instant,
+        limited: bool,
+    ) -> Self {
+        Self {
+            activity_at,
+            receipt_deadline,
+            execution_deadline: None,
+            issued_recovery_deadline: None,
+            limited,
+            activity_recorded: false,
+            receipt_pending: false,
+            holder_turned: false,
+        }
+    }
+
+    fn parked_receipt_deadline(&self) -> Option<tokio::time::Instant> {
+        self.issued_recovery_deadline
+            .or(self.receipt_pending.then_some(self.receipt_deadline))
+    }
+
+    fn recovery_turn(&self, wake: Option<ParkWake>) -> Option<tokio::time::Instant> {
+        self.issued_recovery_deadline.filter(|deadline| {
+            wake == Some(ParkWake::Turn) && tokio::time::Instant::now() < *deadline
+        })
+    }
+
+    fn record_activity(&mut self, continuity: &mut SessionContinuity) {
+        if !self.activity_recorded
+            && continuity
+                .gameplay_idle
+                .last_activity()
+                .is_none_or(|last| last <= self.activity_at)
+        {
+            continuity.gameplay_idle.activity(self.activity_at);
+        }
+        self.activity_recorded = true;
+    }
+}
+
+impl BufferedStep {
+    async fn wait(&self, root: Option<&crate::durability::DurabilityRoot>) -> ParkWake {
+        if self.paced && !self.admission.holder_turned {
+            tokio::time::sleep_until(self.due).await;
+            ParkWake::Paced
+        } else if let Some(deadline) = self.admission.parked_receipt_deadline() {
+            // Receipt-only work can use the full window.
+            wait_parked_until(root, self.holder_waiter.as_ref(), self.due, deadline).await
+        } else {
+            wait_parked(root, self.holder_waiter.as_ref(), self.due, self.deadline).await
+        }
+    }
 }
 
 /// Routes a storage refusal through the ordinary sequenced USE result.
@@ -641,10 +712,10 @@ where
                 {
                     priority_reply = command::probe_ready_frame(authority, &session, &frame)
                         .await
-                        .filter(|receipt| !receipt.is_not_issued());
+                        .filter(|probe| !matches!(probe.outcome, Ok(ReceiptOutcome::NotIssued)));
                     if priority_reply.is_some() {
-                        // Give a ready receipt one turn without skipping the
-                        // timer or opening the live mutation path early.
+                        // Give the receipt or its reservation one turn
+                        // without skipping the timer.
                         deferred_timer = Some(next);
                         poll::Next::Frame(Ok(frame))
                     } else {
@@ -703,7 +774,7 @@ where
             if staff_due
                 && !replayed
                     .as_ref()
-                    .is_some_and(|receipt| !receipt.is_not_issued())
+                    .is_some_and(|probe| !matches!(probe.outcome, Ok(ReceiptOutcome::NotIssued)))
             {
                 match observed(
                     "staff_refresh",

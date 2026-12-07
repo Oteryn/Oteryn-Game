@@ -11,8 +11,8 @@ use super::{
 use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::raid_schedule::{
-    CalendarRaidScheduleCandidate, LuaRaidScheduleCandidate, RaidScheduleCandidate,
-    RaidSchedulerCheck,
+    CalendarRaidCadence, CalendarRaidScheduleCandidate, LuaRaidScheduleCandidate,
+    RaidScheduleCandidate, RaidSchedulerCheck,
 };
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use crate::foundation::{ChannelId, ChannelRuntimeV1, ScopeOwnershipGeneration, WorldId};
@@ -25,7 +25,7 @@ use sha2::{Digest, Sha256};
 use std::time::Duration;
 use tokio::sync::Mutex;
 
-pub(super) struct RaidScheduler<'a, 'f, 's> {
+pub(crate) struct RaidScheduler<'a, 'f, 's> {
     pub root: &'a DurabilityRoot,
     pub character: &'a ReconciledCharacterAuthority<'f, 's>,
     pub node: &'a NodeIncarnationProof,
@@ -90,18 +90,26 @@ fn source_order(raid: &CatalogueRaid) -> (u8, u16) {
     match raid.schedule {
         CatalogueSchedule::LegacyXml { source_order, .. } => (0, source_order),
         CatalogueSchedule::Lua { .. } => (1, 0),
-        CatalogueSchedule::Calendar { .. } => (2, 0),
+        CatalogueSchedule::Calendar { .. } | CatalogueSchedule::PostSave { .. } => (2, 0),
         CatalogueSchedule::Unknown => (3, 0),
     }
 }
 
-fn candidates(
+pub(crate) fn candidates(
     catalogue: &RaidCatalogue,
     scheduler: &RaidScheduler<'_, '_, '_>,
     now_ms: i64,
     bundle: [u8; 32],
 ) -> Result<Vec<RaidScheduleCandidate>, RaidError> {
-    let mut records = catalogue.active().collect::<Vec<_>>();
+    let mut records = catalogue
+        .active()
+        // Bundle boot cannot finish a pending reset until its House metadata
+        // is qualified. Keep save-anchored raids out of its scheduler.
+        .filter(|raid| {
+            scheduler.bundle_digest.is_none()
+                || !matches!(raid.schedule, CatalogueSchedule::PostSave { .. })
+        })
+        .collect::<Vec<_>>();
     records.sort_by_key(|raid| source_order(raid));
     records
         .into_iter()
@@ -166,8 +174,16 @@ fn candidates(
                 } => {
                     candidate.calendar_window = Some(CalendarRaidScheduleCandidate {
                         window: window.ok_or(RaidError::InvalidCalendar)?.window(),
-                        interval_ms: interval_ms.ok_or(RaidError::InvalidCalendar)?,
-                        repeat: *repeat,
+                        cadence: CalendarRaidCadence::Interval {
+                            interval_ms: interval_ms.ok_or(RaidError::InvalidCalendar)?,
+                            repeat: *repeat,
+                        },
+                    });
+                }
+                CatalogueSchedule::PostSave { window } => {
+                    candidate.calendar_window = Some(CalendarRaidScheduleCandidate {
+                        window: window.window(),
+                        cadence: CalendarRaidCadence::PostSave,
                     });
                 }
                 CatalogueSchedule::Unknown => return Err(RaidError::InvalidDefinition),

@@ -2731,8 +2731,16 @@ impl DurabilityRoot {
                             if !receipt.replayed && let Some(reprove) = reprove && !reprove()? {
                                 return Ok(Err(LoopMoveRefusal::Stale));
                             }
-                            super::db::commit_semantic_transaction(tx, deadline).await?;
-                            Ok(Ok(receipt))
+                            match super::db::commit_semantic_transaction(tx, deadline).await {
+                                Ok(()) => Ok(Ok(receipt)),
+                                // A replay can already be durable when this transaction rolls back.
+                                Err(DurabilityError::CommitRejected | DurabilityError::CommitTransactionTimeout)
+                                    if house.is_some() && !receipt.replayed =>
+                                {
+                                    Ok(Err(LoopMoveRefusal::Rejected))
+                                }
+                                Err(error) => Err(error),
+                            }
                         }
                         // Dropping the transaction rolls it back: a refusal writes nothing.
                         Ok(Err(refusal)) => Ok(Err(refusal)),
