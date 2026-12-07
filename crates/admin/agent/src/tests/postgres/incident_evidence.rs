@@ -72,15 +72,16 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
         },
     );
     let mut read = timeline()?;
-    sqlx::query(
-        "INSERT INTO incident_evidence_scopes(scope_ref, case_id, world_id, character_id, covered_from, enabled)
-         VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,clock_timestamp()-interval '1 hour',true)",
+    let covered_from: i64 = sqlx::query_scalar(
+        "INSERT INTO incident_evidence_scopes(scope_ref, case_id, world_id, character_id, enabled)
+         VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,true)
+         RETURNING ceil(extract(epoch FROM covered_from))::bigint",
     )
     .bind(SCOPE)
     .bind(CASE)
     .bind(WORLD)
     .bind(CHARACTER)
-    .execute(pool)
+    .fetch_one(pool)
     .await?;
     sqlx::query(
         "INSERT INTO incident_evidence_assignments(scope_ref,actor_id,restricted_allowed)
@@ -91,6 +92,9 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
     .execute(pool)
     .await?;
 
+    // Our query starts one whole second before the first event. Wait until
+    // that bound falls within the coverage the scope actually established.
+    wait_db_after(pool, covered_from).await?;
     let mut source = vec![];
     for note in ["Private first notation", "Private second notation"] {
         source.push(append_case_receipt(&mut agent, note).await?);
@@ -104,21 +108,7 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
     .bind(SCOPE)
     .fetch_one(pool)
     .await?;
-    tokio::time::timeout(std::time::Duration::from_secs(5), async {
-        loop {
-            let ready: bool = sqlx::query_scalar(
-                "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint > $1",
-            )
-            .bind(through)
-            .fetch_one(pool)
-            .await?;
-            if ready {
-                return Ok::<_, sqlx::Error>(());
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
-        }
-    })
-    .await??;
+    wait_db_after(pool, through).await?;
     read.params["from"] = json!(utc(from)?);
     read.params["through"] = json!(utc(through)?);
     sign_current(&mut read)?;
@@ -306,6 +296,25 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
         Some(ErrorCode::EvidenceCutIncomplete)
     );
     assert_elapsed_retention_purges_private_rows(pool, &original_operation).await
+}
+
+async fn wait_db_after(pool: &sqlx::PgPool, second: i64) -> Result<(), WireError> {
+    tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let ready: bool = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM clock_timestamp()))::bigint > $1",
+            )
+            .bind(second)
+            .fetch_one(pool)
+            .await?;
+            if ready {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+    })
+    .await??;
+    Ok(())
 }
 
 async fn assert_elapsed_retention_purges_private_rows(

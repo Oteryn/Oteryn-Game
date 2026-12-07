@@ -13,25 +13,25 @@ CREATE TABLE game_character_staff_rename_grants (
 REVOKE ALL ON game_character_staff_rename_grants FROM PUBLIC;
 GRANT SELECT, INSERT, DELETE ON game_character_staff_rename_grants TO oteryn_game_control;
 
-CREATE FUNCTION game_staff_rename_lock_grant(key_id text, actor text, world uuid)
+CREATE FUNCTION game_staff_rename_lock_grant(p_key_id text, p_actor text, p_world uuid)
 RETURNS TABLE(public_key bytea, authority_revision text, not_after timestamptz)
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
     SELECT g.public_key, g.authority_revision::text, g.not_after
     FROM public.game_character_staff_rename_grants g
-    WHERE (g.signer_key_id, g.admin_id, g.world_id) = (key_id, actor, world)
+    WHERE (g.signer_key_id, g.admin_id, g.world_id) = (p_key_id, p_actor, p_world)
       AND clock_timestamp() >= g.not_before AND clock_timestamp() < g.not_after
     FOR SHARE
 $$;
 REVOKE ALL ON FUNCTION game_staff_rename_lock_grant(text, text, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_staff_rename_lock_grant(text, text, uuid) TO oteryn_game_runtime;
 
-CREATE FUNCTION game_staff_rename_lock_namelock(stream uuid, revision bigint, account uuid, character uuid)
+CREATE FUNCTION game_staff_rename_lock_namelock(p_stream uuid, p_revision bigint, p_account uuid, p_character uuid)
 RETURNS boolean
 LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
     SELECT EXISTS (
         SELECT 1 FROM public.game_account_sanction_projections p
-        WHERE p.sanction_stream_id = stream AND p.decision_revision = revision
-          AND p.account_id = account AND p.character_id = character AND p.kind = 5
+        WHERE p.sanction_stream_id = p_stream AND p.decision_revision = p_revision
+          AND p.account_id = p_account AND p.character_id = p_character AND p.kind = 5
           AND NOT p.revoked AND p.starts_at_ms <= extract(epoch FROM clock_timestamp()) * 1000
         FOR SHARE
     )

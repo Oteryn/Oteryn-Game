@@ -24,10 +24,6 @@ async fn request(pool: &PgPool) -> TestResult<Request> {
     .await?;
     request.issued_at = issued.clone();
     request.actor.step_up_at = Some(issued);
-    let mut expired_schedule = request.clone();
-    expired_schedule.params["starts_at"] = json!("2020-01-01T00:00:00Z");
-    expired_schedule.params["broadcast_expires_at"] = json!("2020-01-01T00:15:00Z");
-    assert_refusal(plan(pool, &expired_schedule).await?, E::BroadcastExpired);
     request.expires_at = expiry;
     request.params["starts_at"] = json!(start);
     request.params["broadcast_expires_at"] = json!(end);
@@ -83,6 +79,14 @@ fn assert_refusal(result: Result<ResolvedBroadcastPlan, BroadcastPlanError>, cod
     );
 }
 
+async fn assert_expired_schedule(pool: &PgPool, request: &Request) -> TestResult {
+    let mut expired_schedule = request.clone();
+    expired_schedule.params["starts_at"] = json!("2020-01-01T00:00:00Z");
+    expired_schedule.params["broadcast_expires_at"] = json!("2020-01-01T00:15:00Z");
+    assert_refusal(plan(pool, &expired_schedule).await?, E::BroadcastExpired);
+    Ok(())
+}
+
 async fn preview_cases(pool: &PgPool) -> TestResult {
     install_roster(pool, &[OTHER_CHANNEL, CHANNEL]).await?;
     let mut request = request(pool).await?;
@@ -92,6 +96,7 @@ async fn preview_cases(pool: &PgPool) -> TestResult {
         .execute(pool)
         .await?;
     request.params["expected_topology_revision"] = json!("43");
+    assert_expired_schedule(pool, &request).await?;
     let mut unauthorized = request.clone();
     unauthorized.actor.permission = "game.world.ops".into();
     assert_refusal(plan(pool, &unauthorized).await?, E::AdmForbidden);
@@ -202,6 +207,7 @@ async fn template_cases(pool: &PgPool) -> TestResult {
         "kind":"TEMPLATE","template_id":"market_open","template_revision":"7",
         "substitutions":{"town":"Frosthaven"}
     });
+    assert_expired_schedule(pool, &request).await?;
     let (shown, _) = preview(plan(pool, &request).await?)?;
     assert_eq!(shown.rendered_message, "Market in Frosthaven is open.");
     assert_eq!(

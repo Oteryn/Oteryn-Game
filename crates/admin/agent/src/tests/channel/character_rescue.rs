@@ -124,6 +124,17 @@ fn character_rescue_defaults_off_and_rejects_bad_input_and_an_expired_window()
                 );
 
                 enable(&mut agent, &r)?;
+                agent.hello().await.map_err(|e| format!("{e:?}"))?;
+                {
+                    let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+                    let (_, hello) = calls.last().ok_or("missing hello")?;
+                    let operations = hello["operations"].as_array().ok_or("missing operations")?;
+                    assert!(
+                        operations
+                            .iter()
+                            .all(|entry| entry["operation"] != r.operation)
+                    );
+                }
                 for (nonce, mut attempt, code) in
                     [(1, r.clone(), E::AdmInvalidParams), (2, r, E::AdmExpired)]
                 {

@@ -508,23 +508,26 @@ async fn read_placement(
         return Err(refused(E::AdmPreconditionFailed));
     }
 
-    // The remembered Channel and its session origin must agree. An older stored
-    // position (or one tied to a House/Instance) cannot be relocated by this profile.
+    // The switch guard remembers the Channel, but a same-Channel relog leaves
+    // its session ID untouched. Prove the placement against its own writing lease.
     sqlx::query_as(
         "SELECT p.character_lease_generation::text AS lease, p.write_sequence::text AS sequence,
                  p.coordinate_frame_digest AS frame
          FROM game_character_last_positions p
          JOIN game_channel_switch_guards c USING(character_id,world_id)
-         JOIN game_durability_reconnect_sessions s ON s.game_session_id=c.last_game_session_id
          JOIN game_durability_admission_character_guards g
            ON g.character_id=p.character_id AND g.world_id=p.world_id
-         JOIN game_durability_admission_account_guards a ON a.account_id=s.account_id
+         JOIN game_durability_admission_account_guards a ON a.account_id=g.account_id
          WHERE p.character_id=$1::uuid AND p.world_id=$2::uuid AND c.last_channel_id=$3::uuid
-           AND s.character_id=p.character_id AND s.account_id=$4::uuid AND s.world_id=p.world_id
-           AND s.runtime_scope_kind=1 AND s.runtime_scope_channel_id=c.last_channel_id
-           AND s.session_state=3 AND s.character_lease_generation=p.character_lease_generation
-           AND g.account_id=s.account_id AND g.eligible AND g.lease_generation=p.character_lease_generation
+           AND g.account_id=$4::uuid AND g.eligible AND g.lease_generation=p.character_lease_generation
            AND a.holder_game_session_id IS NULL AND p.house_key IS NULL
+           AND EXISTS (
+               SELECT FROM game_durability_reconnect_sessions s
+               WHERE s.character_id=p.character_id AND s.account_id=g.account_id AND s.world_id=p.world_id
+                 AND s.character_lease_generation=p.character_lease_generation
+                 AND s.runtime_scope_kind=1 AND s.runtime_scope_channel_id=c.last_channel_id
+                 AND s.session_state=3
+           )
          FOR UPDATE OF p",
     )
     .bind(input.character)

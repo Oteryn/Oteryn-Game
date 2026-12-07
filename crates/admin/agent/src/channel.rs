@@ -172,7 +172,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     pub async fn hello(&self) -> Result<(), E> {
-        let operations = self.operations();
+        let mut operations = self.operations();
+        // Remove this gate when the Game ships its rescue authorization adapter.
+        operations.remove(Operation::CharacterRescueTeleport.name());
         self.transport.post("hello", json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
             "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,

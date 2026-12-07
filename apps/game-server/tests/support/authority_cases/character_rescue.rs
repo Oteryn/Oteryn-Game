@@ -5,8 +5,14 @@ use crate::bestiary_postgres_harness::{
 use oteryn_admin_contracts::{ErrorCode, NodeAdminReply, NodeAdminRequest, NodeReceipt, Request};
 use production_server::{
     content::qualify_native_entry_room,
-    durability::DurabilityRoot,
-    foundation::{ChannelId, WorldId},
+    durability::{
+        DurabilityRoot,
+        character_last_position::{
+            FinalLastPosition, LastPositionCell, LastPositionRecord, LastVitals,
+        },
+        fresh_admission::{ExpiredLossReleaseV1, FreshAdmissionStore},
+    },
+    foundation::{AuthenticatedTransportRefV1, ChannelId, GameSessionId, WorldId},
     map::boot::{boot, tests as map_fixture},
     node::{RescuePlacementMap, execute_character_rescue},
 };
@@ -100,14 +106,6 @@ async fn seed_placement(h: &Harness, map: &RescuePlacementMap<'_>) -> TestResult
         .bind(uuid(CHARACTER)).bind(uuid(WORLD)).bind(uuid(CHANNEL)).bind(uuid(SESSION))
         .execute(&mut *tx).await?;
     sqlx::query(
-        "INSERT INTO game_content_activations(world_id,channel_id,activation_sequence,server_artifact_digest,
-            client_artifact_digest,frame_binding_digest,issued_by,issued_at)
-         VALUES($1::uuid,$2::uuid,1,$3,$4,$5,session_user,1)",
-    )
-        .bind(uuid(WORLD)).bind(uuid(CHANNEL)).bind(server_digest.as_slice())
-        .bind(map.client_digest.as_slice()).bind(map.frame_digest.as_slice())
-        .execute(&mut *tx).await?;
-    sqlx::query(
         "INSERT INTO game_character_last_positions(character_id,world_id,tile_x,tile_y,tile_floor,
             coordinate_frame_digest,map_revision_digest,server_artifact_digest,character_lease_generation,write_sequence)
          VALUES($1::uuid,$2::uuid,3,1,8,$3,$4,$5,1,1)",
@@ -116,7 +114,7 @@ async fn seed_placement(h: &Harness, map: &RescuePlacementMap<'_>) -> TestResult
         .bind(map.map_digest.as_slice()).bind(server_digest.as_slice())
         .execute(&mut *tx).await?;
     tx.commit().await?;
-    Ok(())
+    seed_content_activation(h, map).await
 }
 
 async fn position(h: &Harness) -> TestResult<(i32, i32, i16, String)> {
@@ -133,8 +131,12 @@ async fn issue(
     h: &Harness,
     map: &RescuePlacementMap<'_>,
     request: &NodeAdminRequest,
-) -> NodeAdminReply {
-    DurabilityRoot::with_holder_owner(execute_character_rescue(&h.root, map, request.clone())).await
+) -> TestResult<NodeAdminReply> {
+    h.root.await_ready().await?;
+    Ok(
+        DurabilityRoot::with_holder_owner(execute_character_rescue(&h.root, map, request.clone()))
+            .await,
+    )
 }
 
 fn receipt(reply: NodeAdminReply) -> TestResult<Box<NodeReceipt>> {
@@ -144,16 +146,26 @@ fn receipt(reply: NodeAdminReply) -> TestResult<Box<NodeReceipt>> {
     }
 }
 
+#[track_caller]
 fn refused(reply: NodeAdminReply, expected: ErrorCode) {
     assert!(
         matches!(reply, NodeAdminReply::NotIssued { code } if code == expected),
-        "{reply:?}"
+        "expected {expected:?}, got {reply:?}"
     );
 }
 
 #[test]
 fn character_rescue_commits_placement_and_receipt_together_and_exact_replay_returns_original()
 -> TestResult {
+    run_case("character_rescue", false)
+}
+
+#[test]
+fn character_rescue_uses_the_position_writer_after_a_same_channel_relog() -> TestResult {
+    run_case("character_rescue_relog", true)
+}
+
+fn run_case(tag: &'static str, relog: bool) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -162,8 +174,8 @@ fn character_rescue_commits_placement_and_receipt_together_and_exact_replay_retu
         .spawn(move || -> Result<(), String> {
             (|| -> TestResult {
                 runtime()?.block_on(async {
-                    let h = Harness::create(admin, "character_rescue", true).await?;
-                    let result = exercise_owner(&h).await;
+                    let h = Harness::create_with_admission_seed(admin, tag, true, !relog).await?;
+                    let result = exercise_owner(&h, relog).await;
                     h.cleanup().await?;
                     result
                 })
@@ -175,7 +187,7 @@ fn character_rescue_commits_placement_and_receipt_together_and_exact_replay_retu
     Ok(())
 }
 
-async fn exercise_owner(h: &Harness) -> TestResult {
+async fn exercise_owner(h: &Harness, relog: bool) -> TestResult {
     let world_id = WorldId::decode(&id(WORLD))?;
     let channel_id = ChannelId::decode(&id(CHANNEL))?;
     let (bundle, pins) = map_fixture::teleport_bundle();
@@ -200,23 +212,17 @@ async fn exercise_owner(h: &Harness) -> TestResult {
         map_digest: world.map_revision_digest(),
         reset_epoch: 0,
     };
+    if relog {
+        return exercise_relog(h, &map).await;
+    }
     seed_placement(h, &map).await?;
     let preview = request(h).await?;
     assert_refusals_before_preview(h, &map, &preview).await?;
-    sqlx::query(
-        "INSERT INTO admin_character_rescue_destinations
-         VALUES($1::uuid,$2::uuid,'thais_temple',1,$3,$4,5,1,8)",
-    )
-    .bind(uuid(WORLD))
-    .bind(uuid(CHANNEL))
-    .bind(cells.scope().generation_digest.as_slice())
-    .bind(map.map_digest.as_slice())
-    .execute(&h.pool)
-    .await?;
+    seed_destination(h, &map).await?;
     let mut restriction = h.pool.begin().await?;
     seed_jail(&mut restriction, 79).await?;
     restriction.commit().await?;
-    refused(issue(h, &map, &preview).await, ErrorCode::AdmForbidden);
+    refused(issue(h, &map, &preview).await?, ErrorCode::AdmForbidden);
     sqlx::query(
         "UPDATE game_platform_enforcement_streams SET state='REVOKED',decision_revision=2
                  WHERE sanction_stream_id=$1::uuid",
@@ -232,13 +238,13 @@ async fn exercise_owner(h: &Harness) -> TestResult {
     .bind(uuid(SESSION))
     .execute(&h.pool)
     .await?;
-    refused(issue(h, &map, &preview).await, ErrorCode::AdmBusy);
+    refused(issue(h, &map, &preview).await?, ErrorCode::AdmBusy);
     sqlx::query(
         "UPDATE game_durability_admission_character_guards SET holder_game_session_id=NULL",
     )
     .execute(&h.pool)
     .await?;
-    let dry_run = receipt(issue(h, &map, &preview).await)?;
+    let dry_run = receipt(issue(h, &map, &preview).await?)?;
     assert_eq!(position(h).await?, (3, 1, 8, "1".into()));
     let mut execute = preview.clone();
     execute.request.request_id = uuid(81);
@@ -248,11 +254,11 @@ async fn exercise_owner(h: &Harness) -> TestResult {
         json!(dry_run.preview.ok_or("missing preview digest")?.digest);
     assert_execution_refusals_keep_placement(h, &map, &execute).await?;
 
-    let committed = receipt(issue(h, &map, &execute).await)?;
+    let committed = receipt(issue(h, &map, &execute).await?)?;
     assert!(committed.preview.is_none());
     assert_eq!(position(h).await?, (5, 1, 8, "2".into()));
     assert_eq!(h.count("admin_character_rescue_audit").await?, 2);
-    let replay = receipt(issue(h, &map, &execute).await)?;
+    let replay = receipt(issue(h, &map, &execute).await?)?;
     assert_eq!(
         serde_json::to_value(replay)?,
         serde_json::to_value(committed)?
@@ -260,9 +266,118 @@ async fn exercise_owner(h: &Harness) -> TestResult {
     let mut different = execute;
     different.request.params["stuck_evidence_ref"] = json!("case:other");
     refused(
-        issue(h, &map, &different).await,
+        issue(h, &map, &different).await?,
         ErrorCode::AdmIdempotencyConflict,
     );
+    assert_eq!(position(h).await?, (5, 1, 8, "2".into()));
+    Ok(())
+}
+
+async fn seed_content_activation(h: &Harness, map: &RescuePlacementMap<'_>) -> TestResult {
+    let server_digest = map.cells.scope().generation_digest;
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role = replica")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_content_activations(world_id,channel_id,activation_sequence,server_artifact_digest,
+            client_artifact_digest,frame_binding_digest,issued_by,issued_at)
+         VALUES($1::uuid,$2::uuid,1,$3,$4,$5,session_user,1)",
+    )
+        .bind(uuid(WORLD)).bind(uuid(CHANNEL)).bind(server_digest.as_slice())
+        .bind(map.client_digest.as_slice()).bind(map.frame_digest.as_slice())
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn seed_destination(h: &Harness, map: &RescuePlacementMap<'_>) -> TestResult {
+    sqlx::query(
+        "INSERT INTO admin_character_rescue_destinations
+         VALUES($1::uuid,$2::uuid,'thais_temple',1,$3,$4,5,1,8)",
+    )
+    .bind(uuid(WORLD))
+    .bind(uuid(CHANNEL))
+    .bind(map.cells.scope().generation_digest.as_slice())
+    .bind(map.map_digest.as_slice())
+    .execute(&h.pool)
+    .await?;
+    Ok(())
+}
+
+async fn exercise_relog(h: &Harness, map: &RescuePlacementMap<'_>) -> TestResult {
+    let previous = uuid(49);
+    // The first login's remembered Channel survives a same-Channel admission.
+    sqlx::query(
+        "INSERT INTO game_channel_switch_guards
+             (character_id, world_id, last_channel_id, last_game_session_id)
+         VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid)",
+    )
+    .bind(uuid(CHARACTER))
+    .bind(uuid(WORLD))
+    .bind(uuid(CHANNEL))
+    .bind(&previous)
+    .execute(&h.pool)
+    .await?;
+    super::engnpc2_live_transport::fresh(h)
+        .await
+        .map_err(|error| format!("same-Channel fresh admission: {error}"))?;
+    let session = GameSessionId::decode(&id(SESSION))?;
+    let transport = AuthenticatedTransportRefV1::decode(&[9; 16])
+        .map_err(crate::bestiary_postgres_harness::debug)?;
+    let release = FreshAdmissionStore::from_root(h.root.clone())
+        .with_final_position(FinalLastPosition {
+            record: LastPositionRecord {
+                world_id: map.world,
+                cell: LastPositionCell {
+                    x: 3,
+                    y: 1,
+                    floor: 8,
+                },
+                rest: None,
+                coordinate_frame_digest: map.frame_digest,
+                map_revision_digest: map.map_digest,
+                server_artifact_digest: map.cells.scope().generation_digest,
+                vitals: LastVitals::new(12, 3),
+            },
+            write_sequence: 1,
+        })
+        .release_logout_session(session, &uuid(40), transport)
+        .await
+        .map_err(|error| format!("same-Channel logout: {error}"))?;
+    assert!(matches!(release, ExpiredLossReleaseV1::Released { .. }));
+
+    let (switch_session, lease): (String, String) = sqlx::query_as(
+        "SELECT c.last_game_session_id::text, p.character_lease_generation::text
+         FROM game_channel_switch_guards c
+         JOIN game_character_last_positions p USING (character_id, world_id)
+         WHERE c.character_id=$1::uuid AND c.world_id=$2::uuid",
+    )
+    .bind(uuid(CHARACTER))
+    .bind(uuid(WORLD))
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(switch_session, previous);
+    assert_eq!(lease, "2");
+
+    seed_content_activation(h, map).await?;
+    seed_destination(h, map).await?;
+    install_authorizer(h).await?;
+    sqlx::query(
+        "UPDATE game_platform_enforcement_configuration SET enabled=true,supported_policy_revision=1",
+    )
+    .execute(&h.pool)
+    .await?;
+    let mut command = request(h).await?;
+    command.request.params["expected_location_revision"] = json!("2:1");
+    let preview = receipt(issue(h, map, &command).await?)?
+        .preview
+        .ok_or("missing relog preview")?;
+    command.request.request_id = uuid(81);
+    command.request.admin_operation_id = uuid(82);
+    command.request.dry_run = false;
+    command.request.params["preview_digest"] = json!(preview.digest);
+    assert!(receipt(issue(h, map, &command).await?)?.preview.is_none());
     assert_eq!(position(h).await?, (5, 1, 8, "2".into()));
     Ok(())
 }
@@ -272,10 +387,10 @@ async fn assert_refusals_before_preview(
     map: &RescuePlacementMap<'_>,
     preview: &NodeAdminRequest,
 ) -> TestResult {
-    refused(issue(h, map, preview).await, ErrorCode::AdmForbidden);
+    refused(issue(h, map, preview).await?, ErrorCode::AdmForbidden);
     install_authorizer(h).await?;
     refused(
-        issue(h, map, preview).await,
+        issue(h, map, preview).await?,
         ErrorCode::AdmPreconditionFailed,
     );
     let mut expired = preview.clone();
@@ -283,10 +398,10 @@ async fn assert_refusals_before_preview(
         .request
         .expires_at
         .clone_from(&expired.request.issued_at);
-    refused(issue(h, map, &expired).await, ErrorCode::AdmExpired);
+    refused(issue(h, map, &expired).await?, ErrorCode::AdmExpired);
     let mut invalid = preview.clone();
     invalid.request.params["world_id"] = json!(uuid(WORLD));
-    refused(issue(h, map, &invalid).await, ErrorCode::AdmInvalidParams);
+    refused(issue(h, map, &invalid).await?, ErrorCode::AdmInvalidParams);
     assert_eq!(h.count("admin_character_rescue_audit").await?, 0);
     Ok(())
 }
@@ -299,7 +414,7 @@ async fn assert_execution_refusals_keep_placement(
     sqlx::query("UPDATE admin_character_rescue_destinations SET policy_revision=2")
         .execute(&h.pool)
         .await?;
-    refused(issue(h, map, execute).await, ErrorCode::AdmPreviewStale);
+    refused(issue(h, map, execute).await?, ErrorCode::AdmPreviewStale);
     sqlx::query("UPDATE admin_character_rescue_destinations SET policy_revision=1")
         .execute(&h.pool)
         .await?;
@@ -307,7 +422,7 @@ async fn assert_execution_refusals_keep_placement(
         .bind(uuid(71))
         .execute(&h.pool)
         .await?;
-    refused(issue(h, map, execute).await, ErrorCode::AdmForbidden);
+    refused(issue(h, map, execute).await?, ErrorCode::AdmForbidden);
     sqlx::query("UPDATE rescue_fixture_grants SET channel_id=$1::uuid")
         .bind(uuid(CHANNEL))
         .execute(&h.pool)
@@ -315,7 +430,7 @@ async fn assert_execution_refusals_keep_placement(
 
     let mut restriction = h.pool.begin().await?;
     seed_jail(&mut restriction, 78).await?;
-    refused(issue(h, map, execute).await, ErrorCode::AdmBusy);
+    refused(issue(h, map, execute).await?, ErrorCode::AdmBusy);
     restriction.rollback().await?;
 
     // Force the receipt write to fail after UPDATE. The pending transaction must
@@ -327,7 +442,7 @@ async fn assert_execution_refusals_keep_placement(
     .execute(&h.pool)
     .await?;
     refused(
-        issue(h, map, execute).await,
+        issue(h, map, execute).await?,
         ErrorCode::AdmTargetUnavailable,
     );
     sqlx::query("ALTER TABLE admin_node_receipts DROP CONSTRAINT rescue_fixture_refuse_execute")
@@ -345,7 +460,7 @@ async fn assert_execution_refusals_keep_placement(
          CREATE TRIGGER rescue_fixture_expire_at_commit BEFORE INSERT ON admin_character_rescue_audit
          FOR EACH ROW EXECUTE FUNCTION rescue_fixture_expire_at_commit();",
     ).execute(&h.pool).await?;
-    refused(issue(h, map, execute).await, ErrorCode::AdmExpired);
+    refused(issue(h, map, execute).await?, ErrorCode::AdmExpired);
     sqlx::query("DROP TRIGGER rescue_fixture_expire_at_commit ON admin_character_rescue_audit")
         .execute(&h.pool)
         .await?;
