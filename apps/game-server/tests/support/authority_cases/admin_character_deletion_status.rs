@@ -160,7 +160,7 @@ async fn deletion_status_cases(database: &Database) -> TestResult {
                     authority,
                     node,
                     "oteryn:character-authority:primary",
-                    (command, &operation),
+                    (command, &operation, u64::from(number)),
                     Input::Intent(&raw),
                 )
                 .await;
