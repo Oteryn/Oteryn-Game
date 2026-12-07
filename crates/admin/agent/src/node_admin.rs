@@ -1,7 +1,7 @@
 //! Agent-side routing to the local authenticated GameNode.
 use oteryn_admin_contracts::{
-    ErrorCode as E, KickResult, NODE_ADMIN_MAX_FRAME, NodeAdminReply, NodeAdminRequest,
-    NodeReceipt, Operation, Preview, Request, parse_json,
+    ErrorCode as E, NODE_ADMIN_MAX_FRAME, NodeAdminReply, NodeAdminRequest, NodeReceipt, Operation,
+    Preview, Request, parse_json,
 };
 use serde::Deserialize;
 use std::path::PathBuf;
@@ -22,10 +22,7 @@ pub struct NodeAdminConfig {
 
 pub(crate) enum Outcome {
     Completed(Box<NodeReceipt>),
-    KickPreview {
-        result: KickResult,
-        preview: Preview,
-    },
+    KickPreview { preview: Preview },
     NotIssued(E),
     ReadFailed,
     IssuedUnknown,
@@ -89,10 +86,10 @@ pub(crate) async fn execute(
         {
             Outcome::Completed(receipt)
         }
-        Ok(NodeAdminReply::KickPreview { result, preview })
+        Ok(NodeAdminReply::KickPreview { preview, .. })
             if request.dry_run && request.operation == Operation::PlayerKick.name() =>
         {
-            Outcome::KickPreview { result, preview }
+            Outcome::KickPreview { preview }
         }
         Ok(NodeAdminReply::NotIssued { code }) => Outcome::NotIssued(code),
         Ok(NodeAdminReply::ReadFailed) => Outcome::ReadFailed,

@@ -42,13 +42,9 @@ pub(super) async fn search(
             ORDER BY r.character_id LIMIT $8
          )
          SELECT jsonb_build_object('character_id',r.character_id,'world_id',r.world_id,
-                  'name',r.name,'level',COALESCE(p.level,1),'online',online.character_id IS NOT NULL,
-                  'live_session',CASE WHEN live.node_id IS NOT NULL THEN jsonb_build_object(
-                     'game_session_id',live.game_session_id,'session_generation',live.session_generation,
-                     'node_id',live.node_id) END)
+                  'name',r.name,'level',COALESCE(p.level,1),'online',online.character_id IS NOT NULL)
          FROM candidates r LEFT JOIN admin_read.character_progression p USING(character_id)
          LEFT JOIN admin_read.online_characters online ON online.character_id=r.character_id AND online.world_id=r.world_id
-         LEFT JOIN admin_read.kick_targets live ON live.character_id=r.character_id AND live.world_id=r.world_id
          ORDER BY r.character_id"
     )
     .bind(worlds).bind(prefix)

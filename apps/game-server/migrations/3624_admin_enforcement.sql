@@ -212,3 +212,18 @@ CREATE TRIGGER game_admin_claim_command AFTER INSERT ON admin_idempotency
 FOR EACH ROW EXECUTE FUNCTION game_admin_claim_command();
 CREATE TRIGGER game_admin_claim_command AFTER INSERT ON admin_node_receipts
 FOR EACH ROW EXECUTE FUNCTION game_admin_claim_command();
+
+-- Journal dispatch before issuance so an agent restart can recover a lost reply.
+CREATE TABLE admin_result_delivery (
+    agent_id text NOT NULL,
+    request_id uuid NOT NULL,
+    request jsonb NOT NULL,
+    binding text NOT NULL,
+    body jsonb,
+    retry_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    PRIMARY KEY (agent_id, request_id)
+);
+CREATE INDEX admin_result_delivery_due ON admin_result_delivery (agent_id, retry_at, request_id);
+REVOKE ALL ON admin_result_delivery FROM PUBLIC;
+GRANT SELECT, INSERT, UPDATE, DELETE ON admin_result_delivery TO oteryn_game_admin_agent;
+GRANT SELECT (operation_id, request_id, binding, receipt) ON admin_node_receipts TO oteryn_game_admin_agent;

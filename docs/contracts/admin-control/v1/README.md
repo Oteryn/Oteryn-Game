@@ -115,9 +115,11 @@ The agent advertises `sanction.ban.character`, `sanction.ban.account`,
 `sanction.mute`, `sanction.unmute`, `sanction.revoke` and
 `sanction.notation.add`. Enable each operation in the pinned policy. Mute,
 unmute, and notation use R2. Both bans and ban revocation use R3 and require an
-unexpired step-up. R3 sanction dry runs return the projected decision and
-session fences, then roll back the decision transaction. Sanction commands
-reject Node selectors.
+unexpired step-up. R3 sanction dry runs use the intent's `params.operation_id`
+for the rolled-back decision and echo the preview's separate
+`admin_operation_id` in the envelope. The signed envelope carries
+`result: null` and the projected effects in `dry_run_preview`. Sanction
+commands reject Node selectors.
 
 Character bans bind the Character and its current account. Account bans and
 account-targeted notations require scope over every World in the live
@@ -294,27 +296,25 @@ each prefixed by an unsigned four-byte big-endian length. The request
 envelope uses the existing ADM-01 parameters, which the socket decodes
 against the closed `node-admin.command.schema.json` operation union.
 
-- `player.search` exposes the optional `live_session` selectors used by
-  `player.kick`. Send the game session ID as `expected_game_session_id` and
-  its connection generation as `expected_session_generation`. The local
-  v2 schema requires both. V1 also accepts a generation alone and resolves
-  it against the sole current live admission holder. With no live holder the
-  node returns `ADM_TARGET_NOT_FOUND`. Ambiguous holders or stale selectors
-  return `ADM_PRECONDITION_FAILED`. Both versions support a dry run that
-  returns the live session ID and generation in a `session_fence` preview
-  without fencing it or recording a receipt. Execute can supply the preview
-  digest to require that same session and generation. The selectors carry
-  no transport authentication material.
+- The agent advertises `player.kick` v2. Send the game session ID as
+  `expected_game_session_id` and its connection generation as
+  `expected_session_generation`. V1 kicks return `ADM_PRECONDITION_FAILED`.
+  V2 previews carry the session ID and generation in a `session_fence`
+  effect. Execute can supply the digest to require the same target from the
+  preview. V1 `player.search` keeps its closed result shape. A console needs
+  negotiated v2 selectors to offer a kick.
 - `world.state.set` changes World login admission to open, closed or
   maintenance. The gate applies to fresh logins and reconnect commits
   across Channels. Native handoffs and terminal cleanup retain their
   existing owners. Optional kicks capture only the current durable holders
   and reject atomically when the bounded kick count would be exceeded.
-  `world.get` and `world.list` expose the admission state and
-  `admission_revision`. A successful mutation returns the new revision
-  in the envelope's `effective_revision`. Dry runs return the projected state
-  and kick count. Their preview digest binds the current admission revision
-  and captured session generations.
+  `world.get` and `world.list` expose the admission state in their closed
+  v1 bodies. The `world.get` envelope carries the admission revision in
+  `effective_revision`. Revision `0` means the implicit open state with no
+  admission row and is accepted as `expected_revision`. A successful
+  mutation returns the new revision in its envelope. A dry run carries
+  `result: null` and `dry_run_preview`, whose digest binds the current
+  admission revision and captured session generations.
 - A completed socket reply carries the ledger and request IDs, typed result
   and completion time. Replay with the same operation ID, request ID and
   binding to recover the receipt. Node and agent transactions share the
@@ -323,9 +323,10 @@ against the closed `node-admin.command.schema.json` operation union.
   already claimed for its operation ID. An explicit
   `not_issued` response reports a refusal before effect commit.
   `read_failed` means there was no authoritative read of the outcome.
-  `issued_unknown` means the result may have committed. The last two leave
-  Platform delivery unresolved so a fresh authenticated replay can reconcile
-  the same IDs.
+  `issued_unknown` means the result may have committed. The agent journals
+  dispatch before issuance and re-reads unresolved outcomes by their
+  original IDs and binding. It posts the durable receipt once available and
+  keeps the signed body until Platform acknowledges delivery.
 - The live executor advertises kick and World admission state. The closed
   local adapter also defines teleport, private message, broadcast, MOTD,
   save, drain and restart for the gameplay owners that supply their effects.

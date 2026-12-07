@@ -3,7 +3,9 @@ use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::{future::Future, time::Duration};
 use tokio::time::Instant;
 
+mod reconcile;
 mod sanctions;
+pub use reconcile::PendingResult;
 
 pub(crate) const DATABASE_REPLY_BUDGET: Duration = Duration::from_secs(5);
 
@@ -30,8 +32,10 @@ pub struct CommandCommit<'a> {
 pub enum FinishError {
     /// Finalization stopped before submitting COMMIT.
     Rejected(E),
-    /// COMMIT was attempted and the durable outcome needs confirmation.
+    /// COMMIT was attempted by the store and the durable outcome needs confirmation.
     CommitUnknown,
+    /// The node could have issued the command and has no confirmed reply.
+    IssuedUnknown,
     /// The node could not read the durable outcome.
     ReadFailed,
 }
@@ -57,6 +61,30 @@ pub trait IdempotencyStore {
     ) -> impl Future<Output = Result<Response, FinishError>> + Send {
         std::future::ready(Err(E::AdmTargetUnavailable.into()))
     }
+
+    fn journal(
+        &mut self,
+        agent: &str,
+        request: &Request,
+        binding: &str,
+    ) -> impl Future<Output = Result<(), E>> + Send;
+    fn due(&mut self, agent: &str) -> impl Future<Output = Result<Vec<PendingResult>, E>> + Send;
+    fn save_delivery(
+        &mut self,
+        agent: &str,
+        request_id: &str,
+        body: &serde_json::Value,
+    ) -> impl Future<Output = Result<serde_json::Value, E>> + Send;
+    fn acknowledge(
+        &mut self,
+        agent: &str,
+        request_id: &str,
+    ) -> impl Future<Output = Result<(), E>> + Send;
+    fn node_receipt(
+        &mut self,
+        request: &Request,
+        binding: &str,
+    ) -> impl Future<Output = Result<Option<oteryn_admin_contracts::NodeReceipt>, E>> + Send;
 
     /// Audit refusals that happen outside a command transaction.
     fn audit(
@@ -115,6 +143,35 @@ impl IdempotencyStore for PostgresStore {
         commit: CommandCommit<'_>,
     ) -> Result<Response, FinishError> {
         finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
+    }
+
+    async fn journal(&mut self, agent: &str, request: &Request, binding: &str) -> Result<(), E> {
+        Self::journal(self, agent, request, binding).await
+    }
+
+    async fn due(&mut self, agent: &str) -> Result<Vec<PendingResult>, E> {
+        Self::due(self, agent).await
+    }
+
+    async fn save_delivery(
+        &mut self,
+        agent: &str,
+        request_id: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, E> {
+        Self::save_delivery(self, agent, request_id, body).await
+    }
+
+    async fn acknowledge(&mut self, agent: &str, request_id: &str) -> Result<(), E> {
+        Self::acknowledge(self, agent, request_id).await
+    }
+
+    async fn node_receipt(
+        &mut self,
+        request: &Request,
+        binding: &str,
+    ) -> Result<Option<oteryn_admin_contracts::NodeReceipt>, E> {
+        Self::node_receipt(self, request, binding).await
     }
 
     async fn audit(

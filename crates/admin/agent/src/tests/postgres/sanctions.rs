@@ -135,10 +135,19 @@ async fn bans(pool: &sqlx::PgPool) -> Result<(), WireError> {
         agent.policy.operations.get_mut(op.name()).ok_or("missing policy")?.worlds.insert(OTHER_WORLD.into());
     }
     let mut preview = command(SanctionBanAccount, account.clone(), account_params.clone())?;
+    let execute_id = preview.admin_operation_id.clone();
+    preview.admin_operation_id.clone_from(&preview.request_id);
+    assert_eq!(preview.params["operation_id"], execute_id);
     preview.dry_run = true;
     resign(&mut preview)?;
     let projected = agent.process(&preview).await.map_err(code)?;
     assert_eq!(projected.status, Status::Succeeded, "{:?}", projected.error);
+    assert_eq!(projected.admin_operation_id, preview.request_id);
+    assert!(projected.result.is_none());
+    let hidden_execute_receipt: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT FROM game_platform_enforcement_receipts WHERE operation_id=$1::uuid)",
+    ).bind(execute_id).fetch_one(pool).await?;
+    assert!(!hidden_execute_receipt);
     let effects = projected.dry_run_preview.ok_or("missing sanction preview")?.effects;
     assert!(effects.iter().any(|effect| effect.aggregate == "session_fence" && effect.id == sibling_session));
     assert!(!fenced(pool, &sibling_session).await?);
@@ -344,4 +353,34 @@ async fn mute_and_notation(pool: &sqlx::PgPool) -> Result<(), WireError> {
     assert!(!fenced(pool, &active).await?);
     eprintln!("ADM_G5_PG_EXECUTED mute, unmute, notation and ledger rollback");
     Ok(())
+}
+
+#[test]
+fn postgres_node_delivery_journal_survives_agent_replacement() -> Result<(), WireError> {
+    run_optional(async |pool| {
+        let mut agent = setup(pool).await?;
+        let mut node = command(Operation::WorldStateSet, json!({"world_id":WORLD}), json!({"state":"closed"}))?;
+        node.params = json!({"state":"closed"});
+        resign(&mut node)?;
+        let binding = oteryn_admin_contracts::node_command_binding(&node)?;
+        let agent_id = agent.config.agent_id.clone();
+        agent.store.journal(&agent_id, &node, &binding).await.map_err(code)?;
+
+        // The socket result was lost. A fresh store sees only the durable journal and receipt.
+        let receipt = json!({
+            "ledger_id": uuid::Uuid::now_v7().to_string(), "request_id": node.request_id,
+            "operation_id": node.admin_operation_id, "completed_at": node.issued_at, "preview": null,
+            "result": {"operation":"world.state.set","result":{"previous_state":"open","state":"closed","sessions_kicked":0}}
+        });
+        sqlx::query("INSERT INTO admin_node_receipts(operation_id,request_id,binding,receipt)
+                     VALUES($1::uuid,$2::uuid,$3,$4)")
+            .bind(&node.admin_operation_id).bind(&node.request_id)
+            .bind(binding).bind(receipt).execute(pool).await?;
+        let mut restarted = Agent { store: PostgresStore { pool: agent.store.pool.clone() }, ..agent };
+        restarted.reconcile().await.map_err(code)?;
+        let pending: i64 = sqlx::query_scalar("SELECT count(*) FROM admin_result_delivery WHERE request_id=$1::uuid")
+            .bind(&node.request_id).fetch_one(pool).await?;
+        assert_eq!(pending, 0);
+        Ok(())
+    })
 }

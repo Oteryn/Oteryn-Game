@@ -70,10 +70,11 @@ impl Transport for HttpsTransport {
             .send()
             .await
             .map_err(|_| E::AdmTargetUnavailable)?;
-        if response.status() == reqwest::StatusCode::CONFLICT {
+        let conflict = response.status() == reqwest::StatusCode::CONFLICT;
+        if conflict && endpoint != "results" {
             return Err(E::AdmAgentSuperseded);
         }
-        if !response.status().is_success() {
+        if !conflict && !response.status().is_success() {
             return Err(E::AdmTargetUnavailable);
         }
         let mut bytes = Vec::new();
@@ -86,6 +87,17 @@ impl Transport for HttpsTransport {
                 return Err(E::AdmLimitExceeded);
             }
             bytes.extend_from_slice(&chunk);
+        }
+        if conflict {
+            return Err(
+                if parse_json(&bytes)
+                    .is_ok_and(|body| body["error"]["code"] == "ADM_AGENT_SUPERSEDED")
+                {
+                    E::AdmAgentSuperseded
+                } else {
+                    E::AdmTargetUnavailable
+                },
+            );
         }
         if bytes.is_empty() {
             return Ok(Value::Null);
@@ -147,9 +159,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         self.transport.post("hello", json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
             "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
-            "operations":operations.iter().flat_map(|op| {
-                let versions = if op == Operation::PlayerKick.name() { &[1, 2][..] } else { &[1] };
-                versions.iter().map(move |version| json!({"operation":op,"version":version}))
+            "operations":operations.iter().map(|op| {
+                json!({"operation":op,"version":if op == Operation::PlayerKick.name() { 2 } else { 1 }})
             }).collect::<Vec<_>>(),
             "worlds":self.config.worlds,"nodes":self.config.nodes,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?
         })).await?;
@@ -180,6 +191,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 None,
             ),
         };
+        let effective_revision = match &result {
+            Some(OperationResult::WorldGet(world)) => world.admission_revision.clone(),
+            _ => None,
+        };
         let mut response = Response {
             request_id: request.request_id.clone(),
             admin_operation_id: request.admin_operation_id.clone(),
@@ -189,7 +204,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             dry_run_preview: None,
             game_ledger_id: Some(uuid::Uuid::now_v7().to_string()),
             audit_event_ids: Vec::new(),
-            effective_revision: None,
+            effective_revision,
             progress: None,
             completed_at: Some(self.clock_text()?),
             agent_id: self.config.agent_id.clone(),
@@ -212,6 +227,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
+        if op == Operation::PlayerKick && r.operation_version != 2 {
+            return Err(E::AdmPreconditionFailed.into());
+        }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
         // Keep policy-only records from previous agents readable.
@@ -271,6 +289,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         .map_err(|_| E::AdmExpired)??;
         crate::read::check_deadline(deadline)?;
         if node_command {
+            self.journal(r, &replay_digest, deadline).await?;
             return self.process_node(op, r).await;
         }
         let response = tokio::time::timeout_at(deadline, async {
@@ -315,6 +334,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if !retain {
             return Ok(response);
         }
+        self.journal(r, &replay_digest, deadline).await?;
         let params_digest = replay_digest;
         let finished = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
@@ -354,6 +374,20 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         finished
     }
+    async fn journal(
+        &mut self,
+        request: &Request,
+        binding: &str,
+        deadline: tokio::time::Instant,
+    ) -> Result<(), E> {
+        tokio::time::timeout_at(
+            deadline.min(tokio::time::Instant::now() + DATABASE_REPLY_BUDGET),
+            self.store.journal(&self.config.agent_id, request, binding),
+        )
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)??;
+        crate::read::check_deadline(deadline)
+    }
     async fn process_node(
         &self,
         op: Operation,
@@ -391,9 +425,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             match crate::node_admin::execute(route, &self.config.agent_id, request, deadline).await
             {
                 Outcome::Completed(receipt) => receipt,
-                Outcome::KickPreview { result, preview } => {
-                    let mut response =
-                        self.response(request, Ok(Some(OperationResult::PlayerKick(result))))?;
+                Outcome::KickPreview { preview } => {
+                    let mut response = self.response(request, Ok(None))?;
                     response.game_ledger_id = None;
                     response.dry_run_preview = Some(preview);
                     response.signature =
@@ -402,9 +435,19 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 Outcome::NotIssued(code) => return Err(code.into()),
                 Outcome::ReadFailed => return Err(FinishError::ReadFailed),
-                Outcome::IssuedUnknown => return Err(FinishError::CommitUnknown),
+                Outcome::IssuedUnknown => return Err(FinishError::IssuedUnknown),
             };
-        let mut response = self.response(request, Ok(Some(receipt.result.into())))?;
+        self.node_response(op, request, *receipt)
+    }
+
+    fn node_response(
+        &self,
+        op: Operation,
+        request: &Request,
+        receipt: NodeReceipt,
+    ) -> Result<Response, FinishError> {
+        let result = (!request.dry_run).then(|| receipt.result.into());
+        let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);
         response.completed_at = Some(receipt.completed_at);
@@ -421,9 +464,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         match self.process_inner(request).await {
             Ok(response) => Ok(response),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
-            Err(FinishError::CommitUnknown | FinishError::ReadFailed) => {
-                Err(E::AdmTargetUnavailable)
-            }
+            Err(
+                FinishError::CommitUnknown | FinishError::IssuedUnknown | FinishError::ReadFailed,
+            ) => Err(E::AdmTargetUnavailable),
             Err(FinishError::Rejected(error)) => {
                 let mut response = self.response(request, Err(error))?;
                 // A failure is audited without retaining an idempotent result.
@@ -460,25 +503,111 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 Err(E::AdmTargetUnavailable) => continue,
                 Err(error) => return Err(error),
             };
-            let original = if response.game_ledger_id.is_some()
-                && !Operation::parse(&request.operation)
-                    .is_some_and(|op| ACTIVE_NODE_OPERATIONS.contains(&op))
-            {
-                tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.retained_wire(&response))
-                    .await
-            } else {
-                Ok(Ok(None))
-            };
-            let body = match original {
-                Ok(Ok(Some(body))) => body,
-                Ok(Ok(None)) => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
-                Ok(Err(E::AdmTargetUnavailable)) | Err(_) => continue,
-                Ok(Err(error)) => return Err(error),
-            };
-            self.transport.post("results", body).await?;
+            if let Ok(body) = self.wire(&request, response).await {
+                self.publish(&request.request_id, &body).await?;
+            }
         }
         Ok(())
     }
+    async fn wire(&self, request: &Request, response: Response) -> Result<Value, E> {
+        let op = Operation::parse(&request.operation);
+        let original = if response.game_ledger_id.is_some()
+            && !op.is_some_and(|op| ACTIVE_NODE_OPERATIONS.contains(&op))
+        {
+            tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.retained_wire(&response))
+                .await
+                .map_err(|_| E::AdmTargetUnavailable)??
+        } else {
+            None
+        };
+        let mut body = match original {
+            Some(body) => body,
+            None => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
+        };
+        if close_read_body(op, &mut body) {
+            body["signature"] = json!(sign(&body, &self.signing_key).map_err(|_| E::AdmInternal)?);
+        }
+        Ok(body)
+    }
+
+    async fn publish(&mut self, request_id: &str, body: &Value) -> Result<(), E> {
+        let stored = tokio::time::timeout(
+            DATABASE_REPLY_BUDGET,
+            self.store
+                .save_delivery(&self.config.agent_id, request_id, body),
+        )
+        .await;
+        let Ok(Ok(stored)) = stored else {
+            return Ok(());
+        };
+        match self.transport.post("results", stored).await {
+            Ok(_) => {
+                let _ = tokio::time::timeout(
+                    DATABASE_REPLY_BUDGET,
+                    self.store.acknowledge(&self.config.agent_id, request_id),
+                )
+                .await;
+            }
+            Err(E::AdmAgentSuperseded) => return Err(E::AdmAgentSuperseded),
+            Err(_) => {} // Leave the signed body in the journal for another delivery attempt.
+        }
+        Ok(())
+    }
+
+    pub(crate) async fn reconcile(&mut self) -> Result<(), E> {
+        let due =
+            tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.due(&self.config.agent_id))
+                .await;
+        let Ok(Ok(due)) = due else {
+            return Ok(());
+        };
+        for pending in due {
+            let request = pending.request;
+            let body = if let Some(body) = pending.body {
+                body
+            } else {
+                let evidence = tokio::time::timeout(
+                    DATABASE_REPLY_BUDGET,
+                    self.recover(&request, &pending.binding),
+                )
+                .await;
+                let Ok(Some(response)) = evidence else {
+                    continue;
+                };
+                let Ok(body) = self.wire(&request, response).await else {
+                    continue;
+                };
+                body
+            };
+            self.publish(&request.request_id, &body).await?;
+        }
+        Ok(())
+    }
+
+    async fn recover(&mut self, request: &Request, binding: &str) -> Option<Response> {
+        let op = Operation::parse(&request.operation)?;
+        if ACTIVE_NODE_OPERATIONS.contains(&op) {
+            let receipt = self.store.node_receipt(request, binding).await.ok()??;
+            if receipt.request_id != request.request_id
+                || receipt.operation_id != request.admin_operation_id
+                || receipt.result.operation() != op
+                || receipt.preview.is_some() != request.dry_run
+            {
+                return None;
+            }
+            return self.node_response(op, request, receipt).ok();
+        }
+        let (recorded_binding, response) = self
+            .store
+            .lookup(&request.admin_operation_id)
+            .await
+            .ok()??;
+        (recorded_binding == binding
+            && response.admin_operation_id == request.admin_operation_id
+            && response.request_id == request.request_id)
+            .then_some(response)
+    }
+
     /// Heartbeats run independently during both polling and batch processing.
     /// Any supersession response terminates the session immediately.
     pub async fn run(&mut self) -> Result<(), E> {
@@ -504,9 +633,18 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             }
         };
         let worker = async {
+            let transport = self.transport.clone();
+            let mut retry = tokio::time::interval(Duration::from_secs(5));
+            retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 let body = json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"wait_seconds":25,"limit":32});
-                let batch = self.transport.post("channel", body).await?;
+                let mut poll = std::pin::pin!(transport.post("channel", body));
+                let batch = loop {
+                    tokio::select! {
+                        batch = &mut poll => break batch?,
+                        _ = retry.tick() => self.reconcile().await?,
+                    }
+                };
                 self.deliver(batch).await?;
             }
         };
@@ -514,5 +652,40 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             result = worker => result,
             result = heartbeat => result,
         }
+    }
+}
+
+// A retained body from the pre-release writer may still contain the removed members.
+// Preserve the original bytes and signature of every already-compatible result.
+fn close_read_body(op: Option<Operation>, body: &mut Value) -> bool {
+    let result = &mut body["result"];
+    match op {
+        Some(Operation::WorldGet) => {
+            let removed = result
+                .as_object_mut()
+                .and_then(|world| world.remove("admission_revision"));
+            if let Some(revision) = removed {
+                if !revision.is_null() && body["effective_revision"].is_null() {
+                    body["effective_revision"] = revision;
+                }
+                return true;
+            }
+            false
+        }
+        Some(Operation::WorldList | Operation::OpsOverviewGet | Operation::PlayerSearch) => {
+            let (rows, field) = if op == Some(Operation::PlayerSearch) {
+                ("players", "live_session")
+            } else {
+                ("worlds", "admission_revision")
+            };
+            let mut changed = false;
+            if let Some(rows) = result.get_mut(rows).and_then(Value::as_array_mut) {
+                for row in rows.iter_mut().filter_map(Value::as_object_mut) {
+                    changed |= row.remove(field).is_some();
+                }
+            }
+            changed
+        }
+        _ => false,
     }
 }

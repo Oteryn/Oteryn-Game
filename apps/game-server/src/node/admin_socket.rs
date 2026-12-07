@@ -206,6 +206,9 @@ impl Validated {
         {
             return Err(E::AdmInvalidParams);
         }
+        if op == Operation::PlayerKick && request.operation_version != 2 {
+            return Err(E::AdmPreconditionFailed);
+        }
         let binding = node_command_binding(request).map_err(|_| E::AdmInvalidParams)?;
         Ok(Self {
             envelope,
@@ -470,7 +473,7 @@ fn plan_kick(
         || params
             .expected_game_session_id
             .as_ref()
-            .is_some_and(|expected| expected.as_str() != session)
+            .is_none_or(|expected| expected.as_str() != session)
     {
         return Err(refused(E::AdmPreconditionFailed));
     }
@@ -538,7 +541,7 @@ async fn set_world_state(
     .map_err(read_error)?;
     let previous_revision = previous.as_ref().map(|(_, rev)| rev.as_str());
     if let Some(expected) = params.expected_revision.as_deref()
-        && previous_revision != Some(expected)
+        && previous_revision.unwrap_or("0") != expected
     {
         return Err(refused(E::AdmPreconditionFailed));
     }
@@ -723,17 +726,18 @@ mod tests {
     }
 
     #[test]
-    fn v1_kick_uses_current_holder_after_relogin() -> Result<(), WireError> {
+    fn v1_generation_only_kick_refuses_replacement_login() -> Result<(), WireError> {
         // Logout leaves a terminal row with the same generation. The query filters
         // that row out and joins the admission holder before checking the selector.
         assert!(CURRENT_KICK_SESSIONS.contains("s.game_session_id = c.holder_game_session_id"));
         assert!(CURRENT_KICK_SESSIONS.contains("s.session_state = 2"));
         let candidates = [(CURRENT.into(), "1".into())];
-        let (session, result, preview) =
-            plan_kick(&candidates, params(None)?, false).map_err(|e| format!("{e:?}"))?;
-        assert_eq!(session, CURRENT);
-        assert_eq!(result.fenced_session_generation.as_str(), "1");
-        assert!(preview.is_none());
+        assert!(matches!(
+            plan_kick(&candidates, params(None)?, false),
+            Err(Reply::NotIssued {
+                code: E::AdmPreconditionFailed
+            })
+        ));
         assert!(matches!(
             plan_kick(&candidates, params(Some(LOGGED_OUT))?, false),
             Err(Reply::NotIssued {
@@ -808,7 +812,9 @@ mod tests {
         request.expires_at = sqlx::query_scalar(
             r#"SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '1 minute', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"#,
         ).fetch_one(&mut *connection).await?;
-        request.params = json!({"expected_session_generation":"1"});
+        request.operation_version = 2;
+        request.params =
+            json!({"expected_session_generation":"1","expected_game_session_id":CURRENT});
         let input = |request| {
             Validated::new(
                 &scope,
@@ -845,13 +851,23 @@ mod tests {
                      WHERE holder_game_session_id=$1::text::uuid")
             .bind(&logged_out).bind(CURRENT).execute(&mut *connection).await?;
 
-        for version in [1, 2] {
+        let mut stale = request.clone();
+        stale.operation_version = 1;
+        stale.params = json!({"expected_session_generation":"1"});
+        assert!(matches!(
+            Validated::new(
+                &scope,
+                NodeAdminRequest {
+                    agent_id: "kick-test".into(),
+                    request: stale
+                }
+            ),
+            Err(E::AdmPreconditionFailed)
+        ));
+
+        {
             let mut preview = request.clone();
-            preview.operation_version = version;
             preview.dry_run = true;
-            if version == 2 {
-                preview.params["expected_game_session_id"] = json!(CURRENT);
-            }
             let Prepared::Replied(Reply::KickPreview { preview, .. }) =
                 prepare(&mut connection, &scope, input(preview)?)
                     .await
@@ -879,9 +895,10 @@ mod tests {
     }
 
     #[test]
-    fn kick_preview_binds_current_session_for_both_versions() -> Result<(), WireError> {
+    fn v2_kick_preview_binds_current_session() -> Result<(), WireError> {
         let candidates = [(CURRENT.into(), "1".into())];
-        for session in [None, Some(CURRENT)] {
+        {
+            let session = Some(CURRENT);
             let selector = params(session)?;
             let (_, _, preview) =
                 plan_kick(&candidates, selector, true).map_err(|e| format!("{e:?}"))?;
@@ -893,9 +910,13 @@ mod tests {
             selector.preview_digest = Some(preview.digest);
             assert!(plan_kick(&candidates, selector, false).is_ok());
         }
-        let (_, _, old_plan) = plan_kick(&[(LOGGED_OUT.into(), "1".into())], params(None)?, true)
-            .map_err(|e| format!("{e:?}"))?;
-        let mut selector = params(None)?;
+        let (_, _, old_plan) = plan_kick(
+            &[(LOGGED_OUT.into(), "1".into())],
+            params(Some(LOGGED_OUT))?,
+            true,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        let mut selector = params(Some(CURRENT))?;
         selector.preview_digest = Some(old_plan.ok_or("missing initial kick preview")?.digest);
         assert!(matches!(
             plan_kick(&candidates, selector, false),

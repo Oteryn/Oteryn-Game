@@ -78,7 +78,7 @@ impl PostgresStore {
         }
         if r.dry_run {
             response.game_ledger_id = None;
-            if let Some(result) = &response.result {
+            if let Some(result) = response.result.take() {
                 let mut effects = vec![Effect {
                     aggregate: "sanction_stream".into(),
                     id: decision.stream.into(),
@@ -181,13 +181,19 @@ fn decision<'a>(
     {
         return Err(E::AdmInvalidParams);
     }
-    let (stream, revision) = if profile == AdminProfile::Notation {
-        (&*r.admin_operation_id, 1)
+    let (operation, stream, revision) = if profile == AdminProfile::Notation {
+        (
+            r.admin_operation_id.as_str(),
+            r.admin_operation_id.as_str(),
+            1,
+        )
     } else {
-        if params["operation_id"].as_str() != Some(&r.admin_operation_id) {
+        let operation = params["operation_id"].as_str().ok_or(E::AdmInvalidParams)?;
+        if !r.dry_run && operation != r.admin_operation_id {
             return Err(E::AdmInvalidParams);
         }
         (
+            operation,
             params["sanction_stream_id"]
                 .as_str()
                 .ok_or(E::AdmInvalidParams)?,
@@ -197,7 +203,7 @@ fn decision<'a>(
         )
     };
     Ok(AdminDecision {
-        operation: &r.admin_operation_id,
+        operation,
         stream,
         revision,
         prior: params["prior_decision_revision"].as_i64(),

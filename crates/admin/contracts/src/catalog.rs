@@ -18,7 +18,7 @@ closed!(ReadParams { preview_digest: Option<String> });
 closed!(Page { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String> });
 closed!(PlayerSearch { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String>, name_prefix: Option<String>, character_id: Option<String>, account_ref: Option<String>, ip_hash: Option<String> });
 closed!(LedgerQuery { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String>, admin_id: Option<String>, operation: Option<String>, world_id: Option<String>, character_id: Option<String>, from: String, to: String });
-closed!(World { world_id: String, name: String, state: String, channels: Vec<String>, ruleset_revision: String, content_revision: String, map_revision: String, policy_revision: String, #[serde(default, skip_serializing_if = "Option::is_none")] admission_revision: Option<String> });
+closed!(World { world_id: String, name: String, state: String, channels: Vec<String>, ruleset_revision: String, content_revision: String, map_revision: String, policy_revision: String, #[serde(default, skip_serializing)] #[schemars(skip)] admission_revision: Option<String> });
 closed!(Node { node_id: String, host: String, build: String, uptime_seconds: u32, worlds: Vec<String>, ready: bool, cpu_percent: f64, memory_bytes: String });
 closed!(Agent {
     agent_id: String,
@@ -58,7 +58,8 @@ closed!(PlayerSummary {
     world_id: String,
     level: u32,
     online: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
     live_session: Option<OnlineSession>
 });
 closed!(PlayerPage { players: Vec<PlayerSummary>, next_cursor: Option<String> });

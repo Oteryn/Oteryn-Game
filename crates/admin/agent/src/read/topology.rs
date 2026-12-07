@@ -32,7 +32,7 @@ pub(super) async fn world_page(
             "SELECT id, ARRAY(SELECT channel_id::text FROM admin_read.runtime_scope_assignments
                               WHERE world_id=id AND scope_kind=1 AND state=1
                               ORDER BY scope_key LIMIT 101) AS channels,
-                    COALESCE(a.state,'open') AS state,a.revision::text AS revision
+                    COALESCE(a.state,'open') AS state,COALESCE(a.revision::text,'0') AS revision
              FROM unnest($1::uuid[]) AS id
              LEFT JOIN admin_read.world_admission a ON a.world_id=id",
         )
