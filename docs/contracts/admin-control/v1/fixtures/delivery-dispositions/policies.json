@@ -1,0 +1,120 @@
+{
+  "storage": {
+    "table": "admin_control_deliveries",
+    "logical_request_id": "019a5620-0000-7000-8000-000000000021",
+    "delivery_id": "019a5620-0000-7000-8000-000000000031",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000022",
+    "dispatch_ref": "704",
+    "independent_uniques": [
+      "dispatch_ref",
+      "delivery_id"
+    ],
+    "non_unique_reference": "logical_request_id"
+  },
+  "negotiation": {
+    "header": {
+      "Oteryn-Admin-Dispatch": "oteryn.admin-dispatch.v1"
+    },
+    "version": "oteryn.admin-dispatch.v1",
+    "feature_enabled": true,
+    "environment": "staging",
+    "verified_agent_id": "agent-a",
+    "session_epoch": 10,
+    "result_key_id": "fixture-result-a",
+    "admission_generation": 7
+  },
+  "route_owners": {
+    "global": {
+      "agent_id": "agent-a",
+      "owner_epoch": 10
+    },
+    "world/019a5620-0000-7000-8000-000000000011": {
+      "agent_id": "agent-a",
+      "owner_epoch": 10
+    }
+  },
+  "key_examples": {
+    "control": {
+      "key_id": "fixture-control",
+      "purpose": "control_evidence",
+      "environment": "staging",
+      "public_key": "11l5O7wTooGagnx2rbb7qKSa7gB_SfLQmS2ZuCWtLEg"
+    },
+    "agent": {
+      "key_id": "fixture-result-a",
+      "purpose": "agent_result",
+      "environment": "staging",
+      "agent_id": "agent-a",
+      "owner_epoch": 10,
+      "public_key": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA"
+    }
+  },
+  "ownership_lock_order": [
+    "ownership_lock",
+    "ingress_lock",
+    "lock_request",
+    "dispatch_row"
+  ],
+  "bounds": {
+    "request_bytes": 262144,
+    "receipt_bytes": 524288,
+    "envelope_overhead_bytes": 16384,
+    "body_bytes": 1048576,
+    "publication_header_bytes": 2048,
+    "max_epoch": 9007199254740991,
+    "grant_seconds": 300,
+    "payload_retention_days": 30,
+    "key_history_days": 30,
+    "expired_grant_hours": 24
+  },
+  "clock": {
+    "db_now": "2026-11-05T12:08:00Z",
+    "cases": [
+      {
+        "attested_at": "2026-11-05T12:02:59Z",
+        "accepted": false
+      },
+      {
+        "attested_at": "2026-11-05T12:03:00Z",
+        "accepted": true
+      },
+      {
+        "attested_at": "2026-11-05T12:08:30Z",
+        "accepted": true
+      },
+      {
+        "attested_at": "2026-11-05T12:08:31Z",
+        "accepted": false
+      }
+    ]
+  },
+  "mapped_nonterminal": {
+    "accepted": {
+      "negotiated": "ADM_PRECONDITION_FAILED",
+      "legacy": "legacy_mapped_progress",
+      "terminal_transitions": 0
+    },
+    "in_progress": {
+      "negotiated": "ADM_PRECONDITION_FAILED",
+      "legacy": "legacy_mapped_progress",
+      "terminal_transitions": 0
+    },
+    "invalid_result": {
+      "negotiated": "ADM_INVALID_PARAMS",
+      "legacy": "mapped_invalid_result",
+      "terminal_transitions": 0
+    },
+    "new_stream_chunk": {
+      "legacy": "legacy_new_stream_chunk",
+      "terminal_transitions": 0
+    },
+    "changed_stream_chunk": {
+      "legacy": "legacy_changed_stream_chunk",
+      "terminal_transitions": 0
+    },
+    "exact_stream_duplicate": {
+      "legacy": "exact_stream_duplicate",
+      "terminal_transitions": 0
+    }
+  }
+}

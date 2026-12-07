@@ -24,7 +24,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         vectors = json.loads(block[1])
         canonical = json.dumps(vectors, sort_keys=True, separators=(",", ":")).encode()
         header = section[:block.start()]
-        self.assertIn(f"SHA-256 `{hashlib.sha256(canonical).hexdigest()}`", header)
+        digest = base64.urlsafe_b64encode(hashlib.sha256(canonical).digest()).decode().rstrip("=")
+        self.assertIn(f"SHA-256 `{digest}`", header)
         self.assertIn(name, vectors)
         return vectors[name]
 
@@ -190,11 +191,12 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     self.assertTrue(fields_match)
                     self.assertNotEqual(actual_digest, result_digest)
                 if agreement == "mismatch":
-                    self.assertEqual(case["response"], {
-                        "status": 422, "body": {"error": {"code": "ADM_IDEMPOTENCY_CONFLICT"}},
-                    })
+                    error = {"error": {"code": "ADM_IDEMPOTENCY_CONFLICT", "retryable": False}}
+                    self.assertEqual(case["response"], {"status": 422, "body": error})
+                    self.assertEqual(case["v1_response"], {"status": 409, "body": error})
                     self.assertEqual(case["fence_after"], "prepared")
                     self.assertEqual(self.rule("Disposition settlement", (settlement,)), ("settle", "1"))
                 else:
                     self.assertEqual(case["response"], {"status": 200, "body": {"status": "recorded"}})
+                    self.assertEqual(case["v1_response"], case["response"])
         self.assertEqual(terminal_transitions, 1)
