@@ -47,7 +47,7 @@ impl NonceStore for MemoryStore {
 impl IdempotencyStore for MemoryStore {
     async fn finish_ack(
         &mut self,
-        commit: crate::store::AlertAckCommit<'_>,
+        commit: crate::store::CommandCommit<'_>,
     ) -> Result<Response, FinishError> {
         if !self.delay_ack_reply && matches!(self.commit_fault, CommitFault::None) {
             return Err(E::AdmTargetUnavailable.into());
@@ -314,7 +314,7 @@ async fn heartbeat_continues_while_results_transport_is_blocked() -> Result<(), 
 }
 
 #[test]
-fn phase_one_reads_are_advertised() {
+fn implemented_operations_are_advertised() {
     assert_eq!(
         crate::channel::advertised(),
         [
@@ -333,7 +333,13 @@ fn phase_one_reads_are_advertised() {
             "player.character.get",
             "player.inventory.get",
             "player.search",
+            "sanction.ban.account",
+            "sanction.ban.character",
             "sanction.list",
+            "sanction.mute",
+            "sanction.notation.add",
+            "sanction.revoke",
+            "sanction.unmute",
             "world.get",
             "world.list",
         ]

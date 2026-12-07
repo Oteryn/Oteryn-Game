@@ -97,6 +97,13 @@ impl Transport for HttpsTransport {
 pub fn advertised() -> BTreeSet<String> {
     crate::read::IMPLEMENTED
         .iter()
+        .copied()
+        .chain(
+            Operation::ALL
+                .iter()
+                .copied()
+                .filter(|op| op.is_sanction_write()),
+        )
         .map(|op| op.name().into())
         .collect()
 }
@@ -152,10 +159,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     fn response(
         &self,
         request: &Request,
-        result: Result<OperationResult, E>,
+        result: Result<Option<OperationResult>, E>,
     ) -> Result<Response, E> {
         let (status, error, result) = match result {
-            Ok(value) => (Status::Succeeded, None, Some(value)),
+            Ok(value) => (Status::Succeeded, None, value),
             Err(code) => (
                 if code == E::AdmExpired {
                     Status::Expired
@@ -228,7 +235,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .map_err(|_| E::AdmInternal)?
         };
         let replay_digest = match op {
-            Operation::OpsAlertsAck => {
+            op if op == Operation::OpsAlertsAck || op.is_sanction_write() => {
                 digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
             }
             Operation::AnalyticsQuery if r.params["query_id"] == "top_wealth" => {
@@ -276,18 +283,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                     Ok::<_, E>((*response, None))
                 }
                 Decision::Execute { params_digest } => {
-                    if op == Operation::OpsAlertsAck {
-                        let provisional = self.response(
-                            r,
-                            Ok(OperationResult::OpsAlertsAck(AlertAckResult {
-                                alert_id: r.params["alert_id"]
-                                    .as_str()
-                                    .ok_or(E::AdmInvalidParams)?
-                                    .to_string(),
-                                acknowledged_at: self.clock_text()?,
-                            })),
-                        )?;
-                        return Ok((provisional, Some(params_digest)));
+                    if op == Operation::OpsAlertsAck || op.is_sanction_write() {
+                        return Ok((self.response(r, Ok(None))?, Some(params_digest)));
                     }
                     let result = crate::read::execute(
                         op,
@@ -298,7 +295,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         deadline,
                     )
                     .await?;
-                    Ok((self.response(r, Ok(result))?, Some(params_digest)))
+                    Ok((self.response(r, Ok(Some(result)))?, Some(params_digest)))
                 }
             }
         })
@@ -308,20 +305,23 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let Some(params_digest) = retain else {
             return Ok(response);
         };
-        let finished = if op == Operation::OpsAlertsAck {
+        let finished = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
-            self.store
-                .finish_ack(crate::store::AlertAckCommit {
-                    request: r,
-                    replay_digest: &params_digest,
-                    response: &response,
-                    worlds: &worlds,
-                    nodes: &self.config.nodes,
-                    signing_key: &self.signing_key,
-                    now,
-                    deadline,
-                })
-                .await
+            let commit = crate::store::CommandCommit {
+                request: r,
+                replay_digest: &params_digest,
+                response: &response,
+                worlds: &worlds,
+                nodes: &self.config.nodes,
+                signing_key: &self.signing_key,
+                now,
+                deadline,
+            };
+            if op.is_sanction_write() {
+                self.store.finish_sanction(commit).await
+            } else {
+                self.store.finish_ack(commit).await
+            }
         } else {
             self.store
                 .finish(r, &params_digest, &response, now, deadline)
@@ -384,7 +384,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 Outcome::ReadFailed => return Err(FinishError::ReadFailed),
                 Outcome::IssuedUnknown => return Err(FinishError::CommitUnknown),
             };
-        let mut response = self.response(request, Ok(receipt.result.into()))?;
+        let mut response = self.response(request, Ok(Some(receipt.result.into())))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);
         response.completed_at = Some(receipt.completed_at);

@@ -3,9 +3,9 @@
 Normative semantics: [ADM-01](../../../architecture/ADM-01_ADMIN_CONTROL_PLANE_CONTRACT.md).
 
 `oteryn-admin-contracts` owns the closed request/result structures and the
-operation schemas below. The agent advertises and executes
-`admin.policy.get` and the ADM-G3 Phase-1 reads listed below. Phase 2 is accepted as a frozen contract (catalog, schemas and signed vectors);
-its executors remain pending. The entries are available for form generation.
+operation schemas below. The agent advertises the implemented operations in
+its hello response. The catalog includes the Phase-2 schemas and signed
+vectors for form generation, including operations awaiting a live executor.
 Schemas are generated with schemars. JCS uses RFC 8785 via serde_jcs, and
 Ed25519 uses the workspace's ed25519-dalek. JSON integers
 are restricted to ±(2^53−1); counts/amounts above that range are decimal strings.
@@ -22,12 +22,12 @@ UPDATE_ADMIN_GOLDENS=1 cargo test -p oteryn-admin-contracts -p oteryn-admin-agen
 cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 ```
 
-The 86 schema goldens cover two envelopes, 35 operation pairs, and seven
-named-query pairs. Phase-1 envelope vectors live directly under `vectors/`.
+The 89 schema goldens cover two envelopes, 35 operation pairs, seven
+named-query pairs, and three local node socket schemas. Phase-1 envelope vectors live directly under `vectors/`.
 The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
 describes parameter validation with the operation available. The agent returns
-`ADM_UNKNOWN_OPERATION` for every Phase-2 request because hello omits all of them.
+`ADM_UNKNOWN_OPERATION` for operations absent from hello.
 
 Each Phase-2 operation also has a `vectors/phase-2/<operation>.result.json`
 body; `analytics.query` has one `<operation>.<query_id>.result.json` per named
@@ -61,26 +61,26 @@ with location and parent ids. ADM-G3 implements the Phase-1 reads below.
 
 | Operation | Game source and unavailable fields |
 |---|---|
-| `ops.overview.get` | Agent ownership config, scope assignments, durable node and session presence, and read DB connectivity. Agent fleet and backup telemetry are unavailable (empty agents, null backup age). A missing read connection sets `db_available=false` and adds an alert. |
-| `world.list`, `world.get` | Configured owned World IDs and current Channel assignments. Registry name, admission state, and World-wide revisions are unavailable (empty strings and state `unavailable`). |
-| `node.list`, `node.get` | Current node registrations, scope assignments, and matching readiness generations. Uptime measures time since registration. Host, build, and resource telemetry are unavailable (empty strings and zero CPU). |
-| `db.status` | PostgreSQL catalog and statistics, including the largest 50 tables. Bloat is unavailable. Lag is replica replay age when available. Oldest transaction age covers activity visible to the read role. |
-| `db.migrations.list` | SQLx migration history compared with the Game migrations embedded in the agent build. |
-| `player.search` | Character roots and progression with matching durable session presence. IP hash lookup is unavailable. |
-| `player.character.get` | Offline Character root, progression, build, last saved position, account premium and bank projections, guild, house, sanctions, and retained online interval starts. Skill progress percentages are unavailable (zero). Missing saved position returns `ADM_TARGET_UNAVAILABLE`. The offline guard returns `ADM_PRECONDITION_FAILED` for a nonterminal session or outstanding holder. |
-| `player.inventory.get` | Offline durable equipment, backpack, depot, and inbox custody trees. Stash balances follow instance rows in the same pagination stream. Each balance contains a type ID and decimal-string count. Item definitions without a numeric type ID use zero. The same offline guard applies. |
-| `sanction.list` | Game staff mutes and account bans, plus the Game projection of Platform sanction decisions. Character bindings must be visible in scope. An account-wide sanction requires a visible Character of that account in scope, matching any signed Character selector. |
 | `admin.ledger.query` | Existing Game ledger, restricted to the result fields. Time ranges are half-open and at most 31 days. |
 | `admin.policy.get` | Pinned local policy. |
-| `ops.metrics.series` | Configured loopback `/metrics` using existing reqwest; exact unlabelled allowlisted names, 10-second collection after first query, 360 samples per series, missing data null. A signed configured Node and policy-scoped source World are required. Windows are at most one hour, steps multiples of 10 seconds. Restart loses history. |
-| `ops.logs.tail` | Configured regular diagnostic file, last 1 MiB, at most 2,000 redacted closed Lines. Token allowlist and unconditional bearer/Authorization/seed rejection precede buffering. Signed Node, World, time, channel and level filters apply. No journald adapter. |
-| `ops.alerts.list` | Agent-local `admin_diagnostic_alerts` through a security-barrier view; World and configured Node scope, bounded keyset pagination. Alert creation is outside this slice. |
-| `ops.alerts.ack` | Scoped agent-local alert acknowledgement, signed retained result, idempotency binding and ledger append commit in one Game PostgreSQL transaction. Identical operation retries replay the recorded response; changed bindings conflict. Dry runs are rejected without effects. |
 | `analytics.query`: `gold_supply` | Current live coin instances plus Account/World bank, guild bank, disband claims and market escrow/held credit through `admin_read` views. Historical-only ranges are rejected; one current bucket is returned with `PARTIAL` completeness. |
 | `analytics.query`: `item_supply_by_type` | Current live instances plus virtual stash quantities, counted once; canonical pinned production keys encode numeric types. Unknown typed keys are excluded, with `PARTIAL` completeness. Historical-only ranges are rejected. |
 | `analytics.query`: `market_price_series`, `market_volume` | Retained executed settlement kinds 2/5 joined to history and offers, deduplicated by settlement transaction ID across both Character sides. Price uses the discrete lower median (an exact integer), minimum and maximum. Volume sums execution quantity and quantity × unit price once. |
 | `analytics.query`: `npc_trade_flow` | Retained NPC receipts, grouped by NPC, item type and direction using actual item units and millisecond timestamps, including extended quantities. |
 | `analytics.query`: `top_wealth` | Current equipment/backpack/depot/inbox custody trees plus Account/World bank assigned once to the lowest visible Character UUID. Guild and unowned ground value are excluded. Actor IDs are HMAC-SHA-256 pseudonyms keyed by a per-UTC-day secret derived from the agent signing key and bound to the World; the metric revision declares this valuation scope. Equal-gold ranks use `md5(order_key || Character UUID)`, where `order_key` is an HMAC-SHA-256 value under a separate purpose label, scoped to the World and UTC day. Character UUID breaks only collisions in that value. |
+| `db.migrations.list` | SQLx migration history compared with the Game migrations embedded in the agent build. |
+| `db.status` | PostgreSQL catalog and statistics, including the largest 50 tables. Bloat is unavailable. Lag is replica replay age when available. Oldest transaction age covers activity visible to the read role. |
+| `node.list`, `node.get` | Current node registrations, scope assignments, and matching readiness generations. Uptime measures time since registration. Host, build, and resource telemetry are unavailable (empty strings and zero CPU). |
+| `ops.alerts.ack` | Scoped agent-local alert acknowledgement, signed retained result, idempotency binding and ledger append commit in one Game PostgreSQL transaction. Identical operation retries replay the recorded response; changed bindings conflict. Dry runs are rejected without effects. |
+| `ops.alerts.list` | Agent-local `admin_diagnostic_alerts` through a security-barrier view; World and configured Node scope, bounded keyset pagination. Alert creation is outside this slice. |
+| `ops.logs.tail` | Configured regular diagnostic file, last 1 MiB, at most 2,000 redacted closed Lines. Token allowlist and unconditional bearer/Authorization/seed rejection precede buffering. Signed Node, World, time, channel and level filters apply. No journald adapter. |
+| `ops.metrics.series` | Configured loopback `/metrics` using existing reqwest; exact unlabelled allowlisted names, 10-second collection after first query, 360 samples per series, missing data null. A signed configured Node and policy-scoped source World are required. Windows are at most one hour, steps multiples of 10 seconds. Restart loses history. |
+| `ops.overview.get` | Agent ownership config, scope assignments, durable node and session presence, and read DB connectivity. Agent fleet and backup telemetry are unavailable (empty agents, null backup age). A missing read connection sets `db_available=false` and adds an alert. |
+| `player.character.get` | Offline Character root, progression, build, last saved position, account premium and bank projections, guild, house, sanctions, and retained online interval starts. Skill progress percentages are unavailable (zero). Missing saved position returns `ADM_TARGET_UNAVAILABLE`. The offline guard returns `ADM_PRECONDITION_FAILED` for a nonterminal session or outstanding holder. |
+| `player.inventory.get` | Offline durable equipment, backpack, depot, and inbox custody trees. Stash balances follow instance rows in the same pagination stream. Each balance contains a type ID and decimal-string count. Item definitions without a numeric type ID use zero. The same offline guard applies. |
+| `player.search` | Character roots and progression with matching durable session presence and optional live-session selectors for kick. IP hash lookup is unavailable. |
+| `sanction.list` | Game staff mutes and account bans, ADM enforcement decisions, and the Game projection of Platform sanction decisions. Character bindings must be visible in scope. An account-wide sanction requires a visible Character of that account in scope, matching any signed Character selector. |
+| `world.list`, `world.get` | Configured owned World IDs, current Channel assignments, and durable admission state and revision. Registry name and content, map, ruleset, and policy revisions are unavailable. |
 | Analytics context and coverage | World launch time and ruleset/content revisions are **operator-configured** per World: existing activation rows expose per-Channel digests/issuance time, not this authoritative World tuple. Missing/future-launch context rejects queries. All six queries report `PARTIAL`: snapshots do not prove historical buckets and retained receipts do not prove global history or historical content interpretation. Current watermark is transaction time; historical watermark is the latest matching retained source timestamp below `to`, or null. Whole-second ranges are half-open, at most 400 days; results are capped at 10,000 rows (oversize results rejected). `gold_sources_sinks` remains unknown/unadvertised for PR-C2. |
 
 The database operations `db.status` and `db.migrations.list` and the local
@@ -108,6 +108,31 @@ bookkeeping. An omitted read connection leaves the world roster and overview
 fallback available, returns an empty node page, and returns
 `ADM_TARGET_UNAVAILABLE` for other database-backed reads. Enable each
 operation explicitly in the pinned policy.
+
+### Sanction executors
+
+The agent advertises `sanction.ban.character`, `sanction.ban.account`,
+`sanction.mute`, `sanction.unmute`, `sanction.revoke` and
+`sanction.notation.add`. Enable each operation in the pinned policy. Mute,
+unmute, and notation use R2. Both bans and ban revocation use R3 and require an
+unexpired step-up. Sanction commands reject dry runs and Node selectors.
+
+Character bans bind the Character and its current account. Account bans and
+account-targeted notations require scope over every World in the live
+portfolio. Ban and mute decisions must be effective and unexpired at Game
+execution time. Bans may omit expiry. Mute and unmute bind the complete MUTE
+Enforcement Command and require its policy revision to be supported by Game.
+Mute duration uses the signed staff mute maximum.
+Revocation advances the same stream from the requested prior revision.
+Notation uses the operation ID as its stream ID and returns only its notation
+ID. Its text stays in the restricted canonical ledger request.
+
+The signed result, enforcement receipt and outbox, session fence, and ledger
+entry commit together. ADM results are retained for the ADM channel to deliver.
+The Platform A3 worker skips ADM-originated receipts. Identical operation
+retries replay the retained ADM response. Changes to the operation binding
+conflict, and reusing a request ID cannot issue a second sanction. Revoking a
+sanction does not restore a session that the fence already closed.
 
 ## Operations
 
@@ -191,8 +216,8 @@ rules apply to the data returned by a future executor.
   decision revision. Lifts also carry the prior decision revision. The operation
   ID binds to the envelope's `admin_operation_id`. Mute expires, while an omitted
   or null ban expiry represents a permanent ban. Mute and unmute use the
-  existing Enforcement Command v1 MUTE payload. Ban and revoke carry the
-  decision fields for ADM forms, pending a ban profile in Enforcement Command.
+  existing Enforcement Command v1 MUTE payload. Ban and revoke use the
+  character and account ban profiles through ADM.
   The operations use the distinct IDs and permissions in ADM-01. Notations are staff
   notes of up to 1,024 characters. ADM decision summaries carry the profile,
   resulting state and runtime effect. The enforcement consumer owns ordering,

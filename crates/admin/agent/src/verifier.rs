@@ -92,6 +92,13 @@ pub fn authorize(
     {
         return Err(E::AdmInvalidParams);
     }
+    if op.is_sanction_write()
+        && r.params
+            .get("operation_id")
+            .is_some_and(|id| id.as_str() != Some(&r.admin_operation_id))
+    {
+        return Err(E::AdmInvalidParams);
+    }
     let rule = p.operations.get(&r.operation).ok_or(E::AdmForbidden)?;
     if !rule.allowed_permissions.contains(&r.actor.permission)
         || (!op.is_global_read()

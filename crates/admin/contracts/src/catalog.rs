@@ -205,6 +205,18 @@ impl Operation {
         )
     }
 
+    pub fn is_sanction_write(self) -> bool {
+        matches!(
+            self,
+            Self::SanctionBanAccount
+                | Self::SanctionBanCharacter
+                | Self::SanctionMute
+                | Self::SanctionNotationAdd
+                | Self::SanctionRevoke
+                | Self::SanctionUnmute
+        )
+    }
+
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
@@ -233,6 +245,7 @@ impl Operation {
             return Err("required operation target missing".into());
         }
         let incompatible = match self {
+            op if op.is_sanction_write() => target.node_id.is_some(),
             Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
                 target.world_id.is_some()
                     || target.node_id.is_some()
