@@ -10,6 +10,7 @@ mod runtime_status;
 mod scheduler_diagnostics;
 pub mod serve;
 
+pub use admin_socket::gpo_3::execute_character_session_disconnect;
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};
 
 use crate::durability::{DurabilityError, DurabilityRoot, DurabilityRootConfig};
