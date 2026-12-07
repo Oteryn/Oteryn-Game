@@ -1402,7 +1402,11 @@ async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut adm
         let cask_definition=index.definition_ref("Item","oteryn:item.tibia.i25880","definition-r1").ok_or("cask definition")?;
         let previous_handle=admitted.continuity.item_view.handle_counter;
         let (mut server,mut client)=tokio::io::duplex(1<<20);
-        let serving=owner.with_dispenser_lost_ack(serve_admitted(&mut server,admitted,owner,IDLE_LIVENESS));
+        let serving=owner.with_dispenser_lost_ack(async {
+            let end=serve_admitted(&mut server,admitted,owner,IDLE_LIVENESS).await;
+            drop(server);
+            end
+        });
         let driving=async {
             let mut flask=None;
             let mut cask=None;
@@ -1453,7 +1457,8 @@ async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut adm
         assert_eq!(resumed.continuity.next_command_id,command_id+1);assert!(!ingress.pending_reconciliation(reference));
         assert_eq!(oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,UseDisposition::Committed);
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2 AND recipe='oteryn:dispenser.fill'").bind(resumed.game_session_id.as_bytes().as_slice()).bind(i64::try_from(command_id)?).fetch_one(&h.pool).await?,1);
-        assert_eq!(sqlx::query_as::<_,(i64,i16)>("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?,(0,2));
+        assert_eq!(sqlx::query_as::<_,(i64,i16)>("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(72).as_slice()).fetch_one(&h.pool).await?,(1,1));
+        assert_eq!(sqlx::query_scalar::<_,i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?,2);
         assert_eq!(sqlx::query_scalar::<_,i32>("SELECT charges FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(80).as_slice()).fetch_one(&h.pool).await?,1);
         assert_eq!(sqlx::query_scalar::<_,i64>("SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i236' AND lifecycle=1").fetch_one(&h.pool).await?,2);
         eprintln!("DISPENSER_LOST_ACK_OK");

@@ -273,6 +273,8 @@ async fn run(
             UseDisposition::Committed
         );
         assert_eq!(harness.count("game_pick_refinements").await?, 1);
+        assert_eq!(harness.count("game_item_use_records").await?, 1);
+        assert_eq!(petrologist(harness).await?, vec![1]);
         let quantity: i64 = sqlx::query_scalar(
             "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
         )
@@ -280,10 +282,17 @@ async fn run(
         .fetch_one(&harness.pool)
         .await?;
         assert_eq!(quantity, 1, "the stone was refined exactly once");
+        let tool_quantity: i64 = sqlx::query_scalar(
+            "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(100).as_slice())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(tool_quantity, 1, "the pick was used exactly once");
         eprintln!("MINING_PICK_LOST_ACK_OK");
         return Ok(());
     }
-    let (results, _) = wire::exchange(owner, retained, &payloads[4..]).await?;
+    let (results, retained) = wire::exchange(owner, retained, &payloads[4..]).await?;
     assert_eq!(results, vec![UseDisposition::Committed]);
     assert_eq!(harness.count("game_pick_refinements").await?, 1);
     assert_eq!(harness.count("game_item_use_records").await?, 1);
@@ -367,7 +376,7 @@ async fn run(
         UseDisposition::Rejected
     );
     assert_eq!(harness.count("game_pick_refinements").await?, 1);
-    let mut no_map_use = admitted;
+    let mut no_map_use = retained;
     no_map_use.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             &offered,

@@ -15,6 +15,37 @@ fn result_value(bytes: &[u8]) -> TestResult<TimedItemResult> {
     decode_timed_item_result(bytes).map_err(debug)
 }
 
+fn command_results(
+    bytes: &[u8],
+) -> TestResult<Vec<(u64, crate::foundation::CommandStatus, Vec<u8>)>> {
+    let mut cursor = 0;
+    let mut results = Vec::new();
+    while cursor < bytes.len() {
+        let length = u32::from_be_bytes(
+            bytes
+                .get(cursor..cursor + 4)
+                .ok_or("truncated framed reply length")?
+                .try_into()?,
+        ) as usize;
+        let end = cursor + 4 + length;
+        let frame = crate::foundation::decode_wire_envelope(
+            bytes
+                .get(cursor + 4..end)
+                .ok_or("truncated framed reply")?,
+        )?;
+        if frame.message_type() == MessageType::CommandResult {
+            let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
+            results.push((
+                result.command_id,
+                result.status,
+                result.payload.to_vec(),
+            ));
+        }
+        cursor = end;
+    }
+    Ok(results)
+}
+
 #[path = "timed_item/authority.rs"]
 mod authority;
 #[path = "timed_item/duration.rs"]
@@ -157,18 +188,10 @@ async fn exchange_results(
     drop(server);
     let mut bytes = Vec::new();
     client.read_to_end(&mut bytes).await?;
-    let mut cursor = 0;
-    let mut results = Vec::new();
-    while cursor < bytes.len() {
-        let len = u32::from_be_bytes(bytes[cursor..cursor + 4].try_into()?) as usize;
-        let frame = crate::foundation::decode_wire_envelope(&bytes[cursor + 4..cursor + 4 + len])?;
-        if frame.message_type() == MessageType::CommandResult {
-            let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
-            results.push((result.status, result.payload.to_vec()));
-        }
-        cursor += 4 + len;
-    }
-    Ok(results)
+    Ok(command_results(&bytes)?
+        .into_iter()
+        .map(|(_, status, payload)| (status, payload))
+        .collect())
 }
 
 #[test]
@@ -346,6 +369,15 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
                 return Err(format!("lost timed acknowledgement ended with {end:?}").into());
             };
+            drop(server);
+            let mut first_stream = Vec::new();
+            client.read_to_end(&mut first_stream).await?;
+            assert!(
+                command_results(&first_stream)?
+                    .iter()
+                    .all(|(command_id, _, _)| *command_id != 1),
+                "the first stream must contain no terminal result for timed command 1"
+            );
             let reference = CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
             let transaction = crate::gameplay_transport::npc_trade_command::derived(
                 b"oteryn:timed-command:v1",

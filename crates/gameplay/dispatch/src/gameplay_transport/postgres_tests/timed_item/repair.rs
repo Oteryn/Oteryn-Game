@@ -288,7 +288,12 @@ fn aldo_repair_lost_ack_recovers_on_real_resume() -> TestResult {
                 drop(server);
                 let mut replies = Vec::new();
                 client.read_to_end(&mut replies).await?;
-                assert!(replies.is_empty(), "the first stream must lose its reply");
+                assert!(
+                    command_results(&replies)?
+                        .iter()
+                        .all(|(command_id, _, _)| *command_id != 1),
+                    "the positioned first stream must contain no terminal result for repair command 1"
+                );
 
                 let reference =
                     CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);

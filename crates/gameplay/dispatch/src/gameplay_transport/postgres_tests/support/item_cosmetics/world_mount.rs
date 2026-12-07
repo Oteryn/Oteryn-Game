@@ -94,13 +94,14 @@ pub(super) async fn execute(
     }
     let payload = encode_item_use_intent(&intent).map_err(debug)?;
     let command = admitted.continuity.next_command_id;
+    let last_sequence = admitted.continuity.server_sequence;
     let target = if glooth {
         Some(reference("oteryn:item.tibia.i37398").ok_or("Wind-Up Loco definition")?)
     } else {
         None
     };
     let (next, actual) = if lost_ack {
-        super::super::rust_lottery_fixtures::exchange_targeted_lost_ack(
+        let (lost, actual) = super::super::rust_lottery_fixtures::exchange_targeted_lost_ack(
             owner,
             admitted,
             command,
@@ -108,18 +109,55 @@ pub(super) async fn execute(
             Some(index),
             target,
         )
-        .await?
+        .await?;
+        use crate::foundation::{CommandId, CommandRef};
+        let reference = CommandRef::new(
+            lost.game_session_id,
+            CommandId::new(command).map_err(debug)?,
+        );
+        assert!(owner.states.command_ingress.pending_reconciliation(reference));
+        owner.root.await_ready().await?;
+        assert_eq!(
+            owner
+                .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                .await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
+        let (resumed, replay) = super::super::item_mutation_receipt::resume_replay_command(
+            owner,
+            lost,
+            reference,
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+            &actual,
+            last_sequence,
+        )
+        .await?;
+        assert_eq!(
+            oteryn_protocol_oteryn::world_object::decode_use_result(&replay).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        (resumed, actual)
     } else {
         let (next, result, actual) =
             exchange(owner, admitted, command, &payload, Some(index), target).await?;
         assert_eq!(result, UseDisposition::Committed);
         (next, actual)
     };
-    let (next, replay, _) = exchange(owner, next, command, &actual, None, None).await?;
-    assert_eq!(replay, UseDisposition::Committed);
-    admitted = next;
+    admitted = if lost_ack {
+        next
+    } else {
+        let (next, replay, _) = exchange(owner, next, command, &actual, None, None).await?;
+        assert_eq!(replay, UseDisposition::Committed);
+        next
+    };
     assert_eq!(positive::receipt_count(harness).await?, 1);
     assert_eq!(positive::grant_count(harness).await?, 1);
+    let grants: Vec<String> = sqlx::query_scalar(
+        "SELECT unlock_key FROM game_account_appearance_unlock_receipts WHERE source_kind='item_action' ORDER BY unlock_key",
+    )
+    .fetch_all(&harness.pool)
+    .await?;
+    assert_eq!(grants, vec![mount.to_owned()]);
     let expected_source_remaining = i64::from(!glooth);
     assert_eq!(
         positive::item_quantity(harness, 71).await?,

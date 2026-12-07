@@ -323,21 +323,45 @@ pub(super) async fn move_map_item(
             )),
             destination,
         };
-        let result = admission
-            .root
-            .commit_map_item_loop_drop(
-                permit,
-                admission.character,
-                admission.holder,
-                &fence,
-                &NativeItemWeights(native).for_pickup(admission, fence.game_session_id),
-                &mut candidate,
-                pickup,
-                request.slot,
-                &hops,
-                &|| proof.current(admission),
+        let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
+        let current = || proof.current(admission);
+        let commit = admission.root.commit_map_item_loop_drop(
+            permit,
+            admission.character,
+            admission.holder,
+            &fence,
+            &weights,
+            &mut candidate,
+            pickup,
+            request.slot,
+            &hops,
+            &current,
+        );
+        #[cfg(not(test))]
+        let result = commit.await;
+        #[cfg(test)]
+        let result = if MAP_MINT_ROLLBACK.try_with(|()| ()).is_ok() {
+            crate::durability::with_commit_transport_loss(
+                Arc::new(std::sync::atomic::AtomicBool::new(true)),
+                commit,
             )
-            .await;
+            .await
+        } else {
+            commit.await
+        };
+        #[cfg(test)]
+        let result = if (result.is_ok()
+            || matches!(&result, Err(MapItemLoopDropError::CommitUncertain(_))))
+            && let Ok(Some(barrier)) = MAP_MINT_ACK_LOST.try_with(std::cell::RefCell::take)
+        {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+            Err(MapItemLoopDropError::CommitUncertain(
+                crate::durability::DurabilityError::CommitOutcomeUnknown,
+            ))
+        } else {
+            result
+        };
         let result = match result {
             Err(MapItemLoopDropError::CommitUncertain(_)) => {
                 if tracks_command {

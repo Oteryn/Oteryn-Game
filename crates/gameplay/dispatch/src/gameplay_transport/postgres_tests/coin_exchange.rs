@@ -969,16 +969,28 @@ fn converter_scenario() -> TestResult {
         assert_eq!(converter_row(&h, 180).await?, ("oteryn:item.tibia.i28525".into(), 1, Some(498)));
         assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
         // Targeted USE with a carried coin owns the same toggle receipt in both directions.
-        let targeted_on = owner.use_gold_converter(deps.actor, command(7), ItemKey::Instance(id(180)), ItemKey::Instance(id(182))).await.ok_or("targeted switch on")?.map_err(|_| "unknown targeted switch-on outcome")?;
+        let targeted_on = owner.use_gold_converter(deps.actor, command(7), ItemKey::Instance(id(180)), ItemKey::Instance(id(184))).await.ok_or("targeted switch on")?.map_err(|_| "unknown targeted switch-on outcome")?;
         assert_eq!(targeted_on.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28526");
         assert!(owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
-        let targeted_off = owner.use_gold_converter(deps.actor, command(8), ItemKey::Instance(id(180)), ItemKey::Instance(id(182))).await.ok_or("targeted switch off")?.map_err(|_| "unknown targeted switch-off outcome")?;
+        let targeted_off = owner.use_gold_converter(deps.actor, command(8), ItemKey::Instance(id(180)), ItemKey::Instance(id(184))).await.ok_or("targeted switch off")?.map_err(|_| "unknown targeted switch-off outcome")?;
         assert_eq!(targeted_off.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28525");
         assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
-        let journal: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_timed_state_writes WHERE cause=9").fetch_one(&h.pool).await?;
-        assert_eq!(journal, 4, "each plain or targeted toggle writes once");
+        let journals: Vec<(i64, i64)> = sqlx::query_as(
+            "SELECT r.command_id::text::bigint, count(w.*) \
+             FROM game_coin_exchange_receipts r \
+             JOIN game_item_timed_state_writes w USING(transaction_id) \
+             WHERE r.command_id BETWEEN 5 AND 8 AND w.cause=9 \
+             GROUP BY r.command_id ORDER BY r.command_id",
+        )
+        .fetch_all(&h.pool)
+        .await?;
+        assert_eq!(
+            journals,
+            [(5, 1), (6, 1), (7, 1), (8, 1)],
+            "every plain and targeted direction owns exactly one toggle write"
+        );
         // A switch cannot alter charges outside its own arm.
         assert!(sqlx::query("UPDATE game_item_timed_states SET charges=500 WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(180).as_slice()).execute(&h.pool).await.is_err());
         eprintln!("POSTGRES_COMPLETED goldconv2");
@@ -989,6 +1001,9 @@ fn converter_scenario() -> TestResult {
 
 #[test]
 fn coin_converter_unknown_commit_does_not_decline_ownership() -> TestResult {
+    if crate::bestiary_postgres_harness::configured_admin().is_none() {
+        return Ok(());
+    }
     std::thread::Builder::new().stack_size(64 << 20)
         .spawn(|| converter_unknown_scenario().map_err(|error| error.to_string()))?
         .join().map_err(|_| "converter unknown scenario panicked")?

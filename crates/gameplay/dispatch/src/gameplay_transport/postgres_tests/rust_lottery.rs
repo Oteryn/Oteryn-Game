@@ -403,6 +403,14 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
         expected_keys.sort_unstable();
         assert_eq!(keys, expected_keys);
         let (recipe, outputs, before, hash_matches): (String, serde_json::Value, serde_json::Value, bool) = sqlx::query_as("SELECT r.recipe,r.outputs,r.before_secondary,a.envelope_sha256=sha256(a.envelope) AND a.envelope_sha256=r.envelope_sha256 FROM game_item_consume_transform_records r JOIN game_item_audit_outbox a USING(event_id)").fetch_one(&harness.pool).await?;
+        let receipt_intent: Vec<u8> = sqlx::query_scalar(
+            "SELECT intent FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2",
+        )
+        .bind(end.game_session_id.as_bytes().as_slice())
+        .bind(i64::try_from(command_id)?)
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(receipt_intent, actual, "receipt retains its own USE intent");
         assert_eq!(recipe, expected.recipe);
         assert_eq!(
             outputs.as_array().ok_or("outputs")?.len(),
@@ -492,6 +500,17 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
             .await?
         );
         if lottery {
+            if !success {
+                assert_eq!(outputs, serde_json::json!([]));
+                let prizes: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM game_item_instances WHERE last_transaction_id=(SELECT transaction_id FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2)",
+                )
+                .bind(end.game_session_id.as_bytes().as_slice())
+                .bind(i64::try_from(command_id)?)
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(prizes, 0, "a losing draw durably mints no prize");
+            }
             let award = super::achievement_granters::assert_progress(
                 &harness,
                 jinx,

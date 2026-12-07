@@ -264,11 +264,19 @@ impl SessionCommands {
             return None;
         }
         // Autowalk dispatches the same reserved command again after reaching the target.
-        if let Some(original) = &state.pending_use {
-            return (original.command == command
-                && original.wire == wire
-                && original.item_move == item_move)
-                .then_some(());
+        if let Some(original) = state.pending_use.as_mut() {
+            if original.command != command
+                || original.wire != wire
+                || original.item_move != item_move
+            {
+                return None;
+            }
+            // The transport remembers the wire before dispatch. The selected mechanic
+            // subsequently installs (and may refine) the durable recovery owner.
+            if receipt.is_some() {
+                original.receipt = receipt;
+            }
+            return Some(());
         }
         state.pending_use = Some(PendingUseReceipt {
             command,
@@ -376,5 +384,69 @@ impl SessionCommands {
             return None;
         }
         Some(Some((pending.command, pending.wire.clone(), receipt)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::foundation::{ChannelId, WorldId};
+    use crate::gameplay_transport::connection::{FirstEntryOutcome, SessionContinuity};
+    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+
+    fn id(seed: u8) -> [u8; 16] {
+        let mut bytes = [seed; 16];
+        bytes[6] = 0x70;
+        bytes[8] = 0x80;
+        bytes
+    }
+
+    fn session() -> Result<super::super::AdmittedSession, Box<dyn std::error::Error>> {
+        Ok(super::super::AdmittedSession {
+            game_session_id: GameSessionId::decode(&id(1))?,
+            world_id: WorldId::decode(&id(2))?,
+            channel_id: ChannelId::decode(&id(3))?,
+            runtime_actor: None,
+            first_entry: FirstEntryOutcome::NotApplicable,
+            controller: None,
+            continuity: SessionContinuity::FRESH,
+            item_fence: None,
+        })
+    }
+
+    #[test]
+    fn remembered_wire_accepts_owner_replacement_and_rejects_mismatch()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let owner = SessionCommands::default();
+        let admitted = session()?;
+        let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+        assert!(matches!(
+            stream.begin(1, 1, 0, false),
+            Ok(CommandAction::Execute)
+        ));
+        let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        let wire = [3, 7];
+        assert_eq!(owner.remember_use_wire(command, &wire), Some(()));
+        assert_eq!(
+            owner.bind_use_receipt(command, &wire, UseReceipt::TaskBoard),
+            Some(())
+        );
+        assert_eq!(
+            owner.bind_use_receipt(command, &[3, 8], UseReceipt::CrystalPackage),
+            None
+        );
+        assert_eq!(
+            owner.bind_use_receipt(command, &wire, UseReceipt::CrystalPackage),
+            Some(())
+        );
+        // A later declining probe carries no owner and must not erase the selected writer.
+        assert_eq!(owner.bind_use(command, &wire, None, None), Some(()));
+        drop(stream);
+        assert!(matches!(
+            owner.pending_use_receipt(admitted.game_session_id, admitted.item_fence),
+            Some(Some((retained, payload, UseReceipt::CrystalPackage)))
+                if retained == command && payload == wire
+        ));
+        Ok(())
     }
 }

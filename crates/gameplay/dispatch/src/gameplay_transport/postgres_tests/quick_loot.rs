@@ -1068,19 +1068,15 @@ async fn quick_loot_handle_click(
     };
     let before = remaining().await?;
     assert_eq!(before.len(), 2);
+    admitted.continuity.item_view = view.continuity();
     for (command, invalid) in [(2, unknown), (3, root)] {
         assert_eq!(
-            owner
-                .test_dispatch_quick_loot_click(admitted, command, &click(invalid), &view)
-                .await,
-            Some((CommandStatus::Rejected, Vec::new()))
+            quick_loot_raw_wire(owner, admitted, command, &click(invalid)).await?,
+            (CommandStatus::Rejected, Vec::new())
         );
         assert_eq!(remaining().await?, before);
     }
-    let (status, result) = owner
-        .test_dispatch_quick_loot_click(admitted, 4, &click(handle), &view)
-        .await
-        .ok_or("handle Click reply")?;
+    let (status, result) = quick_loot_raw_wire(owner, admitted, 4, &click(handle)).await?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(
         decode_quick_loot_result(&result).map_err(debug)?.items,
@@ -1089,11 +1085,10 @@ async fn quick_loot_handle_click(
             accepted: true
         }]
     );
-    let retired = SessionItemView::resume(Default::default());
-    assert!(retired.resolve(handle).is_none());
+    admitted.continuity.item_view = Default::default();
     assert_eq!(
-        owner.test_dispatch_quick_loot_click(admitted, 4, &click(handle), &retired).await,
-        Some((CommandStatus::Accepted, result)),
+        quick_loot_raw_wire(owner, admitted, 4, &click(handle)).await?,
+        (CommandStatus::Accepted, result),
         "the raw command replays after its handle leaves the view",
     );
     assert_eq!(remaining().await?, vec![sibling.to_vec()]);
@@ -1106,6 +1101,65 @@ async fn quick_loot_handle_click(
     .await?;
     assert_eq!(destination, id(71).to_vec());
     Ok(())
+}
+
+async fn quick_loot_raw_wire(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{
+        ConnectionEnd, IDLE_LIVENESS, serve_admitted,
+    };
+    use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let frame = encode_client_command(
+        admitted.continuity.connection_generation,
+        &ClientCommandValue {
+            command_id,
+            command_type: COMMAND_TYPE_QUICK_LOOT,
+            payload,
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    crate::gameplay_transport::tcp_tls::write_frame(&mut client, &frame).await?;
+    client.shutdown().await?;
+    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+    drop(server);
+    let mut output = Vec::new();
+    client.read_to_end(&mut output).await?;
+    if let ConnectionEnd::AdmittedThenDisconnected(current)
+    | ConnectionEnd::AdmittedThenClosed(current, _) = end
+    {
+        *admitted = current;
+    }
+    let mut cursor = 0;
+    while cursor < output.len() {
+        let length = u32::from_be_bytes(
+            output
+                .get(cursor..cursor + 4)
+                .ok_or("command result frame")?
+                .try_into()?,
+        ) as usize;
+        let envelope = decode_wire_envelope(
+            output
+                .get(cursor + 4..cursor + 4 + length)
+                .ok_or("complete command result frame")?,
+        )
+        .map_err(debug)?;
+        cursor += length + 4;
+        if envelope.message_type() == MessageType::CommandResult {
+            let reply =
+                oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+            assert_eq!(reply.command_id, command_id);
+            return Ok((reply.status, reply.payload.to_vec()));
+        }
+    }
+    Err("missing command result".into())
 }
 
 async fn quick_loot_nested(

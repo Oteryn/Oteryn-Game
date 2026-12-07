@@ -342,7 +342,15 @@ pub(super) fn scenario(
             Some(activation),
             Some(harness.root.clone()),
         );
+        let recovery = if matches!(case, Some(positive::Case::GloothomotiveLostAck)) {
+            Some(super::house_transfer_fixtures::RecoverySource::start(&harness).await?)
+        } else {
+            None
+        };
         let mut owner = deps.owner(&harness, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         if case.is_some_and(|case| {
             !matches!(
                 case,

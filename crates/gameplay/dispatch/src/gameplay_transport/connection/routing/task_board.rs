@@ -10,6 +10,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Option<Dispatch> {
+    let ordinal = crate::foundation::CommandId::new(command.command_id).ok()?;
+    authority.session_commands()?.remember_use_wire(
+        crate::foundation::CommandRef::new(admitted.game_session_id, ordinal),
+        command.payload,
+    )?;
     Some({
         match authority
             .task_board_command(

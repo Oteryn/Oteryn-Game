@@ -569,7 +569,7 @@ pub(crate) async fn publish_readiness_for_scope(
             ruleset_revision: "ruleset-1".into(),
             content_revision: "content-1".into(),
             map_revision: "map-1".into(),
-            world_policy_revision: "world-policy-1".into(),
+            world_policy_revision: "policy-1".into(),
             offer_revision: "offer-1".into(),
         },
     };

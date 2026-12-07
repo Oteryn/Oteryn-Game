@@ -144,7 +144,14 @@ async fn run(
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
-    let recovery = if tool.is_some_and(|(_, _, action)| action == RopeUse::PullLostAck) {
+    let recovery = if tool.is_some_and(|(_, _, action)| {
+        matches!(
+            action,
+            RopeUse::PullLostAck
+                | RopeUse::PullAuthoredMintAckLost
+                | RopeUse::PullAuthoredMintRollback
+        )
+    }) {
         Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
     } else {
         None
@@ -172,6 +179,13 @@ async fn run(
                     Some(crate::map::door::DoorUse::Toggled { open: true, .. })
                 ));
                 bundle
+            }
+            Some((
+                _,
+                _,
+                RopeUse::PullAuthoredMintAckLost | RopeUse::PullAuthoredMintRollback,
+            )) => {
+                vertical_movement::world_with_authored_rope_hole(world, channel)
             }
             Some((_, _, action)) if action.pulls() => vertical_movement::world_with_rope_hole(
                 world,
@@ -755,12 +769,16 @@ async fn run(
                             serve.await
                         }
                     };
-                    let release = async move {
-                        release.0.notified().await;
-                        release.1.notify_one();
-                    };
-                    let (end, ()) = tokio::join!(serve, release);
-                    end
+                    tokio::time::timeout(std::time::Duration::from_secs(30), async move {
+                        let release = async move {
+                            release.0.notified().await;
+                            release.1.notify_one();
+                        };
+                        let (end, ()) = tokio::join!(serve, release);
+                        end
+                    })
+                    .await
+                    .map_err(|_| "authored rope ground-drop fault hook timed out")?
                 } else {
                     ROPE_PULL_LOST_ACK.scope((), serve).await
                 };
@@ -843,7 +861,38 @@ async fn run(
                     )
                     .fetch_one(&h.pool)
                     .await?;
-                    assert_eq!(counts, if expected == UseDisposition::Committed { (1, 1) } else { (0, 0) });
+                    assert_eq!(
+                        counts,
+                        if expected == UseDisposition::Committed {
+                            (1, 1)
+                        } else {
+                            (0, 0)
+                        }
+                    );
+                    let ground: Vec<(Vec<u8>, i64)> = sqlx::query_as(
+                        "SELECT g.spatial_position,i.quantity FROM game_item_ground_locations g \
+                         JOIN game_item_instances i USING(item_instance_id) \
+                         WHERE i.definition_production_key='oteryn:item.tibia.i3031'",
+                    )
+                    .fetch_all(&h.pool)
+                    .await?;
+                    let ground: Vec<_> = ground
+                        .into_iter()
+                        .map(|(position, quantity)| {
+                            crate::durability::spell_items_abi::decode_ground_cell(&position)
+                                .map(|cell| (cell.x, cell.y, cell.z, quantity))
+                                .map_err(debug)
+                        })
+                        .collect::<Result<_, _>>()?;
+                    assert_eq!(
+                        ground,
+                        if expected == UseDisposition::Committed {
+                            vec![(11, 11, -7, 1)]
+                        } else {
+                            Vec::new()
+                        },
+                        "the authored source is empty and only a committed drop has destination custody"
+                    );
                 }
                 eprintln!("ROPE_PULL_LOST_ACK_OK");
                 drop(owner);
