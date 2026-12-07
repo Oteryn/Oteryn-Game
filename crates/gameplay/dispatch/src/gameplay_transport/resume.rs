@@ -675,36 +675,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 barrier.release.notified().await;
             }
         }
-        // Activities also use Instance scopes. Only a native House resident
-        // resumes through the named-House custody and ACL owner.
-        let house_resume = self
-            .runtime
-            .lock()
-            .await
-            .house_actor_state(actor, session_id)
-            .is_ok();
-        let (facts, source_revision) = {
-            let runtime = self.runtime.lock().await;
-            let facts = if house_resume {
-                let house = runtime
-                    .house_actor_state(actor, session_id)
-                    .map_err(|_| Rejected)?;
-                if house.scope != scope
-                    || house.generation != session.current_scope_generation()
-                    || house.lease != session.current_character_lease()
-                {
-                    return Err(Rejected);
-                }
-                runtime.house_player_control_facts(actor, session_id)
-            } else {
-                runtime.player_control_facts(actor, session_id)
-            }
-            .map_err(|_| Rejected)?;
-            (facts, runtime.binding().source_revision())
-        };
-        if facts.control_loss.map(|mark| mark.epoch) != Some(epoch.get()) {
-            return Err(Rejected);
-        }
         let proof_deadline = match (&verified, &fast_authority) {
             (Some(verified), None) => verified.accepted_deadline(),
             (None, Some((fast, _, _))) => fast.accepted_deadline,
@@ -779,28 +749,52 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(None) | Err(_) => Err(Unavailable),
             }
         };
-        if house_resume {
-            if pending_house_move {
-                recover_pending().await?;
-            }
-            if !retry
-                .retry_durability("resume_house_placement_before_prepare", || {
-                    self.read_house_resume(actor, session_id)
-                })
-                .await
-                .map_err(resume_read_refusal)?
-            {
-                return Err(Rejected);
-            }
-        }
-        if !(house_resume && pending_house_move) {
-            recover_pending().await?;
-        }
+        recover_pending().await?;
         self.states
             .command_ingress
             .recover_trade_continuity(&mut lost)
             .ok_or(Rejected)?;
         if !self.states.command_ingress.resumable(&lost) {
+            return Err(Rejected);
+        }
+        // Activities also use Instance scopes. Only a native House resident
+        // resumes through the named-House custody and ACL owner.
+        let house_resume = self
+            .runtime
+            .lock()
+            .await
+            .house_actor_state(actor, session_id)
+            .is_ok();
+        if house_resume
+            && !retry
+                .retry_durability("resume_house_placement_before_prepare", || {
+                    self.read_house_resume(actor, session_id)
+                })
+                .await
+                .map_err(resume_read_refusal)?
+        {
+            return Err(Rejected);
+        }
+        let (facts, source_revision) = {
+            let runtime = self.runtime.lock().await;
+            let facts = if house_resume {
+                let house = runtime
+                    .house_actor_state(actor, session_id)
+                    .map_err(|_| Rejected)?;
+                if house.scope != scope
+                    || house.generation != session.current_scope_generation()
+                    || house.lease != session.current_character_lease()
+                {
+                    return Err(Rejected);
+                }
+                runtime.house_player_control_facts(actor, session_id)
+            } else {
+                runtime.player_control_facts(actor, session_id)
+            }
+            .map_err(|_| Rejected)?;
+            (facts, runtime.binding().source_revision())
+        };
+        if facts.control_loss.map(|mark| mark.epoch) != Some(epoch.get()) {
             return Err(Rejected);
         }
         // The client can only resume from what the server already sent.
@@ -1434,6 +1428,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if reset_cooldowns {
             self.kooldown_aid_notice(session_id);
+        }
+        if let Ok(generation) = ConnectionGeneration::new(successor) {
+            self.states
+                .command_ingress
+                .rebind_retained_reply_after_resume(session_id, predecessor, generation);
         }
         self.forget_lost(session_id, predecessor);
         Ok(())

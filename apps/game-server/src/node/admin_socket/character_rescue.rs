@@ -283,6 +283,7 @@ async fn execute_transaction(
         ledger_id,
         completed_at,
         preview,
+        preview_revision: None,
         result,
         request_id: r.request_id.clone(),
         operation_id: r.admin_operation_id.clone(),

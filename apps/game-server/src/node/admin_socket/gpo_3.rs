@@ -457,6 +457,7 @@ async fn record_offline(
     let receipt = NodeReceipt {
         ledger_id,
         completed_at,
+        preview_revision: None,
         result,
         preview: None,
         operation_id: r.admin_operation_id.clone(),

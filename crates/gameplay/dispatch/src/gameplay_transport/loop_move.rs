@@ -1134,6 +1134,12 @@ pub(super) async fn probe_loop_move_receipt(
     if replay == LoopMoveReplay::Moved {
         super::record_committed();
     }
+    if replay == LoopMoveReplay::Moved {
+        admission
+            .states
+            .command_ingress
+            .record_write(command, super::session_ingress::WriteState::Committed);
+    }
     // A committed Dreamer offering whose acknowledgement was lost publishes before the replay.
     if replay == LoopMoveReplay::Moved
         && !dreamer_ring::reconcile(admission, &budget, fence.character_id, command).await
@@ -2024,6 +2030,21 @@ async fn move_loop_item_attempt(
     };
     if matches!(committed, Ok(Ok(_))) {
         super::record_committed();
+    }
+    use super::session_ingress::WriteState;
+    if matches!(committed, Ok(Ok(_))) {
+        admission
+            .states
+            .command_ingress
+            .record_write(command_ref, WriteState::Committed);
+    } else if matches!(
+        committed,
+        Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+    ) {
+        admission
+            .states
+            .command_ingress
+            .record_write(command_ref, WriteState::IssuedUnknown);
     }
     #[cfg(test)]
     if ring_opened

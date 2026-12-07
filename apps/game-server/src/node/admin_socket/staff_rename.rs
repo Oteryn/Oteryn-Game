@@ -216,6 +216,7 @@ pub(super) async fn prepare<'a>(
         operation_id: request.admin_operation_id.clone(),
         completed_at,
         preview,
+        preview_revision: None,
         result,
     });
     sqlx::query(

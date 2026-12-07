@@ -3,7 +3,7 @@ use oteryn_admin_contracts::WireError;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub agent_id: String,
@@ -18,8 +18,13 @@ pub struct Config {
     pub owner_epoch: u64,
     pub worlds: Vec<String>,
     pub nodes: Vec<String>,
+    pub(crate) backup_inventory: Option<crate::read::backup::BackupInventoryConfig>,
     pub build_revision: String,
     pub node_admin: Option<NodeAdminConfig>,
+    #[serde(default)]
+    pub analytics_combat_kills_enabled: bool,
+    #[serde(default)]
+    pub analytics_house_occupancy_enabled: bool,
     #[serde(default)]
     pub analytics_worlds: BTreeMap<String, AnalyticsContext>,
     #[serde(default)]
@@ -54,6 +59,9 @@ impl Config {
                     .any(|id| uuid::Uuid::parse_str(id).is_err()))
         {
             return Err("invalid node_admin route".into());
+        }
+        if let Some(backup_inventory) = &config.backup_inventory {
+            backup_inventory.validate()?;
         }
         config.diagnostics.validate()?;
         if config.analytics_worlds.len() > 64 {

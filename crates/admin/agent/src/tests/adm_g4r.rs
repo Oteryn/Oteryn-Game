@@ -117,7 +117,7 @@ async fn world_state() -> Result<(), WireError> {
                         wire_response["dry_run_preview"],
                         case["reply"]["receipt"]["preview"]
                     );
-                    assert_eq!(response.effective_revision, None);
+                    assert_eq!(response.effective_revision.as_deref(), Some("0"));
                 } else {
                     assert_eq!(wire_response["result"], wire["result"]);
                     assert_eq!(
@@ -146,7 +146,14 @@ async fn world_state() -> Result<(), WireError> {
             }
             NodeAdminReply::ReadFailed | NodeAdminReply::IssuedUnknown => {
                 assert!(matches!(response, Err(E::AdmTargetUnavailable)));
-                assert!(agent.store.pending.contains_key(&attempt.request_id));
+                assert!(
+                    agent
+                        .store
+                        .pending
+                        .lock()
+                        .map_err(|_| "poisoned")?
+                        .contains_key(&attempt.request_id)
+                );
                 if matches!(reply, NodeAdminReply::IssuedUnknown) {
                     let mut recovered = committed.take().ok_or("missing committed example")?;
                     recovered.request_id.clone_from(&attempt.request_id);
@@ -158,6 +165,14 @@ async fn world_state() -> Result<(), WireError> {
                     // Platform has already delivered the command once. Recover its
                     // receipt and resend only the signed result after a lost ack.
                     for _ in 0..2 {
+                        agent
+                            .store
+                            .pending
+                            .lock()
+                            .map_err(|_| "poisoned")?
+                            .get_mut(&attempt.request_id)
+                            .ok_or("missing delivery")?
+                            .retry_at = tokio::time::Instant::now();
                         agent
                             .reconcile()
                             .await
@@ -176,7 +191,14 @@ async fn world_state() -> Result<(), WireError> {
                     assert_eq!(first["result"], wire["result"]);
                     let recorded: Response = serde_json::from_value(first.clone())?;
                     verify_signature(&recorded, &recorded.signature, &key().verifying_key())?;
-                    assert!(!agent.store.pending.contains_key(&attempt.request_id));
+                    assert!(
+                        !agent
+                            .store
+                            .pending
+                            .lock()
+                            .map_err(|_| "poisoned")?
+                            .contains_key(&attempt.request_id)
+                    );
                 }
             }
             NodeAdminReply::KickPreview { .. } => return Err("unexpected kick preview".into()),

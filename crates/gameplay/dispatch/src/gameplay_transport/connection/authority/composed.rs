@@ -16,12 +16,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         crate::durability::DurabilityError,
     > {
         use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
-        let (Some(fence), Ok(id)) = (
-            admitted.item_fence,
-            crate::foundation::CommandId::new(command.command_id),
-        ) else {
-            return Ok(None);
-        };
+        // A current fence is required to distinguish a miss from an unreadable receipt.
+        let fence = admitted
+            .item_fence
+            .filter(|fence| fence.game_session_id == admitted.game_session_id)
+            .ok_or(crate::durability::DurabilityError::Unavailable)?;
+        let id = crate::foundation::CommandId::new(command.command_id)
+            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
         let reference = crate::foundation::CommandRef::new(admitted.game_session_id, id);
         if command.command_type == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH {
             return depot_search::recover_retrieval(
@@ -360,6 +361,40 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
     ) -> Result<(), crate::durability::DurabilityError> {
         self.note_activity_input(admitted).await
+    }
+    async fn reauthorize_retained_reply(
+        &self,
+        admitted: AdmittedSession,
+        target: Option<[u8; 16]>,
+        badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
+    ) -> Result<bool, crate::durability::DurabilityError> {
+        use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
+        let (Some(fence), Some(actor)) = (admitted.item_fence, admitted.runtime_actor) else {
+            return Ok(false);
+        };
+        let target = match target
+            .map(crate::domain::CharacterId::from_bytes)
+            .transpose()
+        {
+            Ok(target) => target,
+            Err(_) => return Ok(false),
+        };
+        if admitted.controller.is_none()
+            || fence.game_session_id != admitted.game_session_id
+            || fence.connection_generation.get() != admitted.continuity.connection_generation
+            || self.observe_actor_position(actor).await.is_none()
+        {
+            return Ok(false);
+        }
+        match self
+            .root
+            .authorize_retained_reply(self.character, self.holder, fence, target, badges)
+            .await
+        {
+            Ok(allowed) => Ok(allowed),
+            Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+            Err(_) => Err(DurabilityError::Unavailable),
+        }
     }
     async fn activity_scope_snapshot(
         &self,
@@ -740,13 +775,15 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Option<(u64, oteryn_protocol_oteryn::npc_service::NpcConversation)> {
-        let (command, mut lines) = self
+        let (command, mut lines, render_player_name) = self
             .states
             .npc_conversations
-            .recovered_quest_lines(session)?;
-        let name = self.states.chat.speaker_name(session)?;
-        for line in &mut lines {
-            *line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name);
+            .recovered_reply_lines(session)?;
+        if render_player_name {
+            let name = self.states.chat.speaker_name(session)?;
+            for line in &mut lines {
+                *line = oteryn_gameplay_npc::quest_greetings::render_player_name(line, &name);
+            }
         }
         Some((
             command,
@@ -1216,10 +1253,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         use crate::gameplay_transport::session_ingress::ItemMutationReceipt;
         // Retain the original owner before the read can yield. Only a proven
         // miss can let the route proceed to a different item-move owner.
-        self.mark_item_mutation(
-            reference,
-            ItemMutationReceipt::HouseMove(receipt.house().clone()),
-        );
+        self.mark_item_mutation(reference, ItemMutationReceipt::HouseMove(receipt.clone()));
         #[cfg(test)]
         if let Ok(barrier) = HOUSE_MOVE_PROBE_BUSY.try_with(std::sync::Arc::clone) {
             barrier.0.notify_one();

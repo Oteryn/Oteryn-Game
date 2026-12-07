@@ -342,7 +342,7 @@ async fn prepare<'a>(
     let mut admission = AdmissionFence::lock(&mut tx).await.map_err(read_error)?;
     check_custody(admission.connection(), scope).await?;
     check_expiry(admission.connection(), &request.expires_at).await?;
-    let (result, preview) = match input.command {
+    let (result, planned_preview) = match input.command {
         NodeCommand::PlayerKick(params) => {
             let (session, result, preview) = resolve_kick(
                 admission.connection(),
@@ -374,12 +374,17 @@ async fn prepare<'a>(
     };
 
     let (ledger_id, completed_at) = append_ledger(&mut tx, &input.envelope, &result).await?;
+    let (preview_revision, preview) = planned_preview
+        .map_or((None, None), |(revision, preview)| {
+            (Some(revision), Some(preview))
+        });
     let receipt = NodeReceipt {
         ledger_id,
         request_id: request.request_id.clone(),
         operation_id: request.admin_operation_id.clone(),
         completed_at,
         preview,
+        preview_revision,
         result,
     };
     sqlx::query(
@@ -552,7 +557,7 @@ async fn set_world_state(
     revision: &str,
     params: WorldStateParams,
     dry_run: bool,
-) -> Result<(NodeResult, Option<Preview>), Reply> {
+) -> Result<(NodeResult, Option<(String, Preview)>), Reply> {
     let world = uuid_bytes(&scope.world)
         .and_then(|bytes| WorldId::decode(&bytes).ok())
         .ok_or(Reply::ReadFailed)?;
@@ -590,10 +595,13 @@ async fn set_world_state(
         }
         return Ok((
             result,
-            Some(Preview {
-                effects,
-                digest: preview_digest,
-            }),
+            Some((
+                previous_revision.unwrap_or("0").into(),
+                Preview {
+                    effects,
+                    digest: preview_digest,
+                },
+            )),
         ));
     }
     if params
@@ -703,7 +711,7 @@ fn peer_must_be_the_distinct_nonroot_agent() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oteryn_admin_contracts::WireError;
+    use oteryn_admin_contracts::{WireError, WorldState};
 
     const LOGGED_OUT: &str = "019a5620-0000-7000-8000-000000000032";
     const CURRENT: &str = "019a5620-0000-7000-8000-000000000033";
@@ -882,6 +890,82 @@ mod tests {
             "SELECT game_session_id::text FROM game_durability_reconnect_sessions WHERE security_revoked",
         ).fetch_all(&mut *connection).await?;
         assert_eq!(fenced, [CURRENT]);
+        Ok(())
+    }
+
+    #[test]
+    fn postgres_world_previews_execute_with_the_approved_digest()
+    -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness::{Harness, configured_admin, runtime};
+        let Some(admin) = configured_admin() else {
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || -> Result<(), String> {
+                runtime().map_err(|e| e.to_string())?.block_on(async {
+                    let harness = Harness::create(admin, "admin_world_preview", false)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let result = world_previews(&harness).await.map_err(|e| e.to_string());
+                    harness.cleanup().await.map_err(|e| e.to_string())?;
+                    result
+                })
+            })?
+            .join()
+            .map_err(|_| "World preview test thread failed")??;
+        Ok(())
+    }
+
+    async fn world_previews(
+        harness: &crate::bestiary_postgres_harness::Harness,
+    ) -> Result<(), WireError> {
+        use crate::bestiary_postgres_harness::{CHANNEL, WORLD, id};
+        let scope = Scope {
+            world: uuid_text(&id(WORLD)),
+            channel: uuid_text(&id(CHANNEL)),
+            registration: harness.node.fact(),
+            generation: 1,
+            staff_rename_recovery: None,
+        };
+        let mut connection = harness.pool.acquire().await?;
+        let mut revision = "0".to_owned();
+        for (id_suffix, state, kicks) in [
+            (80, WorldState::Maintenance, false),
+            (81, WorldState::Closed, true),
+        ] {
+            let next = uuid_text(&id(id_suffix));
+            let mut params = WorldStateParams {
+                state,
+                kick_sessions: Some(kicks),
+                expected_revision: Some(revision.clone()),
+                preview_digest: None,
+            };
+            let mut tx = connection.begin().await?;
+            let fence = AdmissionFence::lock(&mut tx).await?;
+            let (result, preview) = set_world_state(fence, &scope, &next, params.clone(), true)
+                .await
+                .map_err(|e| format!("{e:?}"))?;
+            tx.rollback().await?;
+            let (observed_revision, preview) = preview.ok_or("missing World preview")?;
+            assert_eq!(observed_revision, revision);
+            assert!(matches!(result, NodeResult::WorldStateSet(ref result)
+                if result.sessions_kicked == u32::from(kicks)));
+
+            let mut tx = connection.begin().await?;
+            params.preview_digest = Some(preview.digest);
+            let fence = AdmissionFence::lock(&mut tx).await?;
+            let (executed, projection) = set_world_state(fence, &scope, &next, params, false)
+                .await
+                .map_err(|e| format!("{e:?}"))?;
+            assert!(projection.is_none());
+            assert_eq!(
+                serde_json::to_value(executed)?,
+                serde_json::to_value(result)?
+            );
+            tx.commit().await?;
+            revision = next;
+        }
         Ok(())
     }
 

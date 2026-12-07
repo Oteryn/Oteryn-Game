@@ -439,7 +439,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     async fn incident_ack(&mut self, request_id: &str) {
         let _ = tokio::time::timeout(
             DATABASE_REPLY_BUDGET,
-            self.store.acknowledge(&self.config.agent_id, request_id),
+            self.store.close_delivery(
+                &self.config.agent_id,
+                self.config.owner_epoch as i64,
+                request_id,
+            ),
         )
         .await;
     }

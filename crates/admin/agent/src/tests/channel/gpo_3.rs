@@ -164,7 +164,7 @@ async fn pending_disconnect_delivery() -> Result<(), WireError> {
             .map_err(|_| "poisoned")?
             .is_empty()
     );
-    assert_eq!(agent.store.pending.len(), 1);
+    assert_eq!(agent.store.pending.lock().map_err(|_| "poisoned")?.len(), 1);
     assert_eq!(agent.store.rejected_audits, 0);
 
     let Some(OperationResult::CharacterSessionDisconnect(result)) = terminal.result else {
@@ -178,6 +178,7 @@ async fn pending_disconnect_delivery() -> Result<(), WireError> {
             ledger_id: terminal.game_ledger_id.ok_or("fixture ledger ID")?,
             completed_at: terminal.completed_at.ok_or("fixture completion time")?,
             preview: None,
+            preview_revision: None,
             result: NodeResult::CharacterSessionDisconnect(result),
         },
     ));
@@ -191,6 +192,13 @@ async fn pending_disconnect_delivery() -> Result<(), WireError> {
         *body,
         serde_json::from_str::<serde_json::Value>(FIXTURE_ENDED)?
     );
-    assert!(agent.store.pending.is_empty());
+    assert!(
+        agent
+            .store
+            .pending
+            .lock()
+            .map_err(|_| "poisoned")?
+            .is_empty()
+    );
     Ok(())
 }

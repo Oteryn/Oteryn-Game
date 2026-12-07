@@ -73,6 +73,7 @@ fn receipt(r: &Request) -> Result<NodeReceipt, WireError> {
         operation_id: r.admin_operation_id.clone(),
         completed_at: r.issued_at.clone(),
         preview: preview.dry_run_preview.filter(|_| r.dry_run),
+        preview_revision: None,
         result: NodeResult::CharacterRescueTeleport(serde_json::from_value(
             result["result"].clone(),
         )?),
@@ -151,7 +152,14 @@ fn character_rescue_defaults_off_and_rejects_bad_input_and_an_expired_window()
                         .map_err(|e| format!("{e:?}"))?;
                     assert_eq!(response.error.ok_or("missing refusal")?.code, code);
                 }
-                assert!(agent.store.pending.is_empty());
+                assert!(
+                    agent
+                        .store
+                        .pending
+                        .lock()
+                        .map_err(|_| "poisoned")?
+                        .is_empty()
+                );
                 Ok(())
             })
     })
@@ -219,7 +227,12 @@ fn character_rescue_keeps_preview_commit_refusal_and_uncertainty_distinct() -> R
                 // Only the original receipt can close an issued-unknown attempt. No
                 // second socket call is needed for result delivery or its exact replay.
                 let binding = node_command_binding(&execute)?;
-                agent.store.pending.remove(&preview.request_id);
+                agent
+                    .store
+                    .pending
+                    .lock()
+                    .map_err(|_| "poisoned")?
+                    .remove(&preview.request_id);
                 agent.store.node_receipt = Some((binding.clone(), durable.clone()));
                 agent.reconcile().await.map_err(|e| format!("{e:?}"))?;
                 {
@@ -252,6 +265,8 @@ fn character_rescue_keeps_preview_commit_refusal_and_uncertainty_distinct() -> R
                 agent
                     .store
                     .results
+                    .lock()
+                    .map_err(|_| "poisoned results")?
                     .insert(execute.admin_operation_id.clone(), (binding, original));
                 execute.reason.as_mut().ok_or("missing case")?.ticket_ref =
                     Some("support:other".into());
