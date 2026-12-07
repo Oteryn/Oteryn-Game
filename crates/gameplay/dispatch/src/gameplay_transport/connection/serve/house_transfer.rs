@@ -496,6 +496,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let negotiated_house_move = is_item_move
                 && selected.command_selected(command.command_type)
                 && selected.contains(CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1);
+            let is_forge = crate::gameplay_transport::item_forge::is_command(command.command_type);
             let mut permit = if limited || receipt_result {
                 None
             } else {
@@ -506,21 +507,22 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 .await
                 {
                     Ok(permit) => permit,
-                    Err(_) if negotiated_house_move => None,
+                    Err(_) if negotiated_house_move || is_forge => None,
                     Err(_) => return Err(ServeEnd::Disconnected),
                 }
             };
             use super::command::GuardOutcome;
             let guard = if permit.is_some() {
-                match crate::gameplay_transport::within_operation(
-                    deadline,
-                    Box::pin(super::command::guards(authority, &mut admitted, command)),
-                )
-                .await
-                {
-                    Ok(guarded) => guarded?,
-                    Err(_) if negotiated_house_move => GuardOutcome::Deadline,
-                    Err(_) => return Err(ServeEnd::Disconnected),
+                let guards = Box::pin(super::command::guards(authority, &mut admitted, command));
+                if is_forge {
+                    // Bound the holder wait but let issued SQL classify its own COMMIT.
+                    crate::durability::with_holder_deadline(deadline, guards).await?
+                } else {
+                    match crate::gameplay_transport::within_operation(deadline, guards).await {
+                        Ok(guarded) => guarded?,
+                        Err(_) if negotiated_house_move => GuardOutcome::Deadline,
+                        Err(_) => return Err(ServeEnd::Disconnected),
+                    }
                 }
             } else {
                 GuardOutcome::Ready
@@ -755,6 +757,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
                 let (status, payload) =
                     house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;
+                (None, payload, status)
+            } else if crate::gameplay_transport::item_forge::is_command(command.command_type) {
+                let (status, payload) = house_hireling::result(
+                    selected,
+                    &super::integrity::refusal(&selected, command.command_type),
+                )?;
                 (None, payload, status)
             } else {
                 (None, Vec::new(), CommandStatus::Rejected)

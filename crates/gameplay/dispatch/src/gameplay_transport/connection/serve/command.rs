@@ -487,6 +487,10 @@ where
     } else if forge_world_open && input_permit.is_none() {
         routing::forge_world_open::refusal(session.admitted, command.payload)
     } else if input_permit.is_none()
+        && crate::gameplay_transport::item_forge::is_command(command.command_type)
+    {
+        integrity::refusal(&session.selected_capabilities, command.command_type)
+    } else if input_permit.is_none()
         || !session
             .admitted
             .continuity
@@ -861,6 +865,14 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         }
         crate::durability::DurabilityError::RootPassDeadlineExceeded => {
             ("deadline", GuardOutcome::Deadline)
+        }
+        crate::durability::DurabilityError::Unavailable
+        | crate::durability::DurabilityError::Database(_)
+        | crate::durability::DurabilityError::CommitRejected
+        | crate::durability::DurabilityError::CommitTransactionTimeout
+            if crate::gameplay_transport::item_forge::is_command(command.command_type) =>
+        {
+            ("unavailable", GuardOutcome::Deadline)
         }
         _ => {
             operator_event(&format!(
