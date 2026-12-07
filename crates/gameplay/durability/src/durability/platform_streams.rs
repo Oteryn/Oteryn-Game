@@ -13,6 +13,8 @@ pub mod profile_b_store;
 pub mod profile_b_wire;
 mod security_revocation;
 
+pub use security_revocation::{SecurityRevocationAck, security_revocation_cursor_position};
+
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::{DurabilityError, DurabilityRoot};
 use crate::durability::db::commit_semantic_read;
@@ -118,10 +120,18 @@ impl PageCounts {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PageOutcome {
     /// The records are projected and the cursor moved to the page's next cursor.
     Advanced(PageCounts),
+    /// Native acknowledgement persisted in the same transaction as the revocations.
+    SecurityRevocationsCommitted(SecurityRevocationAck),
+    /// The revocation ID already has a receipt with different immutable fields.
+    SecurityRevocationConflict,
+    /// No semantic write pass was issued.
+    SecurityRevocationNotIssued,
+    /// The cursor or page size violates the native security-revocation profile.
+    InvalidSecurityRevocationPage,
     /// Another puller moved the cursor first; nothing of this page was kept.
     Superseded,
 }
@@ -238,13 +248,16 @@ impl DurabilityRoot {
         page: StreamPage,
         next: Option<String>,
     ) -> Result<PageOutcome, DurabilityError> {
+        let page = match page {
+            StreamPage::SecurityRevocations(items) => {
+                return security_revocation::apply_page(self, after, items, next).await;
+            }
+            page => page,
+        };
         self.try_issue_semantic_pass()?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    if page.stream() == PlatformStream::SecurityRevocations {
-                        super::db::lock_admission_relations(&mut tx).await?;
-                    }
                     let stream = page.stream().key();
                     let stored: Option<String> = sqlx::query_scalar(CURSOR_SQL)
                         .bind(stream)
@@ -255,11 +268,6 @@ impl DurabilityRoot {
                     }
                     let mut counts = PageCounts::default();
                     match &page {
-                        StreamPage::SecurityRevocations(items) => {
-                            for item in items {
-                                counts.count(security_revocation::apply(&mut tx, item).await?)?;
-                            }
-                        }
                         StreamPage::Sanctions(items) => {
                             for item in items {
                                 if !known(&mut tx, &item.account_id, item.character_id.as_ref())
@@ -299,6 +307,9 @@ impl DurabilityRoot {
                                     .await?;
                                 counts.count(outcome)?;
                             }
+                        }
+                        StreamPage::SecurityRevocations(_) => {
+                            return Err(DurabilityError::InvalidStoredState);
                         }
                     }
                     sqlx::query(ADVANCE_SQL)
