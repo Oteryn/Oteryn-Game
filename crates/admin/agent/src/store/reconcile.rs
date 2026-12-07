@@ -35,6 +35,7 @@ impl PostgresStore {
             .map_err(attempt_error)?
                 == Attempt::ConflictRecorded
         } else {
+            reserve_query_identity(&mut tx, request).await?;
             false
         };
         let journaled: Option<String> = sqlx::query_scalar(

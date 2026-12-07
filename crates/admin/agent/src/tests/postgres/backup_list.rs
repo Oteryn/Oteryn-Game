@@ -23,7 +23,7 @@ async fn receipt_case(pool: &sqlx::PgPool) -> Result<(), WireError> {
         signing_key: fixture.signing_key,
     };
     enable(&mut agent.config, &mut agent.policy, &directory.catalog())?;
-    let mut request = list_request()?;
+    let request = list_request()?;
     let response = agent.process(&request).await.map_err(code)?;
     assert_eq!(response.status, Status::Succeeded);
     let receipts: Vec<serde_json::Value> = sqlx::query_scalar(
@@ -39,8 +39,7 @@ async fn receipt_case(pool: &sqlx::PgPool) -> Result<(), WireError> {
     assert_eq!(receipts, [serde_json::to_value(&response)?]);
 
     std::fs::remove_file(directory.catalog())?;
-    request.nonce = URL_SAFE_NO_PAD.encode([31; 16]);
-    resign(&mut request)?;
+    release_test_nonce(pool, &request).await?;
     let replay = agent.process(&request).await.map_err(code)?;
     assert_eq!(serde_json::to_value(replay)?, receipts[0]);
     Ok(())

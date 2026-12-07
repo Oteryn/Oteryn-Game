@@ -1,6 +1,7 @@
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use oteryn_admin_contracts::{
-    EffectLedgerEvidence, EffectLedgerReceipt, ErrorCode as E, Request, Response,
-    SignedEffectLedger, Status, Target, digest, signed_bytes,
+    EffectLedgerEvidence, EffectLedgerReceipt, ErrorCode as E, Kind, Request, Response,
+    SignedEffectLedger, Status, Target, digest, effect_command_digest, signed_bytes,
 };
 use oteryn_gameplay_durability::admin_effects::{
     Attempt, AttemptError, AuthorityError, EffectLedgerRead, authority_deadline_elapsed,
@@ -149,7 +150,7 @@ pub trait IdempotencyStore {
     /// Check the shared operation claim and return any retained agent result.
     fn lookup_claim(
         &mut self,
-        operation_id: &str,
+        request: &Request,
         binding: &str,
         node_command: bool,
     ) -> impl Future<Output = Result<Option<Response>, E>> + Send;
@@ -315,30 +316,28 @@ impl IdempotencyStore for PostgresStore {
     }
     async fn lookup_claim(
         &mut self,
-        operation_id: &str,
+        request: &Request,
         binding: &str,
         node_command: bool,
     ) -> Result<Option<Response>, E> {
-        let row: Option<(String, Option<serde_json::Value>)> = sqlx::query_as(
-            "SELECT COALESCE(c.binding, i.params_digest), i.result
-             FROM (SELECT $1::uuid AS operation_id) requested
-             LEFT JOIN admin_command_claims c USING (operation_id)
-             LEFT JOIN admin_idempotency i ON i.admin_operation_id = requested.operation_id
-             WHERE c.operation_id IS NOT NULL OR i.admin_operation_id IS NOT NULL",
-        )
-        .bind(operation_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|_| E::AdmTargetUnavailable)?;
-        let Some((prior, result)) = row else {
-            return Ok(None);
-        };
-        if prior != binding || node_command != result.is_none() {
+        if request.kind != Kind::Query {
+            return lookup_claim(&self.pool, request, binding, node_command).await;
+        }
+
+        let mut tx = self.pool.begin().await.map_err(ack_error)?;
+        let matched = reserve_query_identity(&mut tx, request).await?;
+        let retained = lookup_claim(&mut *tx, request, binding, node_command).await?;
+        // The lookup is speculative. Only the journal or final receipt commits
+        // a fresh reservation. Old evidence needs an existing exact binding.
+        tx.rollback().await.map_err(ack_error)?;
+        if retained.as_ref().is_some_and(|response| {
+            !matched
+                || response.request_id != request.request_id
+                || response.admin_operation_id != request.admin_operation_id
+        }) {
             return Err(E::AdmIdempotencyConflict);
         }
-        result
-            .map(|body| serde_json::from_value(body).map_err(|_| E::AdmInternal))
-            .transpose()
+        Ok(retained)
     }
     async fn trusted_effect_preview(&self, request: &Request) -> Result<Option<String>, E> {
         let Some(digest) = request
@@ -383,6 +382,65 @@ impl IdempotencyStore for PostgresStore {
             self.prepare_read_result(request, replay_digest, response, now),
         )
         .await
+    }
+}
+
+async fn lookup_claim<'e>(
+    executor: impl sqlx::Executor<'e, Database = Postgres>,
+    request: &Request,
+    binding: &str,
+    node_command: bool,
+) -> Result<Option<Response>, E> {
+    let row: Option<(String, Option<serde_json::Value>)> = sqlx::query_as(
+        "SELECT COALESCE(c.binding, i.params_digest), i.result
+             FROM (SELECT $1::uuid AS operation_id) requested
+             LEFT JOIN admin_command_claims c USING (operation_id)
+             LEFT JOIN admin_idempotency i ON i.admin_operation_id = requested.operation_id
+             WHERE c.operation_id IS NOT NULL OR i.admin_operation_id IS NOT NULL",
+    )
+    .bind(&request.admin_operation_id)
+    .fetch_optional(executor)
+    .await
+    .map_err(|_| E::AdmTargetUnavailable)?;
+    let Some((prior, result)) = row else {
+        return Ok(None);
+    };
+    if prior != binding || node_command != result.is_none() {
+        return Err(E::AdmIdempotencyConflict);
+    }
+    result
+        .map(|body| serde_json::from_value(body).map_err(|_| E::AdmInternal))
+        .transpose()
+}
+
+/// Returns true if the reservation matched an existing exact binding.
+async fn reserve_query_identity(tx: &mut PgConnection, request: &Request) -> Result<bool, E> {
+    let logical_id =
+        uuid::Uuid::parse_str(&request.admin_operation_id).map_err(|_| E::AdmInvalidParams)?;
+    let delivery_id =
+        uuid::Uuid::parse_str(&request.request_id).map_err(|_| E::AdmInvalidParams)?;
+    let intent = effect_command_digest(request).map_err(|_| E::AdmInvalidParams)?;
+    let fingerprint = digest(request).map_err(|_| E::AdmInternal)?;
+    let decision: String =
+        sqlx::query_scalar("SELECT public.admin_identity_reserve($1,$2,$3,$4,$5,$6)")
+            .bind(logical_id)
+            .bind(delivery_id)
+            .bind(&request.operation)
+            .bind(i32::try_from(request.operation_version).map_err(|_| E::AdmInvalidParams)?)
+            .bind(URL_SAFE_NO_PAD.decode(intent).map_err(|_| E::AdmInternal)?)
+            .bind(
+                URL_SAFE_NO_PAD
+                    .decode(fingerprint)
+                    .map_err(|_| E::AdmInternal)?,
+            )
+            .fetch_one(tx)
+            .await
+            .map_err(ack_error)?;
+    match decision.as_str() {
+        "matched" => Ok(true),
+        "reserved" => Ok(false),
+        "conflict" => Err(E::AdmIdempotencyConflict),
+        _ => Err(E::AdmInternal),
     }
 }
 
@@ -485,13 +543,14 @@ impl PostgresStore {
             .begin()
             .await
             .map_err(|_| E::AdmTargetUnavailable)?;
+        let matched = reserve_query_identity(&mut tx, request).await?;
         let result = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
         let inserted = sqlx::query("INSERT INTO admin_idempotency(admin_operation_id,params_digest,result) VALUES($1::uuid,$2,$3) ON CONFLICT DO NOTHING RETURNING admin_operation_id")
             .bind(&request.admin_operation_id).bind(replay_digest).bind(result).fetch_optional(&mut *tx).await.map_err(|error| match ack_error(error) { E::AdmIdempotencyConflict => E::AdmIdempotencyConflict, _ => E::AdmInternal })?;
         if inserted.is_none() {
             let row = sqlx::query("SELECT params_digest,result FROM admin_idempotency WHERE admin_operation_id=$1::uuid").bind(&request.admin_operation_id).fetch_one(&mut *tx).await.map_err(|_| E::AdmInternal)?;
             let prior: String = row.try_get("params_digest").map_err(|_| E::AdmInternal)?;
-            if prior != replay_digest {
+            if !matched || prior != replay_digest {
                 return Err(E::AdmIdempotencyConflict);
             }
             let value: serde_json::Value = row.try_get("result").map_err(|_| E::AdmInternal)?;

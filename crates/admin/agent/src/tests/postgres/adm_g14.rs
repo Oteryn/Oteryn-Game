@@ -290,8 +290,7 @@ async fn pg_combat_query(pool: &sqlx::PgPool) -> Result<(), WireError> {
         duplicate_nonce.error.map(|detail| detail.code),
         Some(ErrorCode::AdmReplay)
     );
-    request.nonce = URL_SAFE_NO_PAD.encode([2; 16]);
-    resign(&mut request)?;
+    release_test_nonce(pool, &request).await?;
     let replay = agent.process(&request).await.map_err(code)?;
     assert_eq!(serde_json::to_value(replay)?, response_body);
     request.nonce = URL_SAFE_NO_PAD.encode([3; 16]);
@@ -493,8 +492,7 @@ async fn pg_house_query(pool: &sqlx::PgPool) -> Result<(), WireError> {
     assert_eq!(actual["result"]["completeness"], "PARTIAL");
     assert!(actual["result"]["watermark"].is_string());
 
-    req.nonce = URL_SAFE_NO_PAD.encode([4; 16]);
-    resign(&mut req)?;
+    release_test_nonce(pool, &req).await?;
     let replay = serde_json::to_value(agent.process(&req).await.map_err(code)?)?;
     assert_eq!(replay, actual);
 

@@ -413,7 +413,9 @@ fn postgres_replacement_retires_old_epoch_and_expired_bodyless_deliveries() -> R
         agent.transport.superseded_result = Some(old.request_id);
         let mut expired = request()?;
         refresh_delivery(&mut expired);
+        expired.admin_operation_id.clone_from(&expired.request_id);
         expired.expires_at = "2026-11-03T12:00:00Z".into();
+        resign(&mut expired)?;
         agent.store.journal(&agent_id, 2, &expired, "no outcome").await.map_err(code)?;
 
         let retired = async {

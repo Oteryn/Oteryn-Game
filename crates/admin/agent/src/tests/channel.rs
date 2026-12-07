@@ -244,11 +244,11 @@ impl IdempotencyStore for MemoryStore {
     }
     async fn lookup_claim(
         &mut self,
-        id: &str,
+        request: &Request,
         binding: &str,
         node_command: bool,
     ) -> Result<Option<Response>, E> {
-        match self.lookup(id).await? {
+        match self.lookup(&request.admin_operation_id).await? {
             Some((prior, response)) if prior == binding && !node_command => Ok(Some(response)),
             Some(_) => Err(E::AdmIdempotencyConflict),
             None => Ok(None),

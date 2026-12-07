@@ -99,11 +99,10 @@ async fn guarded_sql_read(pool: &sqlx::PgPool) -> Result<(), WireError> {
 
     let replay = agent.process(&request).await.map_err(code)?;
     assert_eq!(replay.error.ok_or("missing nonce refusal")?.code, ErrorCode::AdmReplay);
-    let mut retained = request.clone();
-    retained.nonce = URL_SAFE_NO_PAD.encode([43; 16]);
-    resign(&mut retained)?;
-    assert_eq!(serde_json::to_value(agent.process(&retained).await.map_err(code)?)?, wire);
+    release_test_nonce(pool, &request).await?;
+    assert_eq!(serde_json::to_value(agent.process(&request).await.map_err(code)?)?, wire);
 
+    let mut retained = request;
     retained.nonce = URL_SAFE_NO_PAD.encode([44; 16]);
     retained.params = json!({"sql":format!("{SQL} LIMIT 1")});
     resign(&mut retained)?;

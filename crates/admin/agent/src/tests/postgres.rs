@@ -95,6 +95,7 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         "../../../../../apps/game-server/migrations/0956_admin_control_plane.sql"
     ))
     .await?;
+    crate::read::database::MIGRATOR.run(pool).await?;
     let mut store = PostgresStore { pool: pool.clone() };
     assert!(store.claim_nonce("nonce", NOW).await.map_err(code)?);
     assert!(
@@ -166,9 +167,10 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     failure.request_id = "019a5620-0000-7000-8000-000000000003".into();
     failure.admin_operation_id = failure.request_id.clone();
     // Duplicate ledger PK forces a rollback of the idempotency insert too.
+    let duplicate_ledger = response(&failure);
     assert!(
         store
-            .finish(&failure, &d, &value, NOW, store_deadline())
+            .finish(&failure, &d, &duplicate_ledger, NOW, store_deadline())
             .await
             .is_err()
     );
@@ -204,6 +206,15 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     );
     Ok(())
 }
+// Exercise retained-result authorization with the original signed envelope.
+async fn release_test_nonce(pool: &sqlx::PgPool, request: &Request) -> Result<(), sqlx::Error> {
+    sqlx::query("DELETE FROM admin_request_nonces WHERE nonce=$1")
+        .bind(&request.nonce)
+        .execute(pool)
+        .await?;
+    Ok(())
+}
+
 fn store_deadline() -> tokio::time::Instant {
     tokio::time::Instant::now() + std::time::Duration::from_secs(10)
 }

@@ -364,8 +364,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         let retained = tokio::time::timeout_at(
             deadline,
-            self.store
-                .lookup_claim(&r.admin_operation_id, &replay_digest, node_command),
+            self.store.lookup_claim(r, &replay_digest, node_command),
         )
         .await
         .map_err(|_| FinishError::NotIssued(E::AdmExpired))?
@@ -908,6 +907,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .node_response(op, request, receipt)
                 .map(Some)
                 .map_err(|_| E::AdmTargetUnavailable);
+        }
+        if request.kind == Kind::Query {
+            let receipt = self.store.lookup_claim(request, binding, false).await?;
+            return Ok(receipt.filter(|response| {
+                response.request_id == request.request_id
+                    && response.admin_operation_id == request.admin_operation_id
+            }));
         }
         let Some((recorded_binding, response)) =
             self.store.lookup(&request.admin_operation_id).await?
