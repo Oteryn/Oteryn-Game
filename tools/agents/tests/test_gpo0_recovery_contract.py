@@ -5,13 +5,27 @@ import hashlib
 import json
 import re
 import unittest
+from copy import deepcopy
 from pathlib import Path
 
-from tools.agents.tests.test_gpo0_disposition_fixtures import _check_schema
+from tools.agents.tests.test_gpo0_disposition_fixtures import (
+    _assert_disposition_proof,
+    _b64,
+    _check_schema,
+    _jcs,
+)
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/admin-control/v1/delivery-dispositions.md"
 FIXTURES = CONTRACT.parent / "fixtures/delivery-dispositions"
+
+
+def _check_historical_settlement_proof(exchanges):
+    recovery = exchanges["recover_bare_disposition"]
+    request = recovery["request"]
+    dispatch = exchanges["bridge_bare_delivery"]["response"]
+    _assert_disposition_proof(recovery.get("publication", {}), recovery["frame"], dispatch,
+                              request["publisher_agent_id"], request["publishing_epoch"])
 
 
 class Gpo0RecoveryContractTests(unittest.TestCase):
@@ -266,6 +280,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
 
     def test_bare_dispatch_706_uses_audited_phase_two_v1_issuance(self):
         exchanges = json.loads((FIXTURES / "control.json").read_text(encoding="utf-8"))
+        _check_historical_settlement_proof(exchanges)
         sequence = self.vector("prepared_bare_post_requires_attested_receipt")
         fallback = self.vector("install_failure_after_mapping_commit_then_fallback_retry_settles")
         original = self.wire[sequence["attested_history"]["dispatch_ref"]]
@@ -296,3 +311,12 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertEqual(match["v1_response"], {"status": 200, "body": {"status": "recorded"}})
         self.assertEqual(match["terminal_transitions"], 1)
         self.assertIn("The pinned `/results` path qualifies the bare POST using that audit", self.contract)
+
+    def test_706_historical_settlement_rejects_result_purpose(self):
+        exchanges = json.loads((FIXTURES / "control.json").read_text(encoding="utf-8"))
+        mutated = deepcopy(exchanges)
+        publication = mutated["recover_bare_disposition"]["publication"]
+        publication["proof"]["purpose"] = "result"
+        publication["header_base64url"] = _b64(_jcs(publication["proof"]))
+        with self.assertRaisesRegex(AssertionError, "disposition proof purpose"):
+            _check_historical_settlement_proof(mutated)

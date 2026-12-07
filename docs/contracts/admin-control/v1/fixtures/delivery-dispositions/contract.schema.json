@@ -308,6 +308,7 @@
         "operation_version",
         "kind",
         "target",
+        "reason",
         "params",
         "dry_run",
         "actor",
@@ -357,6 +358,7 @@
         "roles",
         "permission",
         "mfa_at",
+        "step_up_at",
         "ip_hash",
         "session_ref"
       ]
@@ -400,7 +402,8 @@
       "additionalProperties": false,
       "required": [
         "code",
-        "text"
+        "text",
+        "ticket_ref"
       ]
     },
     "adm_target": {
@@ -431,7 +434,13 @@
           ]
         }
       },
-      "additionalProperties": false
+      "additionalProperties": false,
+      "required": [
+        "account_ref",
+        "character_id",
+        "node_id",
+        "world_id"
+      ]
     },
     "poll_item": {
       "oneOf": [

@@ -5,6 +5,7 @@ import hashlib
 import json
 import re
 import unittest
+from copy import deepcopy
 from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
@@ -33,6 +34,16 @@ def _unb64(encoded):
 
 def _digest(data):
     return _b64(hashlib.sha256(data).digest())
+
+
+def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch):
+    proof = publication.get("proof")
+    assert isinstance(proof, dict), "missing disposition proof"
+    assert proof.get("purpose") == "disposition", "disposition proof purpose must be disposition"
+    for field in ("dispatch_ref", "route", "request_fingerprint"):
+        assert proof.get(field) == dispatch[field] == frame[field], f"disposition proof {field} mismatch"
+    assert proof.get("publisher_agent_id") == publisher_agent_id, "disposition proof publisher_agent_id mismatch"
+    assert proof.get("publishing_epoch") == publishing_epoch, "disposition proof publishing_epoch mismatch"
 
 
 def _check_schema(value, shape, definitions):
@@ -156,12 +167,29 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 self.assertEqual(proof["body_sha256"], _digest(_jcs(frame)))
                 self.assertEqual(proof["dispatch_ref"], ref)
 
-    def test_successor_proof_keeps_the_collision_body(self):
-        item = self.wire["701"]
+    def collision_proofs(self):
         section = self.contract.split("Canonical publication proofs before header", 1)[1]
         section = section.split("Canonical successor grant evidence", 1)[0]
         proofs = [json.loads(body) for body in re.findall(r"```json\n([^\n]+)\n```", section)]
         self.assertEqual(len(proofs), 2)
+        return proofs
+
+    def check_701_disposition_proofs(self, item, successor):
+        publications = item.get("publication", [])
+        self.assertEqual(len(publications), 2, "701 requires original and successor disposition proofs")
+        dispatch = item["poll_item"]["assignment"]
+        changed = item["changed_bytes"]
+        _assert_disposition_proof(publications[0], item["frame"], dispatch,
+                                  dispatch["agent_id"], dispatch["owner_epoch"])
+        _assert_disposition_proof(publications[1], item["frame"], dispatch,
+                                  successor["publisher_agent_id"], successor["publishing_epoch"])
+        _assert_disposition_proof(changed, changed["frame"], dispatch,
+                                  dispatch["agent_id"], dispatch["owner_epoch"])
+
+    def test_successor_proof_keeps_the_collision_body(self):
+        item = self.wire["701"]
+        proofs = self.collision_proofs()
+        self.check_701_disposition_proofs(item, proofs[1])
         self.assertEqual(item["publication"], [
             {"proof": proof, "header_base64url": _b64(_jcs(proof))} for proof in proofs
         ])
@@ -169,6 +197,17 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                          [("agent-a", 10), ("agent-b", 11)])
         self.assertEqual({p["body_sha256"] for p in proofs}, {_digest(_jcs(item["frame"]))})
         self.assertNotEqual(proofs[0]["signature"], proofs[1]["signature"])
+
+    def test_701_disposition_posts_reject_result_purpose(self):
+        successor = self.collision_proofs()[1]
+        for index, post in enumerate(("original", "successor", "changed_body")):
+            with self.subTest(post=post):
+                item = deepcopy(self.wire["701"])
+                publication = (*item["publication"], item["changed_bytes"])[index]
+                publication["proof"]["purpose"] = "result"
+                publication["header_base64url"] = _b64(_jcs(publication["proof"]))
+                with self.assertRaisesRegex(AssertionError, "disposition proof purpose"):
+                    self.check_701_disposition_proofs(item, successor)
 
     def test_701_collision_is_a_preseeded_receiver_only_vector(self):
         item = self.wire["701"]
@@ -210,6 +249,40 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(result["error"], {
             "code": "ADM_TARGET_NOT_FOUND", "message": "AdmTargetNotFound", "retryable": False,
         })
+
+    def check_705_disposition_proof(self, item):
+        publications = item.get("publication", [])
+        self.assertEqual(len(publications), 1, "705 requires exactly one disposition proof")
+        dispatch = item["poll_item"]["assignment"]
+        _assert_disposition_proof(publications[0], item["frame"], dispatch,
+                                  dispatch["agent_id"], dispatch["owner_epoch"])
+
+    def test_705_disposition_proof_is_bound_to_its_dispatch(self):
+        self.check_705_disposition_proof(self.wire["705"])
+
+    def test_705_rejects_missing_or_mismatched_disposition_proof(self):
+        collision = self.wire["701"]
+        dispatch = self.wire["705"]["poll_item"]["assignment"]
+        for field, replacement in (
+            ("removed", None),
+            ("purpose", "result"),
+            ("route", collision["poll_item"]["assignment"]["route"]),
+            ("request_fingerprint", _digest(_jcs(collision["request"]))),
+            ("publisher_agent_id", self.collision_proofs()[1]["publisher_agent_id"]),
+            ("publishing_epoch", dispatch["owner_epoch"] + 1),
+        ):
+            with self.subTest(mutation=field):
+                item = deepcopy(self.wire["705"])
+                if field == "removed":
+                    item["publication"].clear()
+                    message = "requires exactly one disposition proof"
+                else:
+                    publication = item["publication"][0]
+                    publication["proof"][field] = replacement
+                    publication["header_base64url"] = _b64(_jcs(publication["proof"]))
+                    message = f"disposition proof {field}"
+                with self.assertRaisesRegex(AssertionError, message):
+                    self.check_705_disposition_proof(item)
 
     def test_changed_bytes_keep_id_and_refuse_the_second_body(self):
         item = self.wire["701"]
