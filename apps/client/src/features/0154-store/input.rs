@@ -1,35 +1,81 @@
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
 
+#[cfg(all(test, bevy_shell))]
+std::thread_local! {
+    static STORE_OPEN_REPLY: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(all(test, bevy_shell))]
+fn deliver_store_open_reply() {
+    let reply = STORE_OPEN_REPLY.with(|hook| hook.borrow_mut().take());
+    if let Some(reply) = reply {
+        reply();
+    }
+}
+
 impl PlayLink {
     /// Shared presentation uses the same server catalogue request as the native window.
     pub fn store_set_open(&self, open: bool) {
-        {
-            let mut mailbox = lock(&self.mailbox);
-            mailbox.store.open = open;
-            if !open {
-                mailbox.store.gift_open = false;
-                mailbox.store.name_input = None;
-            }
-        }
-        if open {
-            let panel = self.store_panel();
-            if panel.home_supported && panel.confirmed_purchase.is_none() {
-                self.store_home();
-            } else if panel.confirmed_purchase.is_none() {
-                self.store_refresh_products();
-            }
-        }
+        self.store_change_open(|_| open);
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_toggle_open(&self) {
+        self.store_change_open(|mailbox| !mailbox.store.open);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_open_from_prey(&self) {
+        self.store_change_open(|mailbox| {
+            mailbox.prey.open = false;
+            true
+        });
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_open_history(&self) {
+        self.store_change_open(|mailbox| {
+            mailbox.store.page = oteryn_client_ui::store::StorePage::History;
+            mailbox.discovery.history.open = true;
+            true
+        });
+        self.purchase_history(false);
+    }
+
+    fn store_change_open(&self, open: impl FnOnce(&mut crate::play::mailbox::Mailbox) -> bool) {
+        {
+            let mut mailbox = lock(&self.mailbox);
+            let open = open(&mut mailbox);
+            let store = &mut mailbox.store;
+            store.open = open;
+            if !open {
+                store.gift_open = false;
+                store.name_input = None;
+            } else if !store.pending && store.confirmed_purchase.is_none() {
+                if store.home_supported {
+                    self.store_home_locked(store);
+                } else {
+                    self.store_refresh_products_locked(store);
+                }
+            }
+        }
+        #[cfg(all(test, bevy_shell))]
+        deliver_store_open_reply();
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn store_home(&self) -> bool {
-        let mut mailbox = lock(&self.mailbox);
-        let Some(commands) = oteryn_client_ui::store::home(&mut mailbox.store) else {
+        self.store_home_locked(&mut lock(&self.mailbox).store)
+    }
+
+    fn store_home_locked(&self, store: &mut oteryn_client_ui::store::StorePanel) -> bool {
+        let Some(commands) = oteryn_client_ui::store::home(store) else {
             return false;
         };
         for command in commands {
             if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
-                let store = &mut mailbox.store;
                 store.abandon_browse();
                 store.feedback = Some(tr!("The session has ended").into());
                 return false;
@@ -133,9 +179,12 @@ impl PlayLink {
         }
     }
 
+    #[cfg(bevy_shell)]
     pub(crate) fn store_refresh_products(&self) {
-        let mut mailbox = lock(&self.mailbox);
-        let store = &mut mailbox.store;
+        self.store_refresh_products_locked(&mut lock(&self.mailbox).store);
+    }
+
+    fn store_refresh_products_locked(&self, store: &mut oteryn_client_ui::store::StorePanel) {
         let (category, search, sort) = (
             store.browser.category.clone(),
             store.browser.search.clone(),
@@ -159,8 +208,11 @@ impl PlayLink {
             store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
         }
+        // This entry owns its Browse request and the window open.
+        store.open = true;
         drop(mailbox);
-        self.store_set_open(true);
+        #[cfg(all(test, bevy_shell))]
+        deliver_store_open_reply();
     }
 
     #[cfg(bevy_shell)]
@@ -490,6 +542,12 @@ impl crate::play::Outbox {
     pub(crate) fn bevy_store_home_initialize(&self) {
         self.bevy_store_initialize();
         self.store_extensions_initialize(true, false);
+    }
+    pub(crate) fn bevy_store_open_reply(&self, response: oteryn_client_runtime::server_mechanic::ServerMechanicResponse) {
+        let outbox = self.clone();
+        STORE_OPEN_REPLY.with(|hook| {
+            *hook.borrow_mut() = Some(Box::new(move || outbox.bevy_store_reply(&response)));
+        });
     }
     pub(crate) fn bevy_store_reply(
         &self,

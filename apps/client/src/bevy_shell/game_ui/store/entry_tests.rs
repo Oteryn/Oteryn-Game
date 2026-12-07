@@ -86,6 +86,73 @@ fn store_reopens_during_checkout_refresh_without_extra_load_or_clearing_products
     Ok(())
 }
 
+#[test]
+fn store_shortcut_reply_before_open_does_not_trigger_default_load() -> ResultTest {
+    let mut unexpected = Vec::new();
+    for entry in ["Cyclopedia", "toolbar", "hotkey", "History", "Prey"] {
+        let (play, mut rx, outbox) = play_channel();
+        outbox.bevy_store_home_initialize();
+        let mut app = store_app(App::new(), play)?;
+        if entry != "Cyclopedia" {
+            start_checkout_refresh(link(&app)?, &mut rx)?;
+        }
+        let received = page(321);
+        outbox.bevy_store_open_reply(ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: received.encode().map_err(|error| format!("{error:?}"))?,
+        });
+        match entry {
+            "Cyclopedia" => {
+                link(&app)?.store_open_cyclopedia_xp_boost();
+                assert_eq!(query(&mut rx)?.search, "XP Boost");
+            }
+            "toolbar" => assert!(open_toolbar(
+                &mut app.world_mut().non_send_mut::<HostOwner>(),
+                Control::Shortcut("store"),
+            )),
+            "Prey" => open_from_prey(&mut app, &mut rx, &outbox)?,
+            _ => {
+                let (code, modifier) = if entry == "History" {
+                    (11, Modifier::Alt)
+                } else {
+                    (22, Modifier::Shift)
+                };
+                app.world_mut().non_send_mut::<HostOwner>().route_input(
+                    &[NormalizedInputEvent::Key {
+                        code: KeyCode::new(code)?,
+                        state: ButtonState::Pressed,
+                        modifiers: Modifiers::one(Modifier::Control).with(modifier),
+                        repeat: false,
+                    }],
+                    false,
+                );
+            }
+        }
+        app.update();
+        let panel = link(&app)?.store_panel();
+        assert!(panel.open, "{entry}");
+        let commands: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
+        let expected = if entry == "History" { &[501][..] } else { &[] };
+        let mut actual = Vec::new();
+        for command in commands {
+            let PlayCommand::ServerMechanic(command) = command else {
+                return Err(format!("unexpected command: {command:?}").into());
+            };
+            actual.push(command.command_type);
+        }
+        if panel.pending || panel.browser.page.as_ref() != Some(&received) || actual != expected {
+            unexpected.push((entry, actual, panel.pending, panel.browser.page.is_some()));
+        }
+    }
+    assert!(
+        unexpected.is_empty(),
+        "unexpected Store loads: {unexpected:?}"
+    );
+    Ok(())
+}
+
 pub(super) fn start_checkout_refresh(link: &PlayLink, rx: &mut Receiver) -> ResultTest {
     assert_eq!(
         checkout_refresh(link, rx)?.command_type,
