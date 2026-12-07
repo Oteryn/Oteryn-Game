@@ -47,6 +47,27 @@ impl FreshAdmissionAuthority for GuardAuthority {
         Some(at(0))
     }
 
+    async fn observe_character_inventory(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<InventoryItems> {
+        Some(InventoryItems::default())
+    }
+
+    async fn observe_character_equipment(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<
+        Vec<(
+            oteryn_protocol_oteryn::item_view::EquipmentSlot,
+            crate::gameplay_transport::item_view::ViewItem,
+        )>,
+    > {
+        Some(Vec::new())
+    }
+
     async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
         Ok(Some((1, vec![1])))
     }
@@ -171,7 +192,25 @@ fn guard_case(
         .stack_size(64 << 20)
         .spawn(move || {
             run(async {
-                let refused = if command_type == COMMAND_TYPE_CHAT_INTENT {
+                use oteryn_protocol_oteryn::forge_world_open as forge;
+                let forge_open = command_type == forge::COMMAND_TYPE_FORGE_WORLD_OPEN;
+                let refused = if forge_open {
+                    let payload = forge::Request {
+                        x: 101,
+                        y: 100,
+                        z: 7,
+                        stack_index: 0,
+                        item_type_id: forge::FORGE_ITEM_TYPE_IDS[0],
+                    }.encode();
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue {
+                            command_id: 1,
+                            command_type,
+                            payload: &payload,
+                        },
+                    )?
+                } else if command_type == COMMAND_TYPE_CHAT_INTENT {
                     let payload = encode_chat_intent(&ChatIntent::Say {
                         mode: ChatSpeechMode::Say,
                         text: "hello".into(),
@@ -201,14 +240,14 @@ fn guard_case(
                 let mut admitted = positioned()?;
                 let expert = command_type
                     == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
-                let offered = if expert {
+                let offered = if expert || forge_open {
                     crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
                 } else {
                     crate::gameplay_transport::capabilities::PRODUCTION_OFFERED_CAPABILITIES
                 };
                 admitted.continuity.selected_capabilities =
                     SelectedCapabilities::select(offered, capabilities).ok_or("capability selection")?;
-                if expert {
+                if expert || forge_open {
                     assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
                 }
                 if house {
@@ -276,8 +315,11 @@ fn guard_case(
                         "unavailable guard must keep the command stream open"
                     );
                     assert_eq!(results[0].command_id, 1);
-                    assert_eq!(results[0].status, CommandStatus::Rejected);
+                    assert_eq!(results[0].status, if forge_open { CommandStatus::Accepted } else { CommandStatus::Rejected });
                     match command_type {
+                        forge::COMMAND_TYPE_FORGE_WORLD_OPEN => {
+                            assert_eq!(results[0].payload, &forge::Status::Busy.encode());
+                        }
                         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
                             assert_eq!(
                                 decode_step_result(results[0].payload),
@@ -310,7 +352,7 @@ fn guard_case(
                         _ => assert!(results[0].payload.is_empty()),
                     }
                     assert_eq!(results[1].command_id, 1);
-                    assert_eq!(results[1].status, if selected { CommandStatus::DuplicateReplay } else { CommandStatus::Rejected });
+                    assert_eq!(results[1].status, CommandStatus::DuplicateReplay);
                     assert_eq!(results[1].payload, results[0].payload);
                     if !selected {
                         assert_eq!(results[2].command_id, 2);
@@ -506,6 +548,28 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
         .join()
         .map_err(|_| "guard test thread panicked")?
         .map_err(Into::into)
+}
+
+#[test]
+fn selected_forge_guard_error_keeps_the_domain_reply_in_channel_and_house()
+-> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::{forge_world_open, item_forge};
+    for house in [false, true] {
+        guard_case(
+            || DurabilityError::Unavailable,
+            forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN,
+            &[
+                4,
+                6,
+                12,
+                14,
+                item_forge::CAPABILITY_ITEM_FORGE_V1,
+                forge_world_open::CAPABILITY_FORGE_WORLD_OPEN_V1,
+            ],
+            house,
+        )?;
+    }
+    Ok(())
 }
 
 #[test]

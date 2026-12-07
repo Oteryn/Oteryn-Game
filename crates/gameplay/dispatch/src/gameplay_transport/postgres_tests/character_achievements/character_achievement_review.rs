@@ -92,7 +92,7 @@ pub(super) async fn replay(
         let denied_result = decode_command_result(denied.payload())?;
         assert_eq!(
             denied_result.status,
-            CommandStatus::Rejected,
+            CommandStatus::DuplicateReplay,
             "revoked consent for command {command}"
         );
         assert!(denied_result.payload.is_empty());

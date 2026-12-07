@@ -299,7 +299,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .and_then(|envelope| envelope.client_command(generation))
                     && command.command_id == commands.next_command_id()
                 {
-                    priority_reply = routing::receipt::replay(authority, &admitted, command).await;
+                    priority_reply =
+                        routing::receipt::replay(authority, &admitted, command).await?;
                 }
                 if priority_reply.is_some() {
                     // Periodic ticks were already consumed by the queue. A walk stays
@@ -419,7 +420,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let replayed = if priority_reply.is_some() {
                 priority_reply
             } else if new_command {
-                routing::receipt::replay(authority, &admitted, command).await
+                routing::receipt::replay(authority, &admitted, command).await?
             } else {
                 None
             };
@@ -437,7 +438,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 )
                 .map_err(|(error, _)| ServeEnd::Closed(error))?
             {
-                CommandAction::Pending | CommandAction::RetryBank => continue,
+                CommandAction::Pending => continue,
                 CommandAction::Replay(frame, binding) => {
                     super::outbound::replay(
                         stream,
@@ -489,14 +490,26 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .unwrap_or(false);
             if !ready {
                 drop(permit);
-                let payload = super::result::unavailable_payload(command.command_type, selected)?;
+                let (status, payload) = if command.command_type
+                    == oteryn_protocol_oteryn::forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN
+                {
+                    match routing::forge_world_open::refusal(admitted, command.payload) {
+                        Dispatch::Reply(status, payload) => (status, payload),
+                        _ => (CommandStatus::Rejected, Vec::new()),
+                    }
+                } else {
+                    (
+                        CommandStatus::Rejected,
+                        super::result::unavailable_payload(command.command_type, selected)?,
+                    )
+                };
                 super::outbound::reject_parked_or_unavailable(
                     stream,
                     &mut admitted,
                     &mut commands,
                     command.command_id,
                     &payload,
-                    super::outbound::RejectionRetention::Terminal,
+                    status,
                 )
                 .await?;
                 continue;
@@ -613,7 +626,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 &mut commands,
                                 command.command_id,
                                 &[],
-                                super::outbound::RejectionRetention::Terminal,
+                                CommandStatus::Rejected,
                             )
                             .await?;
                             continue;
@@ -634,6 +647,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     }
                 };
                 if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
+                    super::command::check_pending_use_receipt(
+                        authority,
+                        admitted.game_session_id,
+                        command,
+                    )?;
+                    if commands.requires_receipt(command.command_id) {
+                        return Err(ServeEnd::Disconnected);
+                    }
                     let now = tokio::time::Instant::now();
                     queue.buffer(
                         frame,

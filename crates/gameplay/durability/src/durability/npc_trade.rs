@@ -207,6 +207,20 @@ pub struct NpcTradeReceipt {
     pub sell_all: bool,
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static LOSE_NPC_TRADE_ACK: std::cell::Cell<bool>;
+}
+
+/// Drop the acknowledgement of one trade that PostgreSQL has committed.
+#[cfg(feature = "test-support")]
+pub async fn with_lost_npc_trade_ack<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    LOSE_NPC_TRADE_ACK.scope(std::cell::Cell::new(false), async {
+        let outcome = operation.await;
+        (outcome, LOSE_NPC_TRADE_ACK.with(std::cell::Cell::get))
+    }).await
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NpcTradeOutcome {
     Committed(CommittedNpcTrade),
@@ -1347,6 +1361,10 @@ impl DurabilityRoot {
                     )
                     .await?;
                     tx.commit(deadline).await?;
+                    #[cfg(feature = "test-support")]
+                    if LOSE_NPC_TRADE_ACK.try_with(|lost| !lost.replace(true)) == Ok(true) {
+                        return Err(DurabilityError::CommitOutcomeUnknown);
+                    }
                     Ok(Ok(NpcTradeOutcome::Committed(CommittedNpcTrade {
                         transaction_id: request.transaction_id,
                         event_id: request.event_id,

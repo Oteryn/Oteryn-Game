@@ -64,16 +64,20 @@ async fn authorize_retained_command(
     admitted: AdmittedSession,
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
     frame: &[u8],
-) -> bool {
+) -> Result<bool, ServeEnd> {
+    if binding.target.is_none() {
+        return Ok(true);
+    }
     if !binding.matches(&admitted) {
-        return false;
+        return Ok(false);
     }
     let Some(badges) = binding.badges_in_reply(frame) else {
-        return false;
+        return Ok(false);
     };
     authority
         .reauthorize_retained_reply(admitted, binding.target, &badges)
         .await
+        .map_err(|_| ServeEnd::Disconnected)
 }
 
 pub(super) async fn replay(
@@ -85,7 +89,7 @@ pub(super) async fn replay(
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
 ) -> Result<(), ServeEnd> {
     admitted.continuity.server_sequence += 1; // Ingress checked the successor.
-    let frame = if authorize_retained_command(authority, *admitted, binding, &frame).await {
+    let frame = if authorize_retained_command(authority, *admitted, binding, &frame).await? {
         frame
     } else {
         use oteryn_protocol_oteryn::character_info::{
@@ -106,7 +110,7 @@ pub(super) async fn replay(
             admitted.continuity.connection_generation,
             admitted.continuity.server_sequence,
             command_id,
-            CommandStatus::Rejected,
+            CommandStatus::DuplicateReplay,
             &payload,
         )
         .map_err(|_| ServeEnd::Disconnected)?
@@ -116,22 +120,18 @@ pub(super) async fn replay(
         .map_err(|_| ServeEnd::Disconnected)
 }
 
-#[derive(Clone, Copy)]
-pub(crate) enum RejectionRetention {
-    Terminal,
-    PendingBank,
-}
-
-/// Publish a sequenced rejection for a command that could not reach its owner.
-/// A Bank lookup with an unknown outcome keeps its original reservation.
+/// Publish a sequenced result for a command that could not reach its owner.
 pub(crate) async fn reject_parked_or_unavailable(
     stream: &mut (impl AsyncWrite + Unpin),
     admitted: &mut AdmittedSession,
     commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
     command_id: u64,
     payload: &[u8],
-    retention: RejectionRetention,
+    status: CommandStatus,
 ) -> Result<(), ServeEnd> {
+    if commands.requires_receipt(command_id) {
+        return Err(ServeEnd::Disconnected);
+    }
     let sequence = admitted
         .continuity
         .server_sequence
@@ -141,24 +141,14 @@ pub(crate) async fn reject_parked_or_unavailable(
         admitted.continuity.connection_generation,
         sequence,
         command_id,
-        CommandStatus::Rejected,
+        status,
         payload,
     )
     .map_err(|_| ServeEnd::Disconnected)?;
-    match retention {
-        RejectionRetention::Terminal => {
-            commands
-                .terminalize(command_id, &result)
-                .ok_or(ServeEnd::Disconnected)?;
-            admitted.continuity.next_command_id = commands.next_command_id();
-        }
-        RejectionRetention::PendingBank => {
-            commands
-                .park_bank(command_id, sequence)
-                .ok_or(ServeEnd::Disconnected)?;
-            admitted.continuity.next_command_id = command_id;
-        }
-    }
+    commands
+        .terminalize(command_id, &result)
+        .ok_or(ServeEnd::Disconnected)?;
+    admitted.continuity.next_command_id = commands.next_command_id();
     admitted.continuity.server_sequence = sequence;
     write_frame(stream, &result)
         .await

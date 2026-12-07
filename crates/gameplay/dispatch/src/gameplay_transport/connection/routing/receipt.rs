@@ -69,18 +69,18 @@ pub(in crate::gameplay_transport::connection) async fn replay(
     authority: &impl FreshAdmissionAuthority,
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
-) -> Option<Dispatch> {
+) -> Result<Option<Dispatch>, super::super::serve::ServeEnd> {
     let selected = admitted.continuity.selected_capabilities;
     if !ReceiptKey::covers(command.command_type) || !selected.command_selected(command.command_type)
     {
-        return None;
+        return Ok(None);
     }
     let result = tokio::time::timeout(
         crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
         authority.replay_or_fence(*admitted, command),
     )
     .await;
-    match result {
+    Ok(match result {
         Ok(Ok(Some(CommandReceipt::Stale))) => Some(match command.command_type {
             house_rotation::COMMAND => Dispatch::Reply(
                 CommandStatus::Accepted,
@@ -118,11 +118,9 @@ pub(in crate::gameplay_transport::connection) async fn replay(
             ))
         }
         Ok(Ok(None)) => None,
-        Ok(Err(_)) | Err(_) => Some(super::super::serve::integrity::refusal(
-            &selected,
-            command.command_type,
-        )),
-    }
+        // The read cannot establish whether the original already committed.
+        Ok(Err(_)) | Err(_) => return Err(super::super::serve::ServeEnd::Disconnected),
+    })
 }
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {

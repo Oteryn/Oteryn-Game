@@ -18,6 +18,11 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Coin,
     PromotionScroll(PromotionScrollReceiptKey),
     ItemMutation(std::sync::Arc<ItemMutationReceipt>),
+    BankTalk,
+    NpcTrade(
+        oteryn_protocol_oteryn::npc_service::NpcTradeIntent,
+        super::super::npc_trade_command::Mode,
+    ),
 }
 
 #[derive(Clone, Copy)]
@@ -29,7 +34,7 @@ pub(in crate::gameplay_transport) enum RotationReply {
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     Move,
-    HouseMove(crate::durability::house_scope_handoff::HouseId),
+    HouseMove(CurrentCharacterItemFence),
     MailboxPost {
         item: [u8; 16],
         mailbox: u64,

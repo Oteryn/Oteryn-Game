@@ -152,6 +152,39 @@ pub(super) enum Mode {
     SellAll { include_equipped: bool },
 }
 
+/// Read the exact original trade before any shop, equipment or placement check.
+pub(super) async fn resume_trade(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    command: CommandRef,
+    intent: &NpcTradeIntent,
+    mode: Mode,
+) -> Result<Option<SoldUnits>, NpcTradeError> {
+    let Some(receipt) = admission
+        .root
+        .read_npc_trade(
+            admission.character,
+            fence.character_id,
+            command,
+            occurrence(
+                command.game_session_id(),
+                command.command_id().get(),
+                intent.npc_actor,
+            ),
+        )
+        .await?
+    else {
+        return Ok(None);
+    };
+    if !answers(&receipt, intent, mode) {
+        return Err(NpcTradeError::ConflictingOccurrence);
+    }
+    Ok(Some(SoldUnits {
+        units: receipt.quantity,
+        gold: u64::from(receipt.quantity).saturating_mul(receipt.unit_price),
+    }))
+}
+
 /// One trade command: command 8 (`sell_all` false) or an NPC-TRADE-SELLALL-1 sell-all of a count-1
 /// SELL offer (`intent.quantity` 1). `Ok` carries what a sell-all sold; `Err` is the step of a
 /// command that committed nothing now or by replay.
@@ -179,6 +212,9 @@ pub(super) async fn trade(
         return Err(Box::new(NpcTradeStep::Unknown));
     };
     let command_ref = CommandRef::new(session, command_id);
+    use super::session_ingress::{UseReceipt, WriteState};
+    let ingress = &admission.states.command_ingress;
+    ingress.set_use_receipt(command_ref, Some(UseReceipt::NpcTrade(intent, mode)));
     let occurrence = occurrence(session, command.command_id, intent.npc_actor);
     match admission
         .root
@@ -191,6 +227,7 @@ pub(super) async fn trade(
         .await
     {
         Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
+            ingress.record_write(command_ref, WriteState::Committed);
             if include_equipped {
                 refresh_sold_equipment(admission, actor, session, fence).await?;
             }
@@ -529,6 +566,16 @@ pub(super) async fn trade(
             .commit_npc_trade(admission.character, admission.holder, fence, request)
             .await
     };
+    if result.is_ok() {
+        ingress.record_write(command_ref, WriteState::Committed);
+    } else if matches!(
+        result,
+        Err(NpcTradeError::Unavailable(
+            crate::durability::DurabilityError::CommitOutcomeUnknown
+        ))
+    ) {
+        ingress.record_write(command_ref, WriteState::IssuedUnknown);
+    }
     let outcome = step_of(result);
     if carlos_sale && outcome.is_ok() {
         drop(permit);

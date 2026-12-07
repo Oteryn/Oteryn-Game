@@ -46,6 +46,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             None,
         ));
     };
+    if let Some(ledger) = authority.session_commands() {
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(command.command_id).ok()?,
+        );
+        ledger.remember_use_wire(reference, command.payload)?;
+        ledger.set_use_receipt(
+            reference,
+            Some(crate::gameplay_transport::session_ingress::UseReceipt::ItemMutation(
+                std::sync::Arc::new(crate::gameplay_transport::session_ingress::ItemMutationReceipt::Move),
+            )),
+        );
+    }
     let command = UseCommand {
         game_session_id: admitted.game_session_id,
         command_id: command.command_id,

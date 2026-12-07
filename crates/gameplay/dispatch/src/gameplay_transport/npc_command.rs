@@ -1540,6 +1540,12 @@ pub(super) async fn npc_bank_talk(
         // Consuming the matched confirmation reserves this command under the current NPC,
         // catalogue and session fence. Enqueue owns those facts and rechecks durable authority.
         drop(runtime);
+        let ingress = &admission.states.command_ingress;
+        ingress.set_use_receipt(
+            reference,
+            Some(super::session_ingress::UseReceipt::BankTalk),
+        );
+
         match admission
             .root
             .enqueue_npc_bank(
@@ -1551,8 +1557,19 @@ pub(super) async fn npc_bank_talk(
             )
             .await
         {
-            Ok(()) => {}
-            Err(BankError::Unavailable(_)) => return unknown(),
+            Ok(()) => {
+                ingress.record_write(reference, super::session_ingress::WriteState::IssuedUnknown)
+            }
+            Err(BankError::Unavailable(error)) => {
+                if matches!(
+                    error,
+                    crate::durability::DurabilityError::CommitOutcomeUnknown
+                ) {
+                    ingress
+                        .record_write(reference, super::session_ingress::WriteState::IssuedUnknown);
+                }
+                return unknown();
+            }
             Err(BankError::Suspended) => {
                 let runtime = admission.runtime.lock().await;
                 if conversations.current_bank(
@@ -1786,6 +1803,24 @@ pub(super) async fn resume_bank_talk(
     actor: ExactActorRef,
     command: super::connection::UseCommand,
 ) -> Option<NpcTalkOutcome> {
+    settle_bank_talk(admission, actor, command, None).await
+}
+
+pub(super) async fn recover_bank_talk(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: super::connection::UseCommand,
+    original: &NpcTalkIntent,
+) -> Option<NpcTalkOutcome> {
+    settle_bank_talk(admission, actor, command, Some(original.npc_actor)).await
+}
+
+async fn settle_bank_talk(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: super::connection::UseCommand,
+    original_npc: Option<EntityRef>,
+) -> Option<NpcTalkOutcome> {
     let (fence, reference) = match retained_bank_key(&command) {
         Ok(Some(key)) => key,
         Ok(None) => return None,
@@ -1793,10 +1828,16 @@ pub(super) async fn resume_bank_talk(
     };
     match admission
         .root
-        .resume_npc_bank(admission.character, admission.holder, fence, reference)
+        .resume_bound_npc_bank(
+            admission.character,
+            admission.holder,
+            fence,
+            reference,
+            original_npc,
+        )
         .await
     {
-        Ok(None) => None,
+        Ok(None) => original_npc.map(|_| NpcTalkOutcome::only(NpcIntentDisposition::Rejected)),
         Ok(Some(completion)) => {
             let intent = NpcTalkIntent {
                 npc_actor: EntityRef {

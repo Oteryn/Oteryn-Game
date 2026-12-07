@@ -588,9 +588,15 @@ where
                         poll::ready_receipt_input(stream, &mut session.frames, session.generation)
                             .await
                 {
-                    priority_reply = command::probe_ready_frame(authority, &session, &frame)
+                    priority_reply = match command::probe_ready_frame(authority, &session, &frame)
                         .await
-                        .flatten();
+                    {
+                        Ok(reply) => reply.flatten(),
+                        Err(end) => {
+                            authority.player_trade_disconnected(session.admitted.game_session_id);
+                            return end.finish(session.admitted);
+                        }
+                    };
                     if priority_reply.is_some() {
                         // Give a ready receipt one turn without skipping the
                         // timer or opening the live mutation path early.
@@ -642,7 +648,14 @@ where
             } else if staff_due {
                 match &next {
                     poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, _, _) => {
-                        command::probe_ready_frame(authority, &session, frame).await
+                        match command::probe_ready_frame(authority, &session, frame).await {
+                            Ok(reply) => reply,
+                            Err(end) => {
+                                authority
+                                    .player_trade_disconnected(session.admitted.game_session_id);
+                                return end.finish(session.admitted);
+                            }
+                        }
                     }
                     _ => None,
                 }

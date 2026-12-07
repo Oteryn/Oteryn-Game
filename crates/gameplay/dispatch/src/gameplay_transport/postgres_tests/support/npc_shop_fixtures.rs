@@ -339,6 +339,7 @@ pub(super) enum ShopScenario {
     MissingProfile,
     PackedBuy,
     EquippedSale,
+    EquippedSaleLostAck,
 }
 
 pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
@@ -348,7 +349,8 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
 pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<bool>) -> TestResult {
     let wandering_rashid = matches!(case, ShopScenario::Rashid);
     let packed = matches!(case, ShopScenario::PackedBuy);
-    let equipped = matches!(case, ShopScenario::EquippedSale);
+    let lost_equipped_ack = matches!(case, ShopScenario::EquippedSaleLostAck);
+    let equipped = lost_equipped_ack || matches!(case, ShopScenario::EquippedSale);
     let bulk = matches!(case, ShopScenario::Bulk) || packed;
     let suspended = matches!(case, ShopScenario::SuspendedCapacity);
     let weight_limit = suspended || matches!(case, ShopScenario::WeightLimit);
@@ -1134,10 +1136,28 @@ pub(super) fn scenario_with_cut(case: ShopScenario, interrupt_commit: Option<boo
                 oteryn_gameplay_npc::npc_command::RATE_WINDOW_MICROS,
             ))
             .await;
-            let (status, included) = exchange_with_scope(
+            let sale = exchange_with_scope(
                 &owner, &mut admitted, Some((7, 8)), 9, &sell_all, true,
-            ).await?;
-            assert_eq!(status, CommandStatus::Accepted);
+            );
+            let included = if lost_equipped_ack {
+                let (outcome, lost_ack) =
+                    crate::durability::npc_trade::with_lost_npc_trade_ack(sale).await;
+                assert!(lost_ack, "the real SELL_ALL write reached PostgreSQL COMMIT");
+                let error = outcome.err().ok_or("SELL_ALL must leave its ordinal unanswered")?;
+                assert!(error.to_string().contains("early eof"), "{error}");
+                super::maintain_ready(owner.root).await?;
+                let reference = crate::foundation::CommandRef::new(
+                    admitted.game_session_id,
+                    crate::foundation::CommandId::new(9).map_err(debug)?,
+                );
+                let (recovered, payload) = super::item_mutation_receipt::recover(&owner, admitted, reference).await?;
+                admitted = recovered;
+                decode_npc_shop_result(&payload).map_err(debug)?
+            } else {
+                let (status, included) = sale.await?;
+                assert_eq!(status, CommandStatus::Accepted);
+                included
+            };
             assert_eq!((included.disposition, included.sold_units, included.total_gold_units),
                 (NpcIntentDisposition::Ok, 3, 12));
             let after: (i64, i64) = sqlx::query_as("SELECT i.quantity,s.revision::bigint

@@ -54,6 +54,16 @@ struct SessionIngress {
     reconciled_sequence: Option<u64>,
 }
 
+/// Once a writer may have committed, only that owner's receipt can settle an
+/// interrupted delivery. A failed guard on a later turn is no such proof.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub(super) enum WriteState {
+    #[default]
+    NotIssued,
+    IssuedUnknown,
+    Committed,
+}
+
 #[derive(Clone, Copy)]
 struct PendingDelivery {
     generation: u64,
@@ -64,7 +74,7 @@ struct PendingDelivery {
     buffered_step: bool,
     chat: bool,
     binding: RetainedCommand,
-    bank_parked: bool,
+    write: WriteState,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -171,6 +181,18 @@ impl SessionCommands {
     pub(super) fn forget(&self, session: GameSessionId) {
         if let Ok(mut commands) = self.0.lock() {
             commands.remove(&session);
+        }
+    }
+
+    pub(super) fn record_write(&self, command: crate::foundation::CommandRef, write: WriteState) {
+        if let Ok(commands) = self.0.lock()
+            && let Some(entry) = commands.get(&command.game_session_id())
+            && let Ok(mut state) = entry.lock()
+            && state.active
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == command.command_id().get()
+        {
+            pending.write = pending.write.max(write);
         }
     }
 
@@ -444,7 +466,7 @@ impl SessionCommands {
         state.complete_native_if_disconnected()
     }
 
-    fn complete_reconciled(
+    pub(super) fn complete_reconciled(
         &self,
         command: crate::foundation::CommandRef,
         rejected: bool,
@@ -509,7 +531,6 @@ impl SessionCommands {
 pub(super) enum CommandAction {
     Execute,
     Pending,
-    RetryBank,
     Replay(Vec<u8>, Box<RetainedCommand>),
 }
 
@@ -659,25 +680,17 @@ impl SessionCommandStream {
         let identity = semantic(id).ok_or(unavailable)?;
         match state.ingress.classify_duplicate(id, &identity) {
             DuplicateDisposition::PendingOriginal => {
-                return Ok(
-                    if state
-                        .pending_delivery
-                        .is_some_and(|pending| pending.bank_parked)
-                    {
-                        CommandAction::RetryBank
-                    } else if buffered_original {
-                        // Taking the original out of its pacing buffer is not terminal proof.
-                        // Before any execution await, stop treating it as never dispatched.
-                        let pending = state.pending_delivery.as_mut().ok_or(unavailable)?;
-                        if pending.command != command {
-                            return Err(unavailable);
-                        }
-                        pending.buffered_step = false;
-                        CommandAction::Execute
-                    } else {
-                        CommandAction::Pending
-                    },
-                );
+                return Ok(if buffered_original {
+                    // Taking the original out of its pacing buffer is not terminal proof.
+                    let pending = state.pending_delivery.as_mut().ok_or(unavailable)?;
+                    if pending.command != command {
+                        return Err(unavailable);
+                    }
+                    pending.buffered_step = false;
+                    CommandAction::Execute
+                } else {
+                    CommandAction::Pending
+                });
             }
             DuplicateDisposition::ReplayRetainedOutcome(_) => {
                 let frame = encode_duplicate_replay(
@@ -697,6 +710,12 @@ impl SessionCommandStream {
             }
             DuplicateDisposition::NotDuplicate => {}
         }
+        if state.pending_delivery.is_some() {
+            return Err((
+                FoundationProtocolError::TooManyOutstandingCommands,
+                self.next,
+            ));
+        }
         match state.ingress.reserve(id, identity) {
             IngressDecision::Reserved(_) => {
                 // Exhaustion is refused before domain execution; the namespace never wraps.
@@ -710,7 +729,7 @@ impl SessionCommandStream {
                     buffered_step: false,
                     chat: false,
                     binding: binding(),
-                    bank_parked: false,
+                    write: WriteState::NotIssued,
                 });
                 state.reconciled_sequence = None;
                 Ok(CommandAction::Execute)
@@ -798,7 +817,11 @@ impl SessionCommandStream {
     }
 
     /// The receipt proves that this ID belongs to the original NPC command.
-    pub(super) fn bind_reconciled_bank(&mut self, command: u64) -> Option<()> {
+    pub(super) fn bind_reconciled_bank(
+        &mut self,
+        command: u64,
+        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
+    ) -> Option<()> {
         if let Some(state) = &self.state {
             let mut state = state.lock().ok()?;
             let pending = state
@@ -808,24 +831,20 @@ impl SessionCommandStream {
             pending.binding.command_type =
                 oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
             pending.binding.target = None;
+            pending.write = WriteState::Committed;
+            pending.proven_native = Some(ProvenNativeReply::NpcDialogue(disposition));
         }
         Some(())
     }
 
-    /// An unresolved Bank operation still owns this ID. Record the reply sequence
-    /// without turning an unknown durable outcome into a terminal command result.
-    pub(super) fn park_bank(&mut self, command: u64, sequence: u64) -> Option<()> {
-        if let Some(state) = &self.state {
-            let mut state = state.lock().ok()?;
-            let pending = state
-                .pending_delivery
-                .as_mut()
-                .filter(|pending| pending.command == command)?;
-            pending.bank_parked = true;
-            pending.sequence = sequence.checked_add(1)?;
-            state.result_sequence_floor = sequence;
-        }
-        Some(())
+    pub(super) fn requires_receipt(&self, command: u64) -> bool {
+        self.state.as_ref().is_some_and(|entry| {
+            entry.lock().map_or(true, |state| {
+                state.pending_delivery.is_some_and(|pending| {
+                    pending.command == command && pending.write != WriteState::NotIssued
+                })
+            })
+        })
     }
 
     pub(super) fn terminalize(&mut self, command: u64, result: &[u8]) -> Option<()> {

@@ -39,25 +39,28 @@ pub(super) async fn probe_ready_frame(
     authority: &impl FreshAdmissionAuthority,
     session: &ServeState,
     frame: &[u8],
-) -> Option<Option<Dispatch>> {
+) -> Result<Option<Option<Dispatch>>, ServeEnd> {
     if session.reconcile_original_bank
         || !matches!(
             command_session_matches(frame, session.admitted, session.require_session_binding),
             Ok(true)
         )
     {
-        return None;
+        return Ok(None);
     }
-    let command = decode_wire_envelope(frame)
-        .ok()?
-        .client_command(session.generation)
-        .ok()?;
+    let Ok(command) = decode_wire_envelope(frame)
+        .and_then(|envelope| envelope.client_command(session.generation))
+    else {
+        return Ok(None);
+    };
     if command.command_id != session.commands.next_command_id()
         || !receipt_selected(session, command.command_type)
     {
-        return None;
+        return Ok(None);
     }
-    Some(routing::receipt::replay(authority, &session.admitted, command).await)
+    routing::receipt::replay(authority, &session.admitted, command)
+        .await
+        .map(Some)
 }
 
 pub(super) async fn execute_after_probe<S, A>(
@@ -190,7 +193,57 @@ where
         },
     };
     use crate::gameplay_transport::session_ingress::CommandAction;
-    let retry_bank = match session.commands.begin_command(
+    let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
+    let invalid_forge = forge_world_open
+        && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
+            || ForgeWorldOpenRequest::decode(command.payload).is_none());
+
+    // The first new ordinal can name work already accepted by the Bank. Look
+    // up that original before reserving replacement input. On failure the next
+    // connection can retry the same ordinal with the ledger untouched.
+    let probe_bank = session.reconcile_original_bank
+        && command.command_id == session.commands.next_command_id()
+        && !invalid_forge;
+    let mut bank_permit = if probe_bank {
+        authority
+            .enter_input(session.admitted.game_session_id)
+            .await
+    } else {
+        None
+    };
+    let retained_bank = if probe_bank {
+        if bank_permit.is_none() {
+            return Err(ServeEnd::Disconnected);
+        }
+        let bank = authority
+            .resume_npc_bank(
+                session.actor,
+                UseCommand {
+                    game_session_id: session.admitted.game_session_id,
+                    command_id: command.command_id,
+                    item_fence: session.admitted.item_fence,
+                },
+            )
+            .await;
+        if bank.as_ref().is_some_and(|outcome| outcome.unknown) {
+            return Err(ServeEnd::Disconnected);
+        }
+        bank
+    } else {
+        None
+    };
+    let replayed = if retained_bank.is_none()
+        && command.command_id == session.commands.next_command_id()
+        && !invalid_forge
+    {
+        match replayed {
+            Some(replayed) => replayed,
+            None => routing::receipt::replay(authority, &session.admitted, command).await?,
+        }
+    } else {
+        None
+    };
+    match session.commands.begin_command(
         command,
         &session.admitted,
         session.sequence,
@@ -231,81 +284,24 @@ where
             }
             return Ok(());
         }
-        Ok(CommandAction::RetryBank) => true,
-        Ok(CommandAction::Execute) => false,
-    };
+        Ok(CommandAction::Execute) => {}
+    }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
-    let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
-    if !retry_bank
-        && forge_world_open
-        && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
-            || ForgeWorldOpenRequest::decode(command.payload).is_none())
-    {
+    session.reconcile_original_bank = false;
+    if invalid_forge {
         if !buffered_original {
             session.integrity.admit().await;
         }
-        // Ingress has already handled retained and pending IDs. This refusal consumes
-        // the first new ID on resume, so Bank reconciliation cannot move to its successor.
-        session.reconcile_original_bank = false;
         return refuse_forge_before_input(stream, authority, session, command).await;
     }
-    // Resolve the original Bank operation before probing a replacement's receipt.
-    let mut bank_permit = if session.reconcile_original_bank {
-        authority
-            .enter_input(session.admitted.game_session_id)
-            .await
-    } else {
-        None
-    };
-    let retained_bank = if session.reconcile_original_bank {
-        let bank = if bank_permit.is_some() {
-            authority
-                .resume_npc_bank(
-                    session.actor,
-                    UseCommand {
-                        game_session_id: session.admitted.game_session_id,
-                        command_id: command.command_id,
-                        item_fence: session.admitted.item_fence,
-                    },
-                )
-                .await
-        } else {
-            None
-        };
-        if bank_permit.is_none() || bank.as_ref().is_some_and(|outcome| outcome.unknown) {
-            drop(bank_permit);
-            operator_event(&format!(
-                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
-                command.command_type, command.command_id,
-            ));
-            let payload =
-                result::unavailable_payload(command.command_type, session.selected_capabilities)?;
-            return reject(
-                stream,
-                session,
-                command.command_id,
-                &payload,
-                outbound::RejectionRetention::PendingBank,
-            )
-            .await;
-        }
-        session.reconcile_original_bank = false;
-        if bank.is_some() {
-            session
-                .commands
-                .bind_reconciled_bank(command.command_id)
-                .ok_or(ServeEnd::Disconnected)?;
-        }
-        bank
-    } else {
-        None
-    };
+    if let Some(outcome) = &retained_bank {
+        session
+            .commands
+            .bind_reconciled_bank(command.command_id, outcome.disposition)
+            .ok_or(ServeEnd::Disconnected)?;
+    }
     if retained_bank.is_none() {
         drop(bank_permit.take());
-        let replayed = match replayed {
-            Some(replayed) => replayed,
-            None => routing::receipt::replay(authority, &session.admitted, command).await,
-        };
         if let Some(mut dispatch) = replayed {
             if !buffered_original {
                 session.integrity.admit().await;
@@ -340,14 +336,7 @@ where
     if !command_selected && retained_bank.is_none() {
         let payload =
             result::unavailable_payload(command.command_type, session.selected_capabilities)?;
-        return reject(
-            stream,
-            session,
-            command.command_id,
-            &payload,
-            outbound::RejectionRetention::Terminal,
-        )
-        .await;
+        return reject(stream, session, command.command_id, &payload).await;
     }
     let selected_hotkey = command_selected
         && command.command_type == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
@@ -404,33 +393,25 @@ where
     };
     if retained_bank.is_none() {
         let input_unavailable = input_permit.is_none();
-        let guard = if input_unavailable || retry_bank || !command_selected {
+        let guard = if input_unavailable || !command_selected {
             GuardOutcome::Unavailable
         } else {
             guards(authority, &mut session.admitted, command).await
         };
-        // The Forge client decodes its Busy status from an accepted domain reply.
-        if forge_world_open && (input_unavailable || guard == GuardOutcome::Busy) {
-            drop(input_permit);
-            return refuse_forge_before_input(stream, authority, session, command).await;
-        }
         if guard != GuardOutcome::Ready
             || !training_ready(authority, session.admitted, command).await
         {
             drop(input_permit);
+            // The Forge client decodes Busy from an accepted domain reply.
+            if forge_world_open {
+                return refuse_forge_before_input(stream, authority, session, command).await;
+            }
             if selected_hotkey && input_unavailable {
                 RejectionStage::InputUnavailable.log(command.command_id);
             }
             let payload =
                 result::unavailable_payload(command.command_type, session.selected_capabilities)?;
-            return reject(
-                stream,
-                session,
-                command.command_id,
-                &payload,
-                outbound::RejectionRetention::Terminal,
-            )
-            .await;
+            return reject(stream, session, command.command_id, &payload).await;
         }
         if command.command_type
             == oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
@@ -613,7 +594,11 @@ where
             autowalk::WalkOutcome::NoPath => no_path = true,
         }
     }
+    check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
     if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
+        if session.commands.requires_receipt(command.command_id) {
+            return Err(ServeEnd::Disconnected);
+        }
         if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
             // These movement retries precede the step commit. If the transport
             // closes before redispatch, recovery can retain the step's refusal.
@@ -631,7 +616,6 @@ where
         });
         return Ok(());
     }
-    check_pending_use_receipt(authority, session.admitted.game_session_id, command)?;
     if before_use.is_some()
         && matches!(&dispatch, Dispatch::Use(outcome) if outcome.disposition == UseDisposition::Committed)
     {
@@ -710,7 +694,6 @@ async fn reject(
     session: &mut ServeState,
     command_id: u64,
     payload: &[u8],
-    retention: outbound::RejectionRetention,
 ) -> Result<(), ServeEnd> {
     session.admitted.continuity.server_sequence = session.sequence;
     let result = outbound::reject_parked_or_unavailable(
@@ -719,7 +702,7 @@ async fn reject(
         &mut session.commands,
         command_id,
         payload,
-        retention,
+        CommandStatus::Rejected,
     )
     .await;
     session.sequence = session.admitted.continuity.server_sequence;

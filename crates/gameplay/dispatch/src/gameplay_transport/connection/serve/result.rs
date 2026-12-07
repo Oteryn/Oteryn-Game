@@ -73,11 +73,6 @@ pub(super) fn unavailable_payload(
             );
             payload
         }
-        oteryn_protocol_oteryn::forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN => {
-            oteryn_protocol_oteryn::forge_world_open::Status::Busy
-                .encode()
-                .to_vec()
-        }
         oteryn_protocol_oteryn::chat::COMMAND_TYPE_CHAT_INTENT => {
             encode_chat_intent_result(&ChatIntentResult {
                 disposition: oteryn_protocol_oteryn::chat::ChatDisposition::Rejected,

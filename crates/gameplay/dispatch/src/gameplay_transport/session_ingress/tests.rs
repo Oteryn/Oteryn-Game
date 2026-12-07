@@ -3,6 +3,61 @@ use crate::foundation::{ChannelId, WorldId};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, SessionContinuity};
 use oteryn_protocol_oteryn::{CommandStatus, encode_command_result};
 
+#[tokio::test]
+async fn guard_refusal_keeps_an_issued_ordinal_pending() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::gameplay_transport::connection::serve::outbound::reject_parked_or_unavailable;
+    for write in [
+        WriteState::NotIssued,
+        WriteState::IssuedUnknown,
+        WriteState::Committed,
+    ] {
+        let owner = SessionCommands::default();
+        let mut admitted = session()?;
+        let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+        assert!(matches!(
+            stream.begin(1, 1, 0, false),
+            Ok(CommandAction::Execute)
+        ));
+        let original =
+            crate::foundation::CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        owner.record_write(original, write);
+        let (mut socket, mut peer) = tokio::io::duplex(256);
+        let result = reject_parked_or_unavailable(
+            &mut socket,
+            &mut admitted,
+            &mut stream,
+            1,
+            &[],
+            CommandStatus::Rejected,
+        )
+        .await;
+        drop(socket);
+        let mut wire = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut peer, &mut wire).await?;
+        drop(stream);
+        if write == WriteState::NotIssued {
+            assert!(result.is_ok());
+            assert!(!wire.is_empty());
+            assert!(owner.resumable(&admitted));
+        } else {
+            assert!(result.is_err());
+            assert!(
+                wire.is_empty(),
+                "a guard cannot settle a possibly committed write"
+            );
+            assert!(owner.pending_reconciliation(original));
+            owner
+                .complete_reconciled(original, false, &[1])
+                .ok_or("settle original receipt")?;
+            owner
+                .recover_trade_continuity(&mut admitted)
+                .ok_or("recover continuity")?;
+            assert!(owner.resumable(&admitted));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn activity_recovery_excludes_late_stream_open_and_releases_on_drop()
 -> Result<(), Box<dyn std::error::Error>> {

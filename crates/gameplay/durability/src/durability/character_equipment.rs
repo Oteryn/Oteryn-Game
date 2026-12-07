@@ -1836,6 +1836,20 @@ async fn committed_move(
     })))
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static LOSE_EQUIPMENT_MOVE_ACK: std::cell::Cell<bool>;
+}
+
+/// Lose the reply to one committed equipment write, after PostgreSQL commits it.
+#[cfg(feature = "test-support")]
+pub async fn with_lost_equipment_move_ack<F: std::future::Future>(operation: F) -> (F::Output, bool) {
+    LOSE_EQUIPMENT_MOVE_ACK.scope(std::cell::Cell::new(false), async {
+        let outcome = operation.await;
+        (outcome, LOSE_EQUIPMENT_MOVE_ACK.with(std::cell::Cell::get))
+    }).await
+}
+
 impl DurabilityRoot {
     /// EQUIP-WIRE-1: one equip or unequip of command type 9 in one semantic transaction under the
     /// current item fence of `command` and the active Content `content` pins: the owner's
@@ -2135,6 +2149,11 @@ impl DurabilityRoot {
                     match attempt {
                         Ok(Ok(receipt)) => {
                             super::db::commit_semantic_transaction(tx, deadline).await?;
+                            #[cfg(feature = "test-support")]
+                            if LOSE_EQUIPMENT_MOVE_ACK.try_with(|lost| !lost.replace(true)) == Ok(true) {
+                                return Err(DurabilityError::CommitOutcomeUnknown);
+                            }
+
                             Ok(Ok(receipt))
                         }
                         // Dropping the transaction rolls it back: a refusal writes nothing.

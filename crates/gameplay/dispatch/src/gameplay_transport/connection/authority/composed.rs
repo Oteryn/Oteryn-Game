@@ -344,27 +344,34 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         target: Option<[u8; 16]>,
         badges: &[oteryn_protocol_oteryn::cyclopedia_character::Badge],
-    ) -> bool {
+    ) -> Result<bool, crate::durability::DurabilityError> {
+        use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
         let (Some(fence), Some(actor)) = (admitted.item_fence, admitted.runtime_actor) else {
-            return false;
+            return Ok(false);
         };
         let target = match target
             .map(crate::domain::CharacterId::from_bytes)
             .transpose()
         {
             Ok(target) => target,
-            Err(_) => return false,
+            Err(_) => return Ok(false),
         };
-        admitted.controller.is_some()
-            && fence.game_session_id == admitted.game_session_id
-            && fence.connection_generation.get() == admitted.continuity.connection_generation
-            && self.observe_actor_position(actor).await.is_some()
-            && matches!(
-                self.root
-                    .authorize_retained_reply(self.character, self.holder, fence, target, badges)
-                    .await,
-                Ok(true)
-            )
+        if admitted.controller.is_none()
+            || fence.game_session_id != admitted.game_session_id
+            || fence.connection_generation.get() != admitted.continuity.connection_generation
+            || self.observe_actor_position(actor).await.is_none()
+        {
+            return Ok(false);
+        }
+        match self
+            .root
+            .authorize_retained_reply(self.character, self.holder, fence, target, badges)
+            .await
+        {
+            Ok(allowed) => Ok(allowed),
+            Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+            Err(_) => Err(DurabilityError::Unavailable),
+        }
     }
     async fn activity_scope_snapshot(
         &self,

@@ -136,7 +136,7 @@ async fn scenario(admin: String, command: u32) -> TestResult {
     );
     assert_eq!(
         exchange(&peer, &mut peer_session, 1, command, &target).await?,
-        (CommandStatus::Rejected, Vec::new()),
+        (CommandStatus::DuplicateReplay, Vec::new()),
         "retained reply must not disclose a badge hidden after the first query",
     );
     let (status, own) = exchange(

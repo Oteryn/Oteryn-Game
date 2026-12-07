@@ -18,6 +18,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     item_view: &mut Option<SessionItemView>,
 ) -> Option<Dispatch> {
+    if let Some(ledger) = authority.session_commands() {
+        let reference = crate::foundation::CommandRef::new(
+            admitted.game_session_id,
+            crate::foundation::CommandId::new(command.command_id).ok()?,
+        );
+        ledger.remember_use_wire(reference, command.payload)?;
+    }
     Some({
         // NPC-TRADE-2: a malformed intent is REJECTED. A committed trade answers OK and the
         // inventory delta (domain 9) follows when the session shows items; an unknown outcome

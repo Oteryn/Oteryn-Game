@@ -587,6 +587,19 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
     ) -> Result<Option<BankNpcCompletion>> {
+        self.resume_bound_npc_bank(authority, node, fence, command, None).await
+    }
+
+    /// Recover the frozen request of an original talk reservation. Check the
+    /// original NPC identity before attempting to settle the Bank operation.
+    pub async fn resume_bound_npc_bank(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        original_npc: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> Result<Option<BankNpcCompletion>> {
         if command.game_session_id() != fence.game_session_id {
             return Err(BankError::AuthorityRejected);
         }
@@ -600,6 +613,9 @@ impl DurabilityRoot {
             lock_admission_relations(&mut tx).await?;
             lock_npc_bank_command(&mut tx, command).await?;
             let Some(stored) = read_npc_bank_command(&mut tx, &fence, command).await? else { return Ok(Ok(None)); };
+            if original_npc.is_some_and(|npc| npc.identity != stored.npc_identity || npc.generation != stored.npc_generation) {
+                return Ok(Err(BankError::ConflictingOccurrence));
+            }
             let suspended_confirmation = || BankError::SuspendedConfirmation {
                 npc_key: stored.npc_key.clone(),
                 npc_identity: stored.npc_identity,

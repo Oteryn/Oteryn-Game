@@ -489,7 +489,13 @@ pub(super) async fn committed_equipment_move(
             .await
             .checkout_outcome()
         {
-            CheckoutOutcome::Acquired(EquipmentMoveReplay::Moved) => break,
+            CheckoutOutcome::Acquired(EquipmentMoveReplay::Moved) => {
+                admission.states.command_ingress.record_write(
+                    CommandRef::new(command.game_session_id, command_id),
+                    super::session_ingress::WriteState::Committed,
+                );
+                break;
+            }
             CheckoutOutcome::Acquired(replay) => return Some(replay),
             CheckoutOutcome::Busy(busy) => {
                 if !budget
@@ -812,6 +818,10 @@ async fn move_equipment_inner(
         commit().await.checkout_outcome()
     };
     if let super::CheckoutOutcome::Acquired(Ok(receipt)) = &committed {
+        admission.states.command_ingress.record_write(
+            scoped_command.0,
+            super::session_ingress::WriteState::Committed,
+        );
         admission.commit_moved_imbuements(session, &receipt.removed_from_equipment);
     }
     // ATTACK-2: the swing weapon read before this move is no longer the equipment's, whatever
@@ -848,6 +858,10 @@ async fn move_equipment_inner(
                 error,
                 crate::durability::DurabilityError::CommitOutcomeUnknown
             ) {
+                admission.states.command_ingress.record_write(
+                    scoped_command.0,
+                    super::session_ingress::WriteState::IssuedUnknown,
+                );
                 EquipmentMoveResult::Unknown
             } else {
                 refused(RejectionStage::EquipmentCommit)
