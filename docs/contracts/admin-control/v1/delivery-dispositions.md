@@ -90,9 +90,19 @@ The closed `grant` contains these required fields. It is Platform-owned state de
 | `principal_admin_id`, `principal_session_ref` | Opaque, nonempty Platform operator and session identifiers, each at most 128 UTF-8 bytes. Derive them from the authenticated disclosure request. These identify the current reader, independently of the original actor preserved in the receipt and command intent. |
 | `issued_at`, `expires_at` | Platform database times. `expires_at = min(issued_at + 300 s, replay request expires_at, authenticated session expires_at)`. The grant is valid on the half-open interval `[issued_at, expires_at)`. |
 
-The dispatch stores the authorized route, owner epoch, current disclosure scope and original subject references with the grant. Game verifies and persists the exact bundle with its authenticated ingress and nonce. Until acceptance or grant invalidation, the assignment remains eligible for exact redelivery on the negotiated poll. After a crash before Game's commit, Platform returns the same replay-only item to the authorized claimant. After commit, Game reloads the exact bytes from durable ingress. A retry cannot rebuild history from the hash, sign a new evidence object, extend expiry or change the principal.
+The dispatch stores the authorized route, owner epoch, current disclosure scope and original subject references with the grant. Game verifies and persists the exact bundle with its authenticated ingress and nonce. Ordinary negotiated polling can redeliver the exact assignment until acceptance or grant invalidation. The exact lookup below also covers accepted work. After a crash before Game's commit, Platform returns the same replay-only item to the authorized claimant. After commit, Game reloads the exact bytes from durable ingress. A retry cannot rebuild history from the hash, sign a new evidence object, extend expiry or change the principal.
 
-For revalidation and exact resume, a negotiated `/channel` call can send `Oteryn-Admin-Replay-Dispatch: <dispatch_ref>` with `wait_seconds=0` and `limit=1`. It returns the same recorded item for the current authorized claimant, or an empty array if the grant or dispatch is ineligible. This lookup claims no new work and resets no grant. A successor of an already staged replay can use it only with the explicit recovery grant for that disposition, bound to the same disclosure principal and session.
+For revalidation and exact resume, a negotiated `/channel` call can send `Oteryn-Admin-Replay-Dispatch: <dispatch_ref>` with `wait_seconds=0` and `limit=1`. Exact lookup returns the original recorded item, or an empty array when ineligible. It claims no new work and retains the original assignment, bundle, disclosure principal, session and expiry. The assigned claimant can look up an unsettled replay under the live grant. The same grant also permits these recovery lookups:
+
+| Exact replay lookup state | Current publisher | Required lookup authorization | Result with original live disclosure grant |
+| --- | --- | --- | --- |
+| `accepted` | `assigned_claimant` | `assignment` | `same_bundle_for_ack` |
+| `ingress_committed_unstaged` | `successor` | `ingress_continuation` | `same_bundle_for_staging` |
+| `staged_or_accepted` | `successor` | `frame_recovery` | `same_bundle_for_retry` |
+
+An accepted replay remains eligible for exact lookup throughout the original live grant. Platform need not know whether the acknowledgement arrived. Game can revalidate and resend the identical frame, and Platform returns the stored ack without another terminal transition.
+
+For a rollover before staging, Game control reads the committed ingress and its evidence under the current route-owner and dispatch fence. Platform verifies that evidence against the exact dispatch reference, route, request fingerprint, history hash and original claimant/epoch, and checks the current owner and live disclosure grant. Platform records **ingress continuation** for the authenticated successor and its current epoch under the owner and dispatch locks. This authorizes exact lookup and staging from the original ingress even when there is no disposition ID or frame hash yet. The unchanged assignment in the response is historical provenance. Current authority comes from the verified continuation for that owner and epoch. Game continues the already committed ingress without a second nonce claim. Under its route and dispatch fence, Game reuses a frame if one exists, or stages one immutable disposition. Before POST, the successor obtains the separate frame-bound recovery grant below. Continuation alone grants no publication, ordinary redelivery, or execution. It expires or is revoked with the original disclosure grant or loss of the successor's ownership.
 
 Before returning that bundle, and again in the acceptance transaction, Platform verifies the grant is unexpired and unrevoked, the session still belongs to that principal, and current role, route and receipt-target disclosure checks still allow access. Cancellation, role/scope loss, logout or session revocation permanently invalidates the grant. Serialize those authorization changes with acceptance by checking the current principal/session and rights under their authorization fences and the dispatch and grant rows under the acceptance locks. Persist the revocation under that fence before acknowledging the authorization change. Restoring rights cannot reactivate a revoked grant. Game revalidates before staging and each publication attempt, including from its local cache. Missing or unavailable verification holds the frame. Platform closes the race between revalidation and the POST by rechecking at acceptance and before exposing the result to the operator. An accepted outcome remains evidence after expiry or revocation. Further disclosure requires current authorization. Any new authorization after expiry or revocation requires an explicit new replay-only dispatch and grant.
 
@@ -102,17 +112,38 @@ Before enabling activation, Platform and Game control reconcile retained bare-mo
 
 In one Platform transaction, take the same ownership, ingress and original request locks as the bare result handler, revalidate exactly one original work row and delivered audit event, then insert or reuse a legacy mapping. Give the mapping unique keys on the original work row and its delivered audit event per environment. The mapping fixes a single `dispatch_ref`, both original IDs, full signed-envelope fingerprint, route, original agent and epoch, and the attested receipt reference. Retain those source references. This is a recovery-only record for an already-issued delivery. It has no fabricated admission generation and is never served as executable or polled again. Repeating reconciliation with the same evidence returns the same reference. Missing, ambiguous or inconsistent matches stay unresolved and yield no recovery grant. Reconcile again under the same locks if later evidence establishes a unique match.
 
-Compare any accepted ordinary result under the same locks. Match the original delivery/claimant and the exact signed agent result, or the node receipt's ledger ID, IDs and typed outcome as represented in the accepted result. Record a matching accepted result as already settled and link it to the mapping. Later historical acceptance returns only the recovery acknowledgement without a second terminal transition. A different accepted terminal outcome leaves the delivery unresolved for control reconciliation. A Platform timeout without a verified terminal result leaves recovery available. After mapping, any permitted legacy result acknowledgement is for matching already accepted evidence under the original fence. A late bare POST cannot open another acceptance path. [Pinned result acceptance][bare-accepted]
+Compare any accepted ordinary result under the same locks. Match the original delivery/claimant and the exact signed agent result, or the node receipt's ledger ID, IDs and typed outcome as represented in the accepted result. Record a matching accepted result as already settled and link it to the mapping. Later historical acceptance returns only the recovery acknowledgement without a second terminal transition. A different accepted terminal outcome leaves the delivery unresolved for control reconciliation. A Platform timeout without a verified terminal result leaves recovery available. A committed mapping starts **prepared**. It fences first bare acceptance only after Platform durably confirms the committed Game revision-one install for this environment and cutover generation through the authenticated Game control path. Record that confirmation under the ownership and ingress fences used by acceptance. A drain, an install request, or an uncertain install result cannot switch the fence. If installation fails and Game confirms revision zero, reopen the bare result path with the mapping intact. The valid original claimant can still settle its retained result under the original publication fence. A new legacy admission generation does not invalidate that publication binding. A retired claimant remains fenced and a qualified successor can use historical recovery.
+
+Use the same original work-row settlement in both paths, under the same ownership, ingress and request locks. A first permitted bare result settles that work and links the mapping atomically. If a historical disposition has already settled it, no bare POST can settle it again. A matching ordinary result already accepted can recover its existing ack under the original fence.
+
+| Bare mapping fence | Original work settlement | Valid original bare POST decision | Terminal transitions |
+| --- | --- | --- | --- |
+| `prepared` | `unsettled` | `settle_and_link` | 1 |
+| `prepared` | `matching_bare_terminal` | `stored_ack` | 0 |
+| `confirmed` | `unsettled` | `fenced` | 0 |
+| `confirmed` | `matching_bare_terminal` | `stored_ack` | 0 |
+
+A successful install confirmation and a racing first bare POST are ordered by those fences. A bare result accepted first remains the terminal result. After confirmation, an unsettled mapped delivery uses historical recovery. [Pinned result acceptance][bare-accepted]
 
 Game control receives the verified mapping over the authenticated control path and persists the reference with the original Game binding before allocating a disposition ID. The successor uses the original dispatch reference, fingerprint and IDs and the ordinary successor proof and grant below. If the old executor committed and its result POST was lost, the authorized historical disposition can resolve that original delivery exactly once while retaining the original receipt.
 
-**Successor.** On rollover, the authenticated current owner reads the immutable disposition from Game under the route, dispatch and evidence fence. Platform control verifies a Game-signed recovery statement, obtained through authenticated Game control, under the same trusted-key policy as historical evidence. Its closed members are `contract` (literal `oteryn.admin-disposition-recovery.v1`), `dispatch_ref`, `request_fingerprint`, `route`, `disposition_id`, `body_sha256`, `attested_at`, `signer_key_id` and `signature`. The Game control reader signs only an existing immutable disposition after commit. Platform checks the dispatch, current disclosure and freshness of the Game control proof, and creates an expiring grant for that exact frame hash and the current publisher/epoch under the same dispatch/owner locks used by acceptance. For replay-only work this publisher grant cannot extend or replace the original principal's disclosure grant. For bridged bare-mode recovery, bind disclosure to a currently authorized Platform recovery operator and session. The recovery authorization expires no later than 300 seconds from its issuance or the end of that session, whichever comes first, and uses the same revocation checks. The original request deadline bars execution and does not determine the recovery grant's expiry. Accept a new recovery statement within 300 seconds of attestation with at most 30 seconds of future skew. A grant expires at the earlier of 300 seconds from grant issuance or the end of the publisher's authorized ownership and disclosure. A successor submission requires a current grant, including when retrieving an existing ack. Accepted records outlive the grant. For recovery of a historical receipt without a previously staged disposition, Game first commits the verified historical outcome for the existing dispatch. Platform verifies the historical evidence and receipt before granting recovery. Preserve the dispatch assignment and its original epoch.
+### Successor and acceptance
+
+**Successor.** For publication after rollover, the authenticated current owner reads the staged immutable disposition from Game under the route, dispatch and evidence fence. A replay-only successor with committed but unstaged ingress first uses the ingress continuation lookup above, then stages the immutable frame. Platform control verifies a Game-signed recovery statement, obtained through authenticated Game control, under the same trusted-key policy as historical evidence. Its closed members are `contract` (literal `oteryn.admin-disposition-recovery.v1`), `dispatch_ref`, `request_fingerprint`, `route`, `disposition_id`, `body_sha256`, `attested_at`, `signer_key_id` and `signature`. The Game control reader signs only an existing immutable disposition after commit. Platform checks the dispatch, current disclosure and freshness of the Game control proof, and creates an expiring grant for that exact frame hash and the current publisher/epoch under the same dispatch/owner locks used by acceptance. For replay-only work this publisher grant cannot extend or replace the original principal's disclosure grant. For bridged bare-mode recovery, bind disclosure to a currently authorized Platform recovery operator and session. The recovery authorization expires no later than 300 seconds from its issuance or the end of that session, whichever comes first, and uses the same revocation checks. The original request deadline bars execution and does not determine the recovery grant's expiry. Accept a new recovery statement within 300 seconds of attestation with at most 30 seconds of future skew. A grant expires at the earlier of 300 seconds from grant issuance or the end of the publisher's authorized ownership and disclosure. A successor submission requires a current grant, including when retrieving an existing ack. Accepted records outlive the grant. For a bridged bare-mode receipt without a staged disposition, Game first commits the verified historical outcome for the existing dispatch. Platform verifies the historical evidence and receipt before granting recovery. Preserve the dispatch assignment and its original epoch.
 
 **Accept.** In one transaction, lock ownership and the exact dispatch, recheck authorization, then compare or insert `admin_control_dispositions` keyed by `disposition_id`. Retain the canonical frame bytes and accepted publication proof. Compare any existing frame byte-for-byte. A unique terminal disposition slot per dispatch and a compare-and-set on the referenced delivery outcome prevent a second effect on Platform, including races with an ordinary result:
 
 - A conflict settles the dispatched envelope's independent rejection slot. It leaves any ordinary result slot untouched.
 - A historical replay resolves the authorized current delivery exactly once by reference to verified history. If an ordinary result already settled the original dispatch before recovery, equal historical outcome evidence only records recovery acknowledgement. Compare the exact signed agent receipt, or the verified node receipt's ledger ID, IDs and typed outcome against that accepted result. A different terminal outcome is refused.
 - If the original disposition POST committed and its ack was lost, authorize the successor for the same frame and return the stored acknowledgement. If the old POST never committed, the successor can insert the **same ID and same bytes** with a current publication proof. If the old publisher is still racing, the route and dispatch locks order its acceptance before takeover or fence it after. A controller may supersede an expired recovery grant only for the same dispatch, disposition ID and frame hash. Never generate a replacement disposition ID or rewrite the frame to update the publishing epoch.
+
+For an eligible disposition POST, the settlement decision is:
+
+| Disposition settlement | Decision | Terminal transitions |
+| --- | --- | --- |
+| `unsettled` | `settle` | 1 |
+| `exact_frame_accepted` | `stored_ack` | 0 |
+| `matching_bare_terminal` | `record_recovery_ack` | 0 |
 
 Return the closed ack `{"status":"recorded","disposition_id":"…","dispatch_ref":"…","body_sha256":"…"}` after commit. It is stable across authorized exact retries. Game checks it against the submitted proof and deletes only that attempt's queue row by exact handle, frame hash, publisher and epoch. If ownership moved during HTTP, the old ack cannot delete the successor's row. Platform rejects a stale publisher's new POST. The authorized successor can recover the ack.
 
@@ -208,6 +239,98 @@ For the changed-bytes vector, change only the collision frame's `recorded_at` to
 
 For dispatch `704`, the current proof uses agent-b at epoch 11. Its signature is `w9mKAgvGPx__gr8nl_juPYot0xmPmoAwBrnsFlqEQ3ZFn6QusvWdEG1gpX_GW6fQN9VuT52I5HKBDpsw8aWyCA`.
 
+### Recovery sequence vectors
+
+These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `a444fb62e3ec6175d37efdbdec2cc6a2ba9887914bc75b37f671a5f9fa039ff8` is over the JCS of the JSON object below.
+
+```json
+{
+  "ack_lost_after_accept": {
+    "dispatch_ref": "704",
+    "disposition_id": "019a5620-0000-7000-8000-000000000064",
+    "frame_sha256": "I8voZcGxL6Wa20TEdvYgZcLAqs1rgWkMzJnh2LLQAsw",
+    "terminal_transitions": 1,
+    "timeline": [
+      "accept_exact_post",
+      "lose_ack",
+      "revalidate_accepted",
+      "retry_exact_post"
+    ],
+    "ordinary_poll_eligible": false,
+    "lookup": {
+      "state": "accepted",
+      "requester": "assigned_claimant",
+      "authorization": "assignment",
+      "expected": "same_bundle_for_ack"
+    },
+    "post_states": [
+      "unsettled",
+      "exact_frame_accepted"
+    ],
+    "post_outcomes": [
+      "settle",
+      "stored_ack"
+    ]
+  },
+  "rollover_between_ingress_and_staging": {
+    "dispatch_ref": "704",
+    "disposition_id": "019a5620-0000-7000-8000-000000000064",
+    "frame_sha256": "I8voZcGxL6Wa20TEdvYgZcLAqs1rgWkMzJnh2LLQAsw",
+    "terminal_transitions": 1,
+    "timeline": [
+      "commit_ingress",
+      "roll_owner",
+      "authorize_ingress_lookup",
+      "revalidate_unstaged",
+      "stage_frame",
+      "authorize_frame_post",
+      "accept_exact_post"
+    ],
+    "assigned_epoch": 10,
+    "publisher_epoch": 11,
+    "disposition_id_at_lookup": null,
+    "lookup": {
+      "state": "ingress_committed_unstaged",
+      "requester": "successor",
+      "authorization": "ingress_continuation",
+      "expected": "same_bundle_for_staging"
+    },
+    "post_authorization": "frame_recovery",
+    "post_states": [
+      "unsettled"
+    ],
+    "post_outcomes": [
+      "settle"
+    ]
+  },
+  "install_failure_after_mapping_commit_then_fallback_retry_settles": {
+    "timeline": [
+      "commit_game_completion",
+      "lose_bare_post",
+      "commit_mapping",
+      "fail_install",
+      "confirm_revision_zero",
+      "reopen_revision_zero",
+      "retry_bare_post",
+      "retry_bare_post"
+    ],
+    "dispatch_ref_before_retry": "706",
+    "dispatch_ref_after_retry": "706",
+    "authority_revision": 0,
+    "fence": "prepared",
+    "post_states": [
+      "unsettled",
+      "matching_bare_terminal"
+    ],
+    "post_outcomes": [
+      "settle_and_link",
+      "stored_ack"
+    ],
+    "terminal_transitions": 1
+  }
+}
+```
+
 Platform consumer cases:
 
 - `disposition_dispatch_matches_exact_envelope_and_assigned_route` exercises a multi-route agent, same IDs with different fingerprints, either one-valid-ID case, and an authenticated collision with opaque JSON that fails the operation schema.
@@ -218,6 +341,9 @@ Platform consumer cases:
 - `disposition_bridges_bare_delivery_after_lost_post_and_rollover` commits the Game outcome in bare mode, loses the POST, lets the original request expire, changes owner and reruns reconciliation. Require one dispatch reference and one terminal historical acceptance.
 - `disposition_bridges_bare_delivery_with_already_accepted_result` accepts the ordinary result but loses its ack, then rolls ownership. Require a linked recovery ack and one terminal transition. `disposition_leaves_ambiguous_bare_delivery_unresolved` covers a duplicate delivered event, unknown route and mismatched terminal result.
 - `disposition_successor_acceptance_converges_after_lost_post_or_ack` runs both rollover orders, tests delayed original/duplicate submissions and checks one outcome transition and no queue deletion across epochs.
+- `ack_lost_after_accept` commits a replay, loses its ack and revalidates through exact lookup while ordinary redelivery is closed. The exact POST retry returns the recorded ack and the terminal transition count remains one.
+- `rollover_between_ingress_and_staging` commits ingress, rolls the owner before any disposition ID exists, and uses the original live grant and ingress continuation to stage. The staged frame gets a separate publisher recovery grant and settles once.
+- `install_failure_after_mapping_commit_then_fallback_retry_settles` commits a prepared mapping for a lost bare POST, fails installation before revision-one commit, reopens revision zero, and accepts the original retry once. The same mapping links that result and a second POST retrieves its ack.
 - `disposition_http_errors_match_status_and_retry_contract` pins flag-off, unknown dispatch, untrusted signer, bad signature, changed bytes, wrong proof purpose and true supersession. Assert that changed bytes do not stop the agent and that the route defaults off.
 
 [game-wire]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/ADMIN_CONTROL_AGENT_WIRE_RATIFICATION.md#L11-L36
