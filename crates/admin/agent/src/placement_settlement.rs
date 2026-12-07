@@ -3,7 +3,7 @@
 use ed25519_dalek::{SigningKey, VerifyingKey};
 use oteryn_admin_contracts::{
     ErrorCode as E, NodeCommand, Operation, PlacementSettlementEvidence, Request,
-    SignedPlacementSettlement, effect_intent_digest, verify_signature,
+    SignedPlacementSettlement, effect_command_digest, effect_intent_digest, verify_signature,
 };
 use sqlx::{PgPool, types::Json};
 
@@ -35,13 +35,15 @@ pub async fn reconcile_placement_settlement(
         return Err(E::AdmInvalidParams);
     }
     let digest = effect_intent_digest(original).map_err(|_| E::AdmInvalidParams)?;
+    let command_digest = effect_command_digest(original).map_err(|_| E::AdmInvalidParams)?;
     let mut tx = control.begin().await.map_err(|_| E::AdmTargetUnavailable)?;
     let evidence: Option<Json<PlacementSettlementEvidence>> = sqlx::query_scalar(
-        "SELECT game_character_placement_settlement($1,$2,$3,$4,$5,$6::text::numeric)",
+        "SELECT game_character_placement_settlement($1,$2,$3,$4,$5,$6,$7::text::numeric)",
     )
     .bind(Json(original))
     .bind(issuer)
     .bind(digest)
+    .bind(command_digest)
     .bind(owner.0)
     .bind(owner.1)
     .bind(recovery_generation.to_string())

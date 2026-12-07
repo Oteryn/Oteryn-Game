@@ -5042,6 +5042,7 @@ dependencies = [
  "oteryn-dev-client",
  "oteryn-error-codes",
  "oteryn-foundation",
+ "oteryn-game-server",
  "oteryn-gameplay-admission-evidence",
  "oteryn-gameplay-character-recovery-fence",
  "oteryn-gameplay-characters",

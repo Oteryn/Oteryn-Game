@@ -243,6 +243,24 @@ fn scenario() -> TestResult {
                 .staff_tools_actor_authorized(&player_authority, owner.holder, fence, "operator", 4)
                 .await?
         );
+        let subject = hex(&id(41));
+        assert!(h.root.staff_inspect_summary(&authority, owner.holder, fence, "operator", &subject).await.is_ok());
+        sqlx::query(
+            "INSERT INTO game_adm_g10_staff_enrollment
+             (environment,principal,key_fingerprint,account_id,character_id,world_id,revision,enabled)
+             SELECT g.environment,g.principal,'SHA256:' || repeat('A',43),c.account_id,c.character_id,c.world_id,1,false
+             FROM game_staff_character_groups g JOIN game_character_roots c USING (character_id)
+             JOIN game_staff_control_heads h ON h.environment=g.environment AND h.activation_sha256=g.activation_sha256
+             WHERE g.principal='operator' AND c.character_id=decode($1,'hex')::uuid",
+        )
+        .bind(&subject)
+        .execute(&h.pool)
+        .await?;
+        let retained = h.root.submit_staff_tools(
+            &authority, owner.holder, fence, signing.sign(&inspect_bytes, false)?, false, clock,
+        ).await?.ok_or("missing retained inspection")?;
+        assert_eq!(wire::decode_result(&retained)?.code, wire::StaffCode::Ok);
+        assert!(h.root.staff_inspect_summary(&authority, owner.holder, fence, "operator", &subject).await.is_err());
         drop(owner);
         drop(authority);
         drop(player_authority);

@@ -333,6 +333,23 @@ async fn stats_case(h: &Harness) -> TestResult {
 
     take_offline(h, target).await?;
 
+    // A native actor can save pools above base maxima while Wheel bonuses are active.
+    let wheel_vitals = (50_000, 25_000);
+    sqlx::query(
+        "INSERT INTO game_character_last_positions
+         (character_id,world_id,tile_x,tile_y,tile_floor,coordinate_frame_digest,
+          map_revision_digest,server_artifact_digest,character_lease_generation,write_sequence,health,mana)
+         SELECT $1,$2,10,10,7,decode(repeat('00',32),'hex'),decode(repeat('00',32),'hex'),
+                decode(repeat('00',32),'hex'),lease_generation,1,$3,$4
+         FROM game_durability_admission_character_guards WHERE character_id=$1",
+    )
+    .bind(target.character)
+    .bind(target.world)
+    .bind(wheel_vitals.0)
+    .bind(wheel_vitals.1)
+    .execute(&h.pool)
+    .await?;
+
     let mut tx = h.pool.begin().await?;
     authorize_effect(&mut tx, &authorization, &[authorization["target"].clone()])
         .await
@@ -380,6 +397,15 @@ async fn stats_case(h: &Harness) -> TestResult {
         formula: &training,
         blessings: &catalogue,
     };
+    let stamina = StatsPatch {
+        stamina_minutes: Some(2400),
+        ..StatsPatch::default()
+    };
+    let stamina_plan = character
+        .plan_stats(&current.character_revision, &stamina, &rules)
+        .await
+        .map_err(debug)?;
+    assert_eq!(stamina_plan.after().saved_vitals, Some(wheel_vitals));
     assert!(matches!(
         character.plan_stats("2", &patch, &rules).await,
         Err(Error::Refused(Refusal::PreconditionFailed))

@@ -18,6 +18,11 @@ pub struct AdmG10Route<'a, 'f, 's> {
 
 impl AdmG10Route<'_, '_, '_> {
     pub async fn process(&self, request: NodeAdminRequest) -> NodeAdminReply {
+        if self.root.await_ready().await.is_err() {
+            return NodeAdminReply::NotIssued {
+                code: oteryn_admin_contracts::ErrorCode::AdmBusy,
+            };
+        }
         let config = Config {
             stats_set: true,
             gm_grant: true,

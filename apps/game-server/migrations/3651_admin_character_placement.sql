@@ -88,6 +88,17 @@ REVOKE ALL ON game_character_placement_recovery_stops FROM PUBLIC;
 GRANT SELECT ON game_character_placement_recovery_stops TO oteryn_game_control;
 
 
+-- The journal's command binding adds the execution mode and approved preview
+-- to the permit's intent. Both digests are URL-safe SHA-256 values, so their
+-- JSON string representations need no escaping in the canonical command tuple.
+CREATE FUNCTION game_character_placement_command_digest(p_intent text,p_preview text)
+RETURNS text LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog AS $$
+    SELECT translate(encode(sha256(convert_to(format(
+        '["oteryn.adm-effect-command.v1","%s",false,"%s"]', p_intent, p_preview), 'UTF8')), 'base64'), '+/=', '-_')
+    WHERE p_intent ~ '^[A-Za-z0-9_-]{43}$' AND p_preview ~ '^[A-Za-z0-9_-]{43}$'
+$$;
+REVOKE ALL ON FUNCTION game_character_placement_command_digest(text,text) FROM PUBLIC;
+
 -- A published placement has one executable delivery. A durable no-effect
 -- receipt seals its logical intent as well as its original route attempt.
 CREATE FUNCTION game_character_placement_has_closed_attempt(p_operation uuid,p_digest text)
@@ -95,7 +106,8 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,
     SELECT EXISTS (
         SELECT FROM public.admin_effect_attempts a
         JOIN public.admin_effect_commands c USING(operation_id)
-        WHERE a.operation_id=p_operation AND c.intent_digest=p_digest AND a.state='no_effect'
+        WHERE a.operation_id=p_operation AND c.intent_digest=public.game_character_placement_command_digest(
+            p_digest,a.envelope #>> '{params,preview_digest}') AND a.state='no_effect'
           AND a.envelope->>'operation'='character.transfer.placement'
           AND a.envelope->>'dry_run'='false'
     ) OR EXISTS (SELECT FROM public.game_character_placement_recovery_stops s WHERE s.operation_id=p_operation)
@@ -281,7 +293,8 @@ BEGIN
     JOIN public.admin_effect_commands c ON c.operation_id=n.operation_id
     JOIN public.admin_effect_attempts t ON t.request_id=n.request_id AND t.state='committed'
     WHERE n.operation_id=NEW.operation_id AND n.xmin=pg_current_xact_id()::xid
-      AND a.approver IS NOT NULL AND c.intent_digest=permit.intent_digest
+      AND a.approver IS NOT NULL AND c.intent_digest=public.game_character_placement_command_digest(
+          permit.intent_digest,t.envelope #>> '{params,preview_digest}')
       AND n.receipt->'preview'='null'::jsonb
       AND n.receipt #>> '{result,operation}'='character.transfer.placement';
     IF clock_timestamp() >= (envelope #>> '{actor,step_up_at}')::timestamptz + interval '5 minutes'
@@ -328,7 +341,7 @@ CREATE CONSTRAINT TRIGGER game_character_placement_commit_proven AFTER INSERT ON
     DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_character_placement_commit_proven();
 
 CREATE FUNCTION game_character_placement_settlement(
-    p_request jsonb,p_issuer text,p_intent text,p_agent text,p_epoch bigint,p_generation numeric
+    p_request jsonb,p_issuer text,p_intent text,p_command text,p_agent text,p_epoch bigint,p_generation numeric
 ) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE
     operation uuid := (p_request->>'admin_operation_id')::uuid;
@@ -347,7 +360,8 @@ BEGIN
         OR p_request->'operation_version' IS DISTINCT FROM '1'::jsonb
         OR p_request->'dry_run' IS DISTINCT FROM 'false'::jsonb
         OR p_request #>> '{params,transfer_operation_id}' IS DISTINCT FROM operation::text
-        OR p_intent IS NULL OR p_intent !~ '^[a-zA-Z0-9_-]{43}$' OR expires IS NULL
+        OR p_command IS NULL OR p_command IS DISTINCT FROM public.game_character_placement_command_digest(
+            p_intent,p_request #>> '{params,preview_digest}') OR expires IS NULL
         OR NOT EXISTS (SELECT FROM public.admin_effect_authority a
                        WHERE a.singleton AND 'platform/' || a.environment=p_issuer FOR SHARE)
         OR NOT EXISTS (SELECT FROM public.admin_effect_owners o
@@ -355,7 +369,7 @@ BEGIN
     THEN RETURN NULL; END IF;
 
     SELECT * INTO original FROM public.admin_effect_commands c WHERE c.operation_id=operation FOR UPDATE;
-    IF FOUND AND (original.issuer,original.route,original.intent_digest) IS DISTINCT FROM (p_issuer,route_key,p_intent)
+    IF FOUND AND (original.issuer,original.route,original.intent_digest) IS DISTINCT FROM (p_issuer,route_key,p_command)
     THEN RETURN NULL; END IF;
     SELECT * INTO attempt FROM public.admin_effect_attempts a WHERE a.request_id=delivery FOR UPDATE;
     IF FOUND AND (attempt.operation_id IS DISTINCT FROM operation OR attempt.envelope IS DISTINCT FROM p_request)
@@ -368,7 +382,7 @@ BEGIN
     PERFORM pg_advisory_xact_lock(hashtextextended('oteryn:character-operation:'||replace(operation::text,'-',''),0));
 
     IF attempt.request_id IS NOT NULL THEN
-        ledger := public.game_admin_reconcile_effect_ledger(p_issuer,operation,p_intent,delivery,p_agent,p_epoch,NULL);
+        ledger := public.game_admin_reconcile_effect_ledger(p_issuer,operation,p_command,delivery,p_agent,p_epoch,NULL);
         state := ledger->>'status';
         retained := ledger->'receipt';
     END IF;
@@ -400,7 +414,7 @@ BEGIN
         THEN RETURN NULL; END IF;
         IF state='issued_unknown' AND clock_timestamp()>=expires THEN
             ledger := public.game_admin_reconcile_effect_ledger(
-                p_issuer,operation,p_intent,delivery,p_agent,p_epoch,'ADM_EXPIRED');
+                p_issuer,operation,p_command,delivery,p_agent,p_epoch,'ADM_EXPIRED');
             state := ledger->>'status';
             retained := ledger->'receipt';
         END IF;
@@ -426,5 +440,5 @@ BEGIN
         'recovery_generation',restored.recovery_generation::text,'recovery_event_id',restored.recovery_event_id,
         'outcome',jsonb_build_object('status',state,'receipt',retained));
 END $$;
-REVOKE ALL ON FUNCTION game_character_placement_settlement(jsonb,text,text,text,bigint,numeric) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION game_character_placement_settlement(jsonb,text,text,text,bigint,numeric) TO oteryn_game_control;
+REVOKE ALL ON FUNCTION game_character_placement_settlement(jsonb,text,text,text,text,bigint,numeric) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_character_placement_settlement(jsonb,text,text,text,text,bigint,numeric) TO oteryn_game_control;

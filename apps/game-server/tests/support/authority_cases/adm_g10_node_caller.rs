@@ -284,6 +284,14 @@ async fn exercise_stats(h: &Harness) -> TestResult {
     .bind(policy.thresholds[49].minimum_experience.get())
     .execute(&mut *seed)
     .await?;
+    let creation_binding = fixture::bootstrap_binding(&policy.context.content);
+    for statement in [
+        "UPDATE game_character_operation_receipts SET command_binding=$2 WHERE character_id=$1",
+        "UPDATE game_character_bootstrap_intent_floors SET intent_binding=$2
+         WHERE issuer_decision_id=(SELECT issuer_decision_id FROM game_character_operation_receipts WHERE character_id=$1)",
+    ] {
+        sqlx::query(statement).bind(target.character).bind(&creation_binding).execute(&mut *seed).await?;
+    }
     seed.commit().await?;
     super::adm_g10_value_changes::take_offline(h, target).await?;
 
@@ -433,6 +441,17 @@ async fn assert_revoked(
         rejected(route.process(input.clone()).await)?,
         ErrorCode::AdmForbidden
     );
+    // Both phases must hide missing target state when authority has been revoked.
+    for (offset, dry_run) in [(18, true), (19, false)] {
+        let mut missing = command.clone();
+        missing.target.character_id = Some(Uuid::from_bytes(id(200)).to_string());
+        missing.dry_run = dry_run;
+        if dry_run {
+            missing.params.as_object_mut().ok_or("params")?.remove("preview_digest");
+        }
+        let missing = registered(h, &missing, number + offset).await?;
+        assert_eq!(rejected(route.process(missing).await)?, ErrorCode::AdmForbidden);
+    }
     let digest = effect_command_digest(&input.request).map_err(debug)?;
     let cut = EffectLedgerRead {
         issuer: "platform/test",

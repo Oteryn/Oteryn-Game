@@ -5,7 +5,7 @@ use oteryn_admin_contracts::WireError;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub(crate) adm_g18_migrations: Option<crate::store::MigrationRoute>,
@@ -98,9 +98,21 @@ impl Config {
         }
         Ok(config)
     }
+
+    pub fn database_options(
+        &self,
+        url: &str,
+    ) -> Result<sqlx::postgres::PgConnectOptions, WireError> {
+        let options = url.parse().map_err(|_| "invalid admin DB configuration")?;
+        if self.adm_g18_migrations.is_some() {
+            crate::store::MigrationRoute::check_database(&options)
+                .map_err(|_| "ADM-G18 requires an explicit database name")?;
+        }
+        Ok(options)
+    }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct EnvironmentTrust {
     pub environment: Environment,

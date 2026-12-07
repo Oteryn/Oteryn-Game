@@ -280,6 +280,18 @@ append-only trigger, transaction rollback and role privilege checks succeed.
 Migration 0956 retains ledger rows indefinitely (at least two years), includes
 legal-hold metadata, and grants the agent no gameplay table privileges.
 
+## Offline character commands
+
+For item compensation, confiscation, character placement, and stats correction,
+use `oteryn-admin-agent CONFIG.toml register-offline REQUEST.json /absolute/path/DELIVERY.json` to verify and
+register the signed preview or execution delivery. Supply its output as the
+request file in the operator state directory for `oteryn-game-ops --config
+OPS.toml character admin --request FILE --receipt RECEIPT.json --channel CHANNEL_ID`. Run the command
+with the provisioned Game effect owner database credential and the current
+Character Authority seal. Stats corrections also require the activated native
+gameplay manifest. A retry uses the same registered delivery and reads its
+retained receipt.
+
 ## Local GameNode socket
 
 Set `[admin]` in the GameNode configuration with `socket_path` and

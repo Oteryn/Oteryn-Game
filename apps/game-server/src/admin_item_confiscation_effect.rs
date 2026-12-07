@@ -49,6 +49,14 @@ pub async fn dispatch_confiscation(
     )
     .execute(&mut *effect)
     .await?;
+    let (issuer, binding) = authorize_item_delivery(
+        &mut effect,
+        request,
+        agent,
+        CONFISCATE_OPERATION,
+        CONFISCATE_PERMISSION,
+    )
+    .await?;
     let character_locked: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_character_roots WHERE character_id=$1 FOR UPDATE)",
     )
@@ -100,13 +108,23 @@ pub async fn dispatch_confiscation(
     let inventory_revision = inventory_revision(&request.target, &owner, &entries)?;
 
     let returned: String = sqlx::query_scalar(
-        "SELECT game_admin_dispatch_confiscation($1,$2,$3,$4,$5::text::numeric)",
+        "SELECT game_admin_item_confiscate_effect(
+             $1,(q->>'admin_operation_id')::uuid,$2,(p->>'line_id')::uuid,$3,$4,$5,
+             $6::text::numeric,$7,$8,$9,(p->>'expected_custody_revision')::numeric,
+             (p->>'quantity')::bigint,p->>'item_definition_key',p->>'definition_revision',
+             (p->>'provenance_ref')::uuid,(q->>'expires_at')::timestamptz)
+         FROM (SELECT $10::jsonb AS q, $10::jsonb->'params' AS p) AS input",
     )
-    .bind(sqlx::types::Json(request))
-    .bind(agent)
+    .bind(issuer)
+    .bind(binding)
+    .bind(account)
+    .bind(character)
+    .bind(world)
+    .bind(&owner.lease_generation)
+    .bind(item)
     .bind(required_uuid(Some(&entry.parent))?)
     .bind(required_uuid(Some(&entry.placement_transaction))?)
-    .bind(&owner.lease_generation)
+    .bind(sqlx::types::Json(request))
     .fetch_one(&mut *effect)
     .await?;
     let status = match returned.as_str() {

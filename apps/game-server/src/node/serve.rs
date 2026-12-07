@@ -2616,7 +2616,7 @@ pub(crate) use super::quest_log_content::load_quest_catalogue;
 /// #935 activation issuer: before the Channel runtime, listener or control socket exists, activate
 /// the scope's current control-plane issuance of the committed native entry room. A missing,
 /// stale or mismatching issuance refuses readiness; nothing is guessed or reset.
-async fn activate_content(
+pub(super) async fn activate_content(
     root: &DurabilityRoot,
     world: WorldId,
     channel: ChannelId,

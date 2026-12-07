@@ -1,4 +1,4 @@
-//! R4 placement registration at the private ADM node socket.
+//! R4 placement in the offline admin transaction.
 use super::{Scope, bind_effect_preview, check_custody, check_expiry, read_error, refused};
 use oteryn_admin_contracts::{
     Effect, ErrorCode as E, NodeAdminReply as Reply, NodeResult, Operation, PlacementParams,
@@ -179,24 +179,4 @@ async fn check_staff_step_up(tx: &mut PgTransaction<'_>, request: &Request) -> R
         return Err(refused(E::AdmControlMissing));
     }
     Ok(())
-}
-
-/// Use the same validated socket executor from the mounted authority tests.
-#[cfg(feature = "test-support")]
-#[doc(hidden)]
-pub async fn socket_test_execute(
-    root: &DurabilityRoot,
-    route: (String, String),
-    registration: oteryn_gameplay_durability::durability::runtime_scope_assignment::NodeRegistrationFact,
-    generation: u64,
-    envelope: oteryn_admin_contracts::NodeAdminRequest,
-) -> Reply {
-    let scope = Scope {
-        world: route.0,
-        channel: route.1,
-        registration,
-        generation,
-        value_changes: None,
-    };
-    super::execute(root, &scope, envelope).await
 }

@@ -8,9 +8,22 @@ use oteryn_admin_agent::{
 use oteryn_admin_contracts::WireError;
 #[tokio::main]
 async fn main() -> Result<(), WireError> {
-    let path = std::env::args_os()
-        .nth(1)
-        .ok_or("usage: oteryn-admin-agent CONFIG.toml")?;
+    let mut args = std::env::args_os().skip(1);
+    let usage =
+        "usage: oteryn-admin-agent CONFIG.toml [register-offline REQUEST.json DELIVERY.json]";
+    let path = args.next().ok_or(usage)?;
+    let offline = match args.next() {
+        None => None,
+        Some(command) if command == "register-offline" => {
+            let request = args.next().ok_or(usage)?;
+            let delivery = args.next().ok_or(usage)?;
+            if args.next().is_some() {
+                return Err(usage.into());
+            }
+            Some((request, delivery))
+        }
+        Some(_) => return Err(usage.into()),
+    };
     let config = Config::parse(&std::fs::read_to_string(path)?)?;
     let policy = Policy::parse(&std::fs::read_to_string(&config.policy_file_path)?)?;
     let secret = std::fs::read_to_string(&config.signing_key_path)?;
@@ -23,7 +36,7 @@ async fn main() -> Result<(), WireError> {
         .map_err(|_| "configured DB URL environment variable missing")?;
     let pool = sqlx::postgres::PgPoolOptions::new()
         .max_connections(2)
-        .connect(&url)
+        .connect_with(config.database_options(&url)?)
         .await
         .map_err(|_| "admin DB connection failed")?;
     let read_pool = config
@@ -49,6 +62,35 @@ async fn main() -> Result<(), WireError> {
         SystemClock,
         signing_key,
     );
+    if let Some((path, delivery)) = offline {
+        use oteryn_gameplay_node_files::secure_file::{
+            create_exclusive, effective_uid, open_state_directory,
+        };
+        use std::{io::Read, path::Path};
+        let output = Path::new(&delivery);
+        let parent = output.parent().ok_or("missing delivery directory")?;
+        let name = output
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("invalid delivery filename")?;
+        let directory = open_state_directory(parent, effective_uid())
+            .map_err(|error| format!("delivery directory: {error:?}"))?;
+        let mut input = Vec::new();
+        std::fs::File::open(path)?
+            .take(oteryn_admin_contracts::NODE_ADMIN_MAX_FRAME as u64 + 1)
+            .read_to_end(&mut input)?;
+        if input.len() > oteryn_admin_contracts::NODE_ADMIN_MAX_FRAME {
+            return Err("offline delivery exceeds maximum frame".into());
+        }
+        let request = serde_json::from_value(oteryn_admin_contracts::parse_json(&input)?)?;
+        let envelope = agent
+            .register_offline_character(request)
+            .await
+            .map_err(|code| format!("offline delivery refused: {code:?}"))?;
+        create_exclusive(&directory, name, None, &serde_json::to_vec(&envelope)?)
+            .map_err(|error| format!("delivery file: {error:?}"))?;
+        return Ok(());
+    }
     agent
         .run()
         .await

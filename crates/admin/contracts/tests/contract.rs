@@ -343,3 +343,55 @@ fn revision_two_schema_golden_check() -> Result<(), WireError> {
     assert_eq!(fs::read_to_string(path)?, expected);
     Ok(())
 }
+
+#[test]
+fn item_refusals_require_versioned_ledger_and_result_schemas() -> Result<(), WireError> {
+    let schemas = schemas()?;
+    let legacy: Value = serde_json::from_str(&schemas["result.schema.json"])?;
+    let ledger_v1: Value = serde_json::from_str(&schemas["admin.ledger.query.result.schema.json"])?;
+    let ledger_v2: Value =
+        serde_json::from_str(&schemas["admin.ledger.query.v2.result.schema.json"])?;
+    let revision_two: Value = serde_json::from_str(&result_schema_v2()?)?;
+    let key = ed25519_dalek::SigningKey::from_bytes(&[66; 32]);
+    for code in [
+        ErrorCode::CorrectionAlreadyApplied,
+        ErrorCode::InvalidItemDefinition,
+        ErrorCode::InventoryCapacity,
+        ErrorCode::ItemCustodyMismatch,
+        ErrorCode::ItemHeldInEscrow,
+        ErrorCode::LossAllowanceExceeded,
+        ErrorCode::ProvenanceUnverified,
+        ErrorCode::QuantityLimit,
+    ] {
+        let value = json!(code);
+        for schema in [&legacy, &ledger_v1] {
+            assert!(
+                !schema["$defs"]["ErrorCode"]["enum"]
+                    .as_array()
+                    .ok_or("enum")?
+                    .contains(&value)
+            );
+        }
+        for schema in [&revision_two, &ledger_v2] {
+            assert!(
+                schema["$defs"]["ErrorCode"]["enum"]
+                    .as_array()
+                    .ok_or("enum")?
+                    .contains(&value)
+            );
+        }
+        let mut body =
+            json!({"signature":"", "error":{"code":code,"message":"fixture","retryable":false}});
+        body["signature"] = json!(sign(&body, &key)?);
+        let v1 = ResultSchemaRevision::V1.encode(body.clone(), &key)?;
+        assert_eq!(v1["error"]["code"], json!(code.legacy_result_code()));
+        verify_signature(
+            &v1,
+            v1["signature"].as_str().ok_or("signature")?,
+            &key.verifying_key(),
+        )?;
+        let v2 = ResultSchemaRevision::V2.encode(body, &key)?;
+        assert_eq!(v2["error"]["code"], value);
+    }
+    Ok(())
+}

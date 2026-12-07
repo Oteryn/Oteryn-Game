@@ -496,12 +496,23 @@ REVOKE ALL ON FUNCTION game_admin_compensation_definition_current(UUID,BYTEA),
 GRANT EXECUTE ON FUNCTION game_admin_compensation_definition_current(UUID,BYTEA),
     game_admin_compensation_inbox_revision(UUID,UUID,UUID,NUMERIC,NUMERIC,BIGINT,NUMERIC) TO oteryn_game_runtime;
 
--- Runtime may use only the signed delivery recorded by the Game agent. Reuse
--- the shared owner-epoch and staff-grant fence inside the privileged call.
+-- The compensation owner reads just the Inbox capacity and revision inputs
+-- for the exact character subject selected inside the effect transaction.
+CREATE FUNCTION game_admin_compensation_inbox_snapshot(p_account uuid,p_character uuid,p_world uuid)
+RETURNS TABLE(committed numeric,market_reserved bigint,next_ordinal numeric)
+LANGUAGE sql STABLE STRICT SET search_path=pg_catalog,public,pg_temp AS $$
+    SELECT i.committed,i.market_reserved,i.next_ordinal
+    FROM game_character_inbox_counters i JOIN game_character_roots r USING (character_id)
+    WHERE r.account_id=p_account AND r.character_id=p_character AND r.world_id=p_world AND r.lifecycle=1
+$$;
+REVOKE ALL ON FUNCTION game_admin_compensation_inbox_snapshot(uuid,uuid,uuid) FROM PUBLIC,oteryn_game_runtime;
+
+-- The CLI authorizes the exact registered delivery before reading protected
+-- character state. This private SQL participant records the sole authorization.
 CREATE FUNCTION game_admin_item_delivery_context(
     p_request JSONB,p_agent TEXT,p_operation TEXT,p_permission TEXT
 ) RETURNS TABLE (status TEXT,issuer TEXT,intent_digest TEXT)
-LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+LANGUAGE plpgsql STRICT SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE
     verdict TEXT;
 BEGIN
@@ -521,6 +532,12 @@ BEGIN
                             NULL::TEXT,NULL::TEXT;
         RETURN;
     END IF;
+    verdict:=game_admin_authorize_effect(p_request,jsonb_build_array(p_request->'target'),true);
+    IF verdict<>'authorized' THEN
+        RETURN QUERY SELECT CASE verdict WHEN 'expired' THEN 'ADM_EXPIRED' ELSE 'ADM_FORBIDDEN' END,
+                            NULL::TEXT,NULL::TEXT;
+        RETURN;
+    END IF;
     IF NOT EXISTS (
         SELECT 1 FROM admin_effect_previews p JOIN admin_effect_attempts a USING(request_id)
           JOIN admin_effect_commands preview_command ON preview_command.operation_id=a.operation_id
@@ -536,59 +553,12 @@ BEGIN
             AND a.envelope #> '{actor,permission}'=p_request #> '{actor,permission}'
             AND a.envelope->'reason'=p_request->'reason'
             AND a.envelope->'target'=p_request->'target'
-            AND a.envelope->'params'=(p_request->'params')-'preview_digest'
+            AND (a.envelope->'params')-'preview_digest'=(p_request->'params')-'preview_digest'
     ) THEN RETURN QUERY SELECT 'ADM_PREVIEW_STALE',NULL::TEXT,NULL::TEXT; RETURN; END IF;
-    verdict:=game_admin_authorize_effect(p_request,jsonb_build_array(p_request->'target'),true);
-    IF verdict<>'authorized' THEN
-        RETURN QUERY SELECT CASE verdict WHEN 'expired' THEN 'ADM_EXPIRED' ELSE 'ADM_FORBIDDEN' END,
-                            NULL::TEXT,NULL::TEXT;
-        RETURN;
-    END IF;
     RETURN QUERY SELECT 'authorized',c.issuer,c.intent_digest
       FROM admin_effect_commands c WHERE c.operation_id=(p_request->>'admin_operation_id')::uuid;
 END $$;
 REVOKE ALL ON FUNCTION game_admin_item_delivery_context(JSONB,TEXT,TEXT,TEXT) FROM PUBLIC;
-
-CREATE FUNCTION game_admin_dispatch_confiscation(
-    p_request JSONB,p_agent TEXT,p_parent UUID,p_placement UUID,p_lease NUMERIC
-) RETURNS TEXT LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE
-    context RECORD;
-    p JSONB:=p_request->'params';
-    t JSONB:=p_request->'target';
-BEGIN
-    SELECT * INTO STRICT context FROM game_admin_item_delivery_context(
-        p_request,p_agent,'character.item.confiscate','game.player.item.confiscate');
-    IF context.status<>'authorized' THEN RETURN context.status; END IF;
-    RETURN game_admin_item_confiscate_effect(
-        context.issuer,(p_request->>'admin_operation_id')::uuid,context.intent_digest,
-        (p->>'line_id')::uuid,(t->>'account_ref')::uuid,(t->>'character_id')::uuid,(t->>'world_id')::uuid,
-        p_lease,(p->>'item_instance_id')::uuid,p_parent,p_placement,(p->>'expected_custody_revision')::numeric,
-        (p->>'quantity')::bigint,p->>'item_definition_key',p->>'definition_revision',
-        (p->>'provenance_ref')::uuid,(p_request->>'expires_at')::timestamptz);
-END $$;
-
-CREATE FUNCTION game_admin_dispatch_compensation(p_request JSONB,p_agent TEXT,p_lease NUMERIC)
-RETURNS JSONB LANGUAGE plpgsql STRICT SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
-DECLARE
-    context RECORD;
-    p JSONB:=p_request->'params';
-    t JSONB:=p_request->'target';
-BEGIN
-    SELECT * INTO STRICT context FROM game_admin_item_delivery_context(
-        p_request,p_agent,'character.item.compensate','game.player.item.compensate');
-    IF context.status<>'authorized' THEN RETURN jsonb_build_object('error',context.status); END IF;
-    RETURN game_admin_item_compensate_effect(
-        context.issuer,(p_request->>'admin_operation_id')::uuid,context.intent_digest,
-        (p->>'line_id')::uuid,(t->>'account_ref')::uuid,(t->>'character_id')::uuid,(t->>'world_id')::uuid,
-        p_lease,(p->>'loss_id')::uuid,(p->>'expected_loss_revision')::bigint,p->>'expected_inventory_revision',
-        (p->>'quantity')::bigint,p_request->>'risk_class',p->>'item_definition_key',p->>'definition_revision',
-        (p->>'provenance_ref')::uuid,(p_request->>'expires_at')::timestamptz);
-END $$;
-REVOKE ALL ON FUNCTION game_admin_dispatch_confiscation(JSONB,TEXT,UUID,UUID,NUMERIC),
-    game_admin_dispatch_compensation(JSONB,TEXT,NUMERIC) FROM PUBLIC,oteryn_game_control;
-GRANT EXECUTE ON FUNCTION game_admin_dispatch_confiscation(JSONB,TEXT,UUID,UUID,NUMERIC),
-    game_admin_dispatch_compensation(JSONB,TEXT,NUMERIC) TO oteryn_game_runtime;
 
 -- Register the item owners' terminal domain refusals in the shared close
 -- policy. All other operations retain their original close rules.

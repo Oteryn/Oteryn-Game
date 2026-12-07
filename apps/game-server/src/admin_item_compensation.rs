@@ -1,7 +1,7 @@
 //! Game-owned compensation previews and transaction-local Inbox grants.
 
 use crate::admin_item_confiscation::{
-    PreviewFailure, authorize_item_effect, check_window, required_uuid,
+    PreviewFailure, authorize_item_delivery, authorize_item_effect, check_window, required_uuid,
 };
 use oteryn_admin_contracts::{
     COMPENSATE_MAX_QUANTITY, COMPENSATE_OPERATION, COMPENSATE_PERMISSION, COMPENSATE_VERSION,
@@ -184,7 +184,7 @@ async fn read_snapshot(
            FROM game_admin_item_losses l
            JOIN game_character_roots r USING(character_id,account_id,world_id)
            LEFT JOIN game_durability_admission_character_guards g USING(character_id,account_id,world_id)
-           LEFT JOIN game_character_inbox_counters i USING(character_id)
+           LEFT JOIN LATERAL game_admin_compensation_inbox_snapshot(r.account_id,r.character_id,r.world_id) i ON true
           WHERE l.loss_id=$1 AND ($2::uuid IS NULL OR l.source_item_id=$2) AND r.account_id=$3
             AND r.character_id=$4 AND r.world_id=$5 AND r.lifecycle=1",
     )
@@ -344,10 +344,9 @@ pub(crate) async fn preview_node_compensation(
         return Err(CompensationFailure::NotIssued(ErrorCode::AdmInvalidParams));
     }
     check_window(tx, request).await?;
-    let snapshot = read_snapshot(tx, &selection.subject).await?;
-    let preview = project(request, &selection, &snapshot)?;
     authorize_item_effect(tx, request).await?;
-    Ok(preview)
+    let snapshot = read_snapshot(tx, &selection.subject).await?;
+    project(request, &selection, &snapshot)
 }
 
 #[derive(Deserialize)]
@@ -382,6 +381,14 @@ pub async fn dispatch_compensation(
     .execute(&mut *effect)
     .await?;
     check_window(&mut effect, request).await?;
+    let (issuer, binding) = authorize_item_delivery(
+        &mut effect,
+        request,
+        agent,
+        COMPENSATE_OPERATION,
+        COMPENSATE_PERMISSION,
+    )
+    .await?;
     let snapshot = read_snapshot(&mut effect, &selection.subject).await?;
     let preview = project(request, &selection, &snapshot)?;
     let digest = oteryn_admin_contracts::EffectPreview::new(
@@ -395,13 +402,17 @@ pub async fn dispatch_compensation(
     if digest != approved_digest {
         return Err(CompensationFailure::NotIssued(ErrorCode::AdmPreviewStale));
     }
-    let sqlx::types::Json(reply): sqlx::types::Json<EffectReply> =
-        sqlx::query_scalar("SELECT game_admin_dispatch_compensation($1,$2,$3::text::numeric)")
-            .bind(sqlx::types::Json(request))
-            .bind(agent)
-            .bind(&snapshot.lease_generation)
-            .fetch_one(&mut *effect)
-            .await?;
+    let sqlx::types::Json(reply): sqlx::types::Json<EffectReply> = sqlx::query_scalar(
+        "SELECT game_admin_item_compensate_effect(
+             $1,(q->>'admin_operation_id')::uuid,$2,(p->>'line_id')::uuid,$3,$4,$5,
+             $6::text::numeric,$7,(p->>'expected_loss_revision')::bigint,p->>'expected_inventory_revision',
+             (p->>'quantity')::bigint,q->>'risk_class',p->>'item_definition_key',p->>'definition_revision',
+             (p->>'provenance_ref')::uuid,(q->>'expires_at')::timestamptz)
+         FROM (SELECT $8::jsonb AS q, $8::jsonb->'params' AS p) AS input",
+    )
+    .bind(issuer).bind(binding).bind(selection.subject.account).bind(selection.subject.character)
+    .bind(selection.subject.world).bind(&snapshot.lease_generation).bind(selection.subject.loss)
+    .bind(sqlx::types::Json(request)).fetch_one(&mut *effect).await?;
     let result = match reply {
         EffectReply::Succeeded(result) => result,
         EffectReply::Refused {

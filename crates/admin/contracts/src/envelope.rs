@@ -116,6 +116,20 @@ pub enum ErrorCode {
     QuantityLimit,
 }
 impl ErrorCode {
+    pub fn legacy_result_code(self) -> Self {
+        match self {
+            Self::CorrectionAlreadyApplied => Self::AdmIdempotencyConflict,
+            Self::InvalidItemDefinition | Self::ItemCustodyMismatch | Self::ItemHeldInEscrow => {
+                Self::AdmPreconditionFailed
+            }
+            Self::ProvenanceUnverified => Self::AdmTargetNotFound,
+            Self::InventoryCapacity | Self::LossAllowanceExceeded | Self::QuantityLimit => {
+                Self::AdmLimitExceeded
+            }
+            code => code,
+        }
+    }
+
     pub fn retryable(self) -> bool {
         matches!(
             self,

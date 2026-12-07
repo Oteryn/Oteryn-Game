@@ -3,6 +3,7 @@
 //! shared by `oteryn-game-server serve` and `oteryn-game-ops`.
 
 mod admin_socket;
+pub use admin_socket::execute_offline_character_admin;
 pub mod config;
 pub mod descriptor_facts;
 mod quest_log_content;
@@ -12,10 +13,6 @@ pub mod serve;
 
 #[cfg(feature = "test-support")]
 pub use admin_socket::adm_g10::AdmG10Route;
-
-#[cfg(feature = "test-support")]
-#[doc(hidden)]
-pub use admin_socket::placement::socket_test_execute as placement_socket_test_execute;
 
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};
 

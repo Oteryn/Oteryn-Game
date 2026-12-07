@@ -123,11 +123,14 @@ pub enum NodeAdminReply {
 
 /// Operations with a runtime owner wired on this build.
 pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::PlayerGmGrant,
+    Operation::PlayerKick,
+    Operation::WorldStateSet,
+];
+
+pub const OFFLINE_CHARACTER_OPERATIONS: &[Operation] = &[
     Operation::CharacterItemCompensate,
     Operation::CharacterItemConfiscate,
     Operation::CharacterTransferPlacement,
-    Operation::PlayerGmGrant,
-    Operation::PlayerKick,
     Operation::PlayerStatsSet,
-    Operation::WorldStateSet,
 ];

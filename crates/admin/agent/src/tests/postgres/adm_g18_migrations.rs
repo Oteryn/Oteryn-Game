@@ -25,6 +25,9 @@ struct Results(Arc<Mutex<Vec<Value>>>);
 
 impl Transport for Results {
     async fn post(&self, endpoint: &str, body: Value) -> Result<Value, ErrorCode> {
+        if endpoint == "hello" {
+            return Ok(json!({"operations":[{"operation":"db.migrations.apply","version":1}],"result_schema_revisions":[1]}));
+        }
         assert_eq!(endpoint, "results");
         self.0
             .lock()
@@ -136,14 +139,18 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         .write_all(&serde_json::to_vec(
             &json!({"username": role, "password": password.to_string()}),
         )?)?;
+    let connection = pool.connect_options();
+    let database = connection.get_database().ok_or("missing fixture database")?;
+    assert!(database.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'));
     let result = async {
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "CREATE ROLE {role} LOGIN PASSWORD '{password}' VALID UNTIL '{expiration}';
+             GRANT CONNECT ON DATABASE {database} TO {role};
              GRANT oteryn_game_admin_agent TO {role};
              GRANT USAGE, CREATE ON SCHEMA public TO {role};
              GRANT SELECT, INSERT, UPDATE ON _sqlx_migrations TO {role};
              GRANT SELECT, UPDATE ON admin_g18_maintenance_windows, game_durability_reconnect_sessions,
-                 admin_world_admission, game_runtime_scope_assignments TO {role};
+                 admin_world_admission, game_runtime_scope_assignments, game_character_roots TO {role};
              GRANT INSERT ON admin_g18_migration_window_receipts TO {role};
              ALTER TABLE game_item_fluid_transitions OWNER TO {role};
              ALTER TABLE game_character_concoction_effects OWNER TO {role};"
@@ -189,6 +196,7 @@ async fn commands(pool: &sqlx::PgPool, credential_file: PathBuf) -> Result<(), W
     let baseline = channel::agent()?;
     let mut config = baseline.config;
     config.worlds = vec![WORLD.into()];
+    config.negotiate_wire_versions = true;
     config.adm_g18_migrations = Some(MigrationRoute {
         database_id: DATABASE.into(),
         credential_file,
@@ -233,6 +241,16 @@ async fn commands(pool: &sqlx::PgPool, credential_file: PathBuf) -> Result<(), W
         SystemClock,
         signing_key,
     );
+
+    agent.hello().await.map_err(code)?;
+    let unscoped_world: uuid::Uuid = uuid::Uuid::now_v7();
+    for state in ["open", "closed", "maintenance"] {
+        sqlx::query("INSERT INTO admin_world_admission VALUES($1,$2,$1) ON CONFLICT (world_id) DO UPDATE SET state=EXCLUDED.state")
+            .bind(unscoped_world).bind(state).execute(pool).await?;
+        let response = agent.process(&command(true)?).await.map_err(code)?;
+        refusal(response, if state == "maintenance" { ErrorCode::AdmForbidden } else { ErrorCode::AdmPreconditionFailed });
+    }
+    sqlx::query("DELETE FROM admin_world_admission WHERE world_id=$1").bind(unscoped_world).execute(pool).await?;
 
     let mut bad = command(true)?;
     bad.params["extra"] = json!(true);

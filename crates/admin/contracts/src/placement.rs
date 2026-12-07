@@ -270,7 +270,7 @@ mod tests {
         let op = Operation::parse("character.transfer.placement")
             .ok_or("placement is not registered")?;
         assert_eq!(op.minimum(), crate::RiskClass::R4);
-        assert!(crate::ACTIVE_NODE_OPERATIONS.contains(&op));
+        assert!(crate::OFFLINE_CHARACTER_OPERATIONS.contains(&op));
         for stem in ["placement-channel-owner", "placement-world-staff"] {
             let execution: Request = serde_json::from_value(fixture(&format!("{stem}-request"))?)?;
             let dry_run: Request =

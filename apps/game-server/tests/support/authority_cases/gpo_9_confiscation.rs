@@ -129,6 +129,7 @@ async fn exercise_owner(h: &Harness) -> TestResult {
     reader.rollback().await?;
     assert_eq!(candidate.quantity, 1);
     let before = h.footprint().await?;
+    request.params["preview_digest"] = Value::Null;
     let mut reader = h.pool.acquire().await?;
     let first = preview_confiscation(&mut *reader, &policy, &request)
         .await
@@ -447,6 +448,16 @@ async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transa
         approval_id: native::uuid_text(native::id(87)),
     });
     request.params["preview_digest"] = json!(preview_digest);
+    let mut missing = request.clone();
+    missing.request_id = Uuid::now_v7().to_string();
+    missing.admin_operation_id = Uuid::now_v7().to_string();
+    missing.target.character_id = Some(Uuid::now_v7().to_string());
+    register_item_execution(pool, &missing).await?;
+    let mut tx = pool.begin().await?;
+    assert_eq!(dispatch_confiscation(&mut tx, &missing, AGENT).await,
+        Err(PreviewFailure::NotIssued(ErrorCode::AdmForbidden)));
+    tx.rollback().await?;
+
     register_item_execution(pool, &request).await?;
     let mut tx = pool.begin().await?;
     assert_eq!(
@@ -478,7 +489,7 @@ async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transa
     let mut tx = pool.begin().await?;
     assert_eq!(
         dispatch_confiscation(&mut tx, &changed, AGENT).await,
-        Err(PreviewFailure::NotIssued(ErrorCode::AdmPreviewStale))
+        Err(PreviewFailure::NotIssued(ErrorCode::AdmIdempotencyConflict))
     );
     tx.rollback().await?;
     changed = request.clone();

@@ -151,6 +151,25 @@ async fn check_maintenance_window(pool: &PgPool) -> TestResult {
     .await?;
     let approved = preview_maintenance_window(pool, "game-test", "apply-test", deadline()).await?;
     assert_eq!(approved.worlds().len(), 1);
+    for state in ["open", "closed"] {
+        sqlx::query(
+            "INSERT INTO admin_world_admission VALUES
+             (encode($1, 'hex')::uuid, $2, encode($1, 'hex')::uuid)
+             ON CONFLICT (world_id) DO UPDATE SET state=EXCLUDED.state",
+        )
+        .bind(id(9).as_slice())
+        .bind(state)
+        .execute(pool)
+        .await?;
+        assert!(matches!(
+            preview_maintenance_window(pool, "game-test", "apply-test", deadline()).await,
+            Err(MigrationBatchError::NotInMaintenance)
+        ));
+    }
+    sqlx::query("DELETE FROM admin_world_admission WHERE world_id=encode($1, 'hex')::uuid")
+        .bind(id(9).as_slice())
+        .execute(pool)
+        .await?;
     let plan = pending_migrations(pool, deadline()).await?;
     let operation_id = id(7);
     let mut batch = MigrationBatch::begin(pool, deadline()).await?;

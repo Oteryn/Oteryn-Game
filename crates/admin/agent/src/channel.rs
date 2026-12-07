@@ -217,19 +217,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     pub async fn hello(&mut self) -> Result<(), E> {
         self.negotiated = None;
         self.check_environment_trust()?;
-        let operations = self.operations();
         let legacy = WireVersions {
-            operations: operations
-                .iter()
-                .flat_map(|operation| {
-                    self.executor_versions(operation)
-                        .iter()
-                        .map(|&version| OperationVersion {
-                            operation: operation.clone(),
-                            version,
-                        })
-                })
-                .collect(),
+            operations: self.operation_pairs().filter(Self::legacy_pair).collect(),
             result_schema_revisions: [ResultSchemaRevision::V1.number()].into(),
         };
         let mut body = json!({
@@ -244,12 +233,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
 
         let offer = WireVersions {
-            operations: legacy.operations.clone(),
+            operations: self.operation_pairs().collect(),
             result_schema_revisions: ResultSchemaRevision::ALL
                 .iter()
                 .map(|r| r.number())
                 .collect(),
         };
+        body["operations"] = json!(offer.operations);
         body["result_schema_revisions"] = json!(offer.result_schema_revisions);
         let reply = self.transport.post("hello", body).await?;
         let negotiated = if reply.is_null() {
@@ -311,12 +301,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
         Ok(response)
     }
-    async fn process_inner(
+    async fn authorize_delivery(
         &mut self,
         r: &Request,
         op: Operation,
         now: i64,
-    ) -> Result<Response, FinishError> {
+    ) -> Result<String, FinishError> {
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
         let nonce_seen =
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
@@ -335,13 +325,78 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             preview_digest,
             ..Evidence::default()
         };
-        let params_digest = match verifier::authorize(r, &self.policy, op, &evidence, now) {
+        match verifier::authorize(r, &self.policy, op, &evidence, now) {
             Err(error) if op == Operation::DbMigrationsApply && !nonce_seen => {
                 self.journal_migration_refusal(r, error).await?;
                 return Err(error.into());
             }
-            authorized => authorized?,
-        };
+            authorized => authorized.map_err(Into::into),
+        }
+    }
+
+    /// Verify and register a signed delivery for the local offline owner.
+    pub async fn register_offline_character(
+        &mut self,
+        request: Request,
+    ) -> Result<NodeAdminRequest, E> {
+        self.check_environment_trust()?;
+        if self.config.environment_trust.is_none() {
+            return Err(E::AdmSignerUntrusted);
+        }
+        let operations = oteryn_admin_contracts::OFFLINE_CHARACTER_OPERATIONS
+            .iter()
+            .map(|op| op.name().to_owned())
+            .collect();
+        let now = self.clock.now();
+        let op = verifier::authenticate(&request, &self.policy, &operations, now)?;
+        if request
+            .target
+            .world_id
+            .as_ref()
+            .is_none_or(|world| !self.config.worlds.contains(world))
+            || request.target.node_id.is_some()
+        {
+            return Err(E::AdmTargetNotFound);
+        }
+        if op.is_item_correction() && request.dry_run && !request.approvals.is_empty() {
+            return Err(E::AdmControlMissing);
+        }
+        if matches!(
+            self.reconcile_local_effect(&request, None).await?,
+            StoredEffect::Evidence(_)
+        ) {
+            return Ok(NodeAdminRequest {
+                agent_id: self.config.agent_id.clone(),
+                request,
+            });
+        }
+        self.authorize_delivery(&request, op, now)
+            .await
+            .map_err(|error| match error {
+                FinishError::Rejected(code) => code,
+                _ => E::AdmTargetUnavailable,
+            })?;
+        let expires = crate::policy::timestamp(&request.expires_at).ok_or(E::AdmExpired)?;
+        let binding = node_command_binding(&request).map_err(|_| E::AdmInvalidParams)?;
+        self.journal(
+            &request,
+            &binding,
+            tokio::time::Instant::now() + self.clock.until(expires),
+        )
+        .await?;
+        Ok(NodeAdminRequest {
+            agent_id: self.config.agent_id.clone(),
+            request,
+        })
+    }
+
+    async fn process_inner(
+        &mut self,
+        r: &Request,
+        op: Operation,
+        now: i64,
+    ) -> Result<Response, FinishError> {
+        let params_digest = self.authorize_delivery(r, op, now).await?;
         if op == Operation::PlayerInventoryGet && r.operation_version == 2 {
             crate::read::item_correction::check_request_scope(&self.config, &self.policy, r)?;
         }
@@ -658,45 +713,100 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     fn executor_versions(&self, operation: &str) -> &'static [u32] {
         match Operation::parse(operation) {
             Some(Operation::PlayerKick) => &[2],
-            Some(Operation::PlayerInventoryGet) if self.config.environment_trust.is_some() => {
-                let operations = self.operations();
-                if operations.contains(COMPENSATE_OPERATION)
-                    || operations.contains(CONFISCATE_OPERATION)
-                {
-                    return &[1, 2];
-                }
-                &[1]
+            Some(Operation::AdminLedgerQuery) => &[1, 2],
+            Some(Operation::PlayerInventoryGet)
+                if self.config.environment_trust.is_some()
+                    && self.config.node_admin.as_ref().is_some_and(|route| {
+                        [COMPENSATE_OPERATION, CONFISCATE_OPERATION]
+                            .iter()
+                            .any(|operation| {
+                                self.policy
+                                    .operations
+                                    .get(*operation)
+                                    .is_some_and(|policy| policy.worlds.contains(&route.world_id))
+                            })
+                    }) =>
+            {
+                &[1, 2]
             }
             _ => &[1],
         }
     }
 
+    fn operation_pairs(&self) -> impl Iterator<Item = OperationVersion> {
+        self.operations().into_iter().flat_map(|operation| {
+            self.executor_versions(&operation)
+                .iter()
+                .map(move |&version| OperationVersion {
+                    operation: operation.clone(),
+                    version,
+                })
+        })
+    }
+
+    fn legacy_pair(pair: &OperationVersion) -> bool {
+        match Operation::parse(&pair.operation) {
+            Some(Operation::AdminLedgerQuery | Operation::PlayerInventoryGet) => pair.version == 1,
+            Some(
+                Operation::CharacterItemCompensate
+                | Operation::CharacterItemConfiscate
+                | Operation::CharacterTransferPlacement
+                | Operation::PlayerGmGrant
+                | Operation::PlayerStatsSet
+                | Operation::DbMigrationsApply,
+            ) => false,
+            Some(_) => true,
+            None => false,
+        }
+    }
+
     fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
+        if op == Operation::AdminLedgerQuery
+            && version == 2
+            && self.result_schema_revision()? != ResultSchemaRevision::V2
+        {
+            return Err(E::AdmUnknownOperation);
+        }
         match &self.negotiated {
             Some(versions) if versions.allows_operation(op.name(), version) => Ok(op),
-            None if op == Operation::PlayerInventoryGet && op.supports_version(version) => Ok(op),
-            None if self.executor_versions(op.name()).contains(&version) => Ok(op),
+            None if self
+                .operation_pairs()
+                .filter(Self::legacy_pair)
+                .any(|pair| pair.operation == op.name() && pair.version == version) =>
+            {
+                Ok(op)
+            }
             None if op == Operation::PlayerKick => Err(E::AdmPreconditionFailed),
             _ => Err(E::AdmUnknownOperation),
         }
     }
 
     pub async fn deliver(&mut self, batch: Value) -> Result<(), E> {
-        let requests = batch.as_array().ok_or(E::AdmInvalidParams)?;
+        for value in Self::batch_entries(batch)? {
+            let request = serde_json::from_value(value).map_err(|_| E::AdmInvalidParams)?;
+            self.deliver_request(&request).await?;
+        }
+        Ok(())
+    }
+
+    fn batch_entries(batch: Value) -> Result<Vec<Value>, E> {
+        let Value::Array(requests) = batch else {
+            return Err(E::AdmInvalidParams);
+        };
         if requests.len() > 32 {
             return Err(E::AdmLimitExceeded);
         }
-        for value in requests {
-            let request: Request =
-                serde_json::from_value(value.clone()).map_err(|_| E::AdmInvalidParams)?;
-            let response = match self.process(&request).await {
-                Ok(response) => response,
-                Err(E::AdmTargetUnavailable) => continue,
-                Err(error) => return Err(error),
-            };
-            if let Ok(body) = self.wire(&request, response).await {
-                self.publish(&request, &body).await?;
-            }
+        Ok(requests)
+    }
+
+    async fn deliver_request(&mut self, request: &Request) -> Result<(), E> {
+        let response = match self.process(request).await {
+            Ok(response) => response,
+            Err(E::AdmTargetUnavailable) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        if let Ok(body) = self.wire(request, response).await {
+            self.publish(request, &body).await?;
         }
         Ok(())
     }
@@ -956,8 +1066,28 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
 
     /// Heartbeats run independently during both polling and batch processing.
     /// Any supersession response terminates the session immediately.
-    pub async fn run(&mut self) -> Result<(), E> {
+    pub async fn run(&mut self) -> Result<(), E>
+    where
+        S: Clone,
+    {
         self.hello().await?;
+        let mut migrations = Self {
+            config: self.config.clone(),
+            policy: self.policy.clone(),
+            transport: self.transport.clone(),
+            read_pool: self.read_pool.clone(),
+            store: self.store.clone(),
+            clock: self.clock.clone(),
+            signing_key: self.signing_key.clone(),
+            negotiated: self.negotiated.clone(),
+        };
+        let (migration_queue, mut pending_migrations) = tokio::sync::mpsc::channel::<Request>(32);
+        let migration_worker = async {
+            while let Some(request) = pending_migrations.recv().await {
+                migrations.deliver_request(&request).await?;
+            }
+            Ok(())
+        };
         let transport = self.transport.clone();
         let agent_id = self.config.agent_id.clone();
         let owner_epoch = self.config.owner_epoch;
@@ -992,12 +1122,25 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         _ = retry.tick() => self.reconcile().await?,
                     }
                 };
-                self.deliver(batch).await?;
+                for value in Self::batch_entries(batch)? {
+                    let request: Request =
+                        serde_json::from_value(value).map_err(|_| E::AdmInvalidParams)?;
+                    if request.operation == Operation::DbMigrationsApply.name()
+                        && self.config.adm_g18_migrations.is_some()
+                    {
+                        // A full queue leaves the delivery unacknowledged with
+                        // Platform. Polling and ordinary reconciliation continue.
+                        let _ = migration_queue.try_send(request);
+                    } else {
+                        self.deliver_request(&request).await?;
+                    }
+                }
             }
         };
         tokio::select! {
             result = worker => result,
             result = heartbeat => result,
+            result = migration_worker => result,
         }
     }
 }

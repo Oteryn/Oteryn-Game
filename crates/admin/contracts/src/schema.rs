@@ -1,4 +1,4 @@
-use crate::{Operation, Request, Response, ResultSchemaRevision, WireError};
+use crate::{ErrorCode, Operation, Request, Response, ResultSchemaRevision, WireError};
 use schemars::{JsonSchema, schema_for};
 use serde_json::json;
 use std::collections::BTreeMap;
@@ -32,6 +32,25 @@ pub fn schemas() -> Result<BTreeMap<String, String>, WireError> {
         "player.inventory.get.v2",
     )?;
     Operation::insert_schemas(&mut out)?;
+    insert_pair::<crate::LedgerQuery, crate::LedgerPage>(&mut out, "admin.ledger.query.v2")?;
+    for name in [
+        "result.schema.json",
+        "admin.ledger.query.result.schema.json",
+    ] {
+        let mut schema: schemars::Schema =
+            serde_json::from_str(out.get(name).ok_or("missing schema")?)?;
+        let codes = schema
+            .ensure_object()
+            .get_mut("$defs")
+            .ok_or("missing definitions")?["ErrorCode"]["enum"]
+            .as_array_mut()
+            .ok_or("missing error codes")?;
+        codes.retain(|value| {
+            serde_json::from_value::<ErrorCode>(value.clone())
+                .is_ok_and(|code| code == code.legacy_result_code())
+        });
+        out.insert(name.into(), serde_json::to_string_pretty(&schema)? + "\n");
+    }
     Ok(out)
 }
 

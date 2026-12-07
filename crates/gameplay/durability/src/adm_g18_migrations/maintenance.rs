@@ -86,8 +86,8 @@ pub(super) async fn lock_and_read(
 ) -> Result<MaintenanceWindow, MigrationBatchError> {
     // The normal world admission writer takes the session relation first.
     sqlx::query(
-        "LOCK TABLE game_durability_reconnect_sessions, admin_world_admission,
-                    game_runtime_scope_assignments IN SHARE MODE NOWAIT",
+        "LOCK TABLE game_durability_reconnect_sessions, game_character_roots,
+                    game_runtime_scope_assignments, admin_world_admission IN SHARE MODE NOWAIT",
     )
     .execute(&mut **tx)
     .await?;
@@ -127,8 +127,9 @@ async fn read_window(
     let busy: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM game_durability_reconnect_sessions WHERE session_state IN (1, 2))
           OR EXISTS (SELECT FROM game_runtime_scope_assignments x WHERE x.state = 1
-                     AND NOT EXISTS (SELECT FROM admin_world_admission w
-                                     WHERE w.world_id = x.world_id AND w.state = 'maintenance'))",
+                     AND NOT EXISTS (SELECT FROM admin_world_admission w WHERE w.world_id = x.world_id))
+          OR EXISTS (SELECT FROM game_character_roots c
+                     WHERE NOT EXISTS (SELECT FROM admin_world_admission w WHERE w.world_id = c.world_id))",
     )
     .fetch_one(&mut *connection)
     .await?;
@@ -138,10 +139,6 @@ async fn read_window(
     let worlds: Vec<(String, String, bool)> = sqlx::query_as(
         "SELECT world_id::text, revision::text, state = 'maintenance'
          FROM admin_world_admission
-         WHERE state = 'maintenance' OR EXISTS (
-             SELECT FROM game_runtime_scope_assignments x
-             WHERE x.world_id = admin_world_admission.world_id AND x.state = 1
-         )
          ORDER BY world_id LIMIT 65",
     )
     .fetch_all(&mut *connection)

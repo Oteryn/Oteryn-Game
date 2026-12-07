@@ -142,9 +142,8 @@ pub(crate) async fn preview_node_confiscation(
     required_uuid(Some(&params.provenance_ref))?;
     required_uuid(Some(&params.line_id))?;
     check_window(tx, request).await?;
-    let preview = inspect_backpack(tx, request, target, params, item).await?;
     authorize_item_effect(tx, request).await?;
-    Ok(preview)
+    inspect_backpack(tx, request, target, params, item).await
 }
 
 /// Returns the current typed input revisions for the dispatcher's scoped
@@ -233,6 +232,30 @@ pub(super) async fn authorize_item_effect(
             AuthorityError::Expired => PreviewFailure::NotIssued(E::AdmExpired),
             AuthorityError::Database(error) => error.into(),
         })
+}
+
+pub(super) async fn authorize_item_delivery(
+    tx: &mut PgConnection,
+    request: &Request,
+    agent: &str,
+    operation: &str,
+    permission: &str,
+) -> Result<(String, String), PreviewFailure> {
+    let status: String = sqlx::query_scalar(
+        "SELECT status,issuer,intent_digest FROM game_admin_item_delivery_context($1,$2,$3,$4)",
+    )
+    .bind(sqlx::types::Json(request))
+    .bind(agent)
+    .bind(operation)
+    .bind(permission)
+    .fetch_one(tx)
+    .await?;
+    if status == "authorized" {
+        return issuer.zip(binding).ok_or(PreviewFailure::ReadFailed);
+    }
+    let code = serde_json::from_value(serde_json::Value::String(status))
+        .map_err(|_| PreviewFailure::ReadFailed)?;
+    Err(PreviewFailure::NotIssued(code))
 }
 
 pub(super) fn required_uuid(value: Option<&str>) -> Result<Uuid, PreviewFailure> {

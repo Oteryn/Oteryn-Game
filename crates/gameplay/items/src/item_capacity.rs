@@ -110,6 +110,7 @@ pub fn project_global_capacity_centi_oz(
 
 /// The tier and remaining lifetime come from the current main-backpack slot.
 /// Featherweight scales base capacity before the independent Wheel bonus.
+/// Item transfer and the negotiated capacity update share the wire ceiling.
 pub fn capacity_with_featherweight(
     base: u64,
     wheel: u64,
@@ -130,6 +131,7 @@ pub fn capacity_with_featherweight(
     };
     base.checked_add(wheel)
         .and_then(|capacity| capacity.checked_add(bonus))
+        .map(|capacity| capacity.min(u64::from(u32::MAX)))
         .ok_or(ArithmeticOverflow)
 }
 

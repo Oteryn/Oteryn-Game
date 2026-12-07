@@ -146,22 +146,43 @@ fn plan<const N: usize>(
         after.capacity_override = Some(capacity);
     }
 
-    let before_vitals = before.saved_vitals.unwrap_or(max_vitals(&before)?);
+    let before_maxima = max_vitals(&before)?;
+    let before_vitals = before.saved_vitals.unwrap_or(before_maxima);
     let (max_health, max_mana) = max_vitals(&after)?;
-    let (default_health, default_mana) = before
-        .saved_vitals
-        .map_or((max_health, max_mana), |(health, mana)| {
-            (health.min(max_health), mana.min(max_mana))
-        });
-    let health = patch.health.unwrap_or(default_health);
-    let mana = patch.mana.unwrap_or(default_mana);
-    if !(1..=max_health).contains(&health)
-        || !(0..=max_mana).contains(&mana)
+    // Native admission applies temporary Wheel bonuses before capping saved pools.
+    // An unrelated correction keeps saved pools intact. A lower permanent maximum
+    // caps that pool, and explicit edits must fit the permanent maxima.
+    let (default_health, default_mana) =
+        before
+            .saved_vitals
+            .map_or((max_health, max_mana), |(health, mana)| {
+                (
+                    if max_health < before_maxima.0 {
+                        health.min(max_health)
+                    } else {
+                        health
+                    },
+                    if max_mana < before_maxima.1 {
+                        mana.min(max_mana)
+                    } else {
+                        mana
+                    },
+                )
+            });
+    if patch
+        .health
+        .is_some_and(|health| !(1..=max_health).contains(&health))
+        || patch
+            .mana
+            .is_some_and(|mana| !(0..=max_mana).contains(&mana))
         || ((patch.health.is_some() || patch.mana.is_some()) && !before.position_saved)
     {
         return Err(Error::Refused(Refusal::PreconditionFailed));
     }
-    let after_vitals = (health, mana);
+    let after_vitals = (
+        patch.health.unwrap_or(default_health),
+        patch.mana.unwrap_or(default_mana),
+    );
     if before.position_saved
         && (after_vitals != (default_health, default_mana) || before.saved_vitals.is_some())
     {

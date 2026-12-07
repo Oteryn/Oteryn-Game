@@ -255,15 +255,21 @@ pub(crate) async fn execute(
             )
             .await?,
         ),
-        Operation::AdminLedgerQuery => R::AdminLedgerQuery(
-            database::ledger(
+        Operation::AdminLedgerQuery => {
+            let mut page = database::ledger(
                 conn.ok_or(E::AdmTargetUnavailable)?,
                 target,
                 &worlds,
                 parse(params)?,
             )
-            .await?,
-        ),
+            .await?;
+            if request.operation_version == 1 {
+                for entry in &mut page.entries {
+                    entry.error_code = entry.error_code.map(E::legacy_result_code);
+                }
+            }
+            R::AdminLedgerQuery(page)
+        }
         _ => return Err(E::AdmUnknownOperation),
     };
     if let Some(tx) = tx {

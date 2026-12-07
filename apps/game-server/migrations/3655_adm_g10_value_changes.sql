@@ -110,11 +110,11 @@ ALTER TABLE game_character_build_receipts
     ADD CONSTRAINT game_character_build_receipts_cause_check
         CHECK (cause IN ('training','resting_stamina','vocation_choice','vocation_trial',
                          'promotion','logout','offline_settlement','admin_correction')),
-    DROP CONSTRAINT game_character_build_receipts_level_after_check,
+    DROP CONSTRAINT game_character_build_receipts_check1,
     ADD CONSTRAINT game_character_build_receipts_level_after_check
         CHECK (level_after BETWEEN 1 AND 4294967295
                AND (cause='admin_correction' OR level_after=level_before)),
-    DROP CONSTRAINT game_character_build_receipts_experience_after_check,
+    DROP CONSTRAINT game_character_build_receipts_check2,
     ADD CONSTRAINT game_character_build_receipts_experience_after_check
         CHECK (experience_after >= 0
                AND (cause='admin_correction' OR experience_after=experience_before));

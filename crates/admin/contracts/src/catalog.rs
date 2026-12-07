@@ -331,7 +331,7 @@ impl Operation {
     /// Payload schemas in the contract catalog. Executor support is advertised separately.
     pub fn versions(self) -> &'static [u32] {
         match self {
-            Self::PlayerInventoryGet | Self::PlayerKick => &[1, 2],
+            Self::AdminLedgerQuery | Self::PlayerInventoryGet | Self::PlayerKick => &[1, 2],
             _ => &[1],
         }
     }
@@ -359,6 +359,17 @@ impl Operation {
         }
         if self == Self::PlayerInventoryGet && version == 2 {
             return decode::<crate::ItemCorrectionCandidate>(value);
+        }
+        if self == Self::AdminLedgerQuery && version == 1 {
+            let page: LedgerPage = serde_json::from_value(value.clone())?;
+            if page
+                .entries
+                .iter()
+                .filter_map(|entry| entry.error_code)
+                .any(|code| code != code.legacy_result_code())
+            {
+                return Err("ledger result requires operation version 2".into());
+            }
         }
         self.validate_result(value)
     }

@@ -40,23 +40,14 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
     .bind(character)
     .execute(pool)
     .await?;
-    let content: Vec<u8> = sqlx::query_scalar("SELECT sha256(convert_to($1::text,'UTF8'))")
-        .bind(&key)
-        .fetch_one(pool)
-        .await?;
-    sqlx::query(
-        "INSERT INTO game_control_scope_grants VALUES(session_user,$1,$2,4) ON CONFLICT DO NOTHING",
+    let content: Vec<u8> = sqlx::query_scalar(
+        "SELECT server_artifact_digest FROM game_content_activations
+         WHERE world_id=$1 AND channel_id=$2 ORDER BY activation_sequence DESC LIMIT 1",
     )
     .bind(world)
     .bind(channel)
-    .execute(pool)
+    .fetch_one(pool)
     .await?;
-    sqlx::query("SELECT game_content_record_activation($1,$2,1,NULL,$3,$3,$3)")
-        .bind(world)
-        .bind(channel)
-        .bind(&content)
-        .execute(pool)
-        .await?;
     let created: bool = sqlx::query_scalar("SELECT game_admin_register_item_loss($1,$2,1,$3)")
         .bind(loss)
         .bind(account)
@@ -104,6 +95,7 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
         "expected_loss_revision": candidate.expected_loss_revision
     });
     refresh_window(pool, &mut request).await?;
+    request.params["preview_digest"] = Value::Null;
     let preview = preview_compensation(pool, &policy, &request)
         .await
         .map_err(native::debug)?;
@@ -129,25 +121,28 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
     request.admin_operation_id = native::uuid_text(native::id(92));
     request.params["preview_digest"] = json!(preview_digest);
 
+    let mut missing = request.clone();
+    missing.request_id = Uuid::now_v7().to_string();
+    missing.admin_operation_id = Uuid::now_v7().to_string();
+    missing.target.character_id = Some(Uuid::now_v7().to_string());
+    register_item_execution(pool, &missing).await?;
+    let mut tx = pool.begin().await?;
+    assert!(matches!(dispatch_compensation(&mut tx, &missing, AGENT).await,
+        Err(CompensationFailure::NotIssued(oteryn_admin_contracts::ErrorCode::AdmForbidden))));
+    tx.rollback().await?;
+
     let mut other_case = request.clone();
     other_case.request_id = native::uuid_text(native::id(93));
     other_case.admin_operation_id = native::uuid_text(native::id(94));
     other_case.reason.as_mut().ok_or("case")?.ticket_ref = Some("GM-4829".into());
     register_item_execution(pool, &other_case).await?;
     let mut tx = pool.begin().await?;
-    sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
-        .execute(&mut *tx)
-        .await?;
-    let rejected: Value = sqlx::query_scalar(
-        "SELECT game_admin_dispatch_compensation($1,$2,lease_generation)
-           FROM game_durability_admission_character_guards WHERE character_id=$3",
-    )
-    .bind(sqlx::types::Json(&other_case))
-    .bind(AGENT)
-    .bind(character)
-    .fetch_one(&mut *tx)
-    .await?;
-    assert_eq!(rejected, json!({"error":"ADM_PREVIEW_STALE"}));
+    let runtime_execute: bool = sqlx::query_scalar(
+        "SELECT to_regprocedure('game_admin_dispatch_compensation(jsonb,text,numeric)') IS NOT NULL",
+    ).fetch_one(&mut *tx).await?;
+    assert!(!runtime_execute);
+    let rejected = dispatch_compensation(&mut tx, &other_case, AGENT).await;
+    assert!(matches!(rejected, Err(CompensationFailure::NotIssued(oteryn_admin_contracts::ErrorCode::AdmPreviewStale))));
     tx.rollback().await?;
 
     register_item_execution(pool, &request).await?;

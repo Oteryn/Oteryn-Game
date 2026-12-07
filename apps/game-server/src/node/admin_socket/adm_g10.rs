@@ -110,19 +110,33 @@ pub(super) async fn prepare(
         .as_ref()
         .ok_or_else(|| refused(E::AdmUnknownOperation))?;
     let subject = target(request).map_err(refused)?;
+    // The enclosing transaction fences admission and logout. Only resolve
+    // the current session's Channel before checking the current Game grant.
+    let channel: Option<Uuid> = sqlx::query_scalar::<_, Option<Uuid>>(
+        "SELECT runtime_scope_channel_id FROM game_durability_reconnect_sessions
+         WHERE account_id=$1 AND character_id=$2 AND world_id=$3 AND session_state IN (1,2)
+         ORDER BY game_session_id LIMIT 1",
+    )
+    .bind(subject.account)
+    .bind(subject.character)
+    .bind(subject.world)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(read_error)?
+    .flatten();
+    let mut resolved_target =
+        serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
+    if let Some(channel) = channel {
+        resolved_target["channel_id"] = Value::String(channel.to_string());
+    }
+    authorize_effect(tx, evidence, &[resolved_target])
+        .await
+        .map_err(authority_error)?;
     let resolved = &mut owner
         .recovery
         .lock(tx, subject)
         .await
         .map_err(domain_error)?;
-    let mut resolved_target =
-        serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
-    if let Some(channel) = resolved.current_channel() {
-        resolved_target["channel_id"] = Value::String(channel.to_string());
-    }
-    authorize_effect(resolved.connection(), evidence, &[resolved_target])
-        .await
-        .map_err(authority_error)?;
     let environment: String = sqlx::query_scalar("SELECT game_adm_g10_environment()")
         .fetch_one(resolved.connection())
         .await

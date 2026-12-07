@@ -5,10 +5,10 @@ use crate::bestiary_postgres_harness::{
     self as fixture, CHANNEL, CHARACTER, Harness, TestResult, WORLD, id,
 };
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
-use crate::production_server::node::{placement_socket_test_execute, uuid_text};
+use crate::production_server::node::{execute_offline_character_admin, uuid_text};
 use oteryn_admin_contracts::{
     EffectApprovalEvidence, ErrorCode as E, NodeAdminReply, NodeAdminRequest, NodeReceipt,
-    PlacementParams, Request, effect_intent_digest, sign,
+    PlacementParams, Request, effect_command_digest, effect_intent_digest, sign,
 };
 use oteryn_gameplay_durability::{
     admin_effects::{
@@ -51,7 +51,7 @@ fn admin_placement_owner_channel_commits_consumes_permit_and_replays_exact_recei
         signed(&mut conflict)?;
         assert!(matches!(
             register(h, &conflict).await?,
-            Err(AttemptError::Conflict)
+            Ok(Attempt::ConflictRecorded)
         ));
 
         assert_refused(socket(h, conflict).await, E::AdmIdempotencyConflict);
@@ -63,7 +63,7 @@ fn admin_placement_owner_channel_commits_consumes_permit_and_replays_exact_recei
         assert_eq!(proof["receipt"], original);
         assert_eq!(
             proof["intent_digest"],
-            effect_intent_digest(&command).map_err(fixture::debug)?
+            effect_command_digest(&command).map_err(fixture::debug)?
         );
         let pending: String = sqlx::query_scalar(
             "SELECT t.channel_id::text FROM game_character_pending_channel_placements p
@@ -176,13 +176,16 @@ fn admin_placement_restore_seals_expired_lost_delivery_and_fences_reissue() -> T
 #[test]
 fn admin_placement_disabled_bad_input_and_missing_approver_scope_are_refused() -> TestResult {
     run_case("placement_scope", async |h| {
-        let (draft, _) = setup(h, true).await?;
+        let (mut draft, _) = setup(h, true).await?;
         install_grants(h, &draft, false).await?;
         assert_refused(deliver(h, &draft).await?, E::AdmForbidden);
         let mut invalid = draft.clone();
         invalid.params["placement"]["target_world_id"] = json!(uuid(OTHER_WORLD));
         assert_refused(socket(h, invalid).await, E::AdmInvalidParams);
         install_policy(h).await?;
+        draft.request_id = uuid(96);
+        draft.admin_operation_id = uuid(97);
+        signed(&mut draft)?;
         let preview = complete(deliver(h, &draft).await?)?;
         let command = approve(h, &draft, preview).await?;
         assert_refused(deliver(h, &command).await?, E::AdmForbidden);
@@ -258,13 +261,14 @@ fn admin_placement_expired_delivery_can_be_sealed_and_never_reissued() -> TestRe
         let live_expiry = command.expires_at.clone();
         command.expires_at = utc(h, -1).await?;
         signed(&mut command)?;
-        assert_refused(deliver(h, &command).await?, E::AdmExpired);
+        assert!(matches!(register(h, &command).await?, Ok(Attempt::Registered)));
         assert_eq!(
             ledger(h, &command, None)
                 .await?
                 .ok_or("missing pending proof")?["status"],
             "issued_unknown"
         );
+        assert_refused(socket(h, command.clone()).await, E::AdmExpired);
         let proof = ledger(h, &command, Some("ADM_EXPIRED"))
             .await?
             .ok_or("missing sealed proof")?;
@@ -356,6 +360,11 @@ async fn setup(h: &Harness, channel: bool) -> TestResult<(Request, RuntimeScopeR
         .await?;
         consume_at_admission(h, CHANNEL, 1).await?;
     } else {
+        sqlx::query(
+            "INSERT INTO game_control_field_policy_grants
+             SELECT session_user,id,'world-policy-1' FROM unnest(ARRAY[$1::uuid,$2::uuid]) id
+             ON CONFLICT DO NOTHING",
+        ).bind(uuid(WORLD)).bind(uuid(OTHER_WORLD)).execute(&h.pool).await?;
         sqlx::query(
             "INSERT INTO game_spell_field_world_policies
              (world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity)
@@ -537,7 +546,7 @@ async fn register(h: &Harness, request: &Request) -> TestResult<Result<Attempt, 
     let result = register_effect_attempt(
         &mut tx,
         &serde_json::to_value(request)?,
-        &effect_intent_digest(request).map_err(fixture::debug)?,
+        &effect_command_digest(request).map_err(fixture::debug)?,
         AGENT,
         1,
     )
@@ -547,17 +556,10 @@ async fn register(h: &Harness, request: &Request) -> TestResult<Result<Attempt, 
 }
 
 async fn socket(h: &Harness, request: Request) -> NodeAdminReply {
-    placement_socket_test_execute(
-        &h.root,
-        (uuid(WORLD), uuid(CHANNEL)),
-        h.node.fact(),
-        1,
-        NodeAdminRequest {
-            agent_id: AGENT.into(),
-            request,
-        },
-    )
-    .await
+    let (Ok(seal), Ok(scope)) = (h.recovery.seal_current(), scope(WORLD, CHANNEL)) else {
+        return NodeAdminReply::ReadFailed;
+    };
+    execute_offline_character_admin(&h.root, NodeAdminRequest { agent_id: AGENT.into(), request }, scope, &seal).await
 }
 
 async fn deliver(h: &Harness, request: &Request) -> TestResult<NodeAdminReply> {
@@ -591,9 +593,9 @@ async fn projection(h: &Harness) -> TestResult<(String, String, i64)> {
 
 async fn settlement(h: &Harness, request: &Request, generation: i64) -> TestResult<Option<Value>> {
     Ok(sqlx::query_scalar(
-        "SELECT game_character_placement_settlement($1,'platform/test',$2,$3,1,$4::bigint::numeric)",
+        "SELECT game_character_placement_settlement($1,'platform/test',$2,$3,$4,1,$5::bigint::numeric)",
     )
-    .bind(Json(request)).bind(effect_intent_digest(request).map_err(fixture::debug)?).bind(AGENT).bind(generation)
+    .bind(Json(request)).bind(effect_intent_digest(request).map_err(fixture::debug)?).bind(effect_command_digest(request).map_err(fixture::debug)?).bind(AGENT).bind(generation)
     .fetch_one(&h.pool).await?)
 }
 
@@ -620,7 +622,7 @@ async fn ledger(h: &Harness, request: &Request, close: Option<&str>) -> TestResu
         &EffectLedgerRead {
             issuer: "platform/test",
             operation_id: &request.admin_operation_id,
-            intent_digest: &effect_intent_digest(request).map_err(fixture::debug)?,
+            intent_digest: &effect_command_digest(request).map_err(fixture::debug)?,
             previous_request_id: &request.request_id,
             agent_id: AGENT,
             owner_epoch: 1,
