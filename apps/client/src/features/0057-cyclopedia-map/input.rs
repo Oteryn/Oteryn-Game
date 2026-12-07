@@ -39,7 +39,6 @@ pub(in crate::play) fn submit(
                 Intent::Query | Intent::Start | Intent::Shuffle | Intent::Find | Intent::Atlas
             ) {
                 panel.speed_pending = true;
-                panel.speed_reply_stale = false;
                 panel.speed_bonus = None;
                 if commands.send(PlayCommand::Feature(oteryn_client_runtime::raw_feature::FeatureCommand {
                     capability: 57,

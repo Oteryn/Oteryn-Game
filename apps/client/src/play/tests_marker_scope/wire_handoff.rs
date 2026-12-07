@@ -9,6 +9,8 @@ use tokio::io::DuplexStream;
 
 #[path = "wire_handoff/house_scope.rs"]
 mod house_scope;
+#[path = "wire_handoff/reply_order.rs"]
+mod reply_order;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 const DEADLINE: Duration = Duration::from_secs(3);
@@ -122,6 +124,15 @@ async fn join(peer: &mut DuplexStream, caps: &[u32]) -> Result<(), Error> {
             revision: 0,
             snapshot_type: 1,
             payload: &[],
+        });
+    }
+    let quest = reply_order::quest_line()?;
+    if caps.contains(&oteryn_client_runtime::quest_log::CAPABILITY_QUEST_LOG_V1) {
+        domains.push(DomainSnapshot {
+            domain_id: oteryn_client_runtime::quest_log::STATE_DOMAIN_QUEST_LOG,
+            revision: 1,
+            snapshot_type: 1,
+            payload: &quest,
         });
     }
     snapshot(peer, 0, &domains).await

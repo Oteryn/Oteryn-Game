@@ -10,6 +10,8 @@ mod activity_transfer;
 mod analyser;
 mod autowalk;
 mod command;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use command::PARK_HOUSE_MOVE_GUARD;
 mod creature_push;
 mod cyclopedia_tracker;
 mod forge;

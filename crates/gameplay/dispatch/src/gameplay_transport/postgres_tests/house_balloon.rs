@@ -133,6 +133,11 @@ fn house_container_sequences_rejection_after_commit_rollback_postgres() -> TestR
 }
 
 #[test]
+fn house_guard_parked_move_resumes_after_wake_probe_failure_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::GuardParkedReceiptReadFailed))
+}
+
+#[test]
 fn house_container_probe_busy_eof_resumes_postgres() -> TestResult {
     run_case(Case::ContainerMove(None, MoveCheck::ProbeBusyEof))
 }

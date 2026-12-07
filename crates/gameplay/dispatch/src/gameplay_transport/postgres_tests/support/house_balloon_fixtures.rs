@@ -186,6 +186,7 @@ pub(super) enum MoveCheck {
     EquipmentReceiptReadFailed,
     CommitRejected,
     ProbeBusyEof,
+    GuardParkedReceiptReadFailed,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

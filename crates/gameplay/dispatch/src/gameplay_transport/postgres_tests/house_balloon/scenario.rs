@@ -9,7 +9,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
                 None,
                 MoveCheck::ReceiptReadFailed
                     | MoveCheck::EquipmentReceiptReadFailed
-                    | MoveCheck::ProbeBusyEof,
+                    | MoveCheck::ProbeBusyEof
+                    | MoveCheck::GuardParkedReceiptReadFailed,
             )
             | Case::ResidentEquip(Some(_))
     );

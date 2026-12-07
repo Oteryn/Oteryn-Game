@@ -85,7 +85,7 @@ pub(in crate::play) fn apply(
     if command.kind == wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY {
         if panel.speed_pending {
             panel.speed_pending = false;
-            panel.speed_bonus = if !panel.speed_reply_stale && accepted(result) {
+            panel.speed_bonus = if accepted(result) {
                 <[u8; 2]>::try_from(result.payload.as_slice()).ok().map(u16::from_le_bytes)
             } else {
                 None

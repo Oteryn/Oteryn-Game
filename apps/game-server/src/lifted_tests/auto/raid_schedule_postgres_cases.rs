@@ -330,7 +330,7 @@ fn raids_global_postgres_scheduler_snapshots_targets_and_fences_replay() -> Test
         let run = || -> TestResult {
             runtime()?.block_on(async {
                 let h = Harness::create(admin, "raids_global_schedule", false).await?;
-                let result = exercise_live_schedule(&h).await;
+                let result = exercise_live_schedule(&h, false).await;
                 let cleanup = h.cleanup().await;
                 result?;
                 cleanup
@@ -343,7 +343,27 @@ fn raids_global_postgres_scheduler_snapshots_targets_and_fences_replay() -> Test
     Ok(())
 }
 
-async fn exercise_live_schedule(h: &Harness) -> TestResult {
+#[test]
+fn unclaimed_legacy_raid_deadline_releases_the_world_schedule() -> TestResult {
+    let Some(admin) = crate::bestiary_postgres_harness::configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
+        let run = || -> TestResult {
+            runtime()?.block_on(async {
+                let h = Harness::create(admin, "legacy_raid_claim", false).await?;
+                let result = exercise_live_schedule(&h, true).await;
+                let cleanup = h.cleanup().await;
+                result?;
+                cleanup
+            })
+        };
+        run().map_err(|error| error.to_string())
+    })?.join().map_err(|_| "legacy raid claim case thread failed")?
+        .map_err(Box::<dyn std::error::Error>::from)
+}
+
+async fn exercise_live_schedule(h: &Harness, miss_claim: bool) -> TestResult {
     use crate::bestiary_postgres_harness::CHANNEL;
     use crate::durability::raid_schedule::{RaidScheduleCandidate, RaidSchedulerCheck};
     use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
@@ -363,6 +383,12 @@ async fn exercise_live_schedule(h: &Harness) -> TestResult {
             eligible: true, calendar: None, firing_id: id(80), global_margin_ms: 0, lua: None, calendar_window: None,
         }],
     };
+    if miss_claim {
+        let mut next = request.candidates[0].clone();
+        next.key = ProductionKey::new("raid:next-legacy").map_err(debug)?;
+        next.firing_id = id(81);
+        request.candidates.push(next);
+    }
     assert!(h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?.firings.is_empty());
     request.now_ms = 60_000;
     let started = h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?;
@@ -375,6 +401,31 @@ async fn exercise_live_schedule(h: &Harness) -> TestResult {
         .bind(world.as_bytes().as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(count, 1);
     assert_eq!(h.root.due_raid_firings(channel).await?.len(), 1);
+    if miss_claim {
+        // The legacy warning lead can place the wave well after admission.
+        let deadline = |firing: [u8; 16]| {
+            sqlx::query_scalar::<_, i64>(
+                "SELECT deadline_ms FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid",
+            )
+            .bind(firing.to_vec())
+            .fetch_one(&h.pool)
+        };
+        request.now_ms = deadline(id(80)).await?;
+        // Admit the other source, rather than reusing the original's firing identity.
+        request.candidates[0].eligible = false;
+        let outcome = h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?;
+        let next = &request.candidates[1];
+        assert_eq!(outcome.firings, vec![(next.firing_id, next.key.clone())]);
+        let states: (i16, i16) = sqlx::query_as(
+            "SELECT f.state,r.state FROM game_world_raid_firings f JOIN game_world_raid_channel_runs r USING(firing_id) WHERE f.firing_id=encode($1,'hex')::uuid",
+        ).bind(id(80).as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(states, (2, 3), "missed legacy claim closes the firing as LOST");
+        let late = h.root.advance_raid_run(
+            &h.node, next.firing_id, channel, request.generation, next.definition.clone(), deadline(next.firing_id).await?,
+        ).await?.ok_or("late claim must return LOST")?;
+        assert_eq!(late.action, crate::durability::raid_runner::CommittedRaidAction::Lost);
+        return Ok(());
+    }
     // The same public generation is insufficient for another unassigned channel.
     request.channel = ChannelId::decode(&id(98)).map_err(debug)?;
     assert!(h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?.firings.is_empty());

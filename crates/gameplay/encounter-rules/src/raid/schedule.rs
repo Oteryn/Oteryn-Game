@@ -95,6 +95,21 @@ impl RaidTransition {
     pub fn after(&self) -> &RaidSchedule {
         &self.after
     }
+
+    /// Allow one scheduler interval for a newly fired, immediate PostSave raid
+    /// to be claimed. Its actual announcement and wave remain due at firing time.
+    pub fn with_immediate_post_save_claim_window(mut self) -> Result<Self, RaidError> {
+        if self.before.next_firing_ordinal != self.after.next_firing_ordinal
+            && let Some(firing) = &mut self.after.latest_firing
+            && firing.deadline_ms == firing.fired_at_ms
+        {
+            firing.deadline_ms = firing
+                .fired_at_ms
+                .checked_add(CHECK_INTERVAL_MS)
+                .ok_or(RaidError::Exhausted)?;
+        }
+        Ok(self)
+    }
 }
 
 impl RaidSchedule {

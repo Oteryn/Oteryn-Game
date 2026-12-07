@@ -132,7 +132,7 @@ async fn exercise(h: &Harness, after_midnight: bool) -> TestResult {
         (1, halloween_save, false, false),
         (2, activation, false, false),
         (2, firing_at, true, false),
-        (2, firing_at, false, true),
+        (2, firing_at + 1, false, true),
         (2, firing_at + CHECK_INTERVAL_MS, false, false),
         (3, next_save, false, false),
     ] {
@@ -169,6 +169,11 @@ async fn exercise(h: &Harness, after_midnight: bool) -> TestResult {
         }
         if replay && !after_midnight {
             let firing = admitted.ok_or("original Hare firing")?;
+            let deadline: i64 = sqlx::query_scalar(
+                "SELECT deadline_ms FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid",
+            )
+            .bind(firing.as_slice()).fetch_one(&h.pool).await?;
+            assert!(now_ms < deadline, "the replay must leave time to claim the Hare");
             assert!(h.root.due_raid_firings(channel).await?.iter().any(|(id, _)| *id == firing));
             let raid = catalogue.active().next().ok_or("Hare absent")?;
             let definition = raid.select(bundle, firing).map_err(debug)?.definition;

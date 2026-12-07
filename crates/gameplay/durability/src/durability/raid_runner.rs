@@ -92,7 +92,7 @@ pub struct RaidFiringPage {
 }
 
 /// Called only inside the scheduler's independently fenced World transaction.
-/// Page stale or missing targets; current live runs retain their due-step queue.
+/// Expire missed claims and stale runs. Claimed current runs retain their due-step queue.
 pub(super) async fn reconcile_deadlines(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     world: crate::foundation::WorldId,
@@ -105,8 +105,28 @@ pub(super) async fn reconcile_deadlines(
             .try_get::<Vec<u8>, _>(0)?
             .try_into()
             .map_err(|_| DurabilityError::InvalidStoredState)?;
-        let targets = sqlx::query("SELECT uuid_send(t.channel_id),t.owner_generation::text,COALESCE(r.committed_steps,0) AS steps FROM game_world_raid_targets t LEFT JOIN game_world_raid_channel_runs r USING(firing_id,channel_id) WHERE t.firing_id=encode($1,'hex')::uuid AND ((r.state IS NULL OR r.state=1) AND NOT EXISTS(SELECT 1 FROM game_runtime_scope_assignments a JOIN game_durability_admission_runtime_guards g USING(scope_key) JOIN game_node_registrations n ON n.node_id=a.holder_node_id AND n.registration_revision=a.holder_registration_revision WHERE a.world_id=encode($2,'hex')::uuid AND a.channel_id=t.channel_id AND a.scope_kind=1 AND a.state=1 AND a.ownership_generation=t.owner_generation AND g.ownership_generation=a.ownership_generation AND g.ready AND n.state=1)) ORDER BY t.channel_id LIMIT 32")
-            .bind(firing.as_slice()).bind(world.as_bytes().as_slice()).fetch_all(&mut **tx).await?;
+        let targets = sqlx::query(
+            "SELECT uuid_send(t.channel_id), t.owner_generation::text,
+                    COALESCE(r.committed_steps, 0) AS steps
+             FROM game_world_raid_targets t
+             LEFT JOIN game_world_raid_channel_runs r USING(firing_id, channel_id)
+             WHERE t.firing_id=encode($1,'hex')::uuid
+               AND (r.state IS NULL OR (r.state=1 AND NOT EXISTS (
+                   SELECT 1 FROM game_runtime_scope_assignments a
+                   JOIN game_durability_admission_runtime_guards g USING(scope_key)
+                   JOIN game_node_registrations n
+                     ON n.node_id=a.holder_node_id
+                    AND n.registration_revision=a.holder_registration_revision
+                   WHERE a.world_id=encode($2,'hex')::uuid AND a.channel_id=t.channel_id
+                     AND a.scope_kind=1 AND a.state=1 AND a.ownership_generation=t.owner_generation
+                     AND g.ownership_generation=a.ownership_generation AND g.ready AND n.state=1
+               )))
+             ORDER BY t.channel_id LIMIT 32",
+        )
+        .bind(firing.as_slice())
+        .bind(world.as_bytes().as_slice())
+        .fetch_all(&mut **tx)
+        .await?;
         for target in targets {
             let channel_bytes: [u8; 16] = target
                 .try_get::<Vec<u8>, _>(0)?
@@ -248,7 +268,7 @@ impl DurabilityRoot {
                 commit_semantic_transaction(tx, deadline).await?;
                 return Ok(None);
             }
-            let firing = sqlx::query("SELECT fired_at_ms,state,raid_key FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid FOR UPDATE")
+            let firing = sqlx::query("SELECT fired_at_ms,deadline_ms,state,raid_key FROM game_world_raid_firings WHERE firing_id=encode($1,'hex')::uuid FOR UPDATE")
                 .bind(firing_id.as_slice()).fetch_one(&mut *tx).await?;
             let target: Option<String> = sqlx::query_scalar("SELECT owner_generation::text FROM game_world_raid_targets WHERE firing_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid")
                 .bind(firing_id.as_slice()).bind(channel.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
@@ -257,7 +277,7 @@ impl DurabilityRoot {
                 commit_semantic_transaction(tx, deadline).await?;
                 return Ok(None);
             };
-            sqlx::query("INSERT INTO game_world_raid_channel_runs(firing_id,channel_id,owner_generation,updated_at_ms) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4) ON CONFLICT DO NOTHING")
+            let claim = sqlx::query("INSERT INTO game_world_raid_channel_runs(firing_id,channel_id,owner_generation,updated_at_ms) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4) ON CONFLICT DO NOTHING")
                 .bind(firing_id.as_slice()).bind(channel.as_bytes().as_slice()).bind(&target_generation).bind(now_ms).execute(&mut *tx).await?;
             let row = sqlx::query("SELECT owner_generation::text,committed_steps,state,updated_at_ms FROM game_world_raid_channel_runs WHERE firing_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid FOR UPDATE")
                 .bind(firing_id.as_slice()).bind(channel.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
@@ -269,7 +289,11 @@ impl DurabilityRoot {
                 return Err(DurabilityError::InvalidStoredState);
             }
             let identity = RaidStepIdentity { firing_id, channel, generation, ordinal: steps };
-            if !world_current || owner != generation.get().to_string() || firing.try_get::<i16, _>("state")? == 3 || state == 3 {
+            // A missing run can be claimed only before the same cutoff used by
+            // reconciliation. The firing lock serializes claim and expiry.
+            let missed_claim = claim.rows_affected() != 0
+                && now_ms >= firing.try_get::<i64, _>("deadline_ms")?;
+            if missed_claim || !world_current || owner != generation.get().to_string() || firing.try_get::<i16, _>("state")? == 3 || state == 3 {
                 let effect = effects::lose(&mut tx, identity, state, &owner, now_ms).await?;
                 commit_semantic_transaction(tx, deadline).await?;
                 return Ok(effect);

@@ -725,7 +725,7 @@ pub(super) async fn wire_move(
             "ALTER TABLE game_item_loop_move_receipts RENAME TO test_hidden_move_receipts",
             "ALTER TABLE test_hidden_move_receipts RENAME TO game_item_loop_move_receipts",
         )),
-        MoveCheck::EquipmentReceiptReadFailed => Some((
+        MoveCheck::EquipmentReceiptReadFailed | MoveCheck::GuardParkedReceiptReadFailed => Some((
             "ALTER TABLE game_character_equipment_receipts RENAME TO test_hidden_move_receipts",
             "ALTER TABLE test_hidden_move_receipts RENAME TO game_character_equipment_receipts",
         )),
@@ -734,6 +734,7 @@ pub(super) async fn wire_move(
     let read_failed = receipt_fault.is_some();
     let commit_rejected = check == MoveCheck::CommitRejected;
     let probe_eof = check == MoveCheck::ProbeBusyEof;
+    let guard_parked = check == MoveCheck::GuardParkedReceiptReadFailed;
     let interrupted = matches!(fault, Some(HouseMoveCommitFault::LostResponse | HouseMoveCommitFault::Rollback));
     let recovering = interrupted || read_failed || probe_eof;
     let step_first = fault.is_some() || read_failed || probe_eof;
@@ -779,6 +780,10 @@ pub(super) async fn wire_move(
         let connection = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
         if let Some(fault) = fault {
             HOUSE_MOVE_COMMIT_FAULT.scope(fault, connection).await
+        } else if guard_parked {
+            crate::gameplay_transport::connection::serve::PARK_HOUSE_MOVE_GUARD
+                .scope(std::cell::Cell::new(true), connection)
+                .await
         } else if probe_eof {
             crate::gameplay_transport::connection::HOUSE_MOVE_PROBE_BUSY
                 .scope(server_probe, connection)
@@ -1083,7 +1088,13 @@ pub(super) async fn wire_move(
         );
         let original_move = original_move.ok_or("original House Move payload")?;
         use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
-        assert!(matches!(
+        if guard_parked {
+            assert!(matches!(
+                owner.states.command_ingress.pending_use_receipt(current.game_session_id, current.item_fence),
+                None | Some(None)
+            ), "the wake probe must fail before the original is bound to a writer");
+        } else {
+            assert!(matches!(
             owner.states.command_ingress.pending_use_receipt(current.game_session_id, current.item_fence),
             Some(Some((pending, wire, UseReceipt::ItemMutation(receipt))))
                 if pending == reference && wire == original_move
@@ -1093,6 +1104,7 @@ pub(super) async fn wire_move(
                         matches!(receipt.as_ref(), ItemMutationReceipt::HouseMove(_))
                     }
         ));
+        }
         let (recovered, reply) = if check == MoveCheck::Revoked {
             revoke_guest(h).await?;
             recover_revoked_move(
@@ -1127,6 +1139,7 @@ pub(super) async fn wire_move(
         assert_eq!(
             detail,
             (expected == item::ItemMoveOutcome::Rejected
+                && !guard_parked
                 && admitted.continuity.selected_capabilities.contains(CAPABILITY_REFUSAL_DETAIL_V1))
                 .then_some(RefusalDetail::NotPossible)
         );

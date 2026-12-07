@@ -35,6 +35,7 @@ impl Mailbox {
         self.spellbook_details.info.clear();
         self.chat.pending = false;
         self.quest_pending = false;
+        self.quest_automatic_pending = false;
         self.animus.pending = Default::default();
         self.arena.pending = Default::default();
         self.boss_capture = Default::default();

@@ -68,17 +68,18 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn quest_tracker_tick(&self, now: Instant) {
         let mut mailbox = lock(&self.mailbox);
-        // Leave a full server rate window free before spending a slot on background work.
+        // A reply bounds server admission even when the preceding request
+        // waited in the play queue. Leave a full window after that reply.
         if mailbox.quest_pending
             || mailbox.quest.pending_missions.is_some()
-            || mailbox.quest_last_request.is_some_and(|last| now.duration_since(last) < QUERY_WINDOW)
+            || mailbox.quest_last_reply.is_some_and(|last| now.duration_since(last) < QUERY_WINDOW)
         {
             return;
         }
         if let Some(query) = oteryn_client_ui::quest_log::tracker_query(&mut mailbox.quest, now) {
             let busy = mailbox.quest.request_busy;
             if self.enqueue_quest_request(&mut mailbox, &query, now) {
-                mailbox.quest_last_automatic = mailbox.quest_last_request;
+                mailbox.quest_automatic_pending = true;
                 mailbox.quest.request_busy = busy;
             } else {
                 mailbox.quest.tracker.command_failed();
@@ -155,7 +156,6 @@ impl PlayLink {
             Ok(payload) => {
                 mailbox.quest_pending = self.commands.send(PlayCommand::QuestLog(payload)).is_ok();
                 if mailbox.quest_pending {
-                    mailbox.quest_last_request = Some(now);
                     panel.pending_missions = Some(pairs);
                     panel.state.refusal = None;
                 } else {
@@ -186,9 +186,7 @@ impl PlayLink {
                 mailbox.quest.tracker_selection = None;
             }
             mailbox.quest_pending = self.commands.send(PlayCommand::QuestLog(payload)).is_ok();
-            if mailbox.quest_pending {
-                mailbox.quest_last_request = Some(now);
-            } else {
+            if !mailbox.quest_pending {
                 mailbox.quest.pending_query = None;
                 mailbox.quest.state.refusal =
                     Some(oteryn_client_ui::quest_log::QuestRefusal::Rejected);
@@ -216,12 +214,17 @@ impl PlayLink {
 }
 
 fn request_available(mailbox: &mut crate::play::mailbox::Mailbox, now: Instant) -> bool {
-    // An automatic request leaves room for one foreground request in the same window.
-    let automatic_budget_used = mailbox.quest_last_automatic.is_some_and(|automatic| {
+    // Compare the foreground enqueue time with the acknowledged poll window.
+    // Either foreground encoding can spend the one remaining slot.
+    let automatic_budget_used = mailbox.quest_last_automatic_reply.is_some_and(|automatic| {
         now.duration_since(automatic) < QUERY_WINDOW
-            && mailbox.quest_last_request.is_some_and(|last| last > automatic)
+            && mailbox.quest_last_reply.is_some_and(|last| last > automatic)
     });
     let busy = mailbox.quest_pending || mailbox.quest.pending_missions.is_some() || automatic_budget_used;
     mailbox.quest.request_busy = busy;
     !busy
 }
+
+#[cfg(all(test, bevy_shell))]
+#[path = "input/timing_tests.rs"]
+mod timing_tests;

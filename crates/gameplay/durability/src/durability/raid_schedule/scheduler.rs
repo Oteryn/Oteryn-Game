@@ -299,6 +299,10 @@ impl DurabilityRoot {
                     before.plan(request.world, &candidate.key, definition, action)
                 }.map_err(|_| DurabilityError::InvalidStoredState)?;
                 if planned.after() == planned.before() { continue; }
+                let planned = if save_slot.is_some() {
+                    planned.with_immediate_post_save_claim_window()
+                        .map_err(|_| DurabilityError::InvalidStoredState)?
+                } else { planned };
                 storage::write_transition(&mut tx, request.world, &candidate.key, &planned).await
                     .map_err(|_| DurabilityError::Unavailable)?;
                 if planned.after().next_firing_ordinal != planned.before().next_firing_ordinal {
