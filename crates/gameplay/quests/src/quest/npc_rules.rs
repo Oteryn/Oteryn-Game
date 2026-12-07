@@ -538,6 +538,7 @@ impl NpcRuleCatalog {
             .get_or_init(|| {
                 let mut catalogue = Self::load_embedded()?;
                 let supplemental = Self::from_json_documents(&[
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/annual-vintage-cellar.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/ape-city.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/beginning.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/draconia.json"),
@@ -582,6 +583,7 @@ impl NpcRuleCatalog {
                             "oteryn:quest.a_father_s_burden_quest"
                                 | "oteryn:quest.a_pirates_tail"
                                 | "oteryn:quest.adventurers_guild"
+                                | teleport::ANNUAL_AUTUMN_VINTAGE
                                 | "oteryn:quest.blood_brothers_quest"
                                 | "oteryn:quest.dangerous_depths_quest"
                                 | "oteryn:quest.elemental_spheres_quest"

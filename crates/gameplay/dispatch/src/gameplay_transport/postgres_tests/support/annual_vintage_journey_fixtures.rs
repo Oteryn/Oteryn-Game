@@ -1,0 +1,316 @@
+use super::classic_quests_fixtures::{install_published, talk, talk_expecting};
+use super::fixture::{Harness, debug};
+use super::m39_bone_journey_fixtures::{carried, stage};
+use super::quest_world_callbacks_fixtures::{native_journal_description, wire};
+use super::questpc8_authored_programmes_fixtures::{object_target, step};
+use super::questpc8_mystery_geometry_fixtures::arrive;
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use crate::durability::item_loop_move::QuickLootInput;
+use crate::foundation::CommandStatus;
+use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+use oteryn_protocol_oteryn::quick_loot::{
+    QuickLootAction, QuickLootRequest, decode_quick_loot_result,
+};
+use oteryn_protocol_oteryn::world_object::{
+    COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result,
+    encode_item_use_intent,
+};
+use oteryn_protocol_oteryn::world_spatial::StepDirection;
+
+pub(super) const NAME: &str = "annual-vintage-native";
+const EMILIE: &str = "oteryn:npc.emilie";
+const GRUFFY: &str = "oteryn:npc.gruffy";
+const BERRY: &str = "oteryn:item.tibia.i12252";
+const WOLF: &str = "oteryn:creature.winter_wolf";
+const STARTED: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/s1";
+const COLLECTED: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/collected";
+const BATCH: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/batch";
+const SETTLED_AT: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/settled-at";
+
+pub(super) const START: Position = Position {
+    x: 32357,
+    y: 32183,
+    floor: -7,
+};
+const CELLAR: Position = Position {
+    x: 32568,
+    y: 31583,
+    floor: -8,
+};
+const HUNT: Position = Position {
+    x: 31980,
+    y: 31678,
+    floor: -7,
+};
+const MOULD: Position = Position {
+    x: 32573,
+    y: 31563,
+    floor: -8,
+};
+const MOULD_APPROACH: Position = Position { x: 32572, ..MOULD };
+const VAT_APPROACH: Position = Position {
+    x: 32574,
+    y: 31569,
+    floor: -8,
+};
+
+pub(super) fn world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    super::qc_pinned_world::crop(native, START, &[CELLAR, HUNT, MOULD, VAT_APPROACH])
+}
+
+fn tile(pos: Position) -> TilePos {
+    TilePos {
+        x: pos.x,
+        y: pos.y,
+        floor: pos.floor,
+    }
+}
+
+async fn pick_berry(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    h: &Harness,
+    command: u64,
+) -> TestResult {
+    super::qengine_kill_stories_fixtures::death(owner, &admitted, WOLF, command).await?;
+    let found: Option<(sqlx::types::Uuid, sqlx::types::Uuid)> = sqlx::query_as(
+        "SELECT item_instance_id, parent_item_instance_id
+         FROM game_item_corpse_container_entries
+         JOIN game_item_instances USING(item_instance_id)
+         WHERE definition_production_key=$1 AND quantity=1 AND lifecycle=1",
+    )
+    .bind(BERRY)
+    .fetch_optional(&h.pool)
+    .await?;
+    let (berry, corpse) = found.ok_or("the qualified Winter Wolf must drop a winterberry bunch")?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(debug)?
+        .ok_or("vintage item fence")?;
+    let (status, reply) = owner
+        .execute_quick_loot(
+            admitted,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command + 1,
+                item_fence: Some(fence.item_fence()),
+            },
+            QuickLootInput::Legacy(QuickLootRequest {
+                action: QuickLootAction::Click,
+                corpse: Some(*corpse.as_bytes()),
+                category: None,
+                recipient: None,
+                recipient_id: None,
+                fallback_to_main: false,
+                filter_mode: None,
+                filter_definition_ref: None,
+            }),
+        )
+        .await
+        .ok_or("vintage Quick Loot response")?;
+    assert_eq!(status, CommandStatus::Accepted);
+    let outcome = decode_quick_loot_result(&reply).map_err(debug)?;
+    assert!(
+        outcome
+            .items
+            .iter()
+            .any(|item| item.item == *berry.as_bytes() && item.accepted)
+    );
+    Ok(())
+}
+
+pub(super) async fn exercise(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("vintage native content")?;
+    native
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    let berry = native
+        .item_index()
+        .and_then(|index| index.definition_ref("Item", BERRY, "definition-r1"))
+        .ok_or("winterberry definition")?;
+
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let placements = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [emilie, gruffy] =
+        install_published(owner, admitted, [EMILIE, GRUFFY], &placements).await?;
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    let required = [
+        oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+        oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
+        oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
+        oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+        oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    ];
+    capabilities.extend(required);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &capabilities,
+        )
+        .ok_or("vintage capabilities")?;
+    for capability in required {
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(capability)
+        );
+    }
+
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, admitted).await?,
+        START
+    );
+    assert!(
+        owner
+            .states
+            .chat
+            .npc_talk()
+            .is_some_and(|book| book.get(EMILIE).is_some())
+    );
+    talk(owner, admitted, emilie, 200, "hi").await?;
+    talk(owner, admitted, emilie, 201, "cellar assignment").await?;
+    assert_eq!(stage(h, STARTED).await?, Some(1));
+    talk(owner, admitted, emilie, 202, "cellar").await?;
+    let refused = talk(owner, admitted, emilie, 203, "yes").await?;
+    assert_eq!(
+        refused,
+        ["You need at least three bunches of winterberries to enter."]
+    );
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, admitted).await?,
+        START
+    );
+
+    arrive(owner, admitted, tile(HUNT)).await?;
+    for total in 1..=10 {
+        pick_berry(owner, *admitted, h, 300 + u64::try_from(total)? * 2).await?;
+        assert_eq!(stage(h, COLLECTED).await?, Some(total));
+        assert_eq!(carried(h, 12252).await?, total);
+    }
+    arrive(owner, admitted, tile(START)).await?;
+    talk(owner, admitted, emilie, 400, "hi").await?;
+    talk(owner, admitted, emilie, 401, "cellar").await?;
+    talk(owner, admitted, emilie, 402, "yes").await?;
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, admitted).await?,
+        CELLAR
+    );
+    assert_eq!(carried(h, 12252).await?, 10);
+
+    arrive(owner, admitted, tile(VAT_APPROACH)).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::South).await?;
+    assert_ne!(stage(h, BATCH).await?, Some(11));
+    arrive(owner, admitted, tile(MOULD_APPROACH)).await?;
+    for total in 1..=10 {
+        let mould = object_target(owner, tile(MOULD), 1)?;
+        let payload = encode_item_use_intent(&UseIntent {
+            target: UseTarget::ItemByDefinition(berry),
+            use_with: None,
+            use_with_map_item: Some(MapUseTarget::Object(mould)),
+            use_with_position: None,
+        })
+        .map_err(debug)?;
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("vintage world action clock")?;
+        let command = admitted.continuity.next_command_id;
+        let reply = wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, payload).await?;
+        assert_eq!(
+            decode_use_result(&reply).map_err(debug)?,
+            UseDisposition::Committed
+        );
+        assert_eq!(stage(h, BATCH).await?, Some(total));
+        assert_eq!(carried(h, 12252).await?, 10 - total);
+    }
+    arrive(owner, admitted, tile(VAT_APPROACH)).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::South).await?;
+    assert_eq!(stage(h, BATCH).await?, Some(11));
+
+    arrive(owner, admitted, tile(CELLAR)).await?;
+    talk(owner, admitted, gruffy, 500, "hi").await?;
+    assert_eq!(
+        talk(owner, admitted, gruffy, 501, "vintage").await?,
+        ["The vintage is complete. Here are your potions."],
+    );
+    assert_eq!(stage(h, BATCH).await?, Some(12));
+    let settled_at = stage(h, SETTLED_AT).await?.ok_or("settled vintage clock")?;
+    assert!(settled_at <= h.root.read_quest_clock().await?);
+    for (command, text) in [(502, "vintage"), (503, "next vintage")] {
+        talk_expecting(
+            owner,
+            admitted,
+            gruffy,
+            command,
+            text,
+            NpcIntentDisposition::Rejected,
+        )
+        .await?;
+    }
+    assert_eq!(stage(h, BATCH).await?, Some(12));
+    assert_eq!(carried(h, 266).await?, 3);
+    assert_eq!(carried(h, 268).await?, 3);
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let journal = native_journal_description(
+        owner,
+        *admitted,
+        "Annual Autumn Vintage",
+        "The winterberry vintage",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("Gruffy"), "{journal}");
+
+    // Restore a prior-day timestamp after asserting the actual same-day payout.
+    // The callback writer and its SQL receipt verifier both use the real transaction clock.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(SETTLED_AT.into(), settled_at - 86_400)],
+        168,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    assert_eq!(
+        talk(owner, admitted, gruffy, 504, "next vintage").await?,
+        ["Gather ten bunches for today's vintage."]
+    );
+    assert_eq!(stage(h, BATCH).await?, Some(0));
+    assert_eq!(stage(h, COLLECTED).await?, Some(0));
+    talk(owner, admitted, gruffy, 505, "Thais").await?;
+    talk(owner, admitted, gruffy, 506, "yes").await?;
+    assert_eq!(
+        super::l6_paradox_native_fixtures::at(owner, admitted).await?,
+        START
+    );
+    Ok(())
+}

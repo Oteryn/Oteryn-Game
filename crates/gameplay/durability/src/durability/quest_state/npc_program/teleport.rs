@@ -82,6 +82,21 @@ pub fn preview_teleport(
     Option<NpcTeleportPlan>,
     oteryn_gameplay_quests::quest::npc_rules::NpcRuleError,
 > {
+    preview_teleport_with_inventory(request, tracks, catalogue, now, eligibility, None)
+}
+
+/// The optional fenced snapshot is advisory. The writer reloads custody before movement.
+pub fn preview_teleport_with_inventory(
+    request: &NpcProgramRequest,
+    tracks: &BTreeMap<String, i64>,
+    catalogue: &QuestStateCatalogue,
+    now: i64,
+    eligibility: &NpcEligibility,
+    inventory: Option<&NpcInventorySnapshot>,
+) -> std::result::Result<
+    Option<NpcTeleportPlan>,
+    oteryn_gameplay_quests::quest::npc_rules::NpcRuleError,
+> {
     let Some(source) = NpcRuleCatalog::runtime()?.admitted_for_npc(&request.npc, catalogue)? else {
         return Ok(None);
     };
@@ -95,6 +110,7 @@ pub fn preview_teleport(
             player_name: None,
             appearance: (&BTreeMap::new(), 0),
         },
+        inventory,
     )
 }
 
@@ -104,10 +120,12 @@ pub(super) fn evaluate(
     tracks: &BTreeMap<String, i64>,
     now: i64,
     facts: NpcEvaluationFacts<'_>,
+    inventory: Option<&NpcInventorySnapshot>,
 ) -> std::result::Result<
     Option<NpcTeleportPlan>,
     oteryn_gameplay_quests::quest::npc_rules::NpcRuleError,
 > {
+    let empty = NpcInventorySnapshot::default();
     source.plan_storage_teleport(&NpcRuleInput {
         npc: &request.npc,
         trigger: request.trigger,
@@ -115,7 +133,7 @@ pub(super) fn evaluate(
         player_name: facts.player_name,
         topic: request.topic,
         tracks,
-        inventory: &NpcInventorySnapshot::default(),
+        inventory: inventory.unwrap_or(&empty),
         now_epoch_seconds: now,
         calendar_month: utc_calendar_month(now)?,
         level: facts.eligibility.level,

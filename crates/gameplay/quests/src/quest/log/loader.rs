@@ -193,6 +193,9 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
     entries.push(super::super::kill_objectives::journal());
+    if let Some(journal) = annual_vintage_journal(lowered) {
+        entries.push(journal);
+    }
     if let Some(journal) = asura_palace_journal(lowered) {
         entries.push(journal);
     }
@@ -220,6 +223,46 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn annual_vintage_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.annual_autumn_vintage";
+    const START: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/s1";
+    const BATCH: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/batch";
+    let catalogue = lowered.catalogue();
+    catalogue
+        .track(START)
+        .filter(|track| track.quest == QUEST)?;
+    catalogue
+        .track(BATCH)
+        .filter(|track| track.quest == QUEST)?;
+    let mut steps = std::collections::BTreeMap::from([
+        (0, JournalText::Text("Gather ten winterberry bunches and show Emilie at least three to enter the cellar.".into())),
+        (10, JournalText::Text("Tread the berries in the cellar vat.".into())),
+        (11, JournalText::Text("Bring the finished vintage to Gruffy.".into())),
+        (12, JournalText::Text("Gruffy awarded your health and mana potions.".into())),
+    ]);
+    steps.extend((1..10).map(|count| {
+        (
+            count,
+            JournalText::Text(format!("Winterberry bunches in the mould: {count}/10.")),
+        )
+    }));
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "Annual Autumn Vintage".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((START.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "The winterberry vintage".into(),
+            track: BATCH.into(),
+            start_value: 0,
+            end_value: 12,
+            journal: QuestJournal::PerStage(steps),
+        }],
     })
 }
 

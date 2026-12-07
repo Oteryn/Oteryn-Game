@@ -1,0 +1,224 @@
+{
+  "schema": 2,
+  "program_key": "oteryn:quest-npc-program.annual-vintage-cellar",
+  "quest": "oteryn:quest.authored.annual_autumn_vintage",
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/authored/annual_autumn_vintage/collected",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "initial": 0,
+      "min": 0,
+      "max": 10,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/annual-vintage/emilie-cellar",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "npc": "oteryn:npc.emilie",
+      "trigger": "say",
+      "keywords": [
+        "cellar"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Are you ready to go to the cellar? Bring at least three bunches of winterberries."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/annual-vintage/emilie-enter",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "npc": "oteryn:npc.emilie",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i12252",
+          "count": 3,
+          "op": "ge"
+        }
+      ],
+      "reply": [
+        "You can make the vintage downstairs."
+      ],
+      "effects": [
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32568,
+            "y": 31583,
+            "floor": -8
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/annual-vintage/emilie-needs-berries",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "npc": "oteryn:npc.emilie",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/authored/annual_autumn_vintage/s1",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i12252",
+          "count": 3,
+          "op": "lt"
+        }
+      ],
+      "reply": [
+        "You need at least three bunches of winterberries to enter."
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/annual-vintage/gruffy-exit-offer",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "npc": "oteryn:npc.gruffy",
+      "trigger": "say",
+      "keywords": [
+        "thais",
+        "transport"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        0
+      ],
+      "guards": [],
+      "reply": [
+        "Ready to return to Thais?"
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/annual-vintage/gruffy-exit",
+      "quest": "oteryn:quest.authored.annual_autumn_vintage",
+      "npc": "oteryn:npc.gruffy",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "keyword_mode": "exact",
+      "topics": [
+        1
+      ],
+      "guards": [],
+      "reply": [
+        "Safe travels."
+      ],
+      "effects": [
+        {
+          "kind": "teleport",
+          "position": {
+            "x": 32357,
+            "y": 32183,
+            "floor": -7
+          }
+        },
+        {
+          "kind": "magic_effect",
+          "effect": "CONST_ME_TELEPORT"
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "sources": [
+        "oteryn-authored:chosen-recipe:annual-autumn-vintage:authored-r1",
+        "https://tibia.fandom.com/index.php?curid=50858&oldid=1079774"
+      ]
+    }
+  ]
+}

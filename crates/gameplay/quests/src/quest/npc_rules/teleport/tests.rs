@@ -2,6 +2,73 @@ use super::*;
 use crate::quest::npc_rules::{NpcInventorySnapshot, NpcRuleTrigger};
 use std::collections::BTreeMap;
 
+#[test]
+fn emilie_reads_the_berry_threshold_for_both_cellar_replies() -> Result<(), NpcRuleError> {
+    use crate::quest::npc_rules::NpcItemKey;
+
+    let native = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| NpcRuleError::Invalid(format!("{error:?}")))?;
+    let catalogue = NpcRuleCatalog::runtime()?
+        .admitted_for_npc(EMILIE, native.catalogue())?
+        .ok_or_else(|| NpcRuleError::Invalid("Emilie native binding".into()))?;
+    let tracks = BTreeMap::from([(
+        "oteryn:quest-progress/authored/annual_autumn_vintage/s1".into(),
+        1,
+    )]);
+    let outfits = BTreeMap::new();
+    for quantity in [2, 3] {
+        let inventory = NpcInventorySnapshot {
+            items: BTreeMap::from([(
+                NpcItemKey {
+                    item: WINTERBERRY_BUNCH.into(),
+                    subtype: None,
+                },
+                quantity,
+            )]),
+            ..NpcInventorySnapshot::default()
+        };
+        let input = NpcRuleInput {
+            npc: EMILIE,
+            trigger: NpcRuleTrigger::Say,
+            message: "yes",
+            player_name: None,
+            topic: 1,
+            tracks: &tracks,
+            inventory: &inventory,
+            now_epoch_seconds: 1_700_000_000,
+            calendar_month: 11,
+            premium_current: false,
+            level: 1,
+            vocation: "oteryn:vocation.none",
+            sex: 0,
+            outfits: &outfits,
+        };
+        let refusal = catalogue.plan_winterberry_refusal(&input)?;
+        let entry = catalogue.plan_storage_teleport(&input)?;
+        if quantity == 2 {
+            let refusal = refusal.ok_or_else(|| NpcRuleError::Invalid("berry refusal".into()))?;
+            assert_eq!(
+                refusal.reply,
+                ["You need at least three bunches of winterberries to enter."]
+            );
+            assert!(entry.is_none());
+        } else {
+            let entry = entry.ok_or_else(|| NpcRuleError::Invalid("admitted cellar".into()))?;
+            assert_eq!(
+                entry.destination,
+                NpcRulePosition {
+                    x: 32568,
+                    y: 31583,
+                    floor: -8
+                }
+            );
+            assert_eq!(entry.source.inventory_after, inventory);
+            assert!(refusal.is_none());
+        }
+    }
+    Ok(())
+}
+
 fn document() -> serde_json::Value {
     serde_json::json!({"schema":1,"quest":"oteryn:quest.the_paradox_tower_quest","tracks":[],"rules":[{
         "key":"oteryn:quest-npc/the_paradox_tower_quest/riddler/wrong-mathemagics",

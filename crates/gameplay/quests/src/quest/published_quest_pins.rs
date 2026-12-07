@@ -1475,6 +1475,13 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
         )],
     ),
     (
+        "oteryn:quest.authored.annual_autumn_vintage",
+        hash(b"c7a6dfad08de46ac0428dd10e67261da718c4fba10362397977c6abd7fdc4c5e"),
+        &[hash(
+            b"1a9ca6c544b24963d11d56f936af1d755b7a095bf07abe7301e462711d5a89bb",
+        )],
+    ),
+    (
         "oteryn:quest.authored.bewitched",
         hash(b"4e1ef9979b720f6fc3e4e2b39db3166194e40210174acd7e7c8319e832301ceb"),
         &[hash(

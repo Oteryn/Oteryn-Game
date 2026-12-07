@@ -3,6 +3,11 @@ use super::{
     NpcRuleCatalog, NpcRuleEffect, NpcRuleError, NpcRuleInput, NpcRulePlan, NpcRulePosition,
 };
 
+pub const ANNUAL_AUTUMN_VINTAGE: &str = "oteryn:quest.authored.annual_autumn_vintage";
+pub const EMILIE: &str = "oteryn:npc.emilie";
+pub const WINTERBERRY_BUNCH: &str = "oteryn:item.tibia.i12252";
+const EMILIE_NEEDS_BERRIES: &str = "oteryn:quest-npc/annual-vintage/emilie-needs-berries";
+
 /// A complete source branch plus its single destination and projected effects.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NpcTeleportPlan {
@@ -12,7 +17,7 @@ pub struct NpcTeleportPlan {
 }
 
 impl NpcRuleCatalog {
-    /// Preview one teleport branch without permitting inventory or other value owners.
+    /// Preview a teleport using storage and any explicitly admitted custody guards.
     pub fn plan_storage_teleport(
         &self,
         input: &NpcRuleInput<'_>,
@@ -53,6 +58,26 @@ impl NpcRuleCatalog {
             source,
             destination,
             magic,
+        }))
+    }
+
+    /// Prove Emilie's refusal with the same fenced count used by the passage.
+    pub fn plan_winterberry_refusal(
+        &self,
+        input: &NpcRuleInput<'_>,
+    ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+        if input.npc != EMILIE {
+            return Ok(None);
+        }
+        Ok(super::evaluate::plan_teleport(self, input)?.filter(|plan| {
+            plan.quest == ANNUAL_AUTUMN_VINTAGE
+                && plan.selected_rule_keys == [EMILIE_NEEDS_BERRIES]
+                && plan.track_changes.is_empty()
+                && !plan.completes
+                && matches!(
+                    plan.effects.as_slice(),
+                    [NpcRuleEffect::SetTopic { value: 0 }]
+                )
         }))
     }
 }

@@ -675,3 +675,46 @@ fn bewitched_journal_shows_the_cauldron_defence_and_reward() -> Result<(), Strin
     }));
     Ok(())
 }
+
+#[test]
+fn annual_vintage_journal_advances_through_the_vat_and_gruffy() -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.authored.annual_autumn_vintage";
+    const ACCEPTED: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/s1";
+    const BATCH: &str = "oteryn:quest-progress/authored/annual_autumn_vintage/batch";
+    let source = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let journal = loader::load_embedded_quest_log(&source)?.content;
+    let started = Session::with(&[(ACCEPTED, 1), (BATCH, 0)]);
+    let quest = journal
+        .titles(&started)
+        .into_iter()
+        .find_map(|(index, title)| (title == "Annual Autumn Vintage").then_some(index))
+        .ok_or("Emilie's accepted assignment must open the Annual Autumn Vintage journal")?;
+    for (batch, text, done) in [
+        (
+            0,
+            "Gather ten winterberry bunches and show Emilie at least three to enter the cellar.",
+            false,
+        ),
+        (7, "Winterberry bunches in the mould: 7/10.", false),
+        (10, "Tread the berries in the cellar vat.", false),
+        (11, "Bring the finished vintage to Gruffy.", false),
+        (12, "Gruffy awarded your health and mana potions.", true),
+    ] {
+        let facts = Session::with(&[(ACCEPTED, 1), (BATCH, batch)]);
+        let quest_line = journal.line(&facts, quest).ok_or("vintage quest line")?;
+        assert!(quest_line.missions.iter().any(|mission| {
+            mission.name == "The winterberry vintage"
+                && mission.text == text
+                && mission.done == done
+        }));
+    }
+    let original = crate::quest::published_quest_pins::hash(
+        b"1a9ca6c544b24963d11d56f936af1d755b7a095bf07abe7301e462711d5a89bb",
+    );
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(source.catalogue(), QUEST, &original).is_some(),
+        "accepted cellar assignments keep their published definition",
+    );
+    Ok(())
+}

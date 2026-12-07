@@ -1,7 +1,9 @@
 quest_key_suffix	status	test	scope
 alawar_s_vault_quest	Journey	alawars_vault_journey::alawars_vault_full_journey	Chosen Folda approach, locks and vault rewards.
 an_interest_in_botany_quest	Journey	an_interest_in_botany_journey::an_interest_in_botany_full_journey	Native sampling and the final report.
-authored.asura_palace_quest	Slice	engenc_asura_dispatch::engenc_postgres_orchid_death_and_treasure	Orchid death and treasure after a seeded predecessor. Separate cases cover chamber admission.
+authored.annual_autumn_vintage	Journey	annual_vintage_journey::annual_vintage_uses_hunted_berries_and_gruffy_awards_one_daily_batch	Emilie’s assignment, hunted winterberries, cellar entry, mould and vat, Gruffy’s daily reward and native journal.
+authored.asura_palace_quest	Journey	engenc_asura_dispatch::asura_palace_runs_from_entry_to_treasure_and_presents_completion	Native entry, three Hydra deaths, Flaming Orchid and the treasure claim with native journal completion.
+authored.bewitched	Journey	qready1_world_clocks::bewitched_donation_admits_its_own_attacker_and_awards_experience_once	Personal contribution, live cauldron defence, one experience award and native journal completion.
 authored.braindeath_quest	Journey	questpc8_authored_programmes::questpc8_braindeath_exploration_native_death_coffin_and_replay	Exploration, creature death and the chosen coffin claim.
 authored.child_of_destiny_quest	Slice	engenc_ordinary_hits::engenc_postgres_framed_ordinary_spear_hit_credits_child_training	Framed spear lesson. Separate rune lesson also starts at its own predecessor.
 authored.demon_wars_world_change	Journey	worldchg_demon_trial::demon_wars_priestess_report_requires_ordered_native_deaths	Chosen Priestess route with ordered native deaths and report.
