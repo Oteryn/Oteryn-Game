@@ -85,6 +85,20 @@ pub async fn preview_confiscation<'a>(
     if !policy.enabled_worlds.contains(&world) {
         return Err(PreviewFailure::NotIssued(E::AdmUnknownOperation));
     }
+    let params = confiscation_preview_params(request)?;
+    let item = required_uuid(Some(&params.item_instance_id))?;
+    required_uuid(Some(&params.provenance_ref))?;
+    required_uuid(Some(&params.line_id))?;
+
+    tokio::time::timeout(
+        Duration::from_secs(3),
+        preview_snapshot(source, request, (account, character, world), params, item),
+    )
+    .await
+    .map_err(|_| PreviewFailure::ReadFailed)?
+}
+
+fn confiscation_preview_params(request: &Request) -> Result<ConfiscationParams, PreviewFailure> {
     if request.actor.permission != CONFISCATE_PERMISSION {
         return Err(PreviewFailure::NotIssued(E::AdmForbidden));
     }
@@ -100,40 +114,25 @@ pub async fn preview_confiscation<'a>(
                 .is_none_or(|ticket| ticket.trim().is_empty())
     }) || request.actor.step_up_at.is_none()
         || !request.approvals.is_empty()
+        || !request.dry_run
     {
         return Err(PreviewFailure::NotIssued(E::AdmControlMissing));
     }
     let params = ConfiscationParams::decode(&request.params).map_err(PreviewFailure::NotIssued)?;
-    let item = required_uuid(Some(&params.item_instance_id))?;
-    required_uuid(Some(&params.provenance_ref))?;
-    required_uuid(Some(&params.line_id))?;
-
-    tokio::time::timeout(
-        Duration::from_secs(3),
-        preview_snapshot(source, request, (account, character, world), params, item),
-    )
-    .await
-    .map_err(|_| PreviewFailure::ReadFailed)?
+    if params.preview_digest.is_some() {
+        return Err(PreviewFailure::NotIssued(E::AdmControlMissing));
+    }
+    Ok(params)
 }
 
 pub(crate) async fn preview_node_confiscation(
     tx: &mut PgConnection,
     request: &Request,
 ) -> Result<ConfiscationPreview, PreviewFailure> {
-    let params = ConfiscationParams::decode(&request.params).map_err(PreviewFailure::NotIssued)?;
-    if !request.dry_run
-        || params.preview_digest.is_some()
-        || request.actor.permission != CONFISCATE_PERMISSION
-        || request.risk_class != RiskClass::R4
-        || request.reason.as_ref().is_none_or(|reason| {
-            reason
-                .ticket_ref
-                .as_deref()
-                .is_none_or(|ticket| ticket.trim().is_empty())
-        })
-    {
-        return Err(PreviewFailure::NotIssued(E::AdmControlMissing));
+    if request.target.node_id.is_some() {
+        return Err(PreviewFailure::NotIssued(E::AdmInvalidParams));
     }
+    let params = confiscation_preview_params(request)?;
     let target = (
         required_uuid(request.target.account_ref.as_deref())?,
         required_uuid(request.target.character_id.as_deref())?,

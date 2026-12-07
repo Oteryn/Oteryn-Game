@@ -176,7 +176,8 @@ recovers the original receipt and a conflicting command binding returns
 `player.inventory.get` v2 is an R1 scoped read. It looks up one offline
 character under the signed account, character and world. A trusted environment
 advertises version 2 when its route enables either item operation. The agent
-authorizes the particular lookup against that item's configured world.
+checks the world against the current rule for the selected item operation
+before reading a candidate or returning a retained response.
 Its closed parameters are `{kind:"compensation",loss_id}` or
 `{kind:"confiscation",item_instance_id}`. The closed result carries the
 same kind and one typed `candidate` with the exact source, definition,

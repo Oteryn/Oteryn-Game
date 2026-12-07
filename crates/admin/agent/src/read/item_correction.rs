@@ -1,5 +1,5 @@
 use oteryn_admin_contracts::{
-    ErrorCode as E, ItemCorrectionCandidate, ItemCorrectionLookup, Target, digest,
+    ErrorCode as E, ItemCorrectionCandidate, ItemCorrectionLookup, Request, Target, digest,
 };
 use serde_json::{Value, json};
 use sqlx::{PgConnection, types::Json};
@@ -25,28 +25,13 @@ pub(super) async fn read(
 ) -> Result<ItemCorrectionCandidate, E> {
     uuid(super::required(&target.account_ref)?)?;
     uuid(super::required(&target.character_id)?)?;
-    let world = super::required(&target.world_id)?;
-    uuid(world)?;
-    let (kind, operation, id) = match lookup {
-        ItemCorrectionLookup::Compensation { loss_id } => (
-            "compensation",
-            oteryn_admin_contracts::COMPENSATE_OPERATION,
-            uuid(&loss_id)?,
-        ),
-        ItemCorrectionLookup::Confiscation { item_instance_id } => (
-            "confiscation",
-            oteryn_admin_contracts::CONFISCATE_OPERATION,
-            uuid(&item_instance_id)?,
-        ),
+    check_scope(config, policy, target, &lookup)?;
+    let (kind, id) = match lookup {
+        ItemCorrectionLookup::Compensation { loss_id } => ("compensation", uuid(&loss_id)?),
+        ItemCorrectionLookup::Confiscation { item_instance_id } => {
+            ("confiscation", uuid(&item_instance_id)?)
+        }
     };
-    if config.environment_trust.is_none()
-        || !policy
-            .operations
-            .get(operation)
-            .is_some_and(|rule| rule.worlds.iter().any(|allowed| allowed == world))
-    {
-        return Err(E::AdmForbidden);
-    }
     let mut result: Value = sqlx::query_scalar("SELECT game_admin_read_item_candidate($1,$2,$3)")
         .bind(Json(target))
         .bind(kind)
@@ -65,4 +50,40 @@ pub(super) async fn read(
             json!(digest(&input).map_err(|_| E::AdmInternal)?);
     }
     serde_json::from_value(result).map_err(|_| E::AdmInternal)
+}
+
+pub(crate) fn check_request_scope(
+    config: &super::Config,
+    policy: &super::Policy,
+    request: &Request,
+) -> Result<(), E> {
+    check_scope(
+        config,
+        policy,
+        &request.target,
+        &super::parse(&request.params)?,
+    )
+}
+
+fn check_scope(
+    config: &super::Config,
+    policy: &super::Policy,
+    target: &Target,
+    lookup: &ItemCorrectionLookup,
+) -> Result<(), E> {
+    let world = super::required(&target.world_id)?;
+    uuid(world)?;
+    let operation = match lookup {
+        ItemCorrectionLookup::Compensation { .. } => oteryn_admin_contracts::COMPENSATE_OPERATION,
+        ItemCorrectionLookup::Confiscation { .. } => oteryn_admin_contracts::CONFISCATE_OPERATION,
+    };
+    if config.environment_trust.is_none()
+        || !policy
+            .operations
+            .get(operation)
+            .is_some_and(|rule| rule.worlds.contains(world))
+    {
+        return Err(E::AdmForbidden);
+    }
+    Ok(())
 }

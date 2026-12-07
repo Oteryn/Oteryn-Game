@@ -1,7 +1,7 @@
 //! Read executors. The channel owns replay protection and audit writes.
 pub(crate) mod analytics;
 pub(crate) mod database;
-mod item_correction;
+pub(crate) mod item_correction;
 pub(crate) mod ops;
 mod players;
 mod topology;

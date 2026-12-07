@@ -1,5 +1,8 @@
-use super::{BackpackEntry, ConfiscationParams, Owner, Uuid, plan_confiscation};
-use oteryn_admin_contracts::{Request, Target};
+use super::{
+    BackpackEntry, ConfiscationParams, ConfiscationPreviewPolicy, Owner, PreviewFailure, Uuid,
+    plan_confiscation, preview_confiscation,
+};
+use oteryn_admin_contracts::{ErrorCode, Request, Target};
 use serde_json::Value;
 
 const REQUEST: &str =
@@ -8,6 +11,27 @@ const PREVIEW: &str =
     include_str!("../../../docs/contracts/admin-control/v1/fixtures/gpo-9/preview.json");
 const SNAPSHOT: &str =
     include_str!("../../../docs/contracts/admin-control/v1/fixtures/gpo-9/snapshot.json");
+
+#[tokio::test]
+async fn confiscation_owner_refuses_an_execution_digest_during_preview()
+-> Result<(), Box<dyn std::error::Error>> {
+    let mut request: Request = serde_json::from_str(REQUEST)?;
+    let execution: Request = serde_json::from_str(include_str!(
+        "../../../docs/contracts/admin-control/v1/fixtures/gpo-9/confiscation.execute.request.json"
+    ))?;
+    request.params["preview_digest"] = execution.params["preview_digest"].clone();
+    let world = Uuid::parse_str(request.target.world_id.as_deref().ok_or("missing world")?)?;
+    let policy = ConfiscationPreviewPolicy {
+        enabled_worlds: vec![world],
+    };
+    let pool =
+        sqlx::postgres::PgPoolOptions::new().connect_lazy("postgresql://127.0.0.1:1/gpo_9")?;
+    assert_eq!(
+        preview_confiscation(&pool, &policy, &request).await.err(),
+        Some(PreviewFailure::NotIssued(ErrorCode::AdmControlMissing))
+    );
+    Ok(())
+}
 
 #[test]
 fn confiscation_owner_produces_the_pinned_preview() -> Result<(), Box<dyn std::error::Error>> {

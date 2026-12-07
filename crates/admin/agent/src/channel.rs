@@ -277,6 +277,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if op == Operation::PlayerKick && r.operation_version != 2 {
             return Err(E::AdmPreconditionFailed.into());
         }
+        if op == Operation::PlayerInventoryGet && r.operation_version == 2 {
+            crate::read::item_correction::check_request_scope(&self.config, &self.policy, r)?;
+        }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
         // Keep policy-only records from previous agents readable.
@@ -334,6 +337,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
         if r.kind == Kind::Command {
             self.journal(r, &replay_digest, deadline).await?;
+            if op.is_item_correction() && r.dry_run && !r.approvals.is_empty() {
+                return Err(E::AdmControlMissing.into());
+            }
         }
         let retained = tokio::time::timeout_at(
             deadline,

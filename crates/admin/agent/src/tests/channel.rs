@@ -1474,6 +1474,113 @@ async fn item_correction_channel_advertises_the_lookup_only_in_a_configured_envi
     Ok(())
 }
 
+#[tokio::test]
+async fn item_correction_channel_refuses_approval_on_confiscation_dry_run() -> Result<(), WireError>
+{
+    let mut agent = agent()?;
+    let mut command: Request = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/request.json"
+    ))?;
+    let baseline = request()?;
+    command.issued_at = baseline.issued_at.clone();
+    command.expires_at = baseline.expires_at;
+    command.actor.step_up_at = Some(baseline.issued_at.clone());
+    command.signer_key_id = baseline.signer_key_id;
+    command.approvals.push(Approval {
+        admin_id: "other-admin".into(),
+        approval_id: uuid::Uuid::now_v7().to_string(),
+        approved_at: baseline.issued_at,
+    });
+    let world_id = command.target.world_id.clone().ok_or("missing World")?;
+    agent.config.worlds = vec![world_id.clone()];
+    agent.config.node_admin = Some(crate::config::NodeAdminConfig {
+        socket_path: std::env::temp_dir().join(uuid::Uuid::now_v7().to_string()),
+        world_id: world_id.clone(),
+        node_id: uuid::Uuid::now_v7().to_string(),
+        node_uid: 0,
+    });
+    let op = Operation::CharacterItemConfiscate;
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world_id].into(),
+        },
+    );
+    resign(&mut command)?;
+    let refusal = agent
+        .process(&command)
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        refusal.error.map(|error| error.code),
+        Some(E::AdmControlMissing)
+    );
+    assert!(agent.store.pending.contains_key(&command.request_id));
+    Ok(())
+}
+
+#[tokio::test]
+async fn item_correction_channel_checks_current_lookup_scope_before_reading()
+-> Result<(), WireError> {
+    let mut agent = agent()?;
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    enable_environment_trust(&mut agent, "staging", &result_key, NOW - 1, NOW + 1)?;
+    let correction: Request = serde_json::from_str(include_str!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.request.json"
+    ))?;
+    let mut lookup = request()?;
+    let op = Operation::PlayerInventoryGet;
+    lookup.operation = op.name().into();
+    lookup.operation_version = 2;
+    lookup.risk_class = RiskClass::R1;
+    lookup.actor.permission = op.permission().into();
+    lookup.target = correction.target;
+    lookup.params = json!({"kind": "compensation", "loss_id": correction.params["loss_id"]});
+    let world_id = lookup.target.world_id.clone().ok_or("missing World")?;
+    agent.config.worlds = vec![world_id.clone()];
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world_id.clone()].into(),
+        },
+    );
+    let op = Operation::CharacterItemCompensate;
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world_id].into(),
+        },
+    );
+    resign(&mut lookup)?;
+    let enabled = agent
+        .process(&lookup)
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        enabled.error.map(|error| error.code),
+        Some(E::AdmTargetUnavailable)
+    );
+
+    agent.policy.operations.remove(op.name());
+    lookup.nonce = URL_SAFE_NO_PAD.encode([17; 16]);
+    resign(&mut lookup)?;
+    let disabled = agent
+        .process(&lookup)
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        disabled.error.map(|error| error.code),
+        Some(E::AdmForbidden)
+    );
+    Ok(())
+}
+
 async fn item_correction_node_round_trip() -> Result<(), WireError> {
     use crate::config::NodeAdminConfig;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
