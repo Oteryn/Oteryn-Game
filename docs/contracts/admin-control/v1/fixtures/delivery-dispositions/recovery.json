@@ -2,7 +2,7 @@
   "ack_lost_after_accept": {
     "dispatch_ref": "704",
     "disposition_id": "019a5620-0000-7000-8000-000000000064",
-    "frame_sha256": "jzBj70k_ka9_FC1saqkgqwgjFhvJ_LGMuN-IQOY2UXw",
+    "frame_sha256": "WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY",
     "terminal_transitions": 1,
     "timeline": [
       "accept_exact_post",
@@ -29,7 +29,7 @@
   "rollover_between_ingress_and_staging": {
     "dispatch_ref": "704",
     "disposition_id": "019a5620-0000-7000-8000-000000000064",
-    "frame_sha256": "jzBj70k_ka9_FC1saqkgqwgjFhvJ_LGMuN-IQOY2UXw",
+    "frame_sha256": "WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY",
     "terminal_transitions": 1,
     "timeline": [
       "commit_ingress",
@@ -55,7 +55,28 @@
     ],
     "post_outcomes": [
       "settle"
-    ]
+    ],
+    "recover_disposition": {
+      "request": {
+        "kind": "recover_disposition",
+        "recovery": {
+          "contract": "oteryn.admin-disposition-recovery.v1",
+          "dispatch_ref": "704",
+          "route": "world/019a5620-0000-7000-8000-000000000011",
+          "request_fingerprint": "guQbX9lC-s21l48J_Lyp7Yq0rhDrYgJEmOBu2Dk4J8U",
+          "disposition_id": "019a5620-0000-7000-8000-000000000064",
+          "body_sha256": "WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY",
+          "attested_at": "2026-11-05T12:00:10Z",
+          "signer_key_id": "fixture-control",
+          "signature": "-hygoESIB8LtsoAphDXHPIglTYxo4ZQXpnzMNgAsnoBbJ9QmtGaVG4_mdGr4Wtq6-VU23WVFbdtJXBYgqGkuBw"
+        },
+        "publisher_agent_id": "agent-b",
+        "publishing_epoch": 11
+      },
+      "response": {
+        "status": "recorded"
+      }
+    }
   },
   "install_failure_after_mapping_commit_then_fallback_retry_settles": {
     "timeline": [
@@ -80,7 +101,8 @@
       "settle_and_link",
       "stored_ack"
     ],
-    "terminal_transitions": 1
+    "terminal_transitions": 1,
+    "post_body_sha256": "kDJRk7LOFbzJEpltVBf74YcMcOcB7k9g1SfH96xda84"
   },
   "prepared_bare_post_requires_attested_receipt": {
     "dispatch_ref": "706",
@@ -89,7 +111,7 @@
     "attested_history": {
       "dispatch_ref": "704",
       "disposition_id": "019a5620-0000-7000-8000-000000000064",
-      "frame_sha256": "jzBj70k_ka9_FC1saqkgqwgjFhvJ_LGMuN-IQOY2UXw"
+      "frame_sha256": "WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY"
     },
     "attested_result_sha256": "Kwa1jdT1xdIkc8QjArgiatZ7gvnM1WNn9hRLxyBaBA8",
     "post_order": [
@@ -144,6 +166,20 @@
               "retryable": false
             }
           }
+        },
+        "publication": {
+          "proof": {
+            "contract": "oteryn.admin-publication.v1",
+            "purpose": "result",
+            "dispatch_ref": "706",
+            "request_fingerprint": "-I_n414WwTBIh5OENBLjUBRKWolpN5ZDscIe54ylj1M",
+            "route": "world/019a5620-0000-7000-8000-000000000011",
+            "body_sha256": "jYzzoWwiEE0LbBQH-qs2FZaieRelKiIEdomIpNqGEdU",
+            "publisher_agent_id": "agent-a",
+            "publishing_epoch": 10,
+            "signature": "GmmxpF1pAr8GxM1zj0CvceXWgFPWerZoZwCRcvOzmj8wJmzBTLtBocRd5V7eGefBL_SWZZeLws2e1LKA-KtwAg"
+          },
+          "header_base64url": "eyJib2R5X3NoYTI1NiI6ImpZenpvV3dpRUUwTGJCUUgtcXMyRlphaWVSZWxLaUlFZG9tSXBOcUdFZFUiLCJjb250cmFjdCI6Im90ZXJ5bi5hZG1pbi1wdWJsaWNhdGlvbi52MSIsImRpc3BhdGNoX3JlZiI6IjcwNiIsInB1Ymxpc2hlcl9hZ2VudF9pZCI6ImFnZW50LWEiLCJwdWJsaXNoaW5nX2Vwb2NoIjoxMCwicHVycG9zZSI6InJlc3VsdCIsInJlcXVlc3RfZmluZ2VycHJpbnQiOiItSV9uNDE0V3dUQkloNU9FTkJMalVCUktXb2xwTjVaRHNjSWU1NHlsajFNIiwicm91dGUiOiJ3b3JsZC8wMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMTEiLCJzaWduYXR1cmUiOiJHbW14cEYxcEFyOEd4TTF6ajBDdmNlWFdnRlBXZXJab1p3Q1Jjdk96bWo4d0ptekJUTHRCb2NSZDVWN2VHZWZCTF9TV1paZUx3czJlMUxLQS1LdHdBZyJ9"
         }
       },
       "wrong_result_digest": {
@@ -162,12 +198,12 @@
           "audit_event_ids": [],
           "effective_revision": "019a5620-0000-7000-8000-000000000021",
           "progress": null,
-          "completed_at": "2026-11-05T12:00:00Z",
+          "completed_at": "2026-11-05T12:00:00.000000Z",
           "agent_id": "agent-a",
           "agent_build": "fixture",
-          "signature": "gpoTDHaHqO2ZiFUyCgT11v6g4kAz9hJ61MmiwyFua-VBm7he53_SP9nLx5XiDhdII6xB9bv2vqxNryl2CGzgCQ"
+          "signature": "Snp9vpZNZLQLaZ8ug6A1fj_Eh-Uc6riVbwp1wsoT9F-ukCBbxZhAHE58IAuyKtSuDZpFw55zsJbCb-rNMxKPBw"
         },
-        "body_sha256": "jmR_6d1lzktzD-m1rROfPMFoE36emmnQgCleXGdkuUw",
+        "body_sha256": "ms-PY7SP6LLbw0sw-8V5gV_dXQNQM8wZ7KhY2boj7oY",
         "result_sha256": "wen4oZivIKu0x9pwyeYW6dDLWR53jbbThfhuCx0DU-o",
         "receipt_agreement": "mismatch",
         "decision": "receipt_conflict",
@@ -192,6 +228,20 @@
               "retryable": false
             }
           }
+        },
+        "publication": {
+          "proof": {
+            "contract": "oteryn.admin-publication.v1",
+            "purpose": "result",
+            "dispatch_ref": "706",
+            "request_fingerprint": "-I_n414WwTBIh5OENBLjUBRKWolpN5ZDscIe54ylj1M",
+            "route": "world/019a5620-0000-7000-8000-000000000011",
+            "body_sha256": "ms-PY7SP6LLbw0sw-8V5gV_dXQNQM8wZ7KhY2boj7oY",
+            "publisher_agent_id": "agent-a",
+            "publishing_epoch": 10,
+            "signature": "l_2yrF0HuZ6n2fd7pC7UmpbZD6aIFctjxGq5xef5MoFVqnUFOD9yxVLUAKREVEss_V_lqQ7Rtq5Ah--v2A5hBQ"
+          },
+          "header_base64url": "eyJib2R5X3NoYTI1NiI6Im1zLVBZN1NQNkxMYncwc3ctOFY1Z1ZfZFhRTlFNOHdaN0toWTJib2o3b1kiLCJjb250cmFjdCI6Im90ZXJ5bi5hZG1pbi1wdWJsaWNhdGlvbi52MSIsImRpc3BhdGNoX3JlZiI6IjcwNiIsInB1Ymxpc2hlcl9hZ2VudF9pZCI6ImFnZW50LWEiLCJwdWJsaXNoaW5nX2Vwb2NoIjoxMCwicHVycG9zZSI6InJlc3VsdCIsInJlcXVlc3RfZmluZ2VycHJpbnQiOiItSV9uNDE0V3dUQkloNU9FTkJMalVCUktXb2xwTjVaRHNjSWU1NHlsajFNIiwicm91dGUiOiJ3b3JsZC8wMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMTEiLCJzaWduYXR1cmUiOiJsXzJ5ckYwSHVaNm4yZmQ3cEM3VW1wYlpENmFJRmN0anhHcTV4ZWY1TW9GVnFuVUZPRDl5eFZMVUFLUkVWRXNzX1ZfbHFRN1J0cTVBaC0tdjJBNWhCUSJ9"
         }
       },
       "matching_success": {
@@ -210,12 +260,12 @@
           "audit_event_ids": [],
           "effective_revision": "019a5620-0000-7000-8000-000000000021",
           "progress": null,
-          "completed_at": "2026-11-05T12:00:00Z",
+          "completed_at": "2026-11-05T12:00:00.000000Z",
           "agent_id": "agent-a",
           "agent_build": "fixture",
-          "signature": "x0gA6K4ByLzqah3t1OsDFNXffKoDbZCKg4QQZRn4wfhU6l6bTpk1N9CNurt7IRScCBSIVQgqocBQ7kG_rocFDg"
+          "signature": "WdqP779G0BYe99C9x0MsVZd-YrAx5pUJve6jTr7ESE5IPB-ZcjakuiEEXCGdJEMGlu2_64YdK9zZcn79m1ohCQ"
         },
-        "body_sha256": "d3UOFfYXoX4xTWEFvYdhzMqSYX7zigeEMXA21W7x37Y",
+        "body_sha256": "kDJRk7LOFbzJEpltVBf74YcMcOcB7k9g1SfH96xda84",
         "result_sha256": "Kwa1jdT1xdIkc8QjArgiatZ7gvnM1WNn9hRLxyBaBA8",
         "receipt_agreement": "matches",
         "decision": "settle_and_link",
@@ -234,6 +284,20 @@
           "body": {
             "status": "recorded"
           }
+        },
+        "publication": {
+          "proof": {
+            "contract": "oteryn.admin-publication.v1",
+            "purpose": "result",
+            "dispatch_ref": "706",
+            "request_fingerprint": "-I_n414WwTBIh5OENBLjUBRKWolpN5ZDscIe54ylj1M",
+            "route": "world/019a5620-0000-7000-8000-000000000011",
+            "body_sha256": "kDJRk7LOFbzJEpltVBf74YcMcOcB7k9g1SfH96xda84",
+            "publisher_agent_id": "agent-a",
+            "publishing_epoch": 10,
+            "signature": "mbHsUy0k16baLSX_36yKQQfYhAclgpaHhI5ipS6nt45eD31wEM3_EC34W0q7SI5S2WhzfAdXGt1RO2yKaAqSBQ"
+          },
+          "header_base64url": "eyJib2R5X3NoYTI1NiI6ImtESlJrN0xPRmJ6SkVwbHRWQmY3NFljTWNPY0I3azlnMVNmSDk2eGRhODQiLCJjb250cmFjdCI6Im90ZXJ5bi5hZG1pbi1wdWJsaWNhdGlvbi52MSIsImRpc3BhdGNoX3JlZiI6IjcwNiIsInB1Ymxpc2hlcl9hZ2VudF9pZCI6ImFnZW50LWEiLCJwdWJsaXNoaW5nX2Vwb2NoIjoxMCwicHVycG9zZSI6InJlc3VsdCIsInJlcXVlc3RfZmluZ2VycHJpbnQiOiItSV9uNDE0V3dUQkloNU9FTkJMalVCUktXb2xwTjVaRHNjSWU1NHlsajFNIiwicm91dGUiOiJ3b3JsZC8wMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMTEiLCJzaWduYXR1cmUiOiJtYkhzVXkwazE2YmFMU1hfMzZ5S1FRZlloQWNsZ3BhSGhJNWlwUzZudDQ1ZUQzMXdFTTNfRUMzNFcwcTdTSTVTMldoemZBZFhHdDFSTzJ5S2FBcVNCUSJ9"
         }
       }
     }

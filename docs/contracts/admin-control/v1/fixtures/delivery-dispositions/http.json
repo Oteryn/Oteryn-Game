@@ -63,6 +63,18 @@
     "status": 200,
     "body_utf8": "{\"body_sha256\":\"jzw1z8XtGDTUV7ge5OnbL4W7rQxUkIaf89vPkpIKQAM\",\"dispatch_ref\":\"701\",\"disposition_id\":\"019a5620-0000-7000-8000-000000000061\",\"status\":\"recorded\"}"
   },
+  "disposition_ack_704": {
+    "status": 200,
+    "body_utf8": "{\"body_sha256\":\"WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY\",\"dispatch_ref\":\"704\",\"disposition_id\":\"019a5620-0000-7000-8000-000000000064\",\"status\":\"recorded\"}"
+  },
+  "disposition_ack_705": {
+    "status": 200,
+    "body_utf8": "{\"body_sha256\":\"5ibgVLHBPVkl-Y8hOiHXbAj3N5pFPowmcbAKUCHu92M\",\"dispatch_ref\":\"705\",\"disposition_id\":\"019a5620-0000-7000-8000-000000000065\",\"status\":\"recorded\"}"
+  },
+  "disposition_ack_706": {
+    "status": 200,
+    "body_utf8": "{\"body_sha256\":\"LetMKad8Z_lWrHYU3u3bxgb4ybiAQzGLfK5-Mth_TXU\",\"dispatch_ref\":\"706\",\"disposition_id\":\"019a5620-0000-7000-8000-000000000066\",\"status\":\"recorded\"}"
+  },
   "bare_ack": {
     "status": 200,
     "body_utf8": "{\"status\":\"recorded\"}"
