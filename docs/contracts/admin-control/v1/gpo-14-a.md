@@ -17,8 +17,8 @@ signed `target.world_id` selects the Game World and `target.account_ref` binds
 the listing seller. Exactly one of `target.character_id` and
 `params.item_instance_id` selects the character or the actual item instance in
 escrow. A split stack has its own escrow instance ID. `target.node_id` is null.
-The operation requires canonical lowercase UUIDv7 selectors. There is no channel
-selector. Use `dry_run: false`; the read has no effect preview or approval.
+The operation requires canonical lowercase UUIDv7 selectors and is scoped to a
+World. Use `dry_run: false` for this audited read.
 
 The closed `params` body has `listing_id` and optional `sale_id`,
 `item_instance_id` and `funding`. Optional selectors may be omitted or null.
@@ -26,8 +26,8 @@ The closed `funding` object selects exactly one Game gold hold by `hold_id` and
 `buyer_account_id`, with `currency: "GOLD"`. Its optional `payout_operation_id`
 asks for verification of one existing payout receipt. The hold must match the
 listing, seller, World and any bound sale. Platform owns commercial listing
-revisions and external currency reservations. The read compares no Platform
-revision and reports the Game revisions actually observed.
+revisions and external currency reservations. The read reports the Game
+revisions actually observed.
 [Params schema](bazaar.custody.status.get.params.schema.json)
 
 ### Result and evidence
