@@ -40,7 +40,12 @@ fn query(rx: &mut Receiver) -> Result<browse::Query, Box<dyn std::error::Error>>
 #[test]
 fn store_reopens_during_checkout_refresh_without_extra_load_or_clearing_products() -> ResultTest {
     for entry in ["toolbar", "hotkey", "Prey"] {
-        let (mut app, mut rx, outbox) = fixture(250)?;
+        let (play, mut rx, outbox) = play_channel();
+        outbox.bevy_store_home_initialize();
+        play.store_browse("featured", "", 0, 0);
+        query(&mut rx)?;
+        accept(&outbox, &page(250))?;
+        let mut app = store_app(App::new(), play)?;
         let displayed = link(&app)?.store_panel().browser.page;
         start_checkout_refresh(link(&app)?, &mut rx)?;
         link(&app)?.store_set_open(false);
@@ -65,6 +70,15 @@ fn store_reopens_during_checkout_refresh_without_extra_load_or_clearing_products
         let panel = link(&app)?.store_panel();
         assert!(panel.pending, "{entry}");
         assert!(panel.open, "{entry}");
+        assert_eq!(panel.browser.page, displayed, "{entry}");
+        assert!(text(&mut app).contains("Test product"), "{entry}");
+        assert!(rx.try_recv().is_err(), "{entry}");
+
+        // A deferred reopen must not turn into a Home load when checkout finishes.
+        reply(&outbox, Vec::new(), CommandStatus::Rejected);
+        app.update();
+        let panel = link(&app)?.store_panel();
+        assert!(!panel.pending, "{entry}");
         assert_eq!(panel.browser.page, displayed, "{entry}");
         assert!(text(&mut app).contains("Test product"), "{entry}");
         assert!(rx.try_recv().is_err(), "{entry}");
