@@ -16,16 +16,23 @@ const CANCEL: &str = "SELECT game_event_cancel_reserved_raid($1, encode($2,'hex'
 
 #[test]
 fn gpo11_reserved_raid_cancel_commits_receipt_and_fences_live_callers() -> fixture::TestResult {
-    run(true)
+    run(committed)
 }
 
 #[test]
 fn gpo11_reserved_raid_cancel_refuses_stale_issued_expired_and_unprivileged_attempts()
 -> fixture::TestResult {
-    run(false)
+    run(refused)
 }
 
-fn run(success: bool) -> fixture::TestResult {
+#[test]
+fn gpo11_reserved_raid_cancel_is_not_running_on_player_schedule() -> fixture::TestResult {
+    run(player_schedule)
+}
+
+fn run(
+    scenario: impl AsyncFnOnce(&fixture::Harness, i64) -> fixture::TestResult + Send + 'static,
+) -> fixture::TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
@@ -39,11 +46,7 @@ fn run(success: bool) -> fixture::TestResult {
                     let outcome = async {
                         let now = seed(&h.pool).await?;
                         eprintln!("gpo11 reserved raid cancellation PostgreSQL ready");
-                        if success {
-                            committed(&h, now).await
-                        } else {
-                            refused(&h, now).await
-                        }
+                        scenario(&h, now).await
                     }
                     .await;
                     h.cleanup().await?;
@@ -146,6 +149,27 @@ async fn expect_state(pool: &PgPool, expected: (i16, i64)) -> fixture::TestResul
     .fetch_one(pool)
     .await?;
     assert_eq!(actual, expected);
+    Ok(())
+}
+
+async fn player_schedule(h: &fixture::Harness, now: i64) -> fixture::TestResult {
+    let channel = fixture::scope()?
+        .channel_id()
+        .ok_or("fixture channel missing")?;
+    let before = h.root.query_raid_schedule(channel).await?;
+    assert_eq!(before.raid_key, DEFINITION);
+    assert!(before.running);
+    assert_eq!(before.committed_steps, 0);
+
+    let mut conn = h.pool.acquire().await?;
+    let preview = plan(&mut conn).await?;
+    let receipt = cancel(&mut conn, 27, &preview, now + 120_000).await?;
+    assert_eq!(receipt["new_state"], "CANCELLED");
+
+    let after = h.root.query_raid_schedule(channel).await?;
+    assert_eq!(after.raid_key, DEFINITION);
+    assert!(!after.running);
+    assert_eq!(after.committed_steps, 0);
     Ok(())
 }
 

@@ -11,7 +11,7 @@ oteryn_error_codes::error_kinds! {
 
 pub(super) fn job(level: Level, name: &'static str) -> Span {
     super::serve::install_error_sink();
-    let mut span = Span::start(level, "scheduler", "job", None);
+    let mut span = Span::start(level, "scheduler", "job", None).with_end_level(level);
     span.field("name", name);
     span
 }
@@ -52,5 +52,34 @@ impl Pass {
             self.span.set_outcome("ok");
         }
         workers::complete(self.worker, self.delay, error.map(|code| code.number));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_error_codes::{capture, parse_line};
+
+    #[test]
+    fn scheduler_debug_pass_logs_only_coded_retry_at_info() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let success = capture(|| pass(Worker::Journal, "journal_test", None).finish(true));
+        assert!(success.is_empty(), "{success:?}");
+
+        let retry = capture(|| pass(Worker::Journal, "journal_test", None).finish(false));
+        let [line] = retry.as_slice() else {
+            return Err(format!("expected one scheduler retry, got {retry:?}").into());
+        };
+        let line = parse_line(line).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(line.module, "scheduler");
+        assert_eq!(line.event, "job_end");
+        assert_eq!(line.level, Level::Warn);
+        assert_eq!(line.code, Some(SchedulerErrorKind::JobFailed.code().number));
+        assert!(
+            line.fields
+                .iter()
+                .any(|(key, value)| key == "outcome" && value == "retry")
+        );
+        Ok(())
     }
 }
