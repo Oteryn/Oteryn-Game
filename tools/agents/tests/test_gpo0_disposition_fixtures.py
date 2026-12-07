@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -254,7 +254,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
 
     def test_disposition_ack_bytes_bind_each_accepted_frame(self):
         control = _load(FIXTURES / "control.json")
-        for ref, item in (("704", self.wire["704"]), ("705", self.wire["705"]),
+        for ref, item in (("701", self.wire["701"]), ("704", self.wire["704"]), ("705", self.wire["705"]),
                           ("706", control["recover_bare_disposition"])):
             with self.subTest(dispatch=ref):
                 frame = item["frame"]
@@ -264,7 +264,8 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 }
                 self.assertEqual(frame["dispatch_ref"], ref)
                 self.assertTrue(self.check("disposition_ack", ack))
-                self.assertEqual(self.http.get(f"disposition_ack_{ref}"), {
+                ack_key = "disposition_ack" if ref == "701" else f"disposition_ack_{ref}"
+                self.assertEqual(self.http.get(ack_key), {
                     "status": 200, "body_utf8": _jcs(ack).decode(),
                 })
 
@@ -394,11 +395,19 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             "oteryn.admin-bare-recovery-target.v1", original["operation"],
             original["operation_version"], original["params"], original["target"]["world_id"],
         ])))
-        time = {key: datetime.fromisoformat(authorization[key]) for key in ("created_at", "expires_at")}
+        created = datetime.fromisoformat(authorization["created_at"])
+        expires = datetime.fromisoformat(authorization["expires_at"])
         now = datetime.fromisoformat(recovery["db_now"])
-        self.assertLessEqual(time["created_at"], now)
-        self.assertLess(now, time["expires_at"])
-        self.assertEqual((time["expires_at"] - time["created_at"]).total_seconds(), 300)
+        session_created = datetime.fromisoformat(session["created_at"])
+        session_expires = min(datetime.fromisoformat(session[field])
+                              for field in ("idle_expires_at", "absolute_expires_at"))
+        self.assertLessEqual(session_created, created, "staff session must exist at authorization creation")
+        self.assertLess(created, session_expires, "staff session must be live at authorization creation")
+        self.assertLess(now, session_expires, "staff session must be live at authorization consumption")
+        self.assertLessEqual(created, now)
+        self.assertLess(now, expires)
+        self.assertEqual(expires, min(created + timedelta(minutes=5), session_expires),
+                         "authorization expiry must respect the five-minute and staff session limits")
         self.assertIsNone(authorization["consumed_at"])
         self.assertEqual(consumed, {**authorization, "consumed_at": recovery["db_now"]})
         exchange = {"request": request, "response": recovery["response"]}

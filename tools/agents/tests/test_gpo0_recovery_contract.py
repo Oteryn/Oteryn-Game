@@ -7,6 +7,8 @@ import re
 import unittest
 from pathlib import Path
 
+from tools.agents.tests.test_gpo0_disposition_fixtures import _check_schema
+
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/admin-control/v1/delivery-dispositions.md"
 FIXTURES = CONTRACT.parent / "fixtures/delivery-dispositions"
@@ -18,6 +20,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         cls.contract = CONTRACT.read_text(encoding="utf-8")
         cls.machine_vectors = json.loads((FIXTURES / "recovery.json").read_text(encoding="utf-8"))
         cls.wire = json.loads((FIXTURES / "wire.json").read_text(encoding="utf-8"))
+        cls.schema = json.loads((FIXTURES / "contract.schema.json").read_text(encoding="utf-8"))["$defs"]
 
     def vector(self, name):
         _, heading, section = self.contract.partition("### Recovery sequence vectors\n")
@@ -120,22 +123,24 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.check_disposition_posts(vector)
         self.assertIn("recover_disposition", vector)
         exchange = vector["recover_disposition"]
+        self.assertTrue(_check_schema(exchange, self.schema["recover_disposition_exchange"], self.schema),
+                        "rollover recovery exchange must match the contract schema")
         request = exchange["request"]
-        self.assertEqual(request["kind"], "recover_disposition")
-        self.assertEqual(exchange["response"], {"status": "recorded"})
         statement = request["recovery"]
-        self.assertEqual(statement["contract"], "oteryn.admin-disposition-recovery.v1")
-        self.assertRegex(statement["signature"], r"\A[A-Za-z0-9_-]{86}\Z")
         self.assertEqual(statement["body_sha256"], vector["frame_sha256"])
         for field in ("dispatch_ref", "route", "request_fingerprint", "disposition_id"):
             self.assertEqual(statement[field], frame[field])
-        proofs = self.wire[vector["dispatch_ref"]]["publication"]
+        self.assertEqual(request["publishing_epoch"], vector["publisher_epoch"])
+        expected = {
+            "purpose": "disposition", "publisher_agent_id": request["publisher_agent_id"],
+            "publishing_epoch": request["publishing_epoch"], "body_sha256": statement["body_sha256"],
+            "dispatch_ref": frame["dispatch_ref"], "route": frame["route"],
+            "request_fingerprint": frame["request_fingerprint"],
+        }
         self.assertTrue(any(
-            entry["proof"]["publisher_agent_id"] == request["publisher_agent_id"]
-            and entry["proof"]["publishing_epoch"] == request["publishing_epoch"] == vector["publisher_epoch"]
-            and entry["proof"]["body_sha256"] == statement["body_sha256"]
-            for entry in proofs
-        ), "rollover recovery must authorize the successor proof for the staged frame")
+            all(entry["proof"][field] == value for field, value in expected.items())
+            for entry in self.wire[vector["dispatch_ref"]]["publication"]
+        ), "rollover recovery requires a successor disposition proof for the staged frame")
 
     def test_install_failure_after_mapping_commit_then_fallback_retry_settles(self):
         vector = self.vector("install_failure_after_mapping_commit_then_fallback_retry_settles")
