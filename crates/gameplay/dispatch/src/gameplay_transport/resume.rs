@@ -489,12 +489,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .into_iter()
             .collect::<Option<Vec<_>>>()
             .ok_or(Rejected)?;
+        use super::session_ingress::{ItemMutationReceipt, UseReceipt};
+        let pending_house_move = matches!(
+            scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) && matches!(
+            self.states.command_ingress.pending_use_receipt(session_id).ok_or(Unavailable)?,
+            Some((_, _, UseReceipt::ItemMutation(receipt)))
+                if matches!(receipt.as_ref(), ItemMutationReceipt::HouseMove(_) | ItemMutationReceipt::Move | ItemMutationReceipt::UnissuedMove)
+        );
         let runtime_publication = retry
             .retry_unavailable(async || {
-                store
-                    .recovery_runtime_publication(session_id)
-                    .await
-                    .map_err(resume_read_refusal)
+                // Authenticating the replacement needs the origin policy.
+                // Applying the House ACL here would hide a committed receipt.
+                if pending_house_move {
+                    store
+                        .recovery_runtime_publication_for_house_move_receipt(session_id)
+                        .await
+                } else {
+                    store.recovery_runtime_publication(session_id).await
+                }
+                .map_err(resume_read_refusal)
             })
             .await?
             .ok_or(Rejected)?;
@@ -657,16 +672,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .house_actor_state(actor, session_id)
             .is_ok();
-        if house_resume
-            && !retry
-                .retry_durability("resume_house_placement_before_prepare", || {
-                    self.read_house_resume(actor, session_id)
-                })
-                .await
-                .map_err(resume_read_refusal)?
-        {
-            return Err(Rejected);
-        }
         let (facts, source_revision) = {
             let runtime = self.runtime.lock().await;
             let facts = if house_resume {
@@ -736,16 +741,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         check_time(sample_time().await?)?;
         // Recover under authenticated replacement authority and the original loss epoch.
         // Collect reconstruction rechecks the immutable receipt and its migration cutoff.
-        if tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            self.recover_pending_use_receipt(&lost),
-        )
-        .await
-        .ok()
-        .flatten()
-        .is_none()
-        {
-            return Err(Unavailable);
+        let recover_pending = || async {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                self.recover_pending_use_receipt(&lost),
+            )
+            .await
+            {
+                Ok(Some(())) => Ok(()),
+                Ok(None) | Err(_) => Err(Unavailable),
+            }
+        };
+        if house_resume {
+            if pending_house_move {
+                recover_pending().await?;
+            }
+            if !retry
+                .retry_durability("resume_house_placement_before_prepare", || {
+                    self.read_house_resume(actor, session_id)
+                })
+                .await
+                .map_err(resume_read_refusal)?
+            {
+                return Err(Rejected);
+            }
+        }
+        if !(house_resume && pending_house_move) {
+            recover_pending().await?;
         }
         self.states
             .command_ingress

@@ -30,6 +30,7 @@ use super::item_view::{
     InventoryItems, ItemKey, ItemTargetObservation, ItemViewDelta, SessionItemView, UseItemTarget,
 };
 pub use crate::durability::character_equipment::{EquipmentMoveRefusal, EquipmentMoveReplay};
+use crate::durability::item_loop_move::HouseMoveBinding;
 pub use crate::durability::item_loop_move::{LoopMoveRefusal, LoopMoveReplay};
 use crate::durability::item_transfer::{
     ItemTransferError, ItemTransferOutcome, ItemTransferRefusal,
@@ -104,6 +105,7 @@ pub(super) const fn loop_outcome(refusal: LoopMoveRefusal) -> ItemMoveOutcome {
         LoopMoveRefusal::NotPickupable => ItemMoveOutcome::NotPickupable,
         LoopMoveRefusal::Overweight
         | LoopMoveRefusal::WeightUnknown
+        | LoopMoveRefusal::HouseAccess
         | LoopMoveRefusal::Rejected => ItemMoveOutcome::Rejected,
     }
 }
@@ -114,6 +116,7 @@ pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetai
     match refusal {
         LoopMoveRefusal::Overweight => Some(RefusalDetail::NotEnoughCapacity),
         LoopMoveRefusal::NotPickupable => Some(RefusalDetail::CannotPickup),
+        LoopMoveRefusal::HouseAccess => Some(RefusalDetail::HouseItemMoveDenied),
         _ => None,
     }
 }
@@ -283,6 +286,7 @@ fn refused(outcome: ItemMoveOutcome, detail: Option<RefusalDetail>) -> ItemMoveS
 }
 
 /// One command 9 of an admitted session that selected capability 4.
+#[cfg(test)]
 pub(super) async fn item_move<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -300,6 +304,8 @@ pub(super) async fn item_move<A: FreshAdmissionAuthority>(
         selection,
         stack_count,
         false,
+        false,
+        None,
         view,
     )
     .await
@@ -314,32 +320,23 @@ pub(super) async fn item_move_with_house_capacity<A: FreshAdmissionAuthority>(
     selection: ItemMoveSelection,
     stack_count: bool,
     house_capacity_v2: bool,
+    house_probe_complete: bool,
+    house_views: Option<&super::container_view::ContainerViewState>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
-    if house_capacity_v2 {
-        item_move_inner(
-            authority,
-            actor,
-            command,
-            payload,
-            selection,
-            stack_count,
-            true,
-            view,
-        )
-        .await
-    } else {
-        item_move(
-            authority,
-            actor,
-            command,
-            payload,
-            selection,
-            stack_count,
-            view,
-        )
-        .await
-    }
+    item_move_inner(
+        authority,
+        actor,
+        command,
+        payload,
+        selection,
+        stack_count,
+        house_capacity_v2,
+        house_probe_complete,
+        house_views,
+        view,
+    )
+    .await
 }
 
 pub(super) fn decode_move(
@@ -369,6 +366,8 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     selection: ItemMoveSelection,
     stack_count: bool,
     house_capacity_v2: bool,
+    house_probe_complete: bool,
+    house_views: Option<&super::container_view::ContainerViewState>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
     let decoded = decode_move(payload, selection, stack_count);
@@ -389,24 +388,42 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
         }
         Err(_) => return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()),
     }
-    match authority.committed_equipment_move(actor, command).await {
-        Some(EquipmentMoveReplay::Moved) => return moved(authority, actor, command, view).await,
-        Some(EquipmentMoveReplay::Absent) => {}
-        Some(EquipmentMoveReplay::Conflicting) => {
+    match authority.probe_equipment_move_receipt(actor, command).await {
+        Ok(Some(EquipmentMoveReplay::Moved)) => {
+            return moved(authority, actor, command, view).await;
+        }
+        Ok(Some(EquipmentMoveReplay::Absent)) => {}
+        Ok(Some(EquipmentMoveReplay::Conflicting)) => {
             return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
         }
-        None => return ItemMoveStep::Disconnect,
+        Ok(None) => return ItemMoveStep::Disconnect,
+        Err(busy) => return ItemMoveStep::HolderBusy(busy),
     }
-    match authority.committed_loop_move(actor, command).await {
-        Some(LoopMoveReplay::Moved) => return moved(authority, actor, command, view).await,
-        Some(LoopMoveReplay::Absent) => {}
-        Some(LoopMoveReplay::Conflicting) => {
-            return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
+    if !house_probe_complete {
+        match authority.probe_loop_move_receipt(actor, command).await {
+            Ok(Some(LoopMoveReplay::Moved)) => return moved(authority, actor, command, view).await,
+            Ok(Some(LoopMoveReplay::Absent)) => {}
+            Ok(Some(LoopMoveReplay::Conflicting)) => {
+                return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
+            }
+            Ok(None) => return ItemMoveStep::Disconnect,
+            Err(busy) => return ItemMoveStep::HolderBusy(busy),
         }
-        None => return ItemMoveStep::Disconnect,
     }
     let Some(source) = view.resolve(intent.source) else {
         return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
+    };
+    let source_parent = if let Some(views) = house_views {
+        let Ok(parent) = views.observed_item_parent(source) else {
+            return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
+        };
+        parent
+    } else {
+        None
+    };
+    let binding = HouseMoveBinding {
+        wire: payload,
+        source_parent,
     };
     if count.is_some()
         && (matches!(intent.destination, ItemMoveDestination::Equipment(_))
@@ -445,6 +462,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
                     None,
                     count,
                     house_capacity_v2,
+                    binding,
                     view,
                 )
                 .await;
@@ -469,6 +487,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
                 slot,
                 count,
                 house_capacity_v2,
+                binding,
                 view,
             )
             .await;
@@ -486,6 +505,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
                 None,
                 count,
                 house_capacity_v2,
+                binding,
                 view,
             )
             .await;
@@ -530,6 +550,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
     slot: Option<u32>,
     count: Option<u32>,
     house_capacity_v2: bool,
+    binding: HouseMoveBinding<'_>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
     let supported = matches!(source, ItemKey::Instance(_))
@@ -563,7 +584,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         slot,
     };
     match authority
-        .move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
+        .move_loop_item_from_wire(actor, command, request, house_capacity_v2, binding)
         .await
     {
         LoopMoveResult::Committed => moved(authority, actor, command, view).await,

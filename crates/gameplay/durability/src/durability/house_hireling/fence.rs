@@ -143,6 +143,16 @@ pub(crate) async fn assert_house_inventory_fence(
     let Some(current) = assert_house_custody_fence(tx, node, fence, origin_channel).await? else {
         return Ok(false);
     };
+    lock_house_inventory_access(tx, node, fence, &current).await
+}
+
+/// Lock and check the ACL after proving current named-House custody.
+pub(in crate::durability) async fn lock_house_inventory_access(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    current: &HouseId,
+) -> Result<bool, DurabilityError> {
     let world_id = current.world_id();
     let house = current.house_key();
     let fact = node.fact();
