@@ -132,12 +132,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let result = result.await;
         let result = match result {
             Ok(Some(result)) => result,
-            Ok(None) => return Some(outcome(UseDisposition::Rejected)),
+            Ok(None) => {
+                self.complete_consumable(command, UseDisposition::Rejected);
+                return Some(outcome(UseDisposition::Rejected));
+            }
             Err(error) => {
-                super::command_write::record_use_error(&error);
+                let unknown = super::command_write::record_use_error(&error);
+                if !unknown {
+                    self.complete_consumable(command, UseDisposition::Rejected);
+                }
                 return Some(outcome(UseDisposition::Rejected));
             }
         };
+        self.complete_consumable(command, result.disposition);
         if result.fresh
             && result.disposition == UseDisposition::Committed
             && let Some(feedback) = result

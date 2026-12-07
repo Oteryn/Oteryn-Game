@@ -77,6 +77,18 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     ) -> Option<super::super::container_view::ContainerObservation> {
         self.0.observe_container(actor, fence, target).await
     }
+    async fn use_imbuement_item(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        intent: oteryn_protocol_oteryn::world_object::UseIntent,
+        source: Option<ItemKey>,
+        target: Option<ItemKey>,
+    ) -> Option<UseOutcome> {
+        self.0
+            .use_imbuement_item(actor, command, intent, source, target)
+            .await
+    }
     async fn use_consume_transform(
         &self,
         actor: ExactActorRef,

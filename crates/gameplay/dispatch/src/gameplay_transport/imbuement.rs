@@ -468,22 +468,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             fence,
             super::item_use::ConsumableReceipt::Imbuement(binding),
         );
-        Some(outcome(
-            match self
-                .root
-                .commit_imbuement_item_command(self.character, self.holder, current, durable)
-                .await
-            {
-                Ok(ImbuementResult::Ok) => UseDisposition::Committed,
-                Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
-                Ok(_) => UseDisposition::StaleState,
-                Err(ImbuementWriteError::Unavailable(error)) => {
-                    super::command_write::record_use_error(&error);
-                    UseDisposition::Rejected
+        let disposition = match self
+            .root
+            .commit_imbuement_item_command(self.character, self.holder, current, durable)
+            .await
+        {
+            Ok(ImbuementResult::Ok) => UseDisposition::Committed,
+            Ok(ImbuementResult::SlotOccupied) => UseDisposition::Occupied,
+            Ok(_) => UseDisposition::StaleState,
+            Err(ImbuementWriteError::Unavailable(error)) => {
+                let unknown = super::command_write::record_use_error(&error);
+                if unknown {
+                    return Some(outcome(UseDisposition::Rejected));
                 }
-                Err(_) => UseDisposition::Rejected,
-            },
-        ))
+                UseDisposition::Rejected
+            }
+            Err(_) => UseDisposition::Rejected,
+        };
+        self.complete_consumable(command, disposition);
+        Some(outcome(disposition))
     }
 
     pub(super) async fn imbuement_wire(

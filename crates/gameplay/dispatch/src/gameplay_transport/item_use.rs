@@ -492,7 +492,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
     }
 
-    fn complete_consumable(&self, command: UseCommand, disposition: UseDisposition) {
+    pub(super) fn complete_consumable(&self, command: UseCommand, disposition: UseDisposition) {
         if let Ok(id) = CommandId::new(command.command_id) {
             self.states
                 .command_ingress

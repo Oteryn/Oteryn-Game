@@ -8,17 +8,40 @@ use crate::gameplay_transport::{
 use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
 
 #[derive(Clone, Copy)]
+pub(super) enum TerminalOwner {
+    Imbuement,
+    Transform,
+    Temple,
+    Essence,
+    HouseEssence,
+}
+
+#[derive(Clone, Copy)]
+enum ExchangeMode {
+    LostAck,
+    Terminal(oteryn_protocol_oteryn::world_object::UseDisposition),
+    CursorReadTimeout,
+}
+
+#[derive(Clone, Copy)]
 pub(super) enum Case {
     Food,
     Condition,
     Essence,
     HouseEssence,
     Rust,
+    Terminal(TerminalOwner, bool),
+    CursorReadTimeout,
 }
 
 pub(super) fn run(case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
+    }
+    if let Case::Terminal(TerminalOwner::HouseEssence, refused) = case {
+        return super::hireling_lifecycle_fixtures::run_case(
+            super::hireling_lifecycle_fixtures::Case::EssenceTerminal { refused },
+        );
     }
     if matches!(case, Case::HouseEssence) {
         return super::hireling_lifecycle_fixtures::run_case(
@@ -99,15 +122,30 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         Case::Condition => {
             oteryn_gameplay_progression::condition_potions::ConditionPotion::Transcendence.key()
         }
-        Case::Essence | Case::HouseEssence => "oteryn:item.tibia.i43501",
-        Case::Rust => "oteryn:item.tibia.i9016",
+        Case::CursorReadTimeout
+        | Case::Terminal(TerminalOwner::Essence | TerminalOwner::HouseEssence, _)
+        | Case::Essence
+        | Case::HouseEssence => "oteryn:item.tibia.i43501",
+        Case::Rust | Case::Terminal(TerminalOwner::Transform, _) => "oteryn:item.tibia.i9016",
+        Case::Terminal(TerminalOwner::Imbuement, _) => "oteryn:item.tibia.i53769",
+        Case::Terminal(TerminalOwner::Temple, _) => "oteryn:item.tibia.i25718",
     };
-    let entries = if matches!(case, Case::Rust) {
+    let entries = if matches!(case, Case::Terminal(TerminalOwner::Temple, _)) {
+        vec![(key, 1)]
+    } else if matches!(case, Case::Terminal(TerminalOwner::Imbuement, _)) {
+        vec![(key, 2), ("oteryn:item.tibia.i3264", 1)]
+    } else if matches!(
+        case,
+        Case::Rust | Case::Terminal(TerminalOwner::Transform, _)
+    ) {
         vec![(key, 1), ("oteryn:item.tibia.i8894", 1)]
     } else {
         vec![(key, 2)]
     };
     super::item_look_fixtures::seed_main_backpack(h, &entries).await?;
+    if let Case::Terminal(kind, refused) = case {
+        return terminal(h, &owner, admitted, kind, refused).await;
+    }
     let index = native.item_index().ok_or("item index")?;
     let definition = index
         .definition_ref("Item", key, index.revision(key).ok_or("revision")?)
@@ -115,7 +153,23 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::Rust) {
         return rust(h, &owner, admitted, definition, index).await;
     }
-    let (retained, output, payload) = exchange(h, &owner, admitted, definition, None, true).await?;
+    if matches!(case, Case::CursorReadTimeout) {
+        exchange(
+            h,
+            &owner,
+            admitted,
+            definition,
+            None,
+            ExchangeMode::CursorReadTimeout,
+        )
+        .await?;
+        assert_eq!(writes(h).await?, 0, "cursor read never invoked the writer");
+        let quantity: i64 = sqlx::query_scalar("SELECT quantity::bigint FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(quantity, 2, "cursor timeout did not consume essence");
+        return Ok(());
+    }
+    let (retained, output, payload) =
+        exchange(h, &owner, admitted, definition, None, ExchangeMode::LostAck).await?;
     finish_recovery(h, &owner, admitted, retained, output, payload, case, 0).await
 }
 
@@ -170,10 +224,16 @@ async fn finish_recovery(
         .recover_pending_use_receipt(&retained)
         .await
         .ok_or("resume receipt")?;
+    let first_effect = effect_state(h, owner, admitted, case).await?;
     owner
         .recover_pending_use_receipt(&retained)
         .await
         .ok_or("idempotent resume")?;
+    assert_eq!(
+        effect_state(h, owner, admitted, case).await?,
+        first_effect,
+        "recovery installs each effect once"
+    );
     assert!(
         ingress
             .pending_use_receipt(retained.game_session_id, retained.item_fence)
@@ -203,6 +263,11 @@ async fn finish_recovery(
         oteryn_protocol_oteryn::CommandStatus::DuplicateReplay
     );
     assert_eq!(writes(h).await?, before);
+    assert_eq!(
+        effect_state(h, owner, admitted, case).await?,
+        first_effect,
+        "wire replay must not restart or duplicate the effect"
+    );
     Ok(())
 }
 
@@ -240,8 +305,15 @@ async fn rust(
     let target = index
         .definition_ref("Item", "oteryn:item.tibia.i8894", "definition-r1")
         .ok_or("rust target")?;
-    let (retained, output, payload) =
-        exchange(h, owner, admitted, definition, Some(target), true).await?;
+    let (retained, output, payload) = exchange(
+        h,
+        owner,
+        admitted,
+        definition,
+        Some(target),
+        ExchangeMode::LostAck,
+    )
+    .await?;
     finish_recovery(h, owner, admitted, retained, output, payload, Case::Rust, 0).await
 }
 
@@ -259,7 +331,8 @@ pub(super) async fn house_receipt(
         .definition_ref("Item", "oteryn:item.tibia.i43501", "definition-r1")
         .ok_or("House essence")?;
     let baseline = writes(h).await?;
-    let (retained, output, payload) = exchange(h, owner, admitted, definition, None, true).await?;
+    let (retained, output, payload) =
+        exchange(h, owner, admitted, definition, None, ExchangeMode::LostAck).await?;
     finish_recovery(
         h,
         owner,
@@ -327,11 +400,16 @@ async fn exchange(
     admitted: AdmittedSession,
     definition: std::num::NonZeroU32,
     target_definition: Option<std::num::NonZeroU32>,
-    lose_ack: bool,
+    mode: ExchangeMode,
 ) -> TestResult<(AdmittedSession, Vec<u8>, Vec<u8>)> {
     use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
     use tokio::io::AsyncWriteExt;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let pause = std::sync::Arc::new(command_write::UseWriterPause {
+        ready: tokio::sync::Notify::new(),
+        resume: tokio::sync::Notify::new(),
+        armed: std::sync::atomic::AtomicBool::new(true),
+    });
     let serving = async {
         let wire_owner =
             crate::gameplay_transport::item_use::item_use_postgres_tests::WireOwner(owner);
@@ -345,10 +423,17 @@ async fn exchange(
                 serve_admitted(&mut server, admitted, &wire_owner, IDLE_LIVENESS).await
             }
         };
-        let end = if lose_ack {
-            command_write::with_lost_use_ack(action).await
-        } else {
-            action.await
+        let end = match mode {
+            ExchangeMode::LostAck => command_write::with_lost_use_ack(action).await,
+            ExchangeMode::Terminal(
+                oteryn_protocol_oteryn::world_object::UseDisposition::NotPossible,
+            ) => command_write::with_use_writer_pause(std::sync::Arc::clone(&pause), action).await,
+            ExchangeMode::Terminal(_) => action.await,
+            ExchangeMode::CursorReadTimeout => {
+                let (end, read_failed) = command_write::with_cursor_read_timeout(action).await;
+                assert!(read_failed, "cursor timeout must be ReceiptReadFailed");
+                end
+            }
         };
         drop(server);
         retained(end)
@@ -420,6 +505,74 @@ async fn exchange(
                 std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
             )
             .await;
+        if matches!(
+            mode,
+            ExchangeMode::Terminal(
+                oteryn_protocol_oteryn::world_object::UseDisposition::NotPossible
+            )
+        ) {
+            tokio::time::timeout(std::time::Duration::from_secs(10), pause.ready.notified())
+                .await?;
+            sqlx::query("UPDATE game_spell_item_temporal_schedules SET expires_at_unix_ms=floor(extract(epoch FROM clock_timestamp())*1000)::bigint-1 WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(id(71).as_slice()).execute(&h.pool).await?;
+            pause.resume.notify_one();
+        }
+        if !matches!(mode, ExchangeMode::LostAck) {
+            let expected = match mode {
+                ExchangeMode::Terminal(value) => value,
+                _ => oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
+            };
+            let (status, disposition) = read_reply(&mut client, &mut output).await?;
+            assert_eq!(
+                disposition, expected,
+                "keep the specific definitive disposition"
+            );
+            assert_ne!(
+                status,
+                oteryn_protocol_oteryn::CommandStatus::DuplicateReplay
+            );
+            h.root.request_ready();
+            h.root.maintain_ready_once().await.map_err(debug)?;
+            if matches!(mode, ExchangeMode::Terminal(_)) {
+                client
+                    .write_all(&u32::try_from(frame.len())?.to_be_bytes())
+                    .await?;
+                client.write_all(&frame).await?;
+                let replay = read_reply(&mut client, &mut output).await?;
+                assert_eq!(
+                    replay,
+                    (
+                        oteryn_protocol_oteryn::CommandStatus::DuplicateReplay,
+                        expected
+                    ),
+                    "the cached definitive refusal keeps its specific reason"
+                );
+            }
+            // The next command uses the same socket and ordinal stream.
+            let next_payload = encode_item_use_intent(&UseIntent {
+                target: UseTarget::ItemByDefinition(
+                    std::num::NonZeroU32::new(u32::MAX).ok_or("invalid definition")?,
+                ),
+                use_with: None,
+                use_with_map_item: None,
+                use_with_position: None,
+            })
+            .map_err(debug)?;
+            let next = oteryn_protocol_oteryn::encode_client_command(
+                admitted.continuity.connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: admitted.continuity.next_command_id + 1,
+                    command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                    payload: &next_payload,
+                },
+            )
+            .map_err(debug)?;
+            client
+                .write_all(&u32::try_from(next.len())?.to_be_bytes())
+                .await?;
+            client.write_all(&next).await?;
+            read_reply(&mut client, &mut output).await?;
+        }
         client.shutdown().await?;
         use tokio::io::AsyncReadExt;
         client.read_to_end(&mut output).await?;
@@ -433,4 +586,235 @@ async fn exchange(
 async fn writes(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT (SELECT count(*) FROM game_item_use_records) + (SELECT count(*) FROM game_item_consume_transform_records)")
         .fetch_one(&h.pool).await?)
+}
+
+pub(super) async fn terminal(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    kind: TerminalOwner,
+    refused: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object::UseDisposition as D;
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    let index = native.item_index().ok_or("index")?;
+    let (key, target, expected) = match kind {
+        TerminalOwner::Imbuement => (
+            "oteryn:item.tibia.i53769",
+            Some("oteryn:item.tibia.i3264"),
+            if refused { D::StaleState } else { D::Committed },
+        ),
+        TerminalOwner::Transform => (
+            "oteryn:item.tibia.i9016",
+            Some("oteryn:item.tibia.i8894"),
+            if refused { D::Rejected } else { D::Committed },
+        ),
+        TerminalOwner::Temple => (
+            "oteryn:item.tibia.i25718",
+            None,
+            if refused {
+                D::NotPossible
+            } else {
+                D::Committed
+            },
+        ),
+        TerminalOwner::Essence | TerminalOwner::HouseEssence => (
+            "oteryn:item.tibia.i43501",
+            None,
+            if refused { D::Rejected } else { D::Committed },
+        ),
+    };
+    if matches!(kind, TerminalOwner::Temple) {
+        owner
+            .runtime
+            .lock()
+            .await
+            .initialize_pinned_test_position(
+                admitted.runtime_actor.ok_or("actor")?,
+                crate::foundation::MovementLocalPosition {
+                    x: 7,
+                    y: 0,
+                    floor: 7,
+                },
+            )
+            .map_err(debug)?;
+        let lifetime = crate::durability::item_use::temple_scroll::TEMPLE_SCROLL_LIFETIME_MS;
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_spell_item_temporal_schedules(item_instance_id,source_transaction_id,source_ordinal,duration_millis,expires_at_unix_ms,definition_family,definition_production_key,definition_revision,content_digest) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,$3,floor(extract(epoch FROM clock_timestamp())*1000)::bigint+$4,'Item',$5,'definition-r1',sha256(convert_to($5||'|definition-r1','UTF8')))")
+            .bind(id(71).as_slice()).bind(id(170).as_slice()).bind(lifetime).bind(lifetime).bind(key).execute(&mut *tx).await?;
+        tx.commit().await?;
+    } else if refused {
+        // Real PostgreSQL errors at the write statement, after route PREPARE.
+        let function = if matches!(kind, TerminalOwner::Imbuement) {
+            "CREATE FUNCTION receipt_all_refuse_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'receipt_all definitive refusal' USING ERRCODE='23514'; END $$"
+        } else {
+            "CREATE FUNCTION receipt_all_refuse_write() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'receipt_all definitive refusal' USING ERRCODE='25P04'; END $$"
+        };
+        sqlx::raw_sql(function).execute(&h.pool).await?;
+        let trigger = match kind {
+            TerminalOwner::Imbuement => {
+                "CREATE TRIGGER receipt_all_refuse BEFORE INSERT ON game_item_imbuement_item_records FOR EACH ROW EXECUTE FUNCTION receipt_all_refuse_write()"
+            }
+            TerminalOwner::Transform => {
+                "CREATE TRIGGER receipt_all_refuse BEFORE INSERT ON game_item_consume_transform_records FOR EACH ROW EXECUTE FUNCTION receipt_all_refuse_write()"
+            }
+            _ => {
+                "CREATE TRIGGER receipt_all_refuse BEFORE INSERT ON game_item_use_records FOR EACH ROW EXECUTE FUNCTION receipt_all_refuse_write()"
+            }
+        };
+        sqlx::raw_sql(trigger).execute(&h.pool).await?;
+    }
+    let definition = index
+        .definition_ref("Item", key, "definition-r1")
+        .ok_or("terminal source")?;
+    let target = target
+        .map(|key| {
+            index
+                .definition_ref("Item", key, "definition-r1")
+                .ok_or("terminal target")
+        })
+        .transpose()?;
+    let (retained, _, _) = exchange(
+        h,
+        owner,
+        admitted,
+        definition,
+        target,
+        ExchangeMode::Terminal(expected),
+    )
+    .await?;
+    assert!(
+        owner
+            .states
+            .command_ingress
+            .pending_use_receipt(retained.game_session_id, retained.item_fence)
+            .flatten()
+            .is_none()
+    );
+    Ok(())
+}
+
+async fn read_reply(
+    client: &mut tokio::io::DuplexStream,
+    output: &mut Vec<u8>,
+) -> TestResult<(
+    oteryn_protocol_oteryn::CommandStatus,
+    oteryn_protocol_oteryn::world_object::UseDisposition,
+)> {
+    tokio::time::timeout(std::time::Duration::from_secs(15), async {
+        loop {
+            let raw = super::item_look_fixtures::read_frame(client).await?;
+            let envelope = crate::foundation::decode_wire_envelope(&raw).map_err(debug)?;
+            output.extend_from_slice(&u32::try_from(raw.len())?.to_be_bytes());
+            output.extend_from_slice(&raw);
+            if envelope.message_type() == oteryn_protocol_oteryn::MessageType::CommandResult {
+                let reply = oteryn_protocol_oteryn::decode_command_result(envelope.payload())
+                    .map_err(debug)?;
+                return Ok((
+                    reply.status,
+                    oteryn_protocol_oteryn::world_object::decode_use_result(reply.payload)
+                        .map_err(debug)?,
+                ));
+            }
+        }
+    })
+    .await?
+}
+
+async fn effect_state(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    case: Case,
+) -> TestResult<String> {
+    if matches!(case, Case::Rust) {
+        return Ok(String::new());
+    }
+    let quantity: i64 = sqlx::query_scalar("SELECT quantity::bigint FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(quantity, 1, "one source unit consumed");
+    if matches!(case, Case::Essence | Case::HouseEssence) {
+        let track =
+            oteryn_gameplay_quests::quest::rotten_blood::essence("oteryn:item.tibia.i43501")
+                .ok_or("essence track")?
+                .track;
+        let value: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2").bind(id(41).as_slice()).bind(track).fetch_one(&h.pool).await?;
+        assert_eq!(value, 1, "the paired quest effect exists exactly once");
+        return Ok(value.to_string());
+    }
+    let interval: Option<(String, String)> = if matches!(case, Case::Condition) {
+        Some(sqlx::query_as("SELECT applied_owner_micros::text,expires_owner_micros::text FROM game_item_condition_potion_receipts WHERE condition_key=$1")
+            .bind(oteryn_gameplay_progression::condition_potions::ConditionPotion::Transcendence.key()).fetch_one(&h.pool).await?)
+    } else {
+        None
+    };
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    let state = states
+        .get(
+            &runtime,
+            admitted.runtime_actor.ok_or("effect actor")?,
+            admitted.game_session_id,
+        )
+        .ok_or("effect state")?;
+    if let Some((start, end)) = interval {
+        let key =
+            oteryn_gameplay_progression::condition_potions::ConditionPotion::Transcendence.key();
+        let matches: Vec<_> = state
+            .conditions
+            .instances()
+            .iter()
+            .filter(|c| c.definition().key() == key)
+            .collect();
+        assert_eq!(matches.len(), 1);
+        let start = start.parse::<u64>()?;
+        assert_eq!(
+            matches[0].started_at(),
+            start,
+            "resume cannot restart the buff"
+        );
+        assert_eq!(
+            end.parse::<u64>()? - start,
+            u64::from(oteryn_gameplay_progression::condition_potions::DURATION_MS) * 1000
+        );
+        assert_ne!(
+            state.conditions.skill_adjustments(start),
+            Some(Default::default()),
+            "the live buff is installed"
+        );
+        Ok(start.to_string())
+    } else {
+        let food = state
+            .conditions
+            .get(oteryn_gameplay_domain::domain::condition::ConflictKey::FoodRegeneration)
+            .ok_or("food regeneration installed")?;
+        let native = owner
+            .active_generation
+            .and_then(|g| g.native_gameplay())
+            .ok_or("native food")?;
+        let record = native
+            .item_policy("oteryn:item.tibia.i3578", "definition-r1")
+            .ok_or("food policy")?
+            .record();
+        let crate::content::ReferenceItemField::Known(
+            crate::content::ReferenceItemConsumption::Food(effect),
+        ) = &record.semantics.consumption
+        else {
+            return Err("food consumption".into());
+        };
+        let duration = u64::try_from(
+            food.remaining_duration_ms(food.started_at())
+                .ok_or("food duration")?,
+        )?;
+        assert!(
+            duration > 0 && duration <= u64::from(effect.regeneration_seconds) * 1000,
+            "one food effect, without a second recovery extending it"
+        );
+        Ok(food.started_at().to_string())
+    }
 }

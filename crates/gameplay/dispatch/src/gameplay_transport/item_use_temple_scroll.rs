@@ -193,6 +193,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             request,
             &landing,
         );
+        #[cfg(test)]
+        let commit = crate::gameplay_transport::command_write::test_use_writer(commit);
         let (disposition, ambiguous) = match commit.await {
             // Every landing was taken at commit, or the scroll's deadline passed before the
             // Item deadline owner removed it: the burn rolled back and nothing was written.
@@ -215,6 +217,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if ambiguous {
             crate::gameplay_transport::command_write::record_unresolved();
+        }
+        if !ambiguous {
+            self.complete_consumable(command, disposition);
         }
         // A use moved the actor before its COMMIT; a replay applied its effect then.
         let runtime = self.runtime.lock().await;

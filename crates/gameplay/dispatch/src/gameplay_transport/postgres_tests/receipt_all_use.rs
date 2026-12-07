@@ -57,9 +57,85 @@ fn receipt_all_use_writer_class_guard() -> TestResult {
             source.contains(owner),
             "every USE writer retains its recovery owner: {owner}"
         );
+        assert!(
+            source.contains("complete_consumable("),
+            "definitive USE outcomes must complete their retained owner: {owner}"
+        );
     }
     let exit = include_str!("../connection/serve/wake_exit.rs");
     assert!(exit.contains("COMMAND_TYPE_USE_INTENT"));
     assert!(exit.contains("WriteState::IssuedUnknown(_) | WriteState::ReceiptReadFailed(_)"));
+    Ok(())
+}
+
+use super::receipt_all_use_fixtures::TerminalOwner;
+
+#[test]
+fn receipt_all_imbuement_success_replies_and_keeps_stream_postgres() -> TestResult {
+    run(Case::Terminal(TerminalOwner::Imbuement, false))
+}
+
+#[test]
+fn receipt_all_imbuement_definitive_refusal_replies_and_keeps_stream_postgres() -> TestResult {
+    run(Case::Terminal(TerminalOwner::Imbuement, true))
+}
+
+#[test]
+fn receipt_all_transform_success_replies_and_keeps_stream_postgres() -> TestResult {
+    run(Case::Terminal(TerminalOwner::Transform, false))
+}
+
+#[test]
+fn receipt_all_transform_definitive_refusal_replies_and_keeps_stream_postgres() -> TestResult {
+    run(Case::Terminal(TerminalOwner::Transform, true))
+}
+
+#[test]
+fn receipt_all_temple_success_replies_and_keeps_stream_postgres() -> TestResult {
+    run(Case::Terminal(TerminalOwner::Temple, false))
+}
+
+#[test]
+fn receipt_all_temple_definitive_refusal_replies_and_keeps_stream_postgres() -> TestResult {
+    run(Case::Terminal(TerminalOwner::Temple, true))
+}
+
+#[test]
+fn receipt_all_essence_channel_success_replies_and_keeps_stream_postgres() -> TestResult {
+    run(Case::Terminal(TerminalOwner::Essence, false))
+}
+
+#[test]
+fn receipt_all_essence_channel_definitive_refusal_replies_and_keeps_stream_postgres() -> TestResult
+{
+    run(Case::Terminal(TerminalOwner::Essence, true))
+}
+
+#[test]
+fn receipt_all_essence_house_success_replies_and_keeps_stream_postgres() -> TestResult {
+    run(Case::Terminal(TerminalOwner::HouseEssence, false))
+}
+
+#[test]
+fn receipt_all_essence_house_definitive_refusal_replies_and_keeps_stream_postgres() -> TestResult {
+    run(Case::Terminal(TerminalOwner::HouseEssence, true))
+}
+
+#[test]
+fn receipt_all_essence_cursor_read_timeout_keeps_stream_postgres() -> TestResult {
+    run(Case::CursorReadTimeout)
+}
+
+#[test]
+fn receipt_all_essence_cursor_provenance_guard() -> TestResult {
+    let source = include_str!("../item_use/rotten_essence.rs");
+    assert!(
+        source.find("slot.cursor(").ok_or("cursor read")?
+            < source.find("pending.issued.set(").ok_or("issuance")?
+    );
+    assert!(
+        source.contains("EssenceUseCommitError::Read"),
+        "mismatch retry reads retain their provenance"
+    );
     Ok(())
 }

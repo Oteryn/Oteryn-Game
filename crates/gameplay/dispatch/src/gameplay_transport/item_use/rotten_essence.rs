@@ -11,6 +11,7 @@ pub(super) struct PendingEssenceUse {
     wire: [u8; 32],
     input: RottenEssenceUse,
     issued: std::sync::Arc<std::sync::OnceLock<()>>,
+    definitive: std::sync::Arc<std::sync::OnceLock<UseDisposition>>,
 }
 
 fn binding(source: &UseSource) -> Option<[u8; 32]> {
@@ -101,6 +102,9 @@ async fn settle(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     pending: &PendingEssenceUse,
 ) -> Result<UseDisposition, UseDisposition> {
+    if let Some(disposition) = pending.definitive.get() {
+        return finish(owner, pending, *disposition).await;
+    }
     let Some(active) = owner.active_generation else {
         return Err(UseDisposition::Rejected);
     };
@@ -138,12 +142,19 @@ async fn settle(
     if fence.item_fence() != pending.fence {
         return Err(UseDisposition::Rejected);
     }
+    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
+    let cursor = slot.cursor(owner.root, owner.character);
+    #[cfg(test)]
+    let cursor = crate::gameplay_transport::command_write::test_use_cursor_read(cursor);
+    if cursor.await.is_err() {
+        crate::gameplay_transport::command_write::record_read_failed();
+        return Err(UseDisposition::Rejected);
+    }
     owner.retain_consumable(
         command,
         pending.fence,
         ConsumableReceipt::RottenEssence(fence, pending.input.clone()),
     );
-    let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
     let _ = pending.issued.set(());
     let outcome = slot.commit_rotten_blood_essence_use(
         owner.root,
@@ -157,6 +168,16 @@ async fn settle(
     let outcome = crate::gameplay_transport::command_write::test_use_writer(outcome);
     let outcome = outcome.await;
     drop(slot);
+    let outcome = match outcome {
+        Ok(outcome) => Ok(outcome),
+        Err(crate::durability::character_revision_sequencer::EssenceUseCommitError::Read(_)) => {
+            crate::gameplay_transport::command_write::record_read_failed();
+            Err(crate::durability::character_progression::CharacterProgressionError::AuthorityRejected)
+        }
+        Err(crate::durability::character_revision_sequencer::EssenceUseCommitError::Write(
+            error,
+        )) => Err(error),
+    };
     let disposition = match outcome {
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
             UseDisposition::Committed
@@ -183,6 +204,23 @@ async fn settle(
             UseDisposition::Rejected
         }
         Err(_) => UseDisposition::Rejected,
+    };
+    // Publish the exact verdict before cleanup can await. A retained preparation
+    // must never invoke a refused writer again after cancellation.
+    let _ = pending.definitive.set(disposition);
+    owner.complete_consumable(command, disposition);
+    finish(owner, pending, disposition).await
+}
+
+async fn finish(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    pending: &PendingEssenceUse,
+    disposition: UseDisposition,
+) -> Result<UseDisposition, UseDisposition> {
+    let command = UseCommand {
+        game_session_id: pending.session,
+        command_id: pending.input.item.command_id,
+        item_fence: Some(pending.fence),
     };
     {
         // Presentation and the local completion memo share one await-free owner
@@ -407,6 +445,7 @@ pub(super) async fn use_essence(
     };
     let pending = PendingEssenceUse {
         issued: std::sync::Arc::new(std::sync::OnceLock::new()),
+        definitive: std::sync::Arc::new(std::sync::OnceLock::new()),
         actor,
         session: command.game_session_id,
         fence,

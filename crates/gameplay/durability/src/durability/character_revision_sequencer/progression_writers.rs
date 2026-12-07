@@ -209,19 +209,20 @@ impl RevisionSlot {
         fence: CurrentCharacterGameplayFence,
         input: super::quest_state::rotten_essence::RottenEssenceUse,
         catalogue: std::sync::Arc<QuestStateCatalogue>,
-    ) -> Result<QuestTransitionOutcome, CharacterProgressionError> {
+    ) -> Result<QuestTransitionOutcome, EssenceUseCommitError> {
         self.sequenced(
             root_revision(root, authority),
             fence,
             Expect::Cursor(OnMismatch::RetryOnce),
             |fence| {
-                root.commit_rotten_blood_essence_use(
+                let write = root.commit_rotten_blood_essence_use(
                     authority,
                     node,
                     fence,
                     input.clone(),
                     std::sync::Arc::clone(&catalogue),
-                )
+                );
+                async move { write.await.map_err(EssenceUseCommitError::Write) }
             },
         )
         .await
