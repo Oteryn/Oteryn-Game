@@ -1636,10 +1636,10 @@ pub async fn decide_character_service_for_node(
     proof: &NodeIncarnationProof,
     evidence: &FreshEvidenceSource,
     source_authority: &str,
-    entry: (&str, &str),
+    entry: (&str, &str, u64),
     input: Input<'_>,
 ) -> Decision {
-    let (command, operation_id) = entry;
+    let (command, operation_id, source_revision) = entry;
     let prior = match root
         .replay_character_service(authority, proof, command, operation_id, input)
         .await
@@ -1649,6 +1649,20 @@ pub async fn decide_character_service_for_node(
     };
     if let Some(stored) = prior {
         return stored;
+    }
+
+    if !crate::native_admission_source::character_commands::character_service_command_enabled(
+        command,
+    ) {
+        return root
+            .decide_character_service(
+                authority,
+                proof,
+                source_authority,
+                (command, operation_id, source_revision),
+                input,
+            )
+            .await;
     }
 
     let account = match input {
@@ -1679,7 +1693,7 @@ pub async fn decide_character_service_for_node(
             authority,
             proof,
             source_authority,
-            (command, operation_id),
+            (command, operation_id, source_revision),
             input,
         )
         .await;
@@ -1735,6 +1749,7 @@ impl Decider for CommandDecider<'_, '_, '_> {
         &mut self,
         command: &str,
         operation_id: &str,
+        source_revision: u64,
         input: Input<'_>,
     ) -> Decision {
         decide_character_service_for_node(
@@ -1743,7 +1758,7 @@ impl Decider for CommandDecider<'_, '_, '_> {
             self.proof,
             self.evidence,
             &self.source_authority,
-            (command, operation_id),
+            (command, operation_id, source_revision),
             input,
         )
         .await

@@ -7,7 +7,7 @@ use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarn
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_name::CharacterName;
 use crate::native_admission_source::character_commands::{
-    Decision, Input, source_authority_valid, uuid_v7,
+    Decision, Input, character_service_command_enabled, source_authority_valid, uuid_v7,
 };
 use crate::native_admission_source::character_services_v2::{
     CharacterCommandIntentV2, PublishCharacterCommandReceiptV2,
@@ -30,10 +30,10 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         proof: &NodeIncarnationProof,
         source: &str,
-        entry: (&str, &str),
+        entry: (&str, &str, u64),
         input: Input<'_>,
     ) -> Decision {
-        let (command, operation) = entry;
+        let (command, operation, listed_source_revision) = entry;
         if !source_authority_valid(source) || !uuid_v7(operation) {
             return Decision::Transient;
         }
@@ -42,7 +42,7 @@ impl DurabilityRoot {
         };
         let raw = match input {
             Input::Intent(raw) if raw.len() <= 4096 => raw.to_vec(),
-            Input::Intent(_) | Input::Oversized => super::character_command::oversized_binding(command),
+            Input::Intent(_) | Input::Oversized => return Decision::Conflict,
             _ => return Decision::Transient,
         };
         let source = source.to_owned();
@@ -67,6 +67,7 @@ impl DurabilityRoot {
                         &source,
                         &command,
                         &operation,
+                        listed_source_revision,
                         &raw,
                         recovery.recovery_generation,
                     )
@@ -220,63 +221,58 @@ async fn decide(
     source: &str,
     command: &str,
     operation: &str,
+    listed_source_revision: u64,
     raw: &[u8],
     recovery: u64,
 ) -> Result<Decision, DurabilityError> {
     if let Some(stored)=replay_receipt(tx,command,operation,raw,recovery).await? {return Ok(stored);}
+    let enabled = character_service_command_enabled(command);
     let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
         .bind(operation).fetch_one(&mut **tx).await?;
     if occupied
-        || super::character_command::account_deletion::operation_exists(tx, &uuid_text(operation)?)
-            .await?
+        || super::character_command::account_deletion::operation_exists(
+            tx,
+            &uuid_text(operation)?,
+        )
+        .await?
     {
         return Ok(Decision::Conflict);
     }
-    // A readable contradictory key is never a terminal no-commit refund, even
-    // when another malformed member prevents a full canonical decode.
-    if let Ok(head) = serde_json::from_slice::<Value>(raw)
-        && (head
-            .get("command")
-            .and_then(Value::as_str)
-            .is_some_and(|value| value != command)
-            || head
-                .get("operation_id")
-                .and_then(Value::as_str)
-                .is_some_and(|value| value != operation))
+    let Ok(intent) = CharacterCommandIntentV2::decode(raw) else {
+        return Ok(Decision::Conflict);
+    };
+    let listed_source_revision = listed_source_revision.to_string();
+    if text(&intent, "operation_id")? != operation
+        || text(&intent, "command")? != command
+        || text(&intent, "source_revision")? != listed_source_revision
     {
         return Ok(Decision::Conflict);
     }
-    let intent = CharacterCommandIntentV2::decode(raw).ok();
-    let mut code = "CHAR_CMD_INTENT_INVALID";
+    let mut code = "CHAR_CMD_UNSUPPORTED";
     let mut facts = Vec::new();
-    let mut variant = None;
-    let mut source_revision = None;
-    let mut now = trusted_now(tx, None).await?;
-    if let Some(intent) = intent.as_ref() {
-        if text(intent, "operation_id")? != operation || text(intent, "command")? != command {
-            return Ok(Decision::Conflict);
-        }
-        variant = Some(text(intent, "variant")?);
-        source_revision = Some(text(intent, "source_revision")?);
-        let account = text(intent, "account_id")?;
-        let character = text(intent, "character_id")?;
+    let variant = text(&intent, "variant")?;
+    let source_revision = text(&intent, "source_revision")?;
+    let account = text(&intent, "account_id")?;
+    let character = text(&intent, "character_id")?;
         portfolio(tx, account).await?;
         let root = sqlx::query("SELECT account_id::text,world_id::text,name,name_key,lifecycle,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid FOR UPDATE")
             .bind(character).fetch_optional(&mut **tx).await?;
-        now = trusted_now(tx, Some(account)).await?;
-        let issued = text(intent, "issued_at_source")?
+    let now = trusted_now(tx, Some(account)).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-service-revision:'||$1||':'||$2,0))")
+        .bind(variant).bind(source_revision).execute(&mut **tx).await?;
+    let duplicate: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_receipts WHERE variant=$1 AND source_revision=$2::numeric AND result_code<>'CHAR_CMD_OPERATION_CONFLICT')")
+        .bind(variant).bind(source_revision).fetch_one(&mut **tx).await?;
+    if duplicate {
+        return Ok(Decision::Conflict);
+    }
+    if enabled {
+        let issued = text(&intent, "issued_at_source")?
             .parse::<u64>()
             .map_err(|_| DurabilityError::Unavailable)?;
-        let expires = text(intent, "expires_at_source")?
+        let expires = text(&intent, "expires_at_source")?
             .parse::<u64>()
             .map_err(|_| DurabilityError::Unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-service-revision:'||$1||':'||$2,0))")
-            .bind(variant).bind(source_revision).execute(&mut **tx).await?;
-        let duplicate: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_receipts WHERE variant=$1 AND source_revision=$2::numeric AND result_code<>'CHAR_CMD_OPERATION_CONFLICT')")
-            .bind(variant).bind(source_revision).fetch_one(&mut **tx).await?;
-        code = if duplicate {
-            "CHAR_CMD_OPERATION_CONFLICT"
-        } else if issued > (now as u64).saturating_add(5) {
+        code = if issued > (now as u64).saturating_add(5) {
             "CHAR_CMD_INTENT_INVALID"
         } else if expires <= now as u64 {
             "CHAR_CMD_INTENT_EXPIRED"
@@ -295,7 +291,7 @@ async fn decide(
                         if root.try_get::<String, _>("account_id")? != account {
                             "CHAR_CMD_OWNER_MISMATCH"
                         } else {
-                            execute(durability, tx, intent, root, now, &mut facts).await?
+                            execute(durability, tx, &intent, root, now, &mut facts).await?
                         }
                     } else {
                         "CHAR_CMD_CHARACTER_NOT_FOUND"
