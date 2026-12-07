@@ -20,7 +20,8 @@ struct Reply {
     revision: u64,
     result: io::Result<[u64; 2]>,
 }
-const SHUTDOWN_GRACE: Duration = Duration::from_millis(100);
+const SHUTDOWN_CONTENTION_CUTOFF: Duration = Duration::from_millis(100);
+const SHUTDOWN_GRACE: Duration = Duration::from_millis(500);
 
 #[derive(Default)]
 struct Shutdown {
@@ -28,6 +29,8 @@ struct Shutdown {
     in_flight: Mutex<Option<Instant>>,
     #[cfg(test)]
     before_persist: Mutex<Option<Box<dyn FnOnce() + Send>>>,
+    #[cfg(test)]
+    before_lock_retry: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Shutdown {
@@ -124,7 +127,10 @@ impl Drop for Worker {
     fn drop(&mut self) {
         // The lock deadline bounds contention only. Ordinary requests still drain.
         let started = Instant::now();
-        let _ = self.shutdown.lock_deadline.set(started + SHUTDOWN_GRACE);
+        let _ = self
+            .shutdown
+            .lock_deadline
+            .set(started + SHUTDOWN_CONTENTION_CUTOFF);
         self.wake.take();
         if let Some(thread) = self.thread.take() {
             while !thread.is_finished() {
@@ -169,16 +175,23 @@ fn update(
                         .get()
                         .is_none_or(|&at| Instant::now() < at) =>
             {
+                #[cfg(test)]
+                {
+                    let hook = shutdown
+                        .before_lock_retry
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .take();
+                    if let Some(hook) = hook {
+                        hook();
+                    }
+                }
                 std::thread::sleep(Duration::from_millis(10));
             }
             Err(error) => return Err(error),
         }
     }
-    let previous: [u64; 2] = match std::fs::File::open(path) {
-        Ok(file) => serde_json::from_reader(file.take(256))?,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => [0; 2],
-        Err(error) => return Err(error),
-    };
+    let previous = read_highs(path, shutdown)?;
     if !reset {
         for (high, old) in values.iter_mut().zip(previous) {
             *high = (*high).max(old);
@@ -201,6 +214,50 @@ fn update(
         file.persist(path)?;
     }
     Ok(values)
+}
+
+fn read_highs(path: &Path, shutdown: &Shutdown) -> io::Result<[u64; 2]> {
+    #[cfg(not(unix))]
+    let _ = shutdown;
+    let mut options = std::fs::File::options();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(rustix::fs::OFlags::NONBLOCK.bits() as i32);
+    }
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok([0; 2]),
+        Err(error) => return Err(error),
+    };
+    let mut reader = file.take(256);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileTypeExt;
+        if reader.get_ref().metadata()?.file_type().is_fifo() {
+            // A pipe can wait indefinitely for a writer or EOF. Poll its
+            // nonblocking reader so shutdown can cancel it within the grace.
+            let mut bytes = Vec::new();
+            loop {
+                if shutdown.lock_deadline.get().is_some() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::Interrupted,
+                        "highs reader shutting down",
+                    ));
+                }
+                if let Err(error) = reader.read_to_end(&mut bytes) {
+                    if error.kind() != io::ErrorKind::WouldBlock {
+                        return Err(error);
+                    }
+                } else if !bytes.is_empty() {
+                    return Ok(serde_json::from_slice(&bytes)?);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+    }
+    Ok(serde_json::from_reader(&mut reader)?)
 }
 
 #[derive(Default)]
@@ -311,6 +368,64 @@ fn contended_high_updates_have_bounded_shutdown() -> io::Result<()> {
         result.is_ok(),
         "shutdown waited for superseded profile writes"
     );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn shutdown_drains_uncontended_highs_after_lock_contention() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let first = folder.path().join("contended.json");
+    let second = folder.path().join("uncontended.json");
+    let held = std::fs::File::create(first.with_extension("lock"))?;
+    fs2::FileExt::lock_exclusive(&held)?;
+    let worker = Worker::start()?;
+    let state = Arc::clone(&worker.shutdown);
+    let (entered, at_retry) = mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    *state
+        .before_lock_retry
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(Box::new(move || {
+        let _ = entered.send(());
+        let _ = resume.recv();
+    }));
+    for path in [first, second.clone()] {
+        assert!(worker.submit(Request {
+            path,
+            generation: 1,
+            revision: 0,
+            values: [3, 4],
+            reset: false,
+        }));
+    }
+    at_retry
+        .recv_timeout(Duration::from_secs(2))
+        .map_err(io::Error::other)?;
+    let (finished, shutdown) = mpsc::channel();
+    let started = Instant::now();
+    let dropper = std::thread::spawn(move || {
+        drop(worker);
+        let _ = finished.send(std::fs::read_to_string(second));
+    });
+    let deadline = started + Duration::from_secs(2);
+    while state.lock_deadline.get().is_none() && Instant::now() < deadline {
+        std::thread::yield_now();
+    }
+    // Hold A at its retry boundary past the contention cutoff, but release it
+    // before the longer detach grace expires. Sample B as soon as Drop returns.
+    let early = shutdown.recv_timeout(Duration::from_millis(200));
+    release.send(()).map_err(io::Error::other)?;
+    let result = match early {
+        Ok(result) => result,
+        Err(_) => shutdown
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(io::Error::other)?,
+    };
+    dropper
+        .join()
+        .map_err(|_| io::Error::other("shutdown panicked"))?;
+    assert_eq!(result?, "[3,4]");
     Ok(())
 }
 

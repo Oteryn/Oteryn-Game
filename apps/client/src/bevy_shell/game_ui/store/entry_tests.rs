@@ -97,14 +97,14 @@ fn store_shortcut_reply_before_open_does_not_trigger_default_load() -> ResultTes
             start_checkout_refresh(link(&app)?, &mut rx)?;
         }
         let received = page(321);
-        if entry == "Cyclopedia" {
-            outbox.bevy_store_open_reply(ServerMechanicResponse {
-                command_id: 1,
-                server_sequence: 1,
-                status: CommandStatus::Accepted,
-                payload: received.encode().map_err(|error| format!("{error:?}"))?,
-            });
-        }
+        // Cyclopedia issues its own Browse. The other entries reuse the
+        // pending checkout refresh. Inject the reply before marking either open.
+        outbox.bevy_store_open_reply(ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Accepted,
+            payload: received.encode().map_err(|error| format!("{error:?}"))?,
+        });
         match entry {
             "Cyclopedia" => {
                 link(&app)?.store_open_cyclopedia_xp_boost();
@@ -132,19 +132,18 @@ fn store_shortcut_reply_before_open_does_not_trigger_default_load() -> ResultTes
                 );
             }
         }
-        if entry != "Cyclopedia" {
-            // These entries reuse a checkout refresh that is pending on open.
-            accept(&outbox, &received)?;
-        }
         app.update();
         let panel = link(&app)?.store_panel();
         assert!(panel.open, "{entry}");
-        if entry == "History" {
-            assert!(matches!(
-                app.world().resource::<State>().page,
-                Page::History
-            ));
-        }
+        let expected_tab = if entry == "History" {
+            Page::History
+        } else {
+            Page::Products
+        };
+        assert!(
+            app.world().resource::<State>().page == expected_tab,
+            "{entry}"
+        );
         let commands: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok()).collect();
         let expected = if entry == "History" { &[501][..] } else { &[] };
         let mut actual = Vec::new();

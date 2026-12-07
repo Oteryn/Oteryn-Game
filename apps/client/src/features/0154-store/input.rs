@@ -7,6 +7,14 @@ std::thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
+#[cfg(all(test, bevy_shell))]
+fn deliver_store_reply_before_open(store: &mut oteryn_client_ui::store::StorePanel) {
+    if let Some(reply) = STORE_OPEN_REPLY.with(|reply| reply.borrow_mut().take()) {
+        assert!(store.pending && !store.open);
+        oteryn_client_ui::store::apply_result(store, &reply);
+    }
+}
+
 impl PlayLink {
     /// Shared presentation uses the same server catalogue request as the native window.
     pub fn store_set_open(&self, open: bool) {
@@ -41,11 +49,18 @@ impl PlayLink {
             let mut mailbox = lock(&self.mailbox);
             let open = open(&mut mailbox);
             let store = &mut mailbox.store;
+            // Admission and opening share this lock. A checkout refresh pending
+            // at admission already owns the load for this open.
+            let has_pending_load = store.pending;
+            #[cfg(all(test, bevy_shell))]
+            if open {
+                deliver_store_reply_before_open(store);
+            }
             store.open = open;
             if !open {
                 store.gift_open = false;
                 store.name_input = None;
-            } else if !store.pending && store.confirmed_purchase.is_none() {
+            } else if !has_pending_load && store.confirmed_purchase.is_none() {
                 if store.home_supported {
                     self.store_home_locked(store);
                 } else {
@@ -199,11 +214,7 @@ impl PlayLink {
             store.feedback = Some(tr!("The session has ended").into());
         }
         #[cfg(all(test, bevy_shell))]
-        if let Some(reply) = STORE_OPEN_REPLY.with(|reply| reply.borrow_mut().take()) {
-            // Deliver at the old race window, after queueing and before opening.
-            assert!(store.pending && !store.open);
-            oteryn_client_ui::store::apply_result(store, &reply);
-        }
+        deliver_store_reply_before_open(store);
         // This entry owns its Browse request and the window open.
         store.open = true;
     }
