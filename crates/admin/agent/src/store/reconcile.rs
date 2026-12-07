@@ -125,8 +125,12 @@ impl PostgresStore {
     ) -> Result<Value, E> {
         // Never pin a response while the command is still pending. The
         // publication path separately rechecks the owner just before the POST.
+        // Replace a body that an earlier agent saved under the wrong delivery.
         let stored = sqlx::query_scalar(
-            "UPDATE admin_result_delivery SET body=COALESCE(body,$3),
+            "UPDATE admin_result_delivery SET body=CASE
+                 WHEN body->>'request_id' = $4::jsonb->>'request_id'
+                  AND body->>'admin_operation_id' = $4::jsonb->>'admin_operation_id'
+                 THEN body ELSE $3 END,
                  retry_at=GREATEST(retry_at,clock_timestamp()+interval '10 seconds')
              WHERE agent_id=$1 AND request_id=$2::uuid AND request=$4 AND owner_epoch=$5
                AND ($4::jsonb->>'kind' <> 'command' OR game_admin_can_publish_attempt($4,$1,$5))

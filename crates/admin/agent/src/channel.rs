@@ -330,7 +330,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .map_err(|_| E::AdmInternal)?
         };
         let replay_digest = match op {
-            op if op == Operation::OpsAlertsAck || op.is_sanction_write() => {
+            op if retains_adm4_result(op) => {
                 digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
             }
             Operation::AnalyticsQuery if r.params["query_id"] == "top_wealth" => {
@@ -401,7 +401,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 return Ok((response, false));
             }
-            let result = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
+            let result = if retains_adm4_result(op) {
                 None
             } else {
                 Some(
@@ -439,7 +439,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             )?;
         }
         let params_digest = replay_digest;
-        let finished = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
+        let finished = if retains_adm4_result(op) {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)
                 .map_err(FinishError::NotIssued)?;
             let commit = crate::store::CommandCommit {
@@ -668,8 +668,28 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         Ok(())
     }
+    fn is_strict_adm4_delivery(&self, request: &Request, op: Option<Operation>) -> bool {
+        self.config.environment_trust.is_some()
+            && request.kind == Kind::Command
+            && op.is_some_and(retains_adm4_result)
+    }
+
     async fn wire(&self, request: &Request, response: Response) -> Result<Value, E> {
         let op = Operation::parse(&request.operation);
+        if self.is_strict_adm4_delivery(request, op) {
+            if response.admin_operation_id != request.admin_operation_id {
+                return Err(E::AdmInternal);
+            }
+            if response.request_id != request.request_id {
+                // The retained signature and ledger belong to the original
+                // delivery. This delivery has its own terminal refusal.
+                let mut refusal = self.response(request, Err(E::AdmIdempotencyConflict))?;
+                refusal.game_ledger_id = None;
+                refusal.signature =
+                    sign(&refusal, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                return serde_json::to_value(refusal).map_err(|_| E::AdmInternal);
+            }
+        }
         let original = if response.game_ledger_id.is_some()
             && !op.is_some_and(|op| ACTIVE_NODE_OPERATIONS.contains(&op))
         {
@@ -700,8 +720,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         };
         trust.contains(self.clock.now())
             && body["agent_id"] == self.config.agent_id
-            && body["request_id"] == request.request_id
-            && body["admin_operation_id"] == request.admin_operation_id
+            && delivery_ids_match(request, body)
             && body["completed_at"]
                 .as_str()
                 .and_then(crate::policy::timestamp)
@@ -712,6 +731,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     async fn publish(&mut self, request: &Request, body: &Value) -> Result<(), E> {
+        if self.config.environment_trust.is_some() && !delivery_ids_match(request, body) {
+            return Ok(());
+        }
         // An invalid delivery id cannot address a journal or an attempt.
         // Its signed refusal still belongs in the result stream.
         let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
@@ -799,7 +821,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 continue;
             }
             let request = pending.request;
-            let body = if let Some(body) = pending.body {
+            let body = if let Some(body) = pending.body.filter(|body| {
+                !self.is_strict_adm4_delivery(&request, Operation::parse(&request.operation))
+                    || delivery_ids_match(&request, body)
+            }) {
                 body
             } else {
                 let Ok(Some(response)) = tokio::time::timeout(
@@ -916,8 +941,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         };
         Ok((recorded_binding == binding
             && response.admin_operation_id == request.admin_operation_id
-            && response.request_id == request.request_id)
-            .then_some(response))
+            && (response.request_id == request.request_id
+                || self.is_strict_adm4_delivery(request, Some(op))))
+        .then_some(response))
     }
 
     /// Heartbeat and journal recovery have independent schedules.
@@ -972,6 +998,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             result = reconciliation => result,
         }
     }
+}
+
+fn retains_adm4_result(op: Operation) -> bool {
+    op == Operation::OpsAlertsAck || op.is_sanction_write()
+}
+
+fn delivery_ids_match(request: &Request, body: &Value) -> bool {
+    body["request_id"] == request.request_id
+        && body["admin_operation_id"] == request.admin_operation_id
 }
 
 // A retained body from the pre-release writer may still contain the removed members.

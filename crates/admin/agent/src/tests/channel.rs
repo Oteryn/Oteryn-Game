@@ -316,7 +316,7 @@ pub(super) struct FakeTransport {
     pub(super) superseded_result: Option<String>,
     stalled_result: Option<String>,
     long_poll: bool,
-    result_ack: Option<serde_json::Value>,
+    pub(super) result_ack: Option<serde_json::Value>,
 }
 impl FakeTransport {
     pub(super) fn take_results(&self) -> Result<Vec<serde_json::Value>, E> {
