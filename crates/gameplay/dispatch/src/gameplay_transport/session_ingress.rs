@@ -39,6 +39,7 @@ struct SessionIngress {
     ingress: CommandIngress,
     market_statistics: Option<LookWindow>,
     retained: Option<Vec<u8>>,
+    retained_command_type: Option<u32>,
     result_sequence_floor: u64,
     active: bool,
     activity_recovery: bool,
@@ -64,6 +65,7 @@ struct PendingDelivery {
     generation: u64,
     sequence: u64,
     command: u64,
+    command_type: Option<u32>,
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
     buffered_step: bool,
@@ -690,9 +692,37 @@ impl SessionCommandStream {
         Some(())
     }
 
+    pub(super) fn begin_command(
+        &mut self,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+        generation: u64,
+        sequence: u64,
+        buffered_original: bool,
+    ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
+        self.reserve(
+            command.command_id,
+            Some(command.command_type),
+            generation,
+            sequence,
+            buffered_original,
+        )
+    }
+
+    #[cfg(test)]
     pub(super) fn begin(
         &mut self,
         command: u64,
+        generation: u64,
+        sequence: u64,
+        buffered_original: bool,
+    ) -> Result<CommandAction, (FoundationProtocolError, u64)> {
+        self.reserve(command, None, generation, sequence, buffered_original)
+    }
+
+    fn reserve(
+        &mut self,
+        command: u64,
+        command_type: Option<u32>,
         generation: u64,
         sequence: u64,
         buffered_original: bool,
@@ -730,11 +760,23 @@ impl SessionCommandStream {
                 });
             }
             DuplicateDisposition::ReplayRetainedOutcome(_) => {
-                let frame = encode_duplicate_replay(
-                    generation,
-                    sequence.checked_add(1).ok_or(unavailable)?,
-                    state.retained.as_deref().ok_or(unavailable)?,
-                )
+                let retained = state.retained.as_deref().ok_or(unavailable)?;
+                let selected = |kind| self.selected.command_selected(kind);
+                let frame = if command_type.is_none_or(selected)
+                    && state.retained_command_type.is_none_or(selected)
+                {
+                    encode_duplicate_replay(generation, sequence + 1, retained)
+                } else {
+                    // A retransmission can acknowledge the ordinal without releasing
+                    // the retained payload through an unselected command.
+                    oteryn_protocol_oteryn::encode_command_result(
+                        generation,
+                        sequence + 1,
+                        command,
+                        oteryn_protocol_oteryn::CommandStatus::DuplicateReplay,
+                        &[],
+                    )
+                }
                 .map_err(|_| unavailable)?;
                 state.result_sequence_floor = sequence + 1;
                 return Ok(CommandAction::Replay(frame));
@@ -752,6 +794,7 @@ impl SessionCommandStream {
                     generation,
                     sequence: sequence + 1,
                     command,
+                    command_type,
                     selected: self.selected,
                     proven_native: None,
                     buffered_step: false,
@@ -934,9 +977,11 @@ impl SessionCommandStream {
                 TerminalSemanticOutcome::new("command-result", &digest, envelope.server_sequence())
                     .ok()?;
             let mut state = state.lock().ok()?;
+            let command_type = state.pending_delivery?.command_type;
             let SessionIngress {
                 ingress,
                 retained,
+                retained_command_type,
                 result_sequence_floor,
                 ..
             } = &mut *state;
@@ -944,6 +989,7 @@ impl SessionCommandStream {
                 .terminalize(CommandId::new(command).ok()?, outcome, || {
                     effect();
                     *retained = Some(result.to_vec());
+                    *retained_command_type = command_type;
                     *result_sequence_floor = envelope.server_sequence();
                 })
                 .ok()?;

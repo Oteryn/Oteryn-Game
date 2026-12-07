@@ -152,6 +152,10 @@ async fn is_replacement<A: FreshAdmissionAuthority>(
     };
     if Some(command.command_id) != current.checked_add(1)
         || command.command_type != COMMAND_TYPE_HOTKEY_EQUIP
+        || !matches!(
+            super::command::selected_for_controller(authority, session.admitted, command).await,
+            Ok(true)
+        )
     {
         return false;
     }

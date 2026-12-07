@@ -117,13 +117,14 @@ where
     let command = envelope
         .client_command(session.generation)
         .map_err(|_| ServeEnd::Disconnected)?;
+    if !super::command::selected_for_controller(authority, session.admitted, command).await? {
+        return Err(ServeEnd::Disconnected);
+    }
     use crate::gameplay_transport::session_ingress::CommandAction;
-    match session.commands.begin(
-        command.command_id,
-        session.generation,
-        session.sequence,
-        false,
-    ) {
+    match session
+        .commands
+        .begin_command(command, session.generation, session.sequence, false)
+    {
         Ok(CommandAction::Execute) => {}
         _ => return Err(ServeEnd::Disconnected),
     }

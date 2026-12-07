@@ -9,6 +9,7 @@ use oteryn_protocol_oteryn::house_transfer::{
 };
 use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
 use oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1;
+use oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT;
 use oteryn_protocol_oteryn::zones_nologout::{
     CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
 };
@@ -324,6 +325,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 ) && let Ok(command) = decode_wire_envelope(&input.frame)
                     .and_then(|envelope| envelope.client_command(generation))
                     && command.command_id == commands.next_command_id()
+                    && crate::durability::command_replay::ReceiptKey::covers(command.command_type)
+                    && matches!(
+                        super::command::selected_for_controller(authority, admitted, command).await,
+                        Ok(true)
+                    )
                 {
                     priority_reply = routing::receipt::replay(authority, &admitted, command)
                         .await
@@ -446,10 +452,17 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let command = envelope
                 .client_command(generation)
                 .map_err(ServeEnd::Closed)?;
+            let mut limited = if buffered_original {
+                false
+            } else {
+                integrity.admit().await
+            };
+            let command_selected =
+                super::command::selected_for_controller(authority, admitted, command).await?;
             // Ingress permits one outstanding command. As with Channel item
             // walks, a new action (including a manual STEP) first cancels the
             // reserved automatic action. Retransmissions stay attached to it.
-            if let Some(walk) = podium.take() {
+            if command_selected && let Some(walk) = podium.take() {
                 if walk.command_id.checked_add(1) == Some(command.command_id) {
                     queue.set_podium_due(None);
                     let refusal = walk.refusal(&admitted)?;
@@ -459,27 +472,22 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     podium = Some(walk);
                 }
             }
-            let mut limited = if buffered_original {
-                false
-            } else {
-                integrity.admit().await
-            };
             let new_command = command.command_id == commands.next_command_id();
             let replayed = if priority_reply.is_some() {
                 priority_reply
-            } else if new_command {
+            } else if new_command && command_selected {
                 routing::receipt::replay(authority, &admitted, command)
                     .await
                     .route_if_not_issued()
             } else {
                 None
             };
-            if new_command && replayed.is_none() {
+            if new_command && command_selected && replayed.is_none() {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
             match commands
-                .begin(
-                    command.command_id,
+                .begin_command(
+                    command,
                     generation,
                     admitted.continuity.server_sequence,
                     buffered_original,
@@ -495,6 +503,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     continue;
                 }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
+            }
+            if !command_selected {
+                super::command::refuse_unselected(stream, &mut admitted, &mut commands, command)
+                    .await?;
+                continue;
             }
             #[cfg(test)]
             let replayed =
@@ -514,9 +527,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             }
             let is_item_move = command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT;
             let negotiated_house_move = is_item_move
-                && selected.command_selected(command.command_type)
                 && selected.contains(CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1);
             let is_forge = crate::gameplay_transport::item_forge::is_command(command.command_type);
+            let is_proficiency_receipt = command.command_type == COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT;
             let packed_trade = routing::npc_trade::packed_command(&selected, command);
             use super::command::GuardOutcome;
             let (mut permit, mut guard) = if limited || receipt_result {
@@ -531,7 +544,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     Ok(permit) if Instant::now() < deadline => (permit, GuardOutcome::Ready),
                     Ok(_) | Err(_) if packed_trade => (None, GuardOutcome::Deadline),
                     Ok(_) => (None, GuardOutcome::Ready),
-                    Err(_) if negotiated_house_move || is_forge || park.is_some() => {
+                    Err(_) if negotiated_house_move || is_forge || is_proficiency_receipt || park.is_some() => {
                         (None, GuardOutcome::Ready)
                     }
                     Err(_) => return Err(ServeEnd::Disconnected),
@@ -628,7 +641,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         continue;
                     }
                     Ok(_) => GuardOutcome::Deadline,
-                    Err(_) if negotiated_house_move || park.is_some() => GuardOutcome::Deadline,
+                    Err(_) if negotiated_house_move || is_proficiency_receipt || park.is_some() => GuardOutcome::Deadline,
                     Err(_) => return Err(ServeEnd::Disconnected),
                 }
             }
@@ -1211,14 +1224,18 @@ async fn with_issued_command<F: std::future::Future>(
 }
 
 impl PodiumWalk {
+    fn command(&self) -> oteryn_protocol_oteryn::ClientCommandView<'_> {
+        oteryn_protocol_oteryn::ClientCommandView {
+            command_id: self.command_id,
+            command_type: COMMAND_QUERY,
+            payload: &self.item,
+        }
+    }
+
     fn refusal(&self, admitted: &AdmittedSession) -> Result<Dispatch, ServeEnd> {
         super::wake_exit::resolve(
             admitted,
-            oteryn_protocol_oteryn::ClientCommandView {
-                command_id: self.command_id,
-                command_type: COMMAND_QUERY,
-                payload: &self.item,
-            },
+            self.command(),
             crate::gameplay_transport::WriteState::not_issued(),
             false,
             None,
@@ -1232,6 +1249,9 @@ impl PodiumWalk {
         services: &mut house_hireling::State,
         admitted: &mut AdmittedSession,
     ) -> Result<PodiumTurn, ServeEnd> {
+        if !super::command::selected_for_controller(authority, *admitted, self.command()).await? {
+            return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
+        }
         let now = Instant::now();
         let budget = crate::durability::ROOT_RECOVERY_WINDOW;
         let (wake, retry_until) = self
@@ -1258,11 +1278,7 @@ impl PodiumWalk {
             return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
         }
         let Some(&direction) = self.steps.front() else {
-            let command = oteryn_protocol_oteryn::ClientCommandView {
-                command_id: self.command_id,
-                command_type: COMMAND_QUERY,
-                payload: &self.item,
-            };
+            let command = self.command();
             let dispatch = match crate::gameplay_transport::within_operation(
                 limit,
                 authority.house_podium_approach(*admitted, self.item),

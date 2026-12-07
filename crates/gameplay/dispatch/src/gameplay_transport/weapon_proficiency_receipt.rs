@@ -1,6 +1,7 @@
 use super::{
-    ComposedFreshAdmission, battle_instinct_status::actor_is_current,
-    capabilities::OfferedCapability, connection::AdmittedSession, weapon_proficiency_select,
+    ComposedFreshAdmission, battle_instinct_status::actor_is_current, capabilities::OfferedCapability,
+    connection::{AdmittedSession, FreshAdmissionAuthority},
+    weapon_proficiency_select,
 };
 use crate::durability::weapon_proficiency_state::{
     ProficiencySubmission, ProficiencySubmissionReceipt,
@@ -47,6 +48,18 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+async fn receipt_controller_current(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> bool {
+    let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
+        return false;
+    };
+    owner.command_controller_current(admitted).await
+        && (actor.runtime_scope() != fence.runtime_scope
+            || actor_is_current(&*owner.runtime.lock().await, admitted))
+}
+
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -60,7 +73,7 @@ pub(super) async fn execute(
         return None;
     }
     let fence = admitted.item_fence?;
-    if !actor_is_current(&*owner.runtime.lock().await, admitted) {
+    if !receipt_controller_current(owner, admitted).await {
         return None;
     }
     let original_session = GameSessionId::decode(request.original_session.as_bytes()).ok()?;
@@ -85,7 +98,7 @@ pub(super) async fn execute(
         )
         .await
         .ok()?;
-    if !actor_is_current(&*owner.runtime.lock().await, admitted) {
+    if !receipt_controller_current(owner, admitted).await {
         return None;
     }
     match receipt {

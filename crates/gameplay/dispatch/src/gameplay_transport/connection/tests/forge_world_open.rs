@@ -335,20 +335,15 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
 #[test]
 fn forge_world_open_resume_rejects_malformed_before_gameplay()
 -> Result<(), Box<dyn Error + Send + Sync>> {
-    resumed_forge_refusal(FULL, false, CommandStatus::Rejected, &[])
+    resumed_forge_refusal(FULL, false, Some(CommandStatus::Rejected))
 }
 
 #[test]
-fn forge_world_open_resume_replies_unavailable_with_either_capability_missing()
+fn forge_world_open_resume_preserves_the_ordinal_with_either_capability_missing()
 -> Result<(), Box<dyn Error + Send + Sync>> {
     for supported in [&FULL[..5], &[4, 6, 12, 14, CAPABILITY_FORGE_WORLD_OPEN_V1]] {
         for valid in [false, true] {
-            resumed_forge_refusal(
-                supported,
-                valid,
-                CommandStatus::Accepted,
-                &Status::Unavailable.encode(),
-            )?;
+            resumed_forge_refusal(supported, valid, None)?;
         }
     }
     Ok(())
@@ -357,8 +352,7 @@ fn forge_world_open_resume_replies_unavailable_with_either_capability_missing()
 fn resumed_forge_refusal(
     supported: &'static [u32],
     valid_request: bool,
-    status: CommandStatus,
-    expected_payload: &[u8],
+    status: Option<CommandStatus>,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     std::thread::scope(|scope| {
         std::thread::Builder::new()
@@ -397,7 +391,6 @@ fn resumed_forge_refusal(
                             },
                         )
                     };
-                    // Both retries must replay the refusal regardless of the replacement bytes.
                     let first = if valid_request {
                         &valid[..]
                     } else {
@@ -413,6 +406,21 @@ fn resumed_forge_refusal(
                         .iter()
                         .filter_map(|frame| decode_wire_envelope(frame).ok())
                         .filter(|envelope| envelope.message_type() == MessageType::CommandResult);
+                    assert_eq!(authority.input_calls.get(), 0, "entered gameplay input");
+                    assert_eq!(authority.training_calls.get(), 0);
+                    assert_eq!(authority.calls.get(), 0);
+                    let Some(status) = status else {
+                        assert!(results.next().is_none());
+                        assert_eq!(authority.terminalized.get(), None);
+                        assert!(matches!(
+                            end,
+                            ConnectionEnd::AdmittedThenDisconnected(ended)
+                                if ended.continuity.next_command_id == command_id
+                                    && authority.commands.resumable(&ended)
+                        ));
+                        return Ok(());
+                    };
+                    // Both selected retries replay the refusal despite the replacement bytes.
                     for expected_status in [
                         status,
                         CommandStatus::DuplicateReplay,
@@ -428,14 +436,11 @@ fn resumed_forge_refusal(
                         )?;
                         assert_eq!(
                             (result.command_id, result.status, result.payload),
-                            (command_id, expected_status, expected_payload),
+                            (command_id, expected_status, &[][..]),
                         );
                     }
                     assert!(results.next().is_none());
                     assert_eq!(authority.terminalized.get(), Some(command_id));
-                    assert_eq!(authority.input_calls.get(), 0, "entered gameplay input");
-                    assert_eq!(authority.training_calls.get(), 0);
-                    assert_eq!(authority.calls.get(), 0);
                     assert!(matches!(
                         end,
                         ConnectionEnd::AdmittedThenDisconnected(ended)

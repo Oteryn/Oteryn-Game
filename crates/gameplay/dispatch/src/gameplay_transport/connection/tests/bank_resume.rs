@@ -66,8 +66,8 @@ impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
 fn original_bank_command_precedes_replacement_text_npc_and_command_type()
 -> Result<(), Box<dyn Error>> {
     run(async {
-        // All replacements keep the original sequenced CommandId. Neither decoding a new
-        // talk nor a different/unselected command may orphan its accepted original work.
+        // A selected replacement cannot orphan accepted work at the same ordinal.
+        // An unselected replacement leaves that ordinal available for reconciliation.
         for (kind, payload) in [
             (COMMAND_TYPE_NPC_TALK_INTENT, b"no".as_slice()),
             (
@@ -100,13 +100,21 @@ fn original_bank_command_precedes_replacement_text_npc_and_command_type()
                 scalar(&mut command, 1, 1);
                 scalar(&mut command, 2, u64::from(kind));
                 bytes(&mut command, 4, payload);
+                let resumed = resumed_positioned()?;
                 let (end, frames) = drive_session(
                     &authority,
-                    resumed_positioned()?,
+                    resumed,
                     &[envelope(7, RESUMED_GENERATION, &command)],
                 )
                 .await?;
                 assert_eq!(*authority.replacement_steps.borrow(), 0);
+                if !resumed.continuity.selected_capabilities.command_selected(kind) {
+                    assert!(authority.commands.borrow().is_empty());
+                    assert_eq!(frames, baseline_at(RESUMED_GENERATION));
+                    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(admitted)
+                        if admitted.continuity.next_command_id == 1));
+                    continue;
+                }
                 assert_eq!(authority.commands.borrow().len(), 1);
                 assert_eq!(authority.commands.borrow()[0].command_id, 1);
                 assert_eq!(

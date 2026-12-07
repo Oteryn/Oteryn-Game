@@ -76,6 +76,110 @@ impl FreshAdmissionAuthority for Authority {
         Some(&self.commands)
     }
 
+    async fn observe_combat_state(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
+        use oteryn_protocol_oteryn::attack::{ActorCombatState, FightModes};
+        Some(ActorCombatState {
+            target: None,
+            modes: FightModes::DEFAULT,
+            in_fight: false,
+        })
+    }
+
+    async fn observe_expert_modes(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes> {
+        use oteryn_protocol_oteryn::{
+            attack::FightModes,
+            pvp_expert::{ExpertFightModes, ExpertMode},
+        };
+        Some(ExpertFightModes {
+            modes: FightModes::DEFAULT,
+            expert: ExpertMode::Dove,
+        })
+    }
+
+    async fn cyclopedia_tracker_snapshot(&self, _: AdmittedSession) -> Option<Vec<u8>> {
+        use oteryn_protocol_oteryn::cyclopedia_tracker::{TrackerSnapshot, encode_domain_snapshot};
+        encode_domain_snapshot(
+            &TrackerSnapshot {
+                boss: false,
+                entries: Vec::new(),
+            },
+            &TrackerSnapshot {
+                boss: true,
+                entries: Vec::new(),
+            },
+        )
+    }
+
+    async fn appearance_observation(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        entities: Vec<WireEntityRef>,
+    ) -> Option<crate::gameplay_transport::appearance_change::observation::Observation> {
+        use crate::gameplay_transport::appearance_change::observation::Observation;
+        use oteryn_protocol_oteryn::appearance::{Binding, Catalogue, Context, Look, OutfitOption};
+        let context = Context {
+            content_generation: [1; 32],
+            cosmetics_digest: [7; 32],
+        };
+        Some(Observation {
+            catalogue: Catalogue {
+                context,
+                root_revision: 1,
+                selected: None,
+                palette: vec![[0; 3]; 133],
+                outfits: vec![OutfitOption {
+                    key: "oteryn:outfit.citizen".into(),
+                    look_type: 128,
+                    permitted_addons: 0,
+                }],
+                mounts: Vec::new(),
+            },
+            bindings: entities
+                .into_iter()
+                .map(|entity| Binding {
+                    context,
+                    appearance_ref: 1,
+                    entity,
+                    root_revision: 1,
+                    condition_revision: 1,
+                    owner_time_us: 1,
+                    look: Look::Outfit {
+                        look_type: 128,
+                        colours: [0; 4],
+                        addons: 0,
+                    },
+                    selection_revision: None,
+                    forge_stacks: None,
+                })
+                .collect(),
+            skipped: Vec::new(),
+        })
+    }
+
+    async fn player_trade_open(&self, _: AdmittedSession) -> Option<()> {
+        Some(())
+    }
+
+    async fn player_trade_observation(
+        &self,
+        _: GameSessionId,
+    ) -> Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)> {
+        Some((
+            1,
+            oteryn_protocol_oteryn::player_trade::State::default(),
+            false,
+        ))
+    }
+
     async fn activity_transfer_input(
         &self,
         _: AdmittedSession,
@@ -439,7 +543,7 @@ async fn matrix_case(
     let (end, drove) = FAULT
         .scope(fault, async { tokio::join!(serving, drive) })
         .await;
-    drove?;
+    drove.map_err(|error| format!("command {id} in House={house}, fault={fault:?}: {error}"))?;
     let ConnectionEnd::AdmittedThenDisconnected(ended) = end? else {
         return Err(format!("command {id} lost control in House={house}, fault={fault:?}").into());
     };
@@ -465,6 +569,27 @@ async fn matrix_case(
         }
     }
     Ok(())
+}
+
+fn select_for_command(id: u32) -> Option<SelectedCapabilities> {
+    use crate::gameplay_transport::capabilities::OfferedCapability;
+    use oteryn_protocol_oteryn::capability_tables::GATED;
+    use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
+    // Model the selection for this one command. Other negotiated services do
+    // not participate in the fault injection or the join fixture.
+    let offers: Vec<_> = std::iter::once(CAPABILITY_WORLD_SPATIAL_ENTITIES)
+        .chain(
+            GATED
+                .iter()
+                .filter(|(cap, commands, _)| {
+                    *cap != CAPABILITY_WORLD_SPATIAL_ENTITIES && commands.contains(&id)
+                })
+                .map(|(cap, _, _)| *cap),
+        )
+        .map(|id| OfferedCapability { id, requires: &[] })
+        .collect();
+    let supported: Vec<_> = offers.iter().map(|offer| offer.id).collect();
+    SelectedCapabilities::select(&offers, &supported)
 }
 
 async fn read_result(
@@ -518,11 +643,20 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
                     oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                 ));
                 for id in ids {
+                    let negotiated = select_for_command(id).ok_or("command capabilities")?;
+                    assert!(negotiated.command_selected(id), "command {id}");
                     for house in [false, true] {
+                        if !selected.command_selected(id) {
+                            tokio::time::timeout(
+                                std::time::Duration::from_secs(3),
+                                matrix_case(selected, house, id, Fault::NotIssued),
+                            )
+                            .await??;
+                        }
                         for fault in [Fault::NotIssued, Fault::ReadFailed, Fault::IssuedUnknown] {
                             tokio::time::timeout(
                                 std::time::Duration::from_secs(3),
-                                matrix_case(selected, house, id, fault),
+                                matrix_case(negotiated, house, id, fault),
                             )
                             .await??;
                         }

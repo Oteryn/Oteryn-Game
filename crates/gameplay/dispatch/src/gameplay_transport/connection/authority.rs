@@ -6,6 +6,19 @@ mod composed;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use composed::HOUSE_MOVE_PROBE_BUSY;
 
+fn command_binding_matches(admitted: AdmittedSession) -> bool {
+    admitted.runtime_actor.is_some_and(|actor| {
+        actor.runtime_scope().world_id() == admitted.world_id
+            && actor
+                .channel_id()
+                .is_none_or(|id| id == admitted.channel_id)
+    }) && admitted.item_fence.is_none_or(|fence| {
+        fence.game_session_id == admitted.game_session_id
+            && fence.connection_generation.get() == admitted.continuity.connection_generation
+            && fence.runtime_scope.world_id() == admitted.world_id
+    })
+}
+
 /// One bounded read of the account's immutable achievement facts and its watermark.
 /// Production supplies all keys, with names and points resolved by the active catalogue.
 /// `None` facts retain the watermark-only contract for injected transport authorities.
@@ -27,6 +40,11 @@ pub struct DepotObservation {
 /// The owning fresh-admission authority. Production composes the real owners;
 /// nothing on the transport side can mark a connection admitted.
 pub trait FreshAdmissionAuthority {
+    /// Check the exact controller before command ingress reaches any owner hooks.
+    fn command_controller_current(&self, admitted: AdmittedSession) -> impl Future<Output = bool> {
+        async move { command_binding_matches(admitted) }
+    }
+
     /// Returns only the proof durably bound to this admitted controller.
     fn reconnect_controller_current(
         &self,

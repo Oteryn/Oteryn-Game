@@ -82,6 +82,64 @@ fn receipt_selected(session: &ServeState, command_type: u32) -> bool {
         && session.selected_capabilities.command_selected(command_type)
 }
 
+pub(super) async fn selected_for_controller(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    command: ClientCommandView<'_>,
+) -> Result<bool, ServeEnd> {
+    let selected = admitted
+        .continuity
+        .selected_capabilities
+        .command_selected(command.command_type);
+    if !Box::pin(authority.command_controller_current(admitted)).await {
+        return Err(ServeEnd::ControlLost("command_controller_stale"));
+    }
+    Ok(selected)
+}
+
+pub(super) async fn refuse_unselected(
+    stream: &mut (impl AsyncWrite + Unpin),
+    admitted: &mut AdmittedSession,
+    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    command: ClientCommandView<'_>,
+) -> Result<(), ServeEnd> {
+    let sequence = admitted
+        .continuity
+        .server_sequence
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    let (status, payload) = if command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN {
+        (
+            CommandStatus::Accepted,
+            oteryn_protocol_oteryn::forge_world_open::Status::Unavailable
+                .encode()
+                .to_vec(),
+        )
+    } else {
+        wake_exit::discarded_guard_refusal(
+            admitted.continuity.selected_capabilities,
+            command.command_type,
+        )
+        .ok_or(ServeEnd::Disconnected)?
+    };
+    let frame = encode_command_result(
+        admitted.continuity.connection_generation,
+        sequence,
+        command.command_id,
+        status,
+        &payload,
+    )
+    .map_err(ServeEnd::Closed)?;
+    commands
+        .terminalize_with(command.command_id, &frame, || {})
+        .ok_or(ServeEnd::Disconnected)?;
+    admitted.continuity.server_sequence = sequence;
+    admitted.continuity.next_command_id = commands.next_command_id();
+    write_frame(stream, &frame)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
 pub(super) async fn probe_ready_frame(
     authority: &impl FreshAdmissionAuthority,
     session: &ServeState,
@@ -101,6 +159,10 @@ pub(super) async fn probe_ready_frame(
         .ok()?;
     if command.command_id != session.commands.next_command_id()
         || !receipt_selected(session, command.command_type)
+        || !matches!(
+            selected_for_controller(authority, session.admitted, command).await,
+            Ok(true)
+        )
     {
         return None;
     }
@@ -280,8 +342,19 @@ where
     } else {
         session.integrity.admit().await
     };
-    match session.commands.begin(
-        command.command_id,
+    let selected = selected_for_controller(authority, session.admitted, command).await?;
+    if !selected
+        && session.reconcile_original_bank
+        && command.command_id == session.commands.next_command_id()
+    {
+        // The ordinal may already belong to an accepted Bank command in the
+        // previous connection. Wait for a selected retransmission to reconcile it.
+        return Err(ServeEnd::CommandRecovery(
+            "retained_bank_receipt_unresolved",
+        ));
+    }
+    match session.commands.begin_command(
+        command,
         session.generation,
         session.sequence,
         buffered_original,
@@ -309,6 +382,17 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
     }
+    if !selected {
+        let result = refuse_unselected(
+            stream,
+            &mut session.admitted,
+            &mut session.commands,
+            command,
+        )
+        .await;
+        session.sequence = session.admitted.continuity.server_sequence;
+        return result;
+    }
     let woken = park.is_some();
     limited |= park == Some(ParkWake::Expired);
     if command.command_type == COMMAND_TYPE_CHAT_INTENT {
@@ -322,11 +406,8 @@ where
     let forge_preflight_refusal = forge_world_open
         && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
             || ForgeWorldOpenRequest::decode(command.payload).is_none());
-    let selected_hotkey = command.command_type
-        == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type);
+    let selected_hotkey =
+        command.command_type == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
     let window = if matches!(
         command.command_type,
         COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
@@ -471,9 +552,6 @@ where
         return finish_unavailable(stream, authority, session, command, dispatch).await;
     }
     let replay_item = buffered_original
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
         && (selected_hotkey
             || command.command_type
                 == oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT);
@@ -611,8 +689,6 @@ where
     let second_logout = false;
     // A read that failed while a logout ran: the peer is gone once the result is written.
     let lost_while_logging_out = false;
-    // CAP-NEG-1: a command type owned by a capability the session did not select is refused
-    // like an unregistered one, before any decode or authority call.
     // OPS-SAVE-2: the permit is held while the command runs, not while its result is
     // written, so the shutdown snapshot waits for the effect only.
     if input_permit.is_some()
@@ -620,9 +696,6 @@ where
         && !guard_deferred
         && command.command_type
             == oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
     {
         return Box::pin(super::house_transfer::execute(
             stream,
@@ -652,10 +725,7 @@ where
         COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE, decode_offline_training_skill,
     };
     let training_action = command.command_type != COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE
-        || (session
-            .selected_capabilities
-            .command_selected(command.command_type)
-            && decode_offline_training_skill(command.payload).is_ok());
+        || decode_offline_training_skill(command.payload).is_ok();
     if input_permit.is_some()
         && retained_bank.is_none()
         && replay.is_none()
@@ -703,9 +773,6 @@ where
         .flatten();
     if input_permit.is_some()
         && retained_bank.is_none()
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
         && ((command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
             && decode_step_intent_selected(
                 session.selected_capabilities.as_slice(),
@@ -749,13 +816,7 @@ where
         && crate::gameplay_transport::item_forge::is_command(command.command_type)
     {
         integrity::refusal(&session.selected_capabilities, command.command_type)
-    } else if input_permit.is_none()
-        || !session
-            .admitted
-            .continuity
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
+    } else if input_permit.is_none() {
         if selected_hotkey {
             RejectionStage::InputUnavailable.log(command.command_id);
         }
