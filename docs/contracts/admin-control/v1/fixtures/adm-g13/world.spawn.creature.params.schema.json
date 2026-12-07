@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CreatureSpawnParams",
+  "type": "object",
+  "properties": {
+    "channel_id": {
+      "$ref": "#/$defs/EnforcementId"
+    },
+    "count": {
+      "$ref": "#/$defs/SpawnCount"
+    },
+    "creature_key": {
+      "$ref": "#/$defs/CreatureKey"
+    },
+    "expected_bundle_digest": {
+      "$ref": "#/$defs/Digest32"
+    },
+    "position": {
+      "$ref": "#/$defs/SpawnPosition"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "channel_id",
+    "creature_key",
+    "expected_bundle_digest",
+    "position",
+    "count"
+  ],
+  "$defs": {
+    "CreatureKey": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^oteryn:creature.[a-z0-9_.-]+(?![\\s\\S])"
+    },
+    "Digest32": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\\s\\S])"
+    },
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "SpawnCount": {
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 16,
+      "minimum": 1
+    },
+    "SpawnPosition": {
+      "type": "object",
+      "properties": {
+        "x": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "y": {
+          "type": "integer",
+          "format": "int32"
+        },
+        "z": {
+          "type": "integer",
+          "format": "int16",
+          "maximum": 32767,
+          "minimum": -32768
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "x",
+        "y",
+        "z"
+      ]
+    }
+  }
+}

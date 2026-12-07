@@ -1,0 +1,183 @@
+{
+  "dry_run": {
+    "request": {
+      "actor": {
+        "admin_id": "a-17",
+        "ip_hash": "fixture-ip-hash",
+        "mfa_at": "2026-11-05T11:55:00Z",
+        "permission": "game.world.events",
+        "roles": [
+          "game_master_senior"
+        ],
+        "session_ref": "fixture-staff-session",
+        "step_up_at": "2026-11-05T11:59:50Z"
+      },
+      "admin_operation_id": "019a5620-0000-7000-8000-000000000202",
+      "approvals": [],
+      "contract": "oteryn.admin-control.v1",
+      "dry_run": true,
+      "expires_at": "2026-11-05T12:01:00Z",
+      "issued_at": "2026-11-05T12:00:00Z",
+      "kind": "command",
+      "nonce": "AAAAAAAAAAAAAAAAAAACAg",
+      "operation": "world.raid.trigger",
+      "operation_version": 1,
+      "params": {
+        "expected_bundle_digest": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
+        "expected_channel_set_digest": "2Xh7PlQQmPkH8sjazRyqwgQW7g3RTCXxCjl4OTexfHI",
+        "expected_raid_state_digest": "AnUXGNID00CURn2s5QXokh845IGXVJseM3CJa-r-Sw4",
+        "raid_key": "raid:badger"
+      },
+      "reason": {
+        "code": "LIVEOPS_CHANGE",
+        "text": "Run the catalog encounter in the test world.",
+        "ticket_ref": "CHG-1208"
+      },
+      "request_id": "019a5620-0000-7000-8000-000000000202",
+      "risk_class": "R4",
+      "signature": "bRL7v997dKucXyb5oVs8L4AHjuI_1h7Sg5q1J6fCerBLdU784yEocnzQ1KwPnB0ogDEi7AyQygMbUhbnr-ldDg",
+      "signer_key_id": "fixture-platform-admin-1",
+      "target": {
+        "account_ref": null,
+        "character_id": null,
+        "node_id": null,
+        "world_id": "019a5620-0000-7000-8000-000000000001"
+      }
+    },
+    "response": {
+      "admin_operation_id": "019a5620-0000-7000-8000-000000000202",
+      "agent_build": "adm-g13-wire-fixture",
+      "agent_id": "test-world-agent",
+      "audit_event_ids": [],
+      "completed_at": "2026-11-05T12:00:02Z",
+      "dry_run_preview": {
+        "digest": "k2Id89SL8e7iysqVWWZhGVsWiqmAxISZuMtDNENxGfo",
+        "effects": [
+          {
+            "after_revision": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
+            "aggregate": "raid_bundle",
+            "before_revision": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
+            "id": "raid:badger"
+          },
+          {
+            "after_revision": null,
+            "aggregate": "raid_state",
+            "before_revision": "AnUXGNID00CURn2s5QXokh845IGXVJseM3CJa-r-Sw4",
+            "id": "raid:badger"
+          },
+          {
+            "after_revision": "17",
+            "aggregate": "raid_channel",
+            "before_revision": "17",
+            "id": "019a5620-0000-7000-8000-000000000002"
+          },
+          {
+            "after_revision": "4",
+            "aggregate": "raid_channel",
+            "before_revision": "4",
+            "id": "019a5620-0000-7000-8000-000000000003"
+          }
+        ]
+      },
+      "effective_revision": null,
+      "error": null,
+      "game_ledger_id": null,
+      "progress": null,
+      "request_id": "019a5620-0000-7000-8000-000000000202",
+      "result": null,
+      "signature": "u08NNdSdhvHYW0TbNIIwbLGWfUQe0zJjjmKMtoPgW36B14m6eK_WB3i_fBQ9gAJUDWKGUHXDZSW6rgqLmP8pAA",
+      "status": "succeeded"
+    }
+  },
+  "refusal": {
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000200",
+    "agent_build": "adm-g13-wire-fixture",
+    "agent_id": "test-world-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-05T12:00:11Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_PREVIEW_STALE",
+      "message": "The raid channel assignment changed after preview.",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019a5620-0000-7000-8000-000000000200",
+    "result": null,
+    "signature": "F7XdLCEyRUqOX4PYGWOLaoYeRQhTPU4XStBxjqqValwmvf0Czwpg0awuT3nygUdXJDMkHEUUvXqODqgHerTnCA",
+    "status": "rejected"
+  },
+  "request": {
+    "actor": {
+      "admin_id": "a-17",
+      "ip_hash": "fixture-ip-hash",
+      "mfa_at": "2026-11-05T11:55:00Z",
+      "permission": "game.world.events",
+      "roles": [
+        "game_master_senior"
+      ],
+      "session_ref": "fixture-staff-session",
+      "step_up_at": "2026-11-05T11:59:50Z"
+    },
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000200",
+    "approvals": [
+      {
+        "admin_id": "a-23",
+        "approval_id": "019a5620-0000-7000-8000-0000000005e8",
+        "approved_at": "2026-11-05T12:00:06Z"
+      }
+    ],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2026-11-05T12:01:00Z",
+    "issued_at": "2026-11-05T12:00:10Z",
+    "kind": "command",
+    "nonce": "AAAAAAAAAAAAAAAAAAACAA",
+    "operation": "world.raid.trigger",
+    "operation_version": 1,
+    "params": {
+      "expected_bundle_digest": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
+      "expected_channel_set_digest": "2Xh7PlQQmPkH8sjazRyqwgQW7g3RTCXxCjl4OTexfHI",
+      "expected_raid_state_digest": "AnUXGNID00CURn2s5QXokh845IGXVJseM3CJa-r-Sw4",
+      "preview_digest": "k2Id89SL8e7iysqVWWZhGVsWiqmAxISZuMtDNENxGfo",
+      "raid_key": "raid:badger"
+    },
+    "reason": {
+      "code": "LIVEOPS_CHANGE",
+      "text": "Run the catalog encounter in the test world.",
+      "ticket_ref": "CHG-1208"
+    },
+    "request_id": "019a5620-0000-7000-8000-000000000200",
+    "risk_class": "R4",
+    "signature": "R2nhHE7MsFWKfwNG5kVr9YkBUqzYvU8M5g-vstvu0B-FWWJrfIZ-lZ2ibqAkQzpnC3IF_sWpVq-5UJ4QLPA7BQ",
+    "signer_key_id": "fixture-platform-admin-1",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "019a5620-0000-7000-8000-000000000001"
+    }
+  },
+  "request_public_key": "kaKKC3Q4FZOk2UaVeSCJJq_IrYLIg5t2RDWbnrqaSzo",
+  "response": {
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000200",
+    "agent_build": "adm-g13-wire-fixture",
+    "agent_id": "test-world-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-05T12:00:11Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000201",
+    "progress": null,
+    "request_id": "019a5620-0000-7000-8000-000000000200",
+    "result": {
+      "firing_id": "019a5620-0000-7000-8000-000000000210"
+    },
+    "signature": "9iwNACcSMHrpFebbzZhJwn7AM6DvlWVIldF3-hC30Jb9uaY5YztbTbSCoCwE1CH8rEGOSQxJVZArwVdMMPpxDA",
+    "status": "succeeded"
+  },
+  "result_public_key": "C-71qeZ55qPhNP4ng3v_MsfLX11E6gm8sOVCutakwMw"
+}

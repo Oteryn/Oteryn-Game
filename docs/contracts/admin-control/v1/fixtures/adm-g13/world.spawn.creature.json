@@ -1,0 +1,92 @@
+{
+  "refusal": {
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000300",
+    "agent_build": "adm-g13-wire-fixture",
+    "agent_id": "test-world-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-05T12:00:11Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": {
+      "code": "ADM_PRECONDITION_FAILED",
+      "message": "The requested spawn batch cannot be placed.",
+      "retryable": false
+    },
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019a5620-0000-7000-8000-000000000300",
+    "result": null,
+    "signature": "iWFKyLtSUc-IVk-IcyABeViL5q-PjNzX7x7XfhJ89rfN-jiWW6v9_Wx_PmQJD0BRD3qDmTtfKe2fxVvHPQusCQ",
+    "status": "rejected"
+  },
+  "request": {
+    "actor": {
+      "admin_id": "a-17",
+      "ip_hash": "fixture-ip-hash",
+      "mfa_at": "2026-11-05T11:55:00Z",
+      "permission": "game.world.events",
+      "roles": [
+        "game_master_senior"
+      ],
+      "session_ref": "fixture-staff-session",
+      "step_up_at": "2026-11-05T11:59:50Z"
+    },
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000300",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2026-11-05T12:01:00Z",
+    "issued_at": "2026-11-05T12:00:10Z",
+    "kind": "command",
+    "nonce": "AAAAAAAAAAAAAAAAAAADAA",
+    "operation": "world.spawn.creature",
+    "operation_version": 1,
+    "params": {
+      "channel_id": "019a5620-0000-7000-8000-000000000002",
+      "count": 1,
+      "creature_key": "oteryn:creature.cave_rat",
+      "expected_bundle_digest": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
+      "position": {
+        "x": 32306,
+        "y": 32254,
+        "z": 7
+      }
+    },
+    "reason": {
+      "code": "LIVEOPS_CHANGE",
+      "text": "Place ordinary creatures in the test world.",
+      "ticket_ref": "CHG-1208"
+    },
+    "request_id": "019a5620-0000-7000-8000-000000000300",
+    "risk_class": "R2",
+    "signature": "K8y2DUFV3QC3EUpmOdL-pbR0n2z0PCaC3swg7zMd0Y_llmICKkYFE9iZ975NyJgg0A-4PqxuksV6Plj4NzqvBA",
+    "signer_key_id": "fixture-platform-admin-1",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": null,
+      "world_id": "019a5620-0000-7000-8000-000000000001"
+    }
+  },
+  "request_public_key": "kaKKC3Q4FZOk2UaVeSCJJq_IrYLIg5t2RDWbnrqaSzo",
+  "response": {
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000300",
+    "agent_build": "adm-g13-wire-fixture",
+    "agent_id": "test-world-agent",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-05T12:00:11Z",
+    "dry_run_preview": null,
+    "effective_revision": null,
+    "error": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000301",
+    "progress": null,
+    "request_id": "019a5620-0000-7000-8000-000000000300",
+    "result": {
+      "count": 1,
+      "spawn_id": "019a5620-0000-7000-8000-000000000310"
+    },
+    "signature": "rKlrQlsxoysDDXQqgeQey6JGQutsFwy85ZUDrKo6LlcIzAvfx7H7WJ__079Nut5Vuvz2kfm0XzPRaVxnpe0sBw",
+    "status": "succeeded"
+  },
+  "result_public_key": "C-71qeZ55qPhNP4ng3v_MsfLX11E6gm8sOVCutakwMw"
+}
