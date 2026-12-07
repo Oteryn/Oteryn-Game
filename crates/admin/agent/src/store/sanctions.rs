@@ -59,6 +59,10 @@ impl PostgresStore {
         if attempt == Attempt::Recorded {
             return Err(E::AdmIdempotencyConflict);
         }
+        if attempt != Attempt::Legacy && r.risk_class == RiskClass::R4 && !r.dry_run {
+            // The legacy sanction preview lacks a Game-owned canonical impact.
+            return Err(E::AdmControlMissing);
+        }
         let (outcome, fenced) =
             decide_admin_enforcement(&mut tx, &decision)
                 .await
