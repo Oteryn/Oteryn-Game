@@ -1,4 +1,5 @@
 //! Session task phases: receive one shell command, service the session, and publish its result.
+use super::feature_0195_weapon_proficiency::protocol::receipt;
 use super::feature_0450_server_modal::protocol::Completion as ModalCompletion;
 use super::{
     Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish,
@@ -58,6 +59,8 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     let mut read_initial_features = !outbox.scope_waiting();
     let mut query_returner = true;
     let mut bar_fallback = None;
+    let proficiency_character = receipt::character(&outbox);
+    let mut recover_proficiency = true;
     'session: loop {
         if outbox.session_cancelled() {
             return;
@@ -110,6 +113,24 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
         }
         let scope_waiting = outbox.scope_waiting();
+        if !scope_waiting && recover_proficiency {
+            match receipt::recover(&mut session, &outbox, &proficiency_character).await {
+                Ok(completed) => recover_proficiency = !completed,
+                Err(error) => {
+                    if publish_scope_transition(
+                        &error,
+                        &mut session,
+                        &outbox,
+                        &mut held,
+                        &mut modal,
+                    ) {
+                        continue;
+                    }
+                    outbox.end(public_class(&error));
+                    return;
+                }
+            }
+        }
         match if scope_waiting {
             Ok(None)
         } else {
@@ -243,6 +264,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 #[cfg(not(bevy_shell))]
                 let preflight = Ok(true);
                 let (command, result) = match preflight {
+                    Ok(true) if receipt::handles(&session, &command) => {
+                        let result = receipt::exchange(&mut session, &proficiency_character, &command).await;
+                        (command, result)
+                    }
                     Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,
                     Ok(false) => { publish(&mut session, &outbox, &mut held); continue; }
                     Err(error) => (command, Err(error)),
@@ -596,6 +621,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
         };
         if publish_scope_transition(&ended, &mut session, &outbox, &mut held, &mut modal) {
+            recover_proficiency = true;
             continue;
         }
         outbox.end(public_class(&ended));

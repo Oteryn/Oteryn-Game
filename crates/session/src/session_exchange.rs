@@ -1,6 +1,78 @@
 //! Session session exchange.
 use super::*;
 
+use oteryn_protocol_oteryn::weapon_proficiency_receipt::{self, Reply, Request, Submission};
+use std::num::NonZeroU64;
+
+fn proficiency_submission(command_type: u32) -> Option<Submission> {
+    match command_type {
+        378 => Some(Submission::Select),
+        379 | 380 | 392..=395 => Some(Submission::Modify),
+        _ => None,
+    }
+}
+
+impl GatedCommandResult {
+    pub const WEAPON_PROFICIENCY_RECEIPT_CAPABILITY: u32 =
+        weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1;
+    pub const WEAPON_PROFICIENCY_RECEIPT_COMMAND: u32 =
+        weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT;
+
+    pub fn is_proficiency_mutation(command_type: u32) -> bool {
+        proficiency_submission(command_type).is_some()
+    }
+
+    pub fn proficiency_state_placement(&self) -> Option<(u32, [u8; 16])> {
+        let (state, placement) =
+            weapon_proficiency_receipt::decode_state_with_actor(&self.payload)?;
+        Some((state.definition, placement))
+    }
+
+    /// Binds a mutation sent immediately after this correlated placement observation.
+    pub fn next_proficiency_receipt_key(
+        &self,
+        actor_placement: [u8; 16],
+        session: [u8; 16],
+        command_type: u32,
+    ) -> Option<[u8; 41]> {
+        Some(
+            Request {
+                actor_placement,
+                original_session: GameSessionId::decode(&session).ok()?,
+                original_command_id: NonZeroU64::new(self.command_id.checked_add(1)?)?,
+                submission: proficiency_submission(command_type)?,
+            }
+            .encode(),
+        )
+    }
+
+    /// Reconstructs the original result for the panel's normal reducer.
+    pub fn into_proficiency_submission_result(mut self, key: &[u8; 41]) -> Self {
+        let original = Request::decode(key);
+        let payload = original.and_then(|request| {
+            self.command_id = request.original_command_id.get();
+            if !matches!(
+                self.status,
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay
+            ) {
+                return None;
+            }
+            match (request.submission, Reply::decode(&self.payload)?) {
+                (Submission::Select, Reply::Selected(reply)) => reply.encode(),
+                (Submission::Modify, Reply::Modified(reply)) => Some(reply.encode()),
+                _ => None,
+            }
+        });
+        if let Some(payload) = payload {
+            self.payload = payload;
+        } else {
+            self.status = CommandStatus::Rejected;
+            self.payload.clear();
+        }
+        self
+    }
+}
+
 /// The USE result and any negotiated presentation receipt.
 pub struct UseReceipt {
     pub disposition: UseDisposition,
