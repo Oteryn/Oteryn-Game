@@ -1,9 +1,10 @@
 //! ADM-01 console requests cross the real agent loop. The test transport is the
 //! Platform endpoint boundary and delivers each request once.
-use super::{NOW, key, resign};
+use super::{NOW, key, ops::LOG_TEST_LOCK, resign};
 use crate::{
     channel::{Agent, Transport},
     policy::OperationPolicy,
+    read::ops::LOG_READER,
     store::{IdempotencyStore, NonceStore},
 };
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -174,6 +175,49 @@ pub(super) fn check_result<'a>(
 
 #[tokio::test]
 async fn console_signed_logs_tail_delivers_only_scoped_redacted_lines() -> Result<(), WireError> {
+    signed_logs_tail().await
+}
+
+#[test]
+fn console_signed_logs_tail_waits_for_log_test_lock() -> Result<(), WireError> {
+    tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(1)
+        .thread_stack_size(64 << 20)
+        .enable_all()
+        .build()?
+        .block_on(async {
+            let guard = LOG_TEST_LOCK.lock().await;
+            let permit = LOG_READER.try_acquire()?;
+            let polled = Arc::new(tokio::sync::Barrier::new(2));
+            let worker_polled = Arc::clone(&polled);
+            let mut worker = tokio::spawn(async move {
+                let exchange = signed_logs_tail();
+                tokio::pin!(exchange);
+                // The in-memory exchange reaches reader admission on its first poll.
+                tokio::select! {
+                    biased;
+                    result = tokio::task::unconstrained(&mut exchange) => {
+                        result?;
+                        return Err("signed exchange finished while the reader was held".into());
+                    }
+                    () = std::future::ready(()) => {}
+                }
+                worker_polled.wait().await;
+                exchange.await
+            });
+            tokio::select! {
+                result = &mut worker => result?,
+                _ = polled.wait() => {
+                    drop(permit);
+                    drop(guard);
+                    worker.await?
+                }
+            }
+        })
+}
+
+async fn signed_logs_tail() -> Result<(), WireError> {
+    let _guard = LOG_TEST_LOCK.lock().await;
     let path = std::env::temp_dir().join(format!("adm-e2e-{}.log", uuid::Uuid::now_v7()));
     let ts = (NOW - 1) * 1000;
     let native = |level, channel| {
