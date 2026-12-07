@@ -1,3 +1,5 @@
+mod character_rescue;
+
 mod gpo_3;
 
 #[path = "adm_g4r.rs"]

@@ -15,6 +15,9 @@ pub struct NodeAdminRequest {
 
 /// Bind node receipts and agent preflight to the same signed request fields.
 pub fn node_command_binding(request: &Request) -> Result<String, WireError> {
+    if request.operation == CHARACTER_RESCUE {
+        return crate::character_rescue::receipt_binding(request);
+    }
     if request.operation == Operation::CharacterSessionDisconnect.name() {
         return crate::character_disconnect::command_binding(request);
     }
@@ -75,6 +78,7 @@ macro_rules! commands {
 }
 
 commands! {
+    CharacterRescueTeleport("character.rescue.teleport"): CharacterRescueParams => CharacterRescueResult,
     CharacterSessionDisconnect("character.session.disconnect"): CharacterDisconnectParams => CharacterDisconnectResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerKick("player.kick"): KickParams => KickResult,
@@ -121,6 +125,7 @@ pub enum NodeAdminReply {
 
 /// Operations with a runtime owner wired on this build.
 pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::CharacterRescueTeleport,
     Operation::CharacterSessionDisconnect,
     Operation::PlayerKick,
     Operation::WorldStateSet,

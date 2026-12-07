@@ -3,6 +3,7 @@
 //! shared by `oteryn-game-server serve` and `oteryn-game-ops`.
 
 mod admin_socket;
+mod character_relocation;
 pub mod config;
 pub mod descriptor_facts;
 mod quest_log_content;
@@ -11,6 +12,7 @@ mod scheduler_diagnostics;
 pub mod serve;
 pub(crate) mod world_admission;
 
+pub use admin_socket::{RescuePlacementMap, execute_character_rescue};
 pub use admin_socket::gpo_3::execute_character_session_disconnect;
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};
 
