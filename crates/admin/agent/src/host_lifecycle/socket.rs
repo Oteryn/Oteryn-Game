@@ -2,7 +2,11 @@
 //! root-owned listener and the current trusted inventory and ops pin.
 
 use super::{HostExecutor, Refusal};
-use oteryn_admin_contracts::{HOST_MAX_FRAME, HostVerification};
+use ed25519_dalek::VerifyingKey;
+use oteryn_admin_contracts::{
+    HOST_MAX_FRAME, HostEnvelope, HostError, HostId, HostReceipt, HostReceiptStatus,
+    HostVerification, canonical, parse_json, signed_bytes, verify_signature,
+};
 use std::{fs::File, io::Read, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -19,6 +23,7 @@ pub enum SocketError {
     InvalidFrame,
     ReadFailed,
     WriteFailed,
+    InvalidReceipt(HostError),
     Refused(Refusal),
 }
 
@@ -96,6 +101,106 @@ pub async fn serve_once<'a>(
     timeout(FRAME_TIMEOUT, write_frame(&mut connection, &response))
         .await
         .map_err(|_| SocketError::WriteFailed)?
+}
+
+/// Relay one command over an already connected, root-owned supervisor
+/// socket. A lost reply is returned to the caller as uncertain; this path
+/// never issues the command a second time.
+pub async fn relay_once(
+    mut connection: UnixStream,
+    command: &HostEnvelope,
+    supervisor_key_id: &HostId,
+    supervisor_key: &VerifyingKey,
+) -> Result<HostReceipt, SocketError> {
+    if !connection.peer_cred().is_ok_and(|peer| peer.uid() == 0) {
+        return Err(SocketError::PeerDenied);
+    }
+    let bytes = serde_json::to_vec(command).map_err(|_| SocketError::WriteFailed)?;
+    timeout(FRAME_TIMEOUT, write_frame(&mut connection, &bytes))
+        .await
+        .map_err(|_| SocketError::WriteFailed)??;
+    timeout(Duration::from_secs(90), async {
+        // ADM-03 may emit acceptance and each safe point before its terminal receipt.
+        for _ in 0..8 {
+            let reply = read_frame(&mut connection).await?;
+            let receipt = verify_receipt(&reply, command, supervisor_key_id, supervisor_key)
+                .map_err(SocketError::InvalidReceipt)?;
+            if !matches!(
+                receipt.status,
+                HostReceiptStatus::Accepted | HostReceiptStatus::InProgress
+            ) {
+                return Ok(receipt);
+            }
+        }
+        Err(SocketError::InvalidReceipt(HostError::InvalidFrame))
+    })
+    .await
+    .map_err(|_| SocketError::ReadFailed)?
+}
+
+/// Validate the supervisor receipt before a parent flow consumes it. The
+/// caller still checks terminal status and the effect's required safe point.
+pub fn verify_receipt(
+    reply: &[u8],
+    command: &HostEnvelope,
+    supervisor_key_id: &HostId,
+    supervisor_key: &VerifyingKey,
+) -> Result<HostReceipt, HostError> {
+    if !(1..=HOST_MAX_FRAME).contains(&reply.len()) {
+        return Err(HostError::InvalidFrame);
+    }
+    let value = parse_json(reply).map_err(|_| HostError::InvalidFrame)?;
+    let receipt: HostReceipt =
+        serde_json::from_value(value.clone()).map_err(|_| HostError::InvalidParams)?;
+    if serde_json::to_value(&receipt).map_err(|_| HostError::InvalidParams)? != value {
+        return Err(HostError::InvalidParams);
+    }
+    if receipt.signer_key_id != *supervisor_key_id {
+        return Err(HostError::SignerUntrusted);
+    }
+    let signature = value["signature"].as_str().ok_or(HostError::BadSignature)?;
+    verify_signature(&value, signature, supervisor_key).map_err(|_| HostError::BadSignature)?;
+    let binding = signed_bytes(command).map_err(|_| HostError::InvalidParams)?;
+    let binding = super::journal::hash(&binding).map_err(|_| HostError::Internal)?;
+    if receipt.command_id != command.command_id
+        || receipt.seq != command.seq
+        || receipt.host_id != command.host_id
+        || receipt.node_id != command.node_id
+        || receipt.request_digest != binding
+    {
+        return Err(HostError::WrongTarget);
+    }
+    match &receipt.impact {
+        None if command.dry_run && receipt.status == HostReceiptStatus::Succeeded => {
+            return Err(HostError::InvalidParams);
+        }
+        Some(impact) if command.dry_run && receipt.status == HostReceiptStatus::Succeeded => {
+            let mut impact_value = value["impact"].clone();
+            let impact_object = impact_value
+                .as_object_mut()
+                .ok_or(HostError::InvalidParams)?;
+            impact_object.remove("digest");
+            let calculated = super::journal::hash(
+                &canonical(&impact_value).map_err(|_| HostError::InvalidParams)?,
+            )
+            .map_err(|_| HostError::Internal)?;
+            if impact.command_id != command.command_id
+                || impact.host_id != command.host_id
+                || impact.node_id != command.node_id
+                || impact.environment != command.environment
+                || impact.delegation != command.delegation
+                || impact.digest != calculated
+                || impact_value["action"]
+                    != serde_json::to_value(&command.action)
+                        .map_err(|_| HostError::InvalidParams)?
+            {
+                return Err(HostError::PreviewStale);
+            }
+        }
+        Some(_) => return Err(HostError::InvalidParams),
+        None => {}
+    }
+    Ok(receipt)
 }
 
 async fn read_frame(stream: &mut UnixStream) -> Result<Vec<u8>, SocketError> {

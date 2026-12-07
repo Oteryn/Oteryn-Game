@@ -12,12 +12,14 @@ dry-run receipt carries the signed impact. The ADM-01 result envelope is
 unchanged.
 
 The native systemd unit is `oteryn-game-server.service`. The sudoers fragment
-grants the dedicated local executor account exactly the command embedded in
-the systemd adapter. The transport relay needs no sudoers entry. The fragment
+grants the dedicated local executor account exactly the start and stop
+commands embedded in the systemd adapter. The transport relay needs no sudoers entry. The fragment
 is for test/staging only and requires a preinstalled, root-owned native unit
 and launch configuration. Validate the fragment with `visudo -cf FILE` before
 installing it mode 0440. Keep unit, drop-ins, and all executable and configuration
-inputs out of the executor account's write access.
+inputs out of the executor account's write access. The managed unit must use
+`KillMode=control-group` and `Restart=no`. Keep all launch and stop scheduling
+for that unit under the same host owner.
 
 The unit's one-use launch binding must match the executor's installed binding.
 The World and Channel are separate IDs. Migration 3672 grants the existing
@@ -92,12 +94,16 @@ before calling the switch, and await a new runtime readiness attestation.
   remain pending. This branch supplies the local supervisor entry point.
 - ADM-G4R at `0ec9c91d46cdfb87b8881492ee904810b899fba4` owns the fenced World
   admission effect. Its head has no drain effect or save receipt issuer.
-- GPO-1 supplies a read-only Channel impact function, fenced maintenance
-  windows and scoped impact reads. Its runtime effects depend on ADM-G4R.
-- GPO-0 is merged at `30c36bfd9f0740c61d6abbc753fbf697d6fff9d3`.
+- GPO-1 at `182bbb0f21267e5d0848dae57d42b1f2133a5ea7` supplies Channel
+  impact, fenced windows, and maintenance preview and job admission. Its
+  runtime effects depend on ADM-G4R. Deferred admission still needs agreement
+  on signed plan fields and the separate per-stage drain and restart grants.
+- GPO-0 is merged at `b5dbc6542c741751d1e86e6172def94f598a41cb`.
   The host verifies its signed runtime receipt evidence against the original
   World, node, operation and current owner epoch. Closed v1 receipts alone
-  cannot establish the current drain generation or saved revision.
+  cannot establish the current drain generation or saved revision. The
+  deferred-stage reader checks the admitted plan, authorization revision and
+  current owner without closing or reissuing a Game stage.
 - Stop, restart and deploy remain closed until their current drain/save
   fence and unit transition are composed. Delegation consumption,
   reconciliation clearance, host audit export and the other closed verbs

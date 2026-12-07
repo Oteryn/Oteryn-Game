@@ -135,9 +135,9 @@ impl Machine for FakeMachine {
         Ok(37)
     }
 
-    async fn start(&self, _: Instant) -> StartCall {
+    async fn start(&self, _: Instant) -> UnitCall {
         self.starts.set(self.starts.get() + 1);
-        StartCall::JobCompleted
+        UnitCall::JobCompleted
     }
 }
 
@@ -276,6 +276,15 @@ async fn replacement_invocation_leaves_last_safe_point_and_blocks_another_start(
         Err(Refusal::Host(HostError::PreconditionFailed))
     ));
     assert_eq!(machine.starts.get(), 1);
+    let mut status = parse_json(&authority.start(2, false)?)?;
+    status["action"] = json!({"verb":"status","arguments":{}});
+    status["signature"] = sign(&status, &authority.signer)?.into();
+    let status = result(
+        executor
+            .execute(&serde_json::to_vec(&status)?, authority.context(), &machine)
+            .await,
+    )?;
+    assert_eq!(status.state, HostState::Reconciling);
     Ok(())
 }
 
@@ -404,5 +413,48 @@ async fn journal_reopen_rejects_a_gap_before_a_retained_command() -> Result<(), 
     entries.remove(0);
     fs::write(path, serde_json::to_vec(&entries)?)?;
     assert!(state(&directory.0, HostEnvironment::Test).is_err());
+    Ok(())
+}
+
+#[tokio::test]
+async fn relay_checks_supervisor_signature_original_command_and_preview_binding()
+-> Result<(), WireError> {
+    let directory = TestDirectory::new()?;
+    let mut executor = state(&directory.0, HostEnvironment::Test)?;
+    let authority = TestAuthority::new()?;
+    let machine = FakeMachine::default();
+    let wire = authority.start(1, true)?;
+    let command = serde_json::from_slice(&wire)?;
+    let reply = result(executor.execute(&wire, authority.context(), &machine).await)?;
+    let reply = serde_json::to_vec(&reply)?;
+    let receipt_id = &executor.signer.key_id;
+    let pinned = executor.signer.key.verifying_key();
+
+    let verified = super::socket::verify_receipt(&reply, &command, receipt_id, &pinned)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(verified.status, HostReceiptStatus::Succeeded);
+    let other = serde_json::from_slice(&authority.start(2, true)?)?;
+    assert!(matches!(
+        super::socket::verify_receipt(&reply, &other, receipt_id, &pinned),
+        Err(HostError::WrongTarget)
+    ));
+
+    let mut changed = parse_json(&reply)?;
+    changed["impact"]["active_sessions"] = json!(99);
+    changed["signature"] = sign(&changed, &executor.signer.key)?.into();
+    assert!(matches!(
+        super::socket::verify_receipt(
+            &serde_json::to_vec(&changed)?,
+            &command,
+            receipt_id,
+            &pinned
+        ),
+        Err(HostError::PreviewStale)
+    ));
+    let foreign = SigningKey::from_bytes(&[9; 32]).verifying_key();
+    assert!(matches!(
+        super::socket::verify_receipt(&reply, &command, receipt_id, &foreign),
+        Err(HostError::BadSignature)
+    ));
     Ok(())
 }

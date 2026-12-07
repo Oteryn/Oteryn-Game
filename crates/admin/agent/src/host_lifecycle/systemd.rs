@@ -9,7 +9,21 @@ const GAME_UNIT: &str = "oteryn-game-server.service";
 const SYSTEMCTL: &str = "/usr/bin/systemctl";
 const SUDO: &str = "/usr/bin/sudo";
 const SYSTEM_ARGS: [&str; 3] = ["--system", "--no-ask-password", "--no-pager"];
-const START_ARGS: [&str; 3] = ["--job-mode=fail", "start", GAME_UNIT];
+#[derive(Clone, Copy)]
+pub(super) enum UnitVerb {
+    Start,
+    Stop,
+}
+
+impl UnitVerb {
+    fn args(self) -> [&'static str; 3] {
+        let verb = match self {
+            Self::Start => "start",
+            Self::Stop => "stop",
+        };
+        ["--job-mode=fail", verb, GAME_UNIT]
+    }
+}
 const QUERY_BUDGET: Duration = Duration::from_secs(3);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -19,7 +33,7 @@ pub(super) enum UnitState {
     Unknown,
 }
 
-pub(super) enum StartCall {
+pub(super) enum UnitCall {
     NotIssued,
     IssuedUnknown,
     JobCompleted,
@@ -41,7 +55,7 @@ pub(super) async fn observe(deadline: Instant) -> Result<UnitState, ()> {
             .args(SYSTEM_ARGS)
             .args([
                 "show",
-                "--property=LoadState,ActiveState,SubState,MainPID,InvocationID",
+                "--property=LoadState,ActiveState,SubState,MainPID,ControlPID,KillMode,Restart,InvocationID",
                 GAME_UNIT,
             ])
             .output(),
@@ -67,12 +81,17 @@ fn parse_observation(properties: &str) -> Result<UnitState, ()> {
         }
         Ok(value)
     };
-    if property("LoadState")? != "loaded" {
+    if property("LoadState")? != "loaded"
+        || property("KillMode")? != "control-group"
+        || property("Restart")? != "no"
+    {
         return Err(());
     }
     let invocation = property("InvocationID")?;
     match property("ActiveState")? {
-        "inactive" => Ok(UnitState::Stopped),
+        "inactive" if property("MainPID")? == "0" && property("ControlPID")? == "0" => {
+            Ok(UnitState::Stopped)
+        }
         "active"
             if property("SubState")? == "running"
                 && property("MainPID")?.parse::<u32>().is_ok_and(|pid| pid > 0)
@@ -86,9 +105,13 @@ fn parse_observation(properties: &str) -> Result<UnitState, ()> {
     }
 }
 
-pub(super) async fn start(deadline: Instant, use_sudo: bool) -> StartCall {
+pub(super) async fn start(deadline: Instant, use_sudo: bool) -> UnitCall {
+    invoke(UnitVerb::Start, deadline, use_sudo).await
+}
+
+pub(super) async fn invoke(verb: UnitVerb, deadline: Instant, use_sudo: bool) -> UnitCall {
     if Instant::now() >= deadline {
-        return StartCall::NotIssued;
+        return UnitCall::NotIssued;
     }
     let mut command = if use_sudo {
         let mut sudo = Command::new(SUDO);
@@ -99,16 +122,16 @@ pub(super) async fn start(deadline: Instant, use_sudo: bool) -> StartCall {
     };
     let Ok(mut child) = configure(&mut command)
         .args(SYSTEM_ARGS)
-        .args(START_ARGS)
+        .args(verb.args())
         .stdout(Stdio::null())
         .spawn()
     else {
-        return StartCall::NotIssued;
+        return UnitCall::NotIssued;
     };
     match timeout_at(deadline, child.wait()).await {
-        Ok(Ok(status)) if status.success() => StartCall::JobCompleted,
+        Ok(Ok(status)) if status.success() => UnitCall::JobCompleted,
         // A nonzero exit or a timeout can follow an accepted systemd job.
-        _ => StartCall::IssuedUnknown,
+        _ => UnitCall::IssuedUnknown,
     }
 }
 
@@ -117,31 +140,36 @@ mod tests {
     use super::*;
 
     #[test]
-    fn deployed_privilege_matches_only_the_fixed_start_command() {
+    fn deployed_privilege_matches_only_fixed_start_and_stop_commands() {
         let rule = include_str!(
             "../../../../../deploy/admin-host-lifecycle/oteryn-host-lifecycle.sudoers"
         );
+        let expected = [UnitVerb::Start, UnitVerb::Stop].map(|verb| {
+            format!(
+                "oteryn-host-lifecycle ALL=(root) NOPASSWD: {SYSTEMCTL} {} {}",
+                SYSTEM_ARGS.join(" "),
+                verb.args().join(" ").replace('=', "\\="),
+            )
+        });
         assert_eq!(
             rule.lines()
                 .filter(|line| !line.starts_with('#') && !line.is_empty())
                 .collect::<Vec<_>>(),
-            [format!(
-                "oteryn-host-lifecycle ALL=(root) NOPASSWD: {SYSTEMCTL} {} {}",
-                SYSTEM_ARGS.join(" "),
-                START_ARGS.join(" ").replace('=', "\\="),
-            )]
+            expected
         );
     }
 
     #[test]
     fn systemd_observation_requires_loaded_unit_and_a_real_invocation() {
         assert_eq!(
-            parse_observation("LoadState=loaded\nActiveState=inactive\nInvocationID=\n"),
+            parse_observation(
+                "LoadState=loaded\nKillMode=control-group\nRestart=no\nActiveState=inactive\nMainPID=0\nControlPID=0\nInvocationID=\n"
+            ),
             Ok(UnitState::Stopped)
         );
         assert_eq!(
             parse_observation(
-                "LoadState=loaded\nActiveState=active\nSubState=running\nMainPID=42\nInvocationID=\n"
+                "LoadState=loaded\nKillMode=control-group\nRestart=no\nActiveState=active\nSubState=running\nMainPID=42\nInvocationID=\n"
             ),
             Ok(UnitState::Unknown)
         );
@@ -151,14 +179,20 @@ mod tests {
         );
         assert_eq!(
             parse_observation(
-                "LoadState=loaded\nActiveState=active\nSubState=running\nMainPID=42\nInvocationID=\nInvocationID=x\n"
+                "LoadState=loaded\nKillMode=control-group\nRestart=no\nActiveState=active\nSubState=running\nMainPID=42\nInvocationID=\nInvocationID=x\n"
             ),
             Err(())
+        );
+        assert_eq!(
+            parse_observation(
+                "LoadState=loaded\nKillMode=control-group\nRestart=no\nActiveState=inactive\nMainPID=0\nControlPID=24\nInvocationID=\n"
+            ),
+            Ok(UnitState::Unknown)
         );
         let invocation = "0c6bd66e9f5fa0c3c927b00460ff211a";
         assert_eq!(
             parse_observation(&format!(
-                "LoadState=loaded\nActiveState=active\nSubState=running\nMainPID=42\nInvocationID={invocation}\n"
+                "LoadState=loaded\nKillMode=control-group\nRestart=no\nActiveState=active\nSubState=running\nMainPID=42\nInvocationID={invocation}\n"
             )),
             Ok(UnitState::Running(invocation.into()))
         );

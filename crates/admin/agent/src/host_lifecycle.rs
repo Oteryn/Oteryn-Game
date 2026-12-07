@@ -4,9 +4,11 @@
 mod journal;
 mod machine;
 mod policy;
+pub mod process_effect;
 mod readiness;
 pub mod receipts;
 pub mod socket;
+pub mod stage_receipts;
 pub mod staged;
 pub mod supervisor;
 mod systemd;
@@ -27,7 +29,7 @@ use std::{
     path::PathBuf,
     time::{Duration, SystemTime, UNIX_EPOCH},
 };
-use systemd::{StartCall, UnitState};
+use systemd::{UnitCall, UnitState};
 use tokio::time::{Instant, sleep};
 use uuid::Uuid;
 
@@ -227,13 +229,7 @@ impl ExecutorState {
         context.now = now;
         verify_host_command(&command, &context).map_err(Refusal::Host)?;
         self.journal.capacity().map_err(Refusal::Host)?;
-        if is_start(&command)
-            && self
-                .journal
-                .entries
-                .iter()
-                .any(|entry| matches!(entry.effect, Some(Effect::IssuedUnknown)))
-        {
+        if is_start(&command) && self.reconciliation_required() {
             return Err(Refusal::Host(HostError::PreconditionFailed));
         }
 
@@ -285,7 +281,7 @@ impl ExecutorState {
             let Ok(active_sessions) = machine.active_sessions(deadline).await else {
                 return Ok((Effect::ReadFailed, None));
             };
-            let effect = observed(unit, launch);
+            let effect = observed(unit, launch, self.reconciliation_required());
             let revision = journal::hash(&oteryn_admin_contracts::canonical(&effect)?)?;
             let preview = journal::impact(
                 &entry.command,
@@ -299,7 +295,7 @@ impl ExecutorState {
         if !is_start(&entry.command)
             || matches!((&unit, &launch), (UnitState::Running(_), Launch::Ready(_)))
         {
-            return Ok((observed(unit, launch), None));
+            return Ok((observed(unit, launch, self.reconciliation_required()), None));
         }
         if unit != UnitState::Stopped || !matches!(launch, Launch::Available) {
             return Ok((Effect::NotIssued(HostError::PreconditionFailed), None));
@@ -323,11 +319,18 @@ impl ExecutorState {
         self.journal.persist(&self.path)?;
         let deadline = Instant::now() + START_BUDGET;
         let effect = match machine.start(deadline).await {
-            StartCall::NotIssued => Effect::NotIssued(HostError::TargetUnavailable),
-            StartCall::IssuedUnknown => Effect::IssuedUnknown,
-            StartCall::JobCompleted => wait_for_readiness(machine, deadline).await,
+            UnitCall::NotIssued => Effect::NotIssued(HostError::TargetUnavailable),
+            UnitCall::IssuedUnknown => Effect::IssuedUnknown,
+            UnitCall::JobCompleted => wait_for_readiness(machine, deadline).await,
         };
         Ok((effect, None))
+    }
+
+    fn reconciliation_required(&self) -> bool {
+        self.journal
+            .entries
+            .iter()
+            .any(|entry| matches!(entry.effect, Some(Effect::IssuedUnknown)))
     }
 
     fn recover(&mut self) -> Result<(), Refusal> {
@@ -377,7 +380,7 @@ fn is_start(command: &HostEnvelope) -> bool {
     matches!(command.action, HostAction::Start(_)) && !command.dry_run
 }
 
-fn observed(unit: UnitState, launch: Launch) -> Effect {
+fn observed(unit: UnitState, launch: Launch, reconciling: bool) -> Effect {
     let (state, running) = match (unit, launch) {
         (UnitState::Running(invocation_id), Launch::Ready(readiness)) => (
             HostState::Running,
@@ -388,6 +391,11 @@ fn observed(unit: UnitState, launch: Launch) -> Effect {
         ),
         (UnitState::Stopped, _) => (HostState::Stopped, None),
         _ => (HostState::Unknown, None),
+    };
+    let state = if reconciling {
+        HostState::Reconciling
+    } else {
+        state
     };
     Effect::Observed { state, running }
 }
