@@ -207,6 +207,10 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     entries.extend(courtyard_sightline_journal(lowered));
+    if let Some(journal) = illuminated_commission_journal(lowered) {
+        entries.retain(|entry| entry.key != journal.key);
+        entries.push(journal);
+    }
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);
     }
@@ -489,6 +493,41 @@ fn courtyard_sightline_journal(lowered: &LoweredQuestState) -> Option<QuestLogQu
                 (1, super::JournalText::Text("Follow the mark three paces south and inspect the northeast corner of the sundial.".into())),
                 (2, super::JournalText::Text("I found the second notch on the rim. The paving preserves the line the masons used to set the dial.".into())),
             ].into()),
+        }],
+    })
+}
+
+fn illuminated_commission_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    use super::JournalText;
+    let track = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/questpc7/illuminated/programme")?;
+    Some(QuestLogQuest {
+        key: track.quest.clone(),
+        title: "Illuminated Warrior Outfits Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((track.key.clone(), 0)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Wayland’s commission".into(),
+            track: track.key.clone(),
+            start_value: 0,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        0,
+                        "Bring Wayland 2,500 scraps of a radiant attire for the basic outfit.",
+                    ),
+                    (1, "Bring Wayland 1,250 scraps for the insignia."),
+                    (2, "Bring Wayland 1,250 scraps for the halo."),
+                    (3, "Wayland completed the commission and awarded the halo."),
+                ]
+                .into_iter()
+                .map(|(stage, line)| (stage, JournalText::Text(line.into())))
+                .collect(),
+            ),
         }],
     })
 }

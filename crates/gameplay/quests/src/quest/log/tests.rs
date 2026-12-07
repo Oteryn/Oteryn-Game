@@ -810,3 +810,43 @@ fn cook_journal_shows_ratha_recovery_and_the_draccoon_reward() -> Result<(), Str
     }));
     Ok(())
 }
+
+#[test]
+fn wayland_journal_shows_each_radiant_attire_price_and_the_finished_commission()
+-> Result<(), String> {
+    const TRACK: &str = "oteryn:quest-progress/questpc7/illuminated/programme";
+    const TITLE: &str = "Illuminated Warrior Outfits Quest";
+    let source = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let journal = loader::load_embedded_quest_log(&source)?.content;
+    assert!(
+        !journal
+            .titles(&Session::with(&[]))
+            .iter()
+            .any(|(_, title)| title == TITLE)
+    );
+    let index = journal
+        .titles(&Session::with(&[(TRACK, 0)]))
+        .into_iter()
+        .find_map(|(index, title)| (title == TITLE).then_some(index))
+        .ok_or("Wayland’s accepted commission must appear in the journal")?;
+    for (stage, text, done) in [
+        (0, "2,500 scraps", false),
+        (1, "1,250 scraps for the insignia", false),
+        (2, "1,250 scraps for the halo", false),
+        (3, "completed the commission", true),
+    ] {
+        let line = journal
+            .line(&Session::with(&[(TRACK, stage)]), index)
+            .ok_or("Illuminated Warrior journal line")?;
+        assert!(
+            line.missions.iter().any(|mission| {
+                mission.name == "Wayland’s commission"
+                    && mission.text.contains(text)
+                    && mission.done == done
+            }),
+            "stage {stage} must show {text}"
+        );
+    }
+    Ok(())
+}
