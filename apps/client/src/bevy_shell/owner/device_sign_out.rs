@@ -56,7 +56,6 @@ impl HostOwner {
 
     pub fn sign_out_device(&mut self) {
         if self.play.is_none() && self.forget_intent.is_none() {
-            crate::play::feature_0195_weapon_proficiency::protocol::receipt::clear_for_device_sign_out();
             self.login.cancel_save();
             let configured = self.configure_offline_forget();
             self.queue_forget(ForgetAction::SignOut { configured });
@@ -147,14 +146,11 @@ impl HostOwner {
             self.selection.pause_responses(false);
             if let Err(error) = result {
                 self.forget_failed(intent.action, error);
-            } else {
-                self.settings.finish_device_opt_out();
-                let Some(forgotten) = intent.config else {
-                    if self.scope == intent.scope {
-                        self.apply_forget(intent.action);
-                    }
-                    return;
-                };
+                return;
+            }
+
+            self.settings.finish_device_opt_out();
+            let current = if let Some(forgotten) = intent.config {
                 let current = self
                     .entry
                     .as_ref()
@@ -166,9 +162,14 @@ impl HostOwner {
                     entry.set_session_options(self.settings.preferences.miscellaneous);
                     self.device_sign_out = Some(entry.finish_recorded_forget(forgotten));
                 }
-                if current && self.scope == intent.scope {
-                    self.apply_forget(intent.action);
-                }
+                current
+            } else {
+                true
+            };
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::retire_device_receipts(
+            );
+            if current && self.scope == intent.scope {
+                self.apply_forget(intent.action);
             }
         }
     }
@@ -535,12 +536,109 @@ fn close_and_cancel_fence_login_links_before_forget_finishes()
 }
 
 #[cfg(test)]
+type ReceiptForgetTestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+#[cfg(test)]
+fn check_proficiency_device_forget(
+    character: &'static str,
+    fail_write: bool,
+    forget: impl FnOnce(&mut HostOwner) + Send + 'static,
+) -> ReceiptForgetTestResult {
+    crate::play::Outbox::test_proficiency_receipt_after_device_forget(
+        character,
+        fail_write,
+        move || {
+            let folder = tempfile::tempdir()?;
+            if fail_write {
+                std::fs::create_dir(folder.path().join("revoke.pending"))?;
+            }
+            let path = folder.path().join("preferences.json");
+            let mut config =
+                Reentry::device_test_config(folder.path().into(), "https://localhost:1")
+                    .map_err(|error| error.to_string())?;
+            config.preference_path = Some(path.clone());
+            let mut owner = HostOwner::new(Some(path)).map_err(|error| error.to_string())?;
+            assert!(owner.entry.as_mut().ok_or("entry")?.configure(config));
+            owner.phase = Phase::Entering;
+            owner.settings.preferences.miscellaneous.remember_device = true;
+            forget(&mut owner);
+            assert!(owner.forget_intent.is_some());
+            owner.finish_forget_intent();
+            assert_eq!(
+                owner
+                    .settings
+                    .feedback
+                    .contains("Could not record device sign-out"),
+                fail_write,
+                "{}",
+                owner.settings.feedback,
+            );
+            assert_eq!(
+                owner.settings.preferences.miscellaneous.remember_device,
+                fail_write
+            );
+            Ok(())
+        },
+    )
+}
+
+#[cfg(test)]
 #[test]
-fn proficiency_device_sign_out_retires_receipt_before_readmission()
--> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    crate::play::Outbox::test_proficiency_receipt_after_device_sign_out(|| {
-        let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
-        owner.sign_out_device();
-        Ok(())
+fn proficiency_device_sign_out_retires_receipt_before_readmission() -> ReceiptForgetTestResult {
+    check_proficiency_device_forget("device-sign-out-receipt", false, HostOwner::sign_out_device)
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_device_options_forget_retires_receipt_before_readmission() -> ReceiptForgetTestResult
+{
+    for (character, remember) in [
+        ("device-options-remember-receipt", true),
+        ("device-options-stay-logged-in-receipt", false),
+    ] {
+        check_proficiency_device_forget(character, false, move |owner| {
+            owner.settings.preferences.miscellaneous.stay_logged_in = true;
+            owner.open_graphics();
+            owner.edit_preferences(|preferences| {
+                if remember {
+                    preferences.miscellaneous.remember_device = false;
+                } else {
+                    preferences.miscellaneous.stay_logged_in = false;
+                }
+            });
+            owner.apply(true);
+        })?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_device_login_cancel_retires_receipt_before_readmission() -> ReceiptForgetTestResult {
+    check_proficiency_device_forget("device-login-cancel-receipt", false, |owner| {
+        if let Some(entry) = &mut owner.entry {
+            entry.arm_cancel_fixture();
+        }
+        owner.cancel_login();
     })
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_device_picker_cancel_retires_receipt_before_readmission() -> ReceiptForgetTestResult
+{
+    check_proficiency_device_forget("device-picker-cancel-receipt", false, |owner| {
+        owner.cancel_picker(1);
+    })
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_device_forget_intent_failure_keeps_receipt_for_readmission()
+-> ReceiptForgetTestResult {
+    check_proficiency_device_forget(
+        "device-intent-write-failure-receipt",
+        true,
+        HostOwner::sign_out_device,
+    )
 }

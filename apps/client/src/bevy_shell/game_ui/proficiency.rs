@@ -101,7 +101,16 @@ fn project(
         state.dirty = true;
     }
     draft::advance(&owner, &mut state, panel.as_ref());
-    if !state.dirty && state.key.generation == owner.generation() && state.snapshot == panel {
+    let recovery_notice_pending = panel.is_some()
+        && owner
+            .play
+            .as_ref()
+            .is_some_and(|play| play.link.weapon_proficiency_recovery_notice_pending());
+    if !state.dirty
+        && !recovery_notice_pending
+        && state.key.generation == owner.generation()
+        && state.snapshot == panel
+    {
         return;
     }
     if (state.key.generation != owner.generation() || panel.is_none())
@@ -118,6 +127,11 @@ fn project(
     if let Some(panel) = &panel {
         let mut projected = draft::projection(panel, &state.draft);
         projected.search.clone_from(&state.search);
+        if let Some(play) = &owner.play
+            && let Some(notice) = play.link.take_weapon_proficiency_recovery_notice()
+        {
+            projected.feedback = Some(notice);
+        }
         let state = &mut *state;
         let filters = &state.filters;
         let draft_controls = state.draft.controls();

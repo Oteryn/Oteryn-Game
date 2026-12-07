@@ -50,6 +50,7 @@ enum LookupReply {
     Rejected,
     Malformed,
     Handoff,
+    Timeout,
 }
 
 const WORLD_A: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
@@ -134,6 +135,9 @@ impl Stepper for Peer {
                         });
                     }
                     Some(LookupReply::Malformed) => vec![2],
+                    Some(LookupReply::Timeout) => {
+                        return Err(SessionError::Timeout("receipt lookup"));
+                    }
                     Some(LookupReply::Handoff) => {
                         peer.session = 9;
                         peer.response = Some(LookupReply::Decoded(Reply::NotFound));
@@ -324,7 +328,7 @@ fn proficiency_receipt_reconnect(
                                 && !panel.pending
                                 && (reply.is_none()
                                     || panel.result.is_some()
-                                    || panel.feedback.is_some())
+                                    || link.weapon_proficiency_recovery_notice_pending())
                             {
                                 break;
                             }
@@ -347,10 +351,7 @@ fn proficiency_receipt_reconnect(
                             assert!(panel.result.is_none());
                             assert!(panel.shaping.is_none());
                             assert_eq!(panel.revision, 0);
-                            assert_eq!(
-                                panel.feedback,
-                                Some("The server refused the proficiency action")
-                            );
+                            assert!(link.weapon_proficiency_recovery_notice_pending());
                         }
                         _ => {
                             assert!(panel.result.is_none());
@@ -496,7 +497,25 @@ async fn proficiency_readmit(
     ),
     Box<dyn std::error::Error + Send + Sync>,
 > {
+    proficiency_readmit_with(character, world, session, response, false, |_| Ok(())).await
+}
+
+async fn proficiency_readmit_with(
+    character: &str,
+    world: &str,
+    session: u8,
+    response: LookupReply,
+    poll: bool,
+    inspect: impl FnOnce(&crate::play::PlayLink) -> TestResult,
+) -> Result<
+    (
+        Vec<Request>,
+        oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel,
+    ),
+    Box<dyn std::error::Error + Send + Sync>,
+> {
     let handoff = matches!(response, LookupReply::Handoff);
+    let ends_session = matches!(response, LookupReply::Timeout);
     let queries = Arc::new(Mutex::new(Vec::new()));
     let (link, commands, outbox) = play_channel();
     link.world_channels(character, "", &[]);
@@ -517,7 +536,9 @@ async fn proficiency_readmit(
         commands,
         outbox.clone(),
     ));
-    tokio::time::timeout(Duration::from_secs(2), settled).await??;
+    if !ends_session {
+        tokio::time::timeout(Duration::from_secs(2), settled).await??;
+    }
     if handoff {
         assert!(outbox.scope_waiting());
         link.scope_presented(receipt_session(9));
@@ -528,16 +549,30 @@ async fn proficiency_readmit(
         })
         .await?;
         link.weapon_proficiency_request(Intent::Catalogue);
+    }
+    if handoff || poll {
         tokio::time::timeout(Duration::from_secs(2), async {
             while link.weapon_proficiency_panel().catalogue.is_none() {
+                if poll {
+                    link.weapon_proficiency_tick(std::time::Instant::now());
+                }
                 tokio::task::yield_now().await;
             }
         })
         .await?;
     }
     let panel = link.weapon_proficiency_panel();
-    drop(link);
-    tokio::time::timeout(Duration::from_secs(2), task).await??;
+    inspect(&link)?;
+    if poll {
+        outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+        assert_eq!(link.weapon_proficiency_panel(), Default::default());
+    }
+    if ends_session {
+        tokio::time::timeout(Duration::from_secs(2), task).await??;
+    } else {
+        drop(link);
+        tokio::time::timeout(Duration::from_secs(2), task).await??;
+    }
     let queries = queries.lock().map_err(|_| "receipt queries lock")?.clone();
     Ok((queries, panel))
 }
@@ -562,16 +597,26 @@ fn proficiency_nondefinitive_receipts_retry_and_stop_after_three_admissions() ->
                     (3, LookupReply::Decoded(wrong_tag)),
                     (4, LookupReply::Malformed),
                 ] {
-                    let (sent, panel) =
-                        proficiency_readmit(character, WORLD_A, session, reply).await?;
+                    let (sent, panel) = proficiency_readmit_with(
+                        character,
+                        WORLD_A,
+                        session,
+                        reply,
+                        false,
+                        |link| {
+                            assert_eq!(
+                                link.weapon_proficiency_recovery_notice_pending(),
+                                session == 4
+                            );
+                            Ok(())
+                        },
+                    )
+                    .await?;
                     assert_eq!(sent.len(), 1);
                     let key = original.get_or_insert(sent[0]);
                     assert_eq!(&sent, std::slice::from_ref(key));
                     assert!(panel.result.is_none());
-                    assert_eq!(
-                        panel.feedback,
-                        (session == 4).then_some("The server refused the proficiency action")
-                    );
+                    assert!(panel.feedback.is_none());
                 }
                 let (sent, panel) = proficiency_readmit(
                     character,
@@ -645,24 +690,109 @@ fn proficiency_receipt_is_bound_to_the_world() -> TestResult {
 
 #[cfg(bevy_shell)]
 impl crate::play::Outbox {
-    pub(crate) fn test_proficiency_receipt_after_device_sign_out(
-        sign_out: impl FnOnce() -> TestResult + Send + 'static,
+    pub(crate) fn test_proficiency_receipt_after_device_forget(
+        character: &'static str,
+        expect_lookup: bool,
+        forget: impl FnOnce() -> TestResult + Send + 'static,
     ) -> TestResult {
+        use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
         proficiency_recovery_thread(move || {
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()?;
-            let character = "device-sign-out-receipt";
             runtime.block_on(retain_paid_submission(character, WORLD_A))?;
-            sign_out()?;
+            let world = oteryn_platform_client::native_login::parse_uuid_v7(WORLD_A)
+                .ok_or("receipt fixture WorldId")?;
+            receipt::with_device_forget_fixture((world, character.into()), forget)?;
             let (sent, _) = runtime.block_on(proficiency_readmit(
                 character,
                 WORLD_A,
                 2,
                 LookupReply::Decoded(Reply::NotFound),
             ))?;
-            assert!(sent.is_empty());
+            assert_eq!(sent.len(), usize::from(expect_lookup));
             Ok(())
         })
     }
+}
+
+#[test]
+fn proficiency_third_lookup_timeout_keeps_the_receipt_for_readmission() -> TestResult {
+    proficiency_recovery_thread(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let character = "receipt-timeout-after-two-replies";
+                retain_paid_submission(character, WORLD_A).await?;
+                let (first, _) =
+                    proficiency_readmit(character, WORLD_A, 2, LookupReply::Rejected).await?;
+                assert_eq!(first.len(), 1);
+                for (session, response) in [
+                    (3, LookupReply::Rejected),
+                    (4, LookupReply::Timeout),
+                    (5, LookupReply::Decoded(Reply::NotFound)),
+                ] {
+                    let (sent, _) =
+                        proficiency_readmit(character, WORLD_A, session, response).await?;
+                    assert_eq!(sent, first);
+                }
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn proficiency_exhausted_notice_survives_poll_and_readmission() -> TestResult {
+    proficiency_recovery_thread(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let character = "receipt-notice-after-readmission";
+                retain_paid_submission(character, WORLD_A).await?;
+                for session in 2..=4 {
+                    let (sent, _) = proficiency_readmit_with(
+                        character,
+                        WORLD_A,
+                        session,
+                        LookupReply::Rejected,
+                        session == 4,
+                        |link| {
+                            assert_eq!(
+                                link.weapon_proficiency_recovery_notice_pending(),
+                                session == 4
+                            );
+                            Ok(())
+                        },
+                    )
+                    .await?;
+                    assert_eq!(sent.len(), 1);
+                }
+                let (sent, _) = proficiency_readmit_with(
+                    character,
+                    WORLD_A,
+                    5,
+                    LookupReply::Decoded(Reply::NotFound),
+                    true,
+                    |link| {
+                        assert!(link.weapon_proficiency_recovery_notice_pending());
+                        assert!(link.weapon_proficiency_panel().feedback.is_none());
+                        #[cfg(bevy_shell)]
+                        {
+                            assert_eq!(
+                                link.take_weapon_proficiency_recovery_notice(),
+                                Some("The server refused the proficiency action"),
+                            );
+                            assert_eq!(link.take_weapon_proficiency_recovery_notice(), None);
+                            assert!(!link.weapon_proficiency_recovery_notice_pending());
+                        }
+                        Ok(())
+                    },
+                )
+                .await?;
+                assert!(sent.is_empty());
+                Ok(())
+            })
+    })
 }

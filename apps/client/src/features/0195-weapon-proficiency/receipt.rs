@@ -1,5 +1,8 @@
 //! Retains the original submission key between play sessions for the same character.
-use crate::play::{Outbox, Stepper, mailbox::lock};
+use crate::play::{
+    Outbox, Stepper,
+    mailbox::{Mailbox, lock},
+};
 use oteryn_client_runtime::raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult};
 use oteryn_client_runtime::weapon_proficiency::{
     CAPABILITY_WEAPON_PROFICIENCY_V1, COMMAND_TYPE_PROFICIENCY_SELECT_PERK,
@@ -10,12 +13,12 @@ use oteryn_client_runtime::weapon_proficiency_state::{
 };
 use oteryn_session::SessionError;
 use std::{
-    collections::{BTreeMap, btree_map::Entry},
+    collections::{BTreeMap, BTreeSet, btree_map::Entry},
     sync::{LazyLock, Mutex, MutexGuard, PoisonError},
 };
 
-const MAX_LOOKUP_ADMISSIONS: u8 = 3;
-type Character = ([u8; 16], String);
+const MAX_NON_DEFINITIVE_REPLIES: u8 = 3;
+pub(in crate::play) type Character = ([u8; 16], String);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Outstanding {
@@ -29,6 +32,7 @@ struct Outstanding {
 struct Retained {
     device_generation: u64,
     keys: BTreeMap<Character, Outstanding>,
+    notices: BTreeSet<Character>,
 }
 
 // New admissions create fresh mailboxes. Retain receipts only for this device login.
@@ -50,35 +54,81 @@ fn clear_outstanding(character: &Character, outstanding: Outstanding) -> bool {
     true
 }
 
+#[cfg(all(test, bevy_shell))]
+thread_local! {
+    static FORGET_FIXTURE: std::cell::RefCell<Option<Character>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(all(test, bevy_shell))]
+pub(in crate::play) fn with_device_forget_fixture<R>(
+    character: Character,
+    action: impl FnOnce() -> R,
+) -> R {
+    struct Restore(Option<Character>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            FORGET_FIXTURE.with(|fixture| fixture.replace(self.0.take()));
+        }
+    }
+    let _restore = Restore(FORGET_FIXTURE.with(|fixture| fixture.replace(Some(character))));
+    action()
+}
+
 #[cfg(bevy_shell)]
-pub(crate) fn clear_for_device_sign_out() {
+pub(crate) fn retire_device_receipts() {
     let mut retained = pending();
-    retained.keys.clear();
-    // A former play task can still be unwinding a pending placement probe.
-    retained.device_generation = retained.device_generation.wrapping_add(1);
+    #[cfg(not(test))]
+    {
+        retained.keys.clear();
+        retained.notices.clear();
+        // A former play task can still be unwinding a pending placement probe.
+        retained.device_generation = retained.device_generation.wrapping_add(1);
+    }
+    #[cfg(test)]
+    // Other fixtures can be playing concurrently in this process.
+    FORGET_FIXTURE.with_borrow(|fixture| {
+        if let Some(character) = fixture {
+            retained.keys.remove(character);
+            retained.notices.remove(character);
+        }
+    });
+}
+
+pub(in crate::play) fn character(mailbox: &Mailbox) -> Option<Character> {
+    // start_play seeds this field with the admitted World, independently of Channel.
+    oteryn_platform_client::native_login::parse_uuid_v7(&mailbox.properties.house.fields[0])
+        .filter(|_| !mailbox.connection.channel_character.is_empty())
+        .map(|world| (world, mailbox.connection.channel_character.clone()))
+}
+
+#[cfg(any(test, bevy_shell))]
+pub(in crate::play) fn notice_pending(character: &Character) -> bool {
+    pending().notices.contains(character)
+}
+
+#[cfg(bevy_shell)]
+pub(in crate::play) fn take_notice(character: &Character) -> Option<&'static str> {
+    pending()
+        .notices
+        .remove(character)
+        .then_some(oteryn_client_ui::tr!(
+            "The server refused the proficiency action"
+        ))
 }
 
 pub(in crate::play) struct Admission {
     character: Option<Character>,
     device_generation: u64,
     lookup_sent: bool,
-    deferred_refusal: bool,
 }
 
 impl Admission {
     pub(in crate::play) fn new(outbox: &Outbox) -> Self {
-        let character = {
-            let mailbox = lock(&outbox.0);
-            // start_play seeds this field with the admitted World, independently of Channel.
-            oteryn_platform_client::native_login::parse_uuid_v7(&mailbox.properties.house.fields[0])
-                .filter(|_| !mailbox.connection.channel_character.is_empty())
-                .map(|world| (world, mailbox.connection.channel_character.clone()))
-        };
+        let character = character(&lock(&outbox.0));
         Self {
             character,
             device_generation: pending().device_generation,
             lookup_sent: false,
-            deferred_refusal: false,
         }
     }
 }
@@ -199,9 +249,6 @@ pub(in crate::play) async fn recover<T: Stepper>(
     outbox: &Outbox,
     admission: &mut Admission,
 ) -> Result<bool, SessionError> {
-    if std::mem::take(&mut admission.deferred_refusal) {
-        refusal(outbox);
-    }
     let Some(character) = admission.character.as_ref() else {
         return Ok(true);
     };
@@ -212,30 +259,23 @@ pub(in crate::play) async fn recover<T: Stepper>(
     }
 
     let outstanding = {
-        let mut retained = pending();
+        let retained = pending();
         if admission.device_generation != retained.device_generation {
             return Ok(true);
         }
-        let Entry::Occupied(mut entry) = retained.keys.entry(character.clone()) else {
+        let Some(outstanding) = retained.keys.get(character).copied() else {
             return Ok(true);
         };
-        if entry.get().attempts >= MAX_LOOKUP_ADMISSIONS {
-            // The preceding admission may have ended before its final reply arrived.
-            entry.remove();
-            refusal(outbox);
-            return Ok(true);
-        }
         let mut mailbox = lock(&outbox.0);
         let panel = &mut mailbox.weapon_proficiency;
         if panel.pending {
             return Ok(false);
         }
         panel.pending = true;
-        panel.command_kind = entry.get().kind;
-        panel.weapon = entry.get().weapon;
-        entry.get_mut().attempts += 1;
+        panel.command_kind = outstanding.kind;
+        panel.weapon = outstanding.weapon;
         admission.lookup_sent = true;
-        *entry.get()
+        outstanding
     };
 
     let result = session
@@ -246,34 +286,38 @@ pub(in crate::play) async fn recover<T: Stepper>(
         })
         .await;
     let result = match result {
-        Ok(result) if complete(outbox, character, outstanding, &result) => return Ok(true),
-        Ok(_) => Ok(true),
-        Err(error) => Err(error),
+        Ok(result) => result,
+        Err(error) => {
+            lock(&outbox.0).weapon_proficiency.pending = false;
+            return Err(error);
+        }
     };
+    if complete(outbox, character, outstanding, &result) {
+        return Ok(true);
+    }
 
     lock(&outbox.0).weapon_proficiency.pending = false;
-    if outstanding.attempts == MAX_LOOKUP_ADMISSIONS && clear_outstanding(character, outstanding) {
-        if matches!(
-            result,
-            Err(SessionError::ScopeChanged | SessionError::ActivityScopeChanged)
-        ) {
-            admission.deferred_refusal = true;
-        } else {
-            refusal(outbox);
+    let mut retained = pending();
+    if admission.device_generation == retained.device_generation
+        && let Entry::Occupied(mut entry) = retained.keys.entry(character.clone())
+        && entry.get().key == outstanding.key
+    {
+        entry.get_mut().attempts += 1;
+        if entry.get().attempts == MAX_NON_DEFINITIVE_REPLIES {
+            entry.remove();
+            retained.notices.insert(character.clone());
+            reset_observation(outbox);
         }
     }
-    result
+    Ok(true)
 }
 
-fn refusal(outbox: &Outbox) {
+fn reset_observation(outbox: &Outbox) {
     let mut mailbox = lock(&outbox.0);
     let panel = &mut mailbox.weapon_proficiency;
     panel.pending = false;
     panel.mutation_uncertain = false;
     panel.invalidate_observation();
-    panel.feedback = Some(oteryn_client_ui::tr!(
-        "The server refused the proficiency action"
-    ));
 }
 
 fn complete(
@@ -294,7 +338,8 @@ fn complete(
     }
     if result.proficiency_receipt_not_found() {
         entry.remove();
-        refusal(outbox);
+        retained.notices.insert(character.clone());
+        reset_observation(outbox);
         return true;
     }
     let submission = result
