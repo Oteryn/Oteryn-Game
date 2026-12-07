@@ -7,7 +7,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | Path | SHA-256 |
 |---|---|
 | `README.md` | `b795b75a42d127344019bee4ff53d63315135a4a4f10a188747b94003e30c824` |
-| `adm-g12.md` | `fbaf6b08faeab0eb3e196d719b5f30bf647aedfc40bd7b7929aecdaed7a2d0fd` |
+| `adm-g12.md` | `3bf6a8e1f3849de46146bdc5cc4e41da74cbae230dac9965612568b5fd66b323` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |

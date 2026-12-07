@@ -213,6 +213,12 @@ bytes for its 12 `rand_a` bits. Set the UUID version and variant bits as
 specified for UUIDv7. The dry run uses its own operation ID and keeps the
 same plan inputs. The signed apply envelope supplies the identity once.
 
+Game control can provision a fresh stage decision within the original plan
+window. Overall plan expiry preserves the prior receipts and the last
+committed owner state, including pending Guild disband or frozen House
+custody. Adoption of that checkpoint by a new plan requires a separately
+authorized recovery profile.
+
 ## guild.disband v1
 
 The minimum tier is R3. The permission is `game.player.manage`, scoped to
@@ -295,7 +301,9 @@ ID.
 
 The signed plan first names `house.disposition.freeze` and then one
 `house.disposition.drain` per native custody batch, including one terminal
-batch for an empty House. All stage deadlines use `plan_expires_at`. Each
+batch for an empty House. The native census covers up to 2,000 items. Each
+batch covers up to 100 roots and 500 tree members, with up to 20 drain
+batches. All stage deadlines use `plan_expires_at`. Each
 stage has the resolved House target and the closed `expected_revision`,
 `contents_digest` and integer `step` parameters. Step zero freezes. The
 revision digest hashes the canonical JSON array
