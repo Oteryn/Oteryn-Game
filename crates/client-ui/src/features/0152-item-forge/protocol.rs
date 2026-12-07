@@ -141,8 +141,12 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
             match (r.status, reason) {
                 (
                     CommandStatus::Rejected | CommandStatus::DuplicateReplay,
-                    Some(RefusalReason::Uncertain | RefusalReason::Busy),
+                    Some(RefusalReason::Uncertain),
                 ) => p.retry_uncertain = true,
+                (
+                    CommandStatus::Rejected | CommandStatus::DuplicateReplay,
+                    Some(RefusalReason::Busy),
+                ) if p.retry_uncertain => {}
                 (CommandStatus::Rejected | CommandStatus::DuplicateReplay, Some(_)) => {
                     p.retry = None;
                     p.retry_uncertain = false;
@@ -238,7 +242,7 @@ mod tests {
     }
 
     #[test]
-    fn definitive_forge_refusal_releases_a_retried_occurrence() -> Result<(), &'static str> {
+    fn terminal_cooldown_forge_reply_releases_a_retried_occurrence() -> Result<(), &'static str> {
         use oteryn_client_runtime::cui3::item_forge::Operation;
         let attempt = Request {
             operation: Operation::DustToSlivers,
@@ -284,11 +288,51 @@ mod tests {
                     command_id: if retried { 2 } else { 1 },
                     status,
                     server_sequence: 2,
-                    payload: RefusalReason::InsufficientDust.encode().to_vec(),
+                    payload: RefusalReason::Cooldown.encode().to_vec(),
                 },
             );
             assert_eq!(panel.retry, None);
             assert!(!panel.retry_uncertain);
+            request(&mut panel, command(next.to_vec())).ok_or("new paid action")?;
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn first_busy_forge_reply_releases_the_occurrence() -> Result<(), &'static str> {
+        use oteryn_client_runtime::cui3::item_forge::Operation;
+        let attempt = Request {
+            operation: Operation::DustToSlivers,
+            occurrence: [1; 16],
+            first_item: None,
+            second_item: None,
+            boost: false,
+            protect: false,
+            history_limit: 0,
+        };
+        let original = attempt.encode().ok_or("Forge request")?;
+        let next = Request {
+            occurrence: [2; 16],
+            ..attempt
+        }
+        .encode()
+        .ok_or("next Forge request")?;
+        for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+            let mut panel = ItemForgePanel {
+                selected: true,
+                ..Default::default()
+            };
+            request(&mut panel, command(original.to_vec())).ok_or("original submit")?;
+            apply_result(
+                &mut panel,
+                &ServerMechanicResponse {
+                    command_id: 1,
+                    status,
+                    server_sequence: 1,
+                    payload: RefusalReason::Busy.encode().to_vec(),
+                },
+            );
+            assert_eq!(panel.retry, None);
             request(&mut panel, command(next.to_vec())).ok_or("new paid action")?;
         }
         Ok(())

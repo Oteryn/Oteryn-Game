@@ -101,7 +101,11 @@ receipt cannot be proven during serving, the connection closes with the command
 pending. Resume checks the receipt under the original fence before validating live
 placement. The reservation transaction records its command with the work charge.
 Recovery serializes with the effects transaction and returns Busy when it proves
-only preparation committed. A new ordinal can then retry the same occurrence.
+only preparation committed or the reservation rolled back. A new ordinal can then
+retry the same occurrence. Code 23 (Cooldown) is a terminal result for an
+occurrence evaluated inside the mutation cooldown. Code 24 (CapacityExhausted)
+is terminal when the occurrence's work allowance has been exhausted. A client
+can submit a new occurrence after either refusal.
 
 ## Authority, replay and state consumers
 
