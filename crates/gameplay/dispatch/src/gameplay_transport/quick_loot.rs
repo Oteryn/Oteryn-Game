@@ -203,10 +203,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .is_ok();
         let weights = super::item_ref_admission::NativeItemWeights(content)
             .for_pickup(self, fence.game_session_id);
-        self.mark_use_receipt(
+        if !self.bind_use_receipt_owner(
             command,
             Some(super::session_ingress::UseReceipt::QuickLoot { command_type }),
-        );
+        ) {
+            return refused();
+        }
         let result = self
             .root
             .commit_quick_loot(

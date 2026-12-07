@@ -308,14 +308,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             payload_binding: payload.to_vec(),
         };
-        self.mark_use_receipt(
+        if !self.bind_use_receipt_owner(
             super::connection::UseCommand {
                 game_session_id: admitted.game_session_id,
                 command_id: id,
                 item_fence: Some(item_fence),
             },
             Some(super::session_ingress::UseReceipt::TaskBoard),
-        );
+        ) {
+            return TaskBoardReply::Rejected;
+        }
         let result = match self.commit_task_board(fence, request, Some(&permit)).await {
             Ok(result) => result,
             Err(CharacterProgressionError::TaskBoardReadFailed(_)) => {

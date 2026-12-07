@@ -215,7 +215,16 @@ impl SessionCommands {
         command: CommandRef,
         wire: &[u8],
     ) -> Option<()> {
-        self.bind_use(command, wire, None)
+        self.bind_use(command, wire, None, None)
+    }
+
+    pub(in crate::gameplay_transport) fn bind_use_receipt(
+        &self,
+        command: CommandRef,
+        wire: &[u8],
+        receipt: UseReceipt,
+    ) -> Option<()> {
+        self.bind_use(command, wire, Some(receipt), None)
     }
 
     /// Bind the original wire and a recovery owner together before an item writer can run.
@@ -230,6 +239,7 @@ impl SessionCommands {
                 CommandId::new(view.command_id).ok()?,
             ),
             view.payload,
+            None,
             Some(ItemMoveIdentity {
                 command_type: view.command_type,
                 fence: admitted.item_fence,
@@ -241,6 +251,7 @@ impl SessionCommands {
         &self,
         command: CommandRef,
         wire: &[u8],
+        receipt: Option<UseReceipt>,
         item_move: Option<ItemMoveIdentity>,
     ) -> Option<()> {
         let commands = self.0.lock().ok()?;
@@ -259,8 +270,11 @@ impl SessionCommands {
         state.pending_use = Some(PendingUseReceipt {
             command,
             wire: wire.to_vec(),
-            receipt: item_move
-                .map(|_| UseReceipt::ItemMutation(std::sync::Arc::new(ItemMutationReceipt::Move))),
+            receipt: receipt.or_else(|| {
+                item_move.map(|_| {
+                    UseReceipt::ItemMutation(std::sync::Arc::new(ItemMutationReceipt::Move))
+                })
+            }),
             awaiting_receipt: false,
             item_move,
         });

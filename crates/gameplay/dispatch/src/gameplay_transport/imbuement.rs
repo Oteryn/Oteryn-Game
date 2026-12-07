@@ -508,14 +508,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // An accepted apply or clear replays before any handle or content resolution.
         let binding: [u8; 32] = Sha256::digest(payload).into();
         if request.action != ImbuementAction::Query {
-            self.mark_use_receipt(
+            if !self.bind_use_receipt_owner(
                 UseCommand {
                     game_session_id: admitted.game_session_id,
                     command_id: id,
                     item_fence: admitted.item_fence,
                 },
                 Some(super::session_ingress::UseReceipt::Imbuement { binding }),
-            );
+            ) {
+                return ImbuementReply::Rejected;
+            }
             match self
                 .root
                 .read_imbuement_command(self.character, admitted.game_session_id, id, binding)

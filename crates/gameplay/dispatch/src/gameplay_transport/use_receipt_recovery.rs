@@ -66,20 +66,34 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    pub(super) fn mark_use_receipt(&self, command: UseCommand, receipt: Option<UseReceipt>) {
+    pub(super) fn bind_use_receipt_owner(
+        &self,
+        command: UseCommand,
+        receipt: Option<UseReceipt>,
+    ) -> bool {
         if let Ok(id) = CommandId::new(command.command_id) {
             let reference = CommandRef::new(command.game_session_id, id);
-            if receipt.is_some()
-                && let Some(wire) = super::connection::probed_wire(reference)
-            {
+            if let Some(receipt) = receipt {
+                if let Some(wire) = super::connection::probed_wire(reference) {
+                    return self
+                        .states
+                        .command_ingress
+                        .bind_use_receipt(reference, &wire, receipt)
+                        .is_some();
+                }
                 self.states
                     .command_ingress
-                    .remember_use_wire(reference, &wire);
+                    .set_use_receipt(reference, Some(receipt));
+                return true;
             }
-            self.states
-                .command_ingress
-                .set_use_receipt(reference, receipt);
+            self.states.command_ingress.set_use_receipt(reference, None);
+            return true;
         }
+        false
+    }
+
+    pub(super) fn mark_use_receipt(&self, command: UseCommand, receipt: Option<UseReceipt>) {
+        self.bind_use_receipt_owner(command, receipt);
     }
 
     pub(super) fn mark_item_mutation(&self, command: CommandRef, receipt: ItemMutationReceipt) {
