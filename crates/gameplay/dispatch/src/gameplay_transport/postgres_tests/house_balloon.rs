@@ -123,6 +123,16 @@ fn house_container_receipt_read_failure_waits_for_recovery_postgres() -> TestRes
 }
 
 #[test]
+fn house_container_keeps_pending_move_when_equipment_receipt_read_fails_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::EquipmentReceiptReadFailed))
+}
+
+#[test]
+fn house_container_sequences_rejection_after_commit_rollback_postgres() -> TestResult {
+    run_case(Case::ContainerMove(None, MoveCheck::CommitRejected))
+}
+
+#[test]
 fn house_container_probe_busy_eof_resumes_postgres() -> TestResult {
     run_case(Case::ContainerMove(None, MoveCheck::ProbeBusyEof))
 }
