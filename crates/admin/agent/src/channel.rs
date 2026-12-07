@@ -2,7 +2,7 @@ use crate::{
     config::Config,
     policy::Policy,
     store::{DATABASE_REPLY_BUDGET, FinishError, IdempotencyStore, NonceStore},
-    verifier::{self, Decision, Evidence},
+    verifier::{self, Evidence},
 };
 use ed25519_dalek::SigningKey;
 use oteryn_admin_contracts::{ErrorCode as E, *};
@@ -212,12 +212,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
-        if ACTIVE_NODE_OPERATIONS.contains(&op) {
-            return self.process_node(op, r).await;
-        }
+        let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
         // Keep policy-only records from previous agents readable.
-        let replay_digest = if op == Operation::AdminPolicyGet {
+        let replay_digest = if node_command {
+            node_command_binding(r).map_err(|_| E::AdmInvalidParams)?
+        } else if op == Operation::AdminPolicyGet {
             params_digest
         } else {
             let rule = self
@@ -262,34 +262,41 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
 
         let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
-        let execution = tokio::time::timeout_at(deadline, async {
-            crate::read::check_deadline(deadline)?;
-            // Check current Character visibility and offline state before idempotency,
-            // then reuse that snapshot for any new result.
+        let retained = tokio::time::timeout_at(
+            deadline,
+            self.store
+                .lookup_claim(&r.admin_operation_id, &replay_digest, node_command),
+        )
+        .await
+        .map_err(|_| E::AdmExpired)??;
+        crate::read::check_deadline(deadline)?;
+        if node_command {
+            return self.process_node(op, r).await;
+        }
+        let response = tokio::time::timeout_at(deadline, async {
+            // Recheck current visibility and offline state even on an identical replay.
             let snapshot =
                 crate::read::preconditions(op, &r.target, self.read_pool.as_ref(), deadline)
                     .await?;
-            let prior = self.store.lookup(&r.admin_operation_id).await?;
-            match verifier::idempotency(&replay_digest, prior.as_ref())? {
-                Decision::Recorded(response) => {
-                    if op == Operation::SanctionList {
-                        crate::read::check_retained_sanctions(
-                            r,
-                            &self.config,
-                            &self.policy,
-                            self.read_pool.as_ref(),
-                            deadline,
-                            &response,
-                        )
-                        .await?;
-                    }
-                    Ok::<_, E>((*response, None))
+            if let Some(response) = retained {
+                if op == Operation::SanctionList {
+                    crate::read::check_retained_sanctions(
+                        r,
+                        &self.config,
+                        &self.policy,
+                        self.read_pool.as_ref(),
+                        deadline,
+                        &response,
+                    )
+                    .await?;
                 }
-                Decision::Execute { params_digest } => {
-                    if op == Operation::OpsAlertsAck || op.is_sanction_write() {
-                        return Ok((self.response(r, Ok(None))?, Some(params_digest)));
-                    }
-                    let result = crate::read::execute(
+                return Ok((response, false));
+            }
+            let result = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
+                None
+            } else {
+                Some(
+                    crate::read::execute(
                         op,
                         r,
                         (&self.config, &self.policy, &self.signing_key),
@@ -297,17 +304,18 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         snapshot,
                         deadline,
                     )
-                    .await?;
-                    Ok((self.response(r, Ok(Some(result)))?, Some(params_digest)))
-                }
-            }
+                    .await?,
+                )
+            };
+            Ok::<_, E>((self.response(r, Ok(result))?, true))
         })
         .await;
         crate::read::check_deadline(deadline)?;
-        let (response, retain) = execution.map_err(|_| E::AdmExpired)??;
-        let Some(params_digest) = retain else {
+        let (response, retain) = response.map_err(|_| E::AdmExpired)??;
+        if !retain {
             return Ok(response);
-        };
+        }
+        let params_digest = replay_digest;
         let finished = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
             let commit = crate::store::CommandCommit {
@@ -383,6 +391,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             match crate::node_admin::execute(route, &self.config.agent_id, request, deadline).await
             {
                 Outcome::Completed(receipt) => receipt,
+                Outcome::KickPreview { result, preview } => {
+                    let mut response =
+                        self.response(request, Ok(Some(OperationResult::PlayerKick(result))))?;
+                    response.game_ledger_id = None;
+                    response.dry_run_preview = Some(preview);
+                    response.signature =
+                        sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                    return Ok(response);
+                }
                 Outcome::NotIssued(code) => return Err(code.into()),
                 Outcome::ReadFailed => return Err(FinishError::ReadFailed),
                 Outcome::IssuedUnknown => return Err(FinishError::CommitUnknown),

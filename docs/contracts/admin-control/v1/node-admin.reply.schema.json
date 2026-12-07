@@ -22,6 +22,27 @@
     {
       "type": "object",
       "properties": {
+        "outcome": {
+          "type": "string",
+          "const": "kick_preview"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "result": {
+          "$ref": "#/$defs/KickResult"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "result",
+        "preview"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "code": {
           "$ref": "#/$defs/ErrorCode"
         },

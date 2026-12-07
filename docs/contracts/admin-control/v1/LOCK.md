@@ -6,7 +6,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 
 | Path | SHA-256 |
 |---|---|
-| `README.md` | `5163e74c85089f57731f61bd61528574e6b9f9ab9f588a6cab829e6bcf1cc731` |
+| `README.md` | `5585ae6fa61e627a5a222e75c6823808a1b76e14ea4d12d97e52ab762aaf2ceb` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -37,7 +37,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
 | `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
-| `node-admin.reply.schema.json` | `42bfd93ba32d5b7aa86a165527601bf164be7a7fe128c8261a1b68bad36fe302` |
+| `node-admin.reply.schema.json` | `5995b18c2e464d064230d61d2be0c6c8e3d91605ba5522f5c589c819ba78c2ed` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
 | `node.drain.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `node.drain.result.schema.json` | `444dae05a11d19e8f1aaeeb12dcfbbd4c0be7e96049ece1d52d5fb6acb5270b9` |

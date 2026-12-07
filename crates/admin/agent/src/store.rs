@@ -70,6 +70,13 @@ pub trait IdempotencyStore {
         &mut self,
         operation_id: &str,
     ) -> impl Future<Output = Result<Option<(String, Response)>, E>> + Send;
+    /// Check the shared operation claim and return any retained agent result.
+    fn lookup_claim(
+        &mut self,
+        operation_id: &str,
+        binding: &str,
+        node_command: bool,
+    ) -> impl Future<Output = Result<Option<Response>, E>> + Send;
     /// Fetch the original signed wire body for outbound delivery.
     fn retained_wire(
         &self,
@@ -150,6 +157,33 @@ impl IdempotencyStore for PostgresStore {
             ))
         })
         .transpose()
+    }
+    async fn lookup_claim(
+        &mut self,
+        operation_id: &str,
+        binding: &str,
+        node_command: bool,
+    ) -> Result<Option<Response>, E> {
+        let row: Option<(String, Option<serde_json::Value>)> = sqlx::query_as(
+            "SELECT COALESCE(c.binding, i.params_digest), i.result
+             FROM (SELECT $1::uuid AS operation_id) requested
+             LEFT JOIN admin_command_claims c USING (operation_id)
+             LEFT JOIN admin_idempotency i ON i.admin_operation_id = requested.operation_id
+             WHERE c.operation_id IS NOT NULL OR i.admin_operation_id IS NOT NULL",
+        )
+        .bind(operation_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)?;
+        let Some((prior, result)) = row else {
+            return Ok(None);
+        };
+        if prior != binding || node_command != result.is_none() {
+            return Err(E::AdmIdempotencyConflict);
+        }
+        result
+            .map(|body| serde_json::from_value(body).map_err(|_| E::AdmInternal))
+            .transpose()
     }
     async fn retained_wire(&self, response: &Response) -> Result<Option<serde_json::Value>, E> {
         sqlx::query_scalar(

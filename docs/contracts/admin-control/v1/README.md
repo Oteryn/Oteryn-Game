@@ -297,11 +297,14 @@ against the closed `node-admin.command.schema.json` operation union.
 - `player.search` exposes the optional `live_session` selectors used by
   `player.kick`. Send the game session ID as `expected_game_session_id` and
   its connection generation as `expected_session_generation`. The local
-  v2 schema requires both. V1 accepts the same pair, or uses the current
-  durable holder for a generation-only request when the character has no
-  other retained session. Once the generation is ambiguous across sessions,
-  a generation-only request fails with `ADM_PRECONDITION_FAILED`. The
-  selectors carry no transport authentication material.
+  v2 schema requires both. V1 also accepts a generation alone and resolves
+  it against the sole current live admission holder. With no live holder the
+  node returns `ADM_TARGET_NOT_FOUND`. Ambiguous holders or stale selectors
+  return `ADM_PRECONDITION_FAILED`. Both versions support a dry run that
+  returns the live session ID and generation in a `session_fence` preview
+  without fencing it or recording a receipt. Execute can supply the preview
+  digest to require that same session and generation. The selectors carry
+  no transport authentication material.
 - `world.state.set` changes World login admission to open, closed or
   maintenance. The gate applies to fresh logins and reconnect commits
   across Channels. Native handoffs and terminal cleanup retain their
@@ -315,7 +318,9 @@ against the closed `node-admin.command.schema.json` operation union.
 - A completed socket reply carries the ledger and request IDs, typed result
   and completion time. Replay with the same operation ID, request ID and
   binding to recover the receipt. Node and agent transactions share the
-  claim on those IDs. An explicit
+  claim on those IDs. Sanction and kick previews leave the operation ID
+  unclaimed. Every request, including a preview, must match any binding
+  already claimed for its operation ID. An explicit
   `not_issued` response reports a refusal before effect commit.
   `read_failed` means there was no authoritative read of the outcome.
   `issued_unknown` means the result may have committed. The last two leave

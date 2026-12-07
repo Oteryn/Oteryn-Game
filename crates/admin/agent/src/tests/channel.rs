@@ -87,6 +87,19 @@ impl IdempotencyStore for MemoryStore {
         }
         Ok(self.results.get(id).cloned())
     }
+    async fn lookup_claim(
+        &mut self,
+        id: &str,
+        binding: &str,
+        node_command: bool,
+    ) -> Result<Option<Response>, E> {
+        match self.lookup(id).await? {
+            Some((prior, response)) if prior == binding && !node_command => Ok(Some(response)),
+            Some(_) => Err(E::AdmIdempotencyConflict),
+            None => Ok(None),
+        }
+    }
+
     async fn retained_wire(&self, response: &Response) -> Result<Option<serde_json::Value>, E> {
         Ok(self
             .original_wire
@@ -698,6 +711,27 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
             fenced_session_generation: SessionGeneration::try_from("2".to_string())?,
         }),
     };
+    let session = r.params["expected_game_session_id"]
+        .as_str()
+        .ok_or("missing kick session selector")?
+        .to_owned();
+    let kick_preview = || -> Result<NodeAdminReply, WireError> {
+        let effects = vec![Effect {
+            aggregate: "session_fence".into(),
+            id: session.clone(),
+            before_revision: Some("2".into()),
+            after_revision: None,
+        }];
+        Ok(NodeAdminReply::KickPreview {
+            result: KickResult {
+                fenced_session_generation: SessionGeneration::try_from("2".to_string())?,
+            },
+            preview: Preview {
+                digest: digest(&effects)?,
+                effects,
+            },
+        })
+    };
     for (nonce, reply) in [
         (2, NodeAdminReply::ReadFailed),
         (3, NodeAdminReply::IssuedUnknown),
@@ -707,7 +741,18 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
                 receipt: Box::new(receipt),
             },
         ),
+        (6, kick_preview()?),
+        (7, kick_preview()?),
     ] {
+        if nonce >= 6 {
+            r.dry_run = true;
+            r.request_id = uuid::Uuid::now_v7().to_string();
+            r.admin_operation_id = uuid::Uuid::now_v7().to_string();
+        }
+        if nonce == 7 {
+            r.operation_version = 1;
+            r.params = json!({"expected_session_generation":"2"});
+        }
         r.nonce = URL_SAFE_NO_PAD.encode([nonce; 16]);
         resign(&mut r)?;
         let serve = async {
@@ -752,6 +797,17 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
         served?;
         match nonce {
             2 | 3 => assert!(matches!(result, Err(E::AdmTargetUnavailable))),
+            6 | 7 => {
+                let response = result.map_err(|e| format!("{e:?}"))?;
+                assert_eq!(response.status, Status::Succeeded);
+                assert!(response.game_ledger_id.is_none());
+                let preview = response
+                    .dry_run_preview
+                    .as_ref()
+                    .ok_or("missing kick preview")?;
+                assert_eq!(preview.effects[0].id, session);
+                verify_signature(&response, &response.signature, &key().verifying_key())?;
+            }
             _ => {
                 let response = result.map_err(|e| format!("{e:?}"))?;
                 assert_eq!(response.game_ledger_id.as_deref(), Some(ledger.as_str()));

@@ -10,7 +10,7 @@ use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
 use oteryn_admin_contracts::{
     Effect, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME, NodeAdminReply as Reply,
     NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation, Preview, WorldState,
-    WorldStateParams, WorldStateResult, digest, parse_json, signed_bytes,
+    WorldStateParams, WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
 };
 use oteryn_foundation::CancellationToken;
 use serde_json::{Value, json};
@@ -198,8 +198,7 @@ impl Validated {
         {
             return Err(E::AdmTargetNotFound);
         }
-        if (request.dry_run && op != Operation::WorldStateSet) || request.risk_class < op.minimum()
-        {
+        if request.risk_class < op.minimum() {
             return Err(E::AdmPreconditionFailed);
         }
         if request.target.account_ref.is_some()
@@ -207,15 +206,7 @@ impl Validated {
         {
             return Err(E::AdmInvalidParams);
         }
-        let binding = digest(&(
-            &request.operation,
-            request.operation_version,
-            request.dry_run,
-            &request.target,
-            &request.actor.admin_id,
-            &request.params,
-        ))
-        .map_err(|_| E::AdmInvalidParams)?;
+        let binding = node_command_binding(request).map_err(|_| E::AdmInvalidParams)?;
         Ok(Self {
             envelope,
             command,
@@ -240,13 +231,9 @@ async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminReques
         }
     };
     match prepare(&mut holder, scope, input).await {
-        Ok(Prepared::Recorded(receipt)) => Reply::Completed {
-            receipt: Box::new(receipt),
-        },
+        Ok(Prepared::Replied(reply)) => reply,
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
-            Ok(()) => Reply::Completed {
-                receipt: Box::new(receipt),
-            },
+            Ok(()) => Reply::Completed { receipt },
             Err(_) => Reply::IssuedUnknown,
         },
         Err(reply) => reply,
@@ -254,8 +241,8 @@ async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminReques
 }
 
 enum Prepared<'a> {
-    Recorded(NodeReceipt),
-    Commit(PgTransaction<'a>, NodeReceipt),
+    Replied(Reply),
+    Commit(PgTransaction<'a>, Box<NodeReceipt>),
 }
 
 async fn prepare<'a>(
@@ -296,7 +283,9 @@ async fn prepare<'a>(
             && receipt.operation_id == request.admin_operation_id
             && receipt.request_id == request.request_id
         {
-            Ok(Prepared::Recorded(receipt))
+            Ok(Prepared::Replied(Reply::Completed {
+                receipt: Box::new(receipt),
+            }))
         } else {
             Err(refused(E::AdmIdempotencyConflict))
         };
@@ -330,16 +319,23 @@ async fn prepare<'a>(
     check_custody(&mut tx, scope).await?;
     check_expiry(&mut tx, &request.expires_at).await?;
     let (result, preview) = match input.command {
-        NodeCommand::PlayerKick(params) => (
-            kick(
+        NodeCommand::PlayerKick(params) => {
+            let (session, result, preview) = resolve_kick(
                 &mut tx,
                 scope,
                 request.target.character_id.as_deref(),
                 params,
+                request.dry_run,
             )
-            .await?,
-            None,
-        ),
+            .await?;
+            if let Some(preview) = preview {
+                check_expiry(&mut tx, &request.expires_at).await?;
+                tx.rollback().await.map_err(read_error)?;
+                return Ok(Prepared::Replied(Reply::KickPreview { result, preview }));
+            }
+            fence_kick(&mut tx, &session, &result).await?;
+            (NodeResult::PlayerKick(result), None)
+        }
         NodeCommand::WorldStateSet(params) => {
             set_world_state(
                 &mut tx,
@@ -374,14 +370,14 @@ async fn prepare<'a>(
     .await
     .map_err(write_error)?;
     check_expiry(&mut tx, &request.expires_at).await?;
-    Ok(Prepared::Commit(tx, receipt))
+    Ok(Prepared::Commit(tx, Box::new(receipt)))
 }
 
 async fn check_custody(tx: &mut PgConnection, scope: &Scope) -> Result<(), Reply> {
     let owned: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM game_runtime_scope_assignments a
          JOIN game_durability_admission_runtime_guards g USING (scope_key, ownership_generation)
-         WHERE a.scope_key = '\\x01'::bytea || uuid_send($1::text::uuid) || uuid_send($2::text::uuid)
+         WHERE a.scope_key = game_admin_session_assignment_key($1::text::uuid,$2::text::uuid,NULL,NULL)
            AND a.holder_node_id = $3::text::uuid AND a.holder_registration_revision = $4::text::numeric
            AND a.ownership_generation = $5::text::numeric AND a.state = 1 AND g.ready
            AND game_node_lock_current_registration(a.holder_node_id,a.holder_registration_revision)
@@ -409,40 +405,23 @@ async fn check_expiry(tx: &mut PgConnection, expires: &str) -> Result<(), Reply>
     Ok(())
 }
 
-async fn kick(
-    tx: &mut PgConnection,
-    scope: &Scope,
-    character: Option<&str>,
-    params: KickParams,
-) -> Result<NodeResult, Reply> {
-    let character = character
-        .filter(|id| super::uuid_bytes(id).is_some())
-        .ok_or_else(|| refused(E::AdmInvalidParams))?;
-    let session = params
-        .expected_game_session_id
-        .as_ref()
-        .map(|id| id.as_str());
-    let fenced = sqlx::query(
-        "UPDATE game_durability_reconnect_sessions s SET security_revoked = true
+const CURRENT_KICK_SESSIONS: &str =
+    "SELECT s.game_session_id::text, s.current_generation::text
          FROM game_durability_admission_character_guards c
+         JOIN game_durability_reconnect_sessions s ON s.game_session_id = c.holder_game_session_id
          JOIN game_durability_admission_account_guards a ON a.account_id = c.account_id
              AND a.holder_game_session_id = c.holder_game_session_id AND a.presence_character_id = c.character_id
          WHERE c.character_id = $1::text::uuid AND c.world_id = $2::text::uuid
            AND c.holder_game_session_id = s.game_session_id AND c.lease_generation = s.character_lease_generation
            AND c.account_id = s.account_id AND s.character_id = c.character_id AND s.world_id = c.world_id
-           AND s.current_generation = $4::text::numeric
-           AND (s.game_session_id = $3::text::uuid OR ($3::text IS NULL AND NOT EXISTS (
-               SELECT 1 FROM game_durability_reconnect_sessions previous
-               WHERE previous.character_id = s.character_id AND previous.game_session_id <> s.game_session_id
-           )))
-           AND (s.runtime_scope_kind <> 1 OR s.runtime_scope_channel_id = $5::text::uuid)
+           AND (s.runtime_scope_kind <> 1 OR s.runtime_scope_channel_id = $3::text::uuid)
            AND s.session_state = 2 AND s.current_transport_ref IS NOT NULL
            AND NOT s.security_revoked
            AND EXISTS (
                SELECT 1 FROM game_runtime_scope_assignments x
                JOIN game_durability_admission_runtime_guards g ON g.scope_key =
                     CASE WHEN s.runtime_scope_kind = 1 THEN x.scope_key ELSE
-                         '\\x02'::bytea || uuid_send(s.runtime_scope_world_id)
+                         decode('02','hex') || uuid_send(s.runtime_scope_world_id)
                          || uuid_send(s.runtime_scope_instance_id) END
                WHERE x.scope_key = game_admin_session_assignment_key(
                    s.runtime_scope_world_id,s.runtime_scope_channel_id,s.runtime_scope_house_key,
@@ -450,22 +429,97 @@ async fn kick(
                  AND x.world_id = c.world_id AND x.state = 1 AND g.ready
                  AND x.ownership_generation = s.scope_ownership_generation
                  AND g.ownership_generation = x.ownership_generation
-                 AND x.holder_node_id = $6::text::uuid AND x.holder_registration_revision = $7::text::numeric
+                 AND x.holder_node_id = $4::text::uuid AND x.holder_registration_revision = $5::text::numeric
                FOR SHARE OF x,g
-           )",
+           )
+         LIMIT 2 FOR UPDATE OF s";
+
+async fn resolve_kick(
+    tx: &mut PgConnection,
+    scope: &Scope,
+    character: Option<&str>,
+    params: KickParams,
+    dry_run: bool,
+) -> Result<(String, KickResult, Option<Preview>), Reply> {
+    let character = character
+        .filter(|id| super::uuid_bytes(id).is_some())
+        .ok_or_else(|| refused(E::AdmInvalidParams))?;
+    let candidates = sqlx::query_as(CURRENT_KICK_SESSIONS)
+        .bind(character)
+        .bind(&scope.world)
+        .bind(&scope.channel)
+        .bind(uuid_text(scope.registration.node_id().as_bytes()))
+        .bind(scope.registration.registration_revision().to_string())
+        .fetch_all(tx)
+        .await
+        .map_err(read_error)?;
+    plan_kick(&candidates, params, dry_run)
+}
+
+fn plan_kick(
+    candidates: &[(String, String)],
+    params: KickParams,
+    dry_run: bool,
+) -> Result<(String, KickResult, Option<Preview>), Reply> {
+    let (session, generation) = match candidates {
+        [] => return Err(refused(E::AdmTargetNotFound)),
+        [current] => current,
+        _ => return Err(refused(E::AdmPreconditionFailed)),
+    };
+    if params.expected_session_generation.as_str() != generation
+        || params
+            .expected_game_session_id
+            .as_ref()
+            .is_some_and(|expected| expected.as_str() != session)
+    {
+        return Err(refused(E::AdmPreconditionFailed));
+    }
+    let preview_digest =
+        digest(&("session_fence", session, generation)).map_err(|_| refused(E::AdmInternal))?;
+    if !dry_run
+        && params
+            .preview_digest
+            .is_some_and(|expected| expected != preview_digest)
+    {
+        return Err(refused(E::AdmPreviewStale));
+    }
+    let preview = dry_run.then(|| Preview {
+        effects: vec![Effect {
+            aggregate: "session_fence".into(),
+            id: session.clone(),
+            before_revision: Some(generation.clone()),
+            after_revision: None,
+        }],
+        digest: preview_digest,
+    });
+    Ok((
+        session.clone(),
+        KickResult {
+            fenced_session_generation: params.expected_session_generation,
+        },
+        preview,
+    ))
+}
+
+async fn fence_kick(
+    tx: &mut PgConnection,
+    session: &str,
+    result: &KickResult,
+) -> Result<(), Reply> {
+    let fenced = sqlx::query(
+        "UPDATE game_durability_reconnect_sessions SET security_revoked = true
+         WHERE game_session_id = $1::text::uuid AND current_generation = $2::text::numeric
+           AND session_state = 2 AND NOT security_revoked",
     )
-    .bind(character).bind(&scope.world).bind(session)
-    .bind(params.expected_session_generation.as_str())
-    .bind(&scope.channel)
-    .bind(uuid_text(scope.registration.node_id().as_bytes()))
-    .bind(scope.registration.registration_revision().to_string())
-    .execute(tx).await.map_err(write_error)?;
+    .bind(session)
+    .bind(result.fenced_session_generation.as_str())
+    .execute(tx)
+    .await
+    .map_err(write_error)?;
     if fenced.rows_affected() != 1 {
         return Err(refused(E::AdmPreconditionFailed));
     }
-    Ok(NodeResult::PlayerKick(KickResult {
-        fenced_session_generation: params.expected_session_generation,
-    }))
+    Ok(())
 }
 
 async fn set_world_state(
@@ -651,4 +705,204 @@ fn peer_must_be_the_distinct_nonroot_agent() {
     assert!(!peer_allowed(10, 11, 12));
     assert!(!peer_allowed(10, 0, 0));
     assert!(!peer_allowed(10, 10, 10));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_admin_contracts::WireError;
+
+    const LOGGED_OUT: &str = "019a5620-0000-7000-8000-000000000032";
+    const CURRENT: &str = "019a5620-0000-7000-8000-000000000033";
+
+    fn params(session: Option<&str>) -> serde_json::Result<KickParams> {
+        serde_json::from_value(json!({
+            "expected_game_session_id": session,
+            "expected_session_generation": "1",
+        }))
+    }
+
+    #[test]
+    fn v1_kick_uses_current_holder_after_relogin() -> Result<(), WireError> {
+        // Logout leaves a terminal row with the same generation. The query filters
+        // that row out and joins the admission holder before checking the selector.
+        assert!(CURRENT_KICK_SESSIONS.contains("s.game_session_id = c.holder_game_session_id"));
+        assert!(CURRENT_KICK_SESSIONS.contains("s.session_state = 2"));
+        let candidates = [(CURRENT.into(), "1".into())];
+        let (session, result, preview) =
+            plan_kick(&candidates, params(None)?, false).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(session, CURRENT);
+        assert_eq!(result.fenced_session_generation.as_str(), "1");
+        assert!(preview.is_none());
+        assert!(matches!(
+            plan_kick(&candidates, params(Some(LOGGED_OUT))?, false),
+            Err(Reply::NotIssued {
+                code: E::AdmPreconditionFailed
+            })
+        ));
+        assert!(matches!(
+            plan_kick(&[], params(None)?, false),
+            Err(Reply::NotIssued {
+                code: E::AdmTargetNotFound
+            })
+        ));
+        assert!(matches!(
+            plan_kick(
+                &[
+                    (CURRENT.into(), "1".into()),
+                    (LOGGED_OUT.into(), "1".into())
+                ],
+                params(None)?,
+                false
+            ),
+            Err(Reply::NotIssued {
+                code: E::AdmPreconditionFailed
+            })
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn postgres_kick_relogin_and_preview() -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness::{Harness, configured_admin, runtime};
+        let Some(admin) = configured_admin() else {
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || -> Result<(), String> {
+                runtime().map_err(|e| e.to_string())?.block_on(async {
+                    let harness = Harness::create(admin, "admin_kick", false)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    let result = kick_relogin(&harness).await.map_err(|e| e.to_string());
+                    harness.cleanup().await.map_err(|e| e.to_string())?;
+                    result
+                })
+            })?
+            .join()
+            .map_err(|_| "kick test thread failed")??;
+        Ok(())
+    }
+
+    async fn kick_relogin(
+        harness: &crate::bestiary_postgres_harness::Harness,
+    ) -> Result<(), WireError> {
+        use crate::bestiary_postgres_harness::{CHANNEL, CHARACTER, SESSION, WORLD, id};
+        let scope = Scope {
+            world: uuid_text(&id(WORLD)),
+            channel: uuid_text(&id(CHANNEL)),
+            registration: harness.node.fact(),
+            generation: 1,
+        };
+        let character = uuid_text(&id(CHARACTER));
+        let logged_out = uuid_text(&id(SESSION));
+        let mut connection = harness.pool.acquire().await?;
+        let fixture: Value = serde_json::from_str(include_str!(
+            "../../../../docs/contracts/admin-control/v1/vectors/phase-2/player.kick-valid.json"
+        ))?;
+        let mut request: oteryn_admin_contracts::Request =
+            serde_json::from_value(fixture["request"].clone())?;
+        request.target.world_id = Some(scope.world.clone());
+        request.target.character_id = Some(character);
+        request.expires_at = sqlx::query_scalar(
+            r#"SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '1 minute', 'YYYY-MM-DD"T"HH24:MI:SS"Z"')"#,
+        ).fetch_one(&mut *connection).await?;
+        request.params = json!({"expected_session_generation":"1"});
+        let input = |request| {
+            Validated::new(
+                &scope,
+                NodeAdminRequest {
+                    agent_id: "kick-test".into(),
+                    request,
+                },
+            )
+            .map_err(|error| format!("{error:?}"))
+        };
+
+        sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3,current_transport_ref=NULL
+                     WHERE game_session_id=$1::text::uuid")
+            .bind(&logged_out).execute(&mut *connection).await?;
+        assert!(matches!(
+            prepare(&mut connection, &scope, input(request.clone())?).await,
+            Err(Reply::NotIssued {
+                code: E::AdmTargetNotFound
+            })
+        ));
+        sqlx::query("INSERT INTO game_durability_reconnect_sessions (
+                        game_session_id,account_id,character_id,world_id,runtime_scope_kind,runtime_scope_world_id,
+                        runtime_scope_channel_id,control_loss_epoch,original_grace_deadline,predecessor_generation,
+                        character_lease_generation,scope_ownership_generation,current_generation,current_transport_ref,session_state)
+                     SELECT $2::text::uuid,account_id,character_id,world_id,runtime_scope_kind,runtime_scope_world_id,
+                        runtime_scope_channel_id,control_loss_epoch,original_grace_deadline,predecessor_generation,
+                        2,scope_ownership_generation,1,decode(repeat('09',16),'hex'),2
+                     FROM game_durability_reconnect_sessions WHERE game_session_id=$1::text::uuid")
+            .bind(&logged_out).bind(CURRENT).execute(&mut *connection).await?;
+        sqlx::query("UPDATE game_durability_admission_account_guards SET holder_game_session_id=$2::text::uuid
+                     WHERE holder_game_session_id=$1::text::uuid")
+            .bind(&logged_out).bind(CURRENT).execute(&mut *connection).await?;
+        sqlx::query("UPDATE game_durability_admission_character_guards SET holder_game_session_id=$2::text::uuid,lease_generation=2
+                     WHERE holder_game_session_id=$1::text::uuid")
+            .bind(&logged_out).bind(CURRENT).execute(&mut *connection).await?;
+
+        for version in [1, 2] {
+            let mut preview = request.clone();
+            preview.operation_version = version;
+            preview.dry_run = true;
+            if version == 2 {
+                preview.params["expected_game_session_id"] = json!(CURRENT);
+            }
+            let Prepared::Replied(Reply::KickPreview { preview, .. }) =
+                prepare(&mut connection, &scope, input(preview)?)
+                    .await
+                    .map_err(|e| format!("{e:?}"))?
+            else {
+                return Err("expected kick preview".into());
+            };
+            assert_eq!(preview.effects[0].id, CURRENT);
+            assert!(!sqlx::query_scalar::<_, bool>("SELECT security_revoked FROM game_durability_reconnect_sessions WHERE game_session_id=$1::text::uuid")
+                .bind(CURRENT).fetch_one(&mut *connection).await?);
+        }
+
+        let Prepared::Commit(tx, _) = prepare(&mut connection, &scope, input(request)?)
+            .await
+            .map_err(|e| format!("{e:?}"))?
+        else {
+            return Err("expected a durable kick".into());
+        };
+        tx.commit().await?;
+        let fenced: Vec<String> = sqlx::query_scalar(
+            "SELECT game_session_id::text FROM game_durability_reconnect_sessions WHERE security_revoked",
+        ).fetch_all(&mut *connection).await?;
+        assert_eq!(fenced, [CURRENT]);
+        Ok(())
+    }
+
+    #[test]
+    fn kick_preview_binds_current_session_for_both_versions() -> Result<(), WireError> {
+        let candidates = [(CURRENT.into(), "1".into())];
+        for session in [None, Some(CURRENT)] {
+            let selector = params(session)?;
+            let (_, _, preview) =
+                plan_kick(&candidates, selector, true).map_err(|e| format!("{e:?}"))?;
+            let preview = preview.ok_or("missing kick preview")?;
+            assert_eq!(preview.effects.len(), 1);
+            assert_eq!(preview.effects[0].id, CURRENT);
+            assert_eq!(preview.effects[0].before_revision.as_deref(), Some("1"));
+            let mut selector = params(session)?;
+            selector.preview_digest = Some(preview.digest);
+            assert!(plan_kick(&candidates, selector, false).is_ok());
+        }
+        let (_, _, old_plan) = plan_kick(&[(LOGGED_OUT.into(), "1".into())], params(None)?, true)
+            .map_err(|e| format!("{e:?}"))?;
+        let mut selector = params(None)?;
+        selector.preview_digest = Some(old_plan.ok_or("missing initial kick preview")?.digest);
+        assert!(matches!(
+            plan_kick(&candidates, selector, false),
+            Err(Reply::NotIssued {
+                code: E::AdmPreviewStale
+            })
+        ));
+        Ok(())
+    }
 }

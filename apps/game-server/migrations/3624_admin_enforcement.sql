@@ -184,6 +184,7 @@ CREATE TABLE admin_command_claims (
 );
 REVOKE ALL ON admin_command_claims FROM PUBLIC;
 GRANT SELECT (operation_id, request_id) ON admin_command_claims TO oteryn_game_runtime;
+GRANT SELECT (operation_id, binding) ON admin_command_claims TO oteryn_game_admin_agent;
 GRANT SELECT ON admin_command_claims TO oteryn_game_control;
 
 INSERT INTO admin_command_claims(operation_id, request_id, binding)

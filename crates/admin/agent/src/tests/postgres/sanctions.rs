@@ -227,6 +227,59 @@ async fn shared_claims(pool: &sqlx::PgPool) -> Result<(), WireError> {
     Ok(())
 }
 
+#[test]
+fn postgres_node_claim_refuses_sanction_previews_and_other_bindings() -> Result<(), WireError> {
+    run_optional(node_claim_refuses_other_bindings)
+}
+
+async fn node_claim_refuses_other_bindings(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    let mut agent = setup(pool).await?;
+    let start: i64 = sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()").fetch_one(pool).await?;
+    let stream = uuid::Uuid::now_v7().to_string();
+    let mut preview = command(Operation::SanctionBanCharacter, json!({"world_id":WORLD,"character_id":CHARACTER}),
+        json!({"sanction_stream_id":stream,"decision_revision":1,"effective_at_ms":start}))?;
+    preview.dry_run = true;
+    resign(&mut preview)?;
+
+    // The preview rolls back. The node can claim this same operation ID afterward.
+    let planned = agent.process(&preview).await.map_err(code)?;
+    assert_eq!(planned.status, Status::Succeeded);
+    assert!(planned.dry_run_preview.is_some());
+    assert_eq!(evidence(pool, &preview).await?, (0, 0, 0, 0));
+    let mut node = command(Operation::WorldStateSet, json!({"world_id":WORLD}), json!({"state":"closed"}))?;
+    node.params.as_object_mut().ok_or("expected world state parameters")?.remove("operation_id");
+    node.admin_operation_id.clone_from(&preview.admin_operation_id);
+    resign(&mut node)?;
+    let receipt = json!({
+        "ledger_id": uuid::Uuid::now_v7().to_string(), "request_id": node.request_id,
+        "operation_id": node.admin_operation_id, "completed_at": node.issued_at, "preview": null,
+        "result": {"operation":"world.state.set","result":{"previous_state":"open","state":"closed","sessions_kicked":0}}
+    });
+    sqlx::query("INSERT INTO admin_node_receipts(operation_id,request_id,binding,receipt)
+                 VALUES($1::uuid,$2::uuid,$3,$4)")
+        .bind(&node.admin_operation_id).bind(&node.request_id)
+        .bind(oteryn_admin_contracts::node_command_binding(&node)?).bind(receipt).execute(pool).await?;
+
+    let mut execute = preview.clone();
+    execute.dry_run = false;
+    let mut read = request()?;
+    read.admin_operation_id.clone_from(&node.admin_operation_id);
+    for mut attempt in [preview, execute, read] {
+        refresh_delivery(&mut attempt);
+        if attempt.kind == Kind::Query {
+            attempt.request_id.clone_from(&attempt.admin_operation_id);
+        }
+        resign(&mut attempt)?;
+        let refusal = agent.process(&attempt).await.map_err(code)?;
+        assert_eq!(refusal.error.as_ref().map(|e| e.code), Some(ErrorCode::AdmIdempotencyConflict));
+        assert!(refusal.dry_run_preview.is_none());
+        assert!(refusal.result.is_none());
+        verify_signature(&refusal, &refusal.signature, &agent.signing_key.verifying_key())?;
+        assert_eq!(evidence(pool, &attempt).await?, (0, 0, 0, 0));
+    }
+    Ok(())
+}
+
 async fn mute_and_notation(pool: &sqlx::PgPool) -> Result<(), WireError> {
     use Operation::*;
     let mut agent = setup(pool).await?;

@@ -13,6 +13,18 @@ pub struct NodeAdminRequest {
     pub request: Request,
 }
 
+/// Bind node receipts and agent preflight to the same signed request fields.
+pub fn node_command_binding(request: &Request) -> Result<String, WireError> {
+    digest(&(
+        &request.operation,
+        request.operation_version,
+        request.dry_run,
+        &request.target,
+        &request.actor.admin_id,
+        &request.params,
+    ))
+}
+
 macro_rules! commands {
     ($($variant:ident($name:literal): $params:ty => $result:ty),+ $(,)?) => {
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -85,8 +97,16 @@ pub struct NodeReceipt {
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NodeAdminReply {
-    Completed { receipt: Box<NodeReceipt> },
-    NotIssued { code: ErrorCode },
+    Completed {
+        receipt: Box<NodeReceipt>,
+    },
+    KickPreview {
+        result: KickResult,
+        preview: Preview,
+    },
+    NotIssued {
+        code: ErrorCode,
+    },
     ReadFailed,
     IssuedUnknown,
 }
