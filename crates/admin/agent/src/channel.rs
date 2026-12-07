@@ -138,6 +138,20 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        let deletion_status = Operation::CharacterDeletionStatusGet.name();
+        if self
+            .policy
+            .operations
+            .get(deletion_status)
+            .is_some_and(|rule| {
+                self.config
+                    .worlds
+                    .iter()
+                    .any(|world| rule.worlds.contains(world))
+            })
+        {
+            operations.insert(deletion_status.into());
+        }
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
@@ -227,6 +241,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
+        if op == Operation::CharacterDeletionStatusGet {
+            crate::read::character_deletion_status::validate(r)?;
+        }
         if op == Operation::PlayerKick && r.operation_version != 2 {
             return Err(E::AdmPreconditionFailed.into());
         }
@@ -298,6 +315,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 crate::read::preconditions(op, &r.target, self.read_pool.as_ref(), deadline)
                     .await?;
             if let Some(response) = retained {
+                if op == Operation::CharacterDeletionStatusGet {
+                    crate::read::character_deletion_status::recheck_replay_scope(
+                        r,
+                        self.read_pool.as_ref(),
+                        deadline,
+                    )
+                    .await?;
+                }
                 if op == Operation::SanctionList {
                     crate::read::check_retained_sanctions(
                         r,

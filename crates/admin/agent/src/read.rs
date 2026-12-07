@@ -1,5 +1,6 @@
 //! Read executors. The channel owns replay protection and audit writes.
 pub(crate) mod analytics;
+pub(crate) mod character_deletion_status;
 pub(crate) mod database;
 pub(crate) mod ops;
 mod players;
@@ -125,6 +126,11 @@ pub(crate) async fn execute(
         .filter_map(|id| Uuid::parse_str(id).ok())
         .collect();
 
+    if op == Operation::CharacterDeletionStatusGet {
+        return Ok(R::CharacterDeletionStatusGet(
+            character_deletion_status::execute(request, pool, deadline).await?,
+        ));
+    }
     if op == Operation::OpsMetricsSeries {
         return Ok(R::OpsMetricsSeries(ops::metrics(
             config,
