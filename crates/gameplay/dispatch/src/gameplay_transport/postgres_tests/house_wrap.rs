@@ -372,7 +372,7 @@ async fn scenario(
             if store {
                 &[4, 6, 49, 86, 154, 207, 508]
             } else if cask {
-                &[4, 6, 15, 49, 86, 207]
+                &[4, 6, 11, 15, 18, 49, 86, 207]
             } else {
                 &[4, 6, 49, 86, 207, 508]
             },
@@ -1392,15 +1392,52 @@ async fn house_cask(owner:&ComposedFreshAdmission<'_, '_, '_>,h:&Harness,mut adm
     if lost_ack {
         use crate::foundation::{CommandId,CommandRef};
         use crate::gameplay_transport::{connection::{ConnectionEnd,IDLE_LIVENESS,serve_admitted},session_ingress::UseReceipt};
-        use tokio::io::AsyncWriteExt;
+        use crate::gameplay_transport::tcp_tls::{read_frame,write_frame};
+        use oteryn_protocol_oteryn::{MessageType,decode_snapshot_chunk,decode_wire_envelope,item_view,world_map};
         let command_id=admitted.continuity.next_command_id;
-        let payload=oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(debug)?;
-        let frame=oteryn_protocol_oteryn::encode_client_command(admitted.continuity.connection_generation,&oteryn_protocol_oteryn::ClientCommandValue{command_id,command_type:oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,payload:&payload}).map_err(debug)?;
         let last_sequence=admitted.continuity.server_sequence;
+        let native=owner.active_generation.and_then(|generation|generation.native_gameplay()).ok_or("native dispenser definitions")?;
+        let index=native.item_index().ok_or("native dispenser item index")?;
+        let flask_definition=index.definition_ref("Item","oteryn:item.tibia.i283","definition-r1").ok_or("flask definition")?;
+        let cask_definition=index.definition_ref("Item","oteryn:item.tibia.i25880","definition-r1").ok_or("cask definition")?;
+        let previous_handle=admitted.continuity.item_view.handle_counter;
         let (mut server,mut client)=tokio::io::duplex(1<<20);
-        crate::gameplay_transport::tcp_tls::write_frame(&mut client,&frame).await?;
-        client.shutdown().await?;
-        let end=owner.with_dispenser_lost_ack(serve_admitted(&mut server,admitted,owner,IDLE_LIVENESS)).await;
+        let serving=owner.with_dispenser_lost_ack(serve_admitted(&mut server,admitted,owner,IDLE_LIVENESS));
+        let driving=async {
+            let mut flask=None;
+            let mut cask=None;
+            loop {
+                let frame=read_frame(&mut client).await?;
+                let envelope=decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type()==MessageType::SnapshotChunk {
+                    for domain in decode_snapshot_chunk(envelope.payload()).map_err(debug)?.1 {
+                        if domain.domain_id==item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                            let inventory=item_view::decode_character_inventory(domain.payload).map_err(debug)?;
+                            flask=inventory.entries.into_iter().find(|entry|entry.item_definition_ref==flask_definition).map(|entry|entry.handle).or(flask);
+                        } else if domain.domain_id==world_map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                            let snapshot=world_map::decode_world_map_snapshot(domain.payload).map_err(debug)?;
+                            cask=snapshot.tiles.into_iter().filter(|tile|tile.position.x==POSITION[0]&&tile.position.y==POSITION[1]&&i32::from(tile.position.floor)==POSITION[2]).flat_map(|tile|tile.items).find_map(|item|match (item.definition,item.origin) {
+                                (world_map::MapDefinition::Item(definition),world_map::MapOrigin::Handle(handle)) if definition==cask_definition=>Some(handle),
+                                _=>None,
+                            }).or(cask);
+                        }
+                    }
+                }
+                if envelope.message_type()==MessageType::SnapshotCommit {break;}
+            }
+            let flask=flask.ok_or("current House snapshot flask handle")?;
+            let cask=cask.ok_or("current House snapshot cask handle")?;
+            assert!(flask.get()>previous_handle&&cask.get()>previous_handle,"House snapshot allocates both live handles after carried continuity");
+            let intent=UseIntent{target:UseTarget::Item(flask),use_with:None,use_with_map_item:Some(MapUseTarget::Item(cask)),use_with_position:None};
+            let payload=oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent).map_err(debug)?;
+            let frame=oteryn_protocol_oteryn::encode_client_command(admitted.continuity.connection_generation,&oteryn_protocol_oteryn::ClientCommandValue{command_id,command_type:oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,payload:&payload}).map_err(debug)?;
+            write_frame(&mut client,&frame).await?;
+            client.shutdown().await?;
+            let mut discarded=Vec::new();client.read_to_end(&mut discarded).await?;
+            Ok::<_,Box<dyn std::error::Error>>(payload)
+        };
+        let (end,payload)=tokio::time::timeout(std::time::Duration::from_secs(30),super::fixture::join_two(serving,driving)).await?;
+        let payload=payload?;
         let ConnectionEnd::AdmittedThenDisconnected(lost)=end else{return Err(format!("lost dispenser acknowledgement ended with {end:?}").into())};
         let reference=CommandRef::new(lost.game_session_id,CommandId::new(command_id).map_err(debug)?);
         let receipts:i64=sqlx::query_scalar("SELECT count(*) FROM game_item_consume_transform_records WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2 AND recipe='oteryn:dispenser.fill'").bind(lost.game_session_id.as_bytes().as_slice()).bind(i64::try_from(command_id)?).fetch_one(&h.pool).await?;

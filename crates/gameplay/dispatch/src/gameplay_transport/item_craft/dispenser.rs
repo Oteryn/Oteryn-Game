@@ -147,16 +147,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if receipt.disposition == UseDisposition::NothingToUse {
                 return Ok(None);
             }
-            if receipt.fresh && receipt.disposition == UseDisposition::Committed {
-                self.states.loop_ground.invalidate();
-                if let Some(charges) = receipt.effects["dispenser"]["after"].as_u64() {
-                    self.states.chat.push_quest_feedback(
-                        command.game_session_id,
-                        &format!("Remaining {charges} charges."),
-                    );
-                }
-            }
-            return Ok(outcome(receipt.disposition));
+            return self
+                .finish_dispenser(command.game_session_id, Some(receipt))
+                .await;
         }
         if let Some(receipt) = self
             .root

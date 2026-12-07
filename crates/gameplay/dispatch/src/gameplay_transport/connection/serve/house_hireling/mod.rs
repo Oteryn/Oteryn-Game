@@ -268,6 +268,8 @@ impl State {
                                     Some(
                                         oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
                                             _
+                                        ) | oteryn_protocol_oteryn::world_object::MapUseTarget::Item(
+                                            _
                                         )
                                     )
                                 )))
