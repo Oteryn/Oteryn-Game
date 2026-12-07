@@ -93,9 +93,13 @@ fn item_id(key: &str) -> Option<u32> {
 }
 
 fn placed_transform(rules: &Catalogue, id: u32, rotate: bool) -> Option<&NativeTransform> {
+    static DORMANT_DRACOYLE_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
     static DRAWER_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
     static VERDANT_HEAD_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
     let special = match (rotate, id) {
+        // Global requires an enchanted emerald to charge either dormant form.
+        // The inverse dormant pair is explicit in Crystal XML.
+        (true, 9040) => Some((&DORMANT_DRACOYLE_ROTATION, 9035, "data/items/items.xml:24109-24129")),
         (true, 17358) => Some((&DRAWER_ROTATION, 17356, "data/items/items.xml:35424-35427")),
         (true, 26096) => Some((&VERDANT_HEAD_ROTATION, 23398, "data/items/items.xml:51333-51342")),
         _ => None,

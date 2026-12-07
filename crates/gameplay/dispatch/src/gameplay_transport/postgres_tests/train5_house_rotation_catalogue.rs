@@ -25,6 +25,8 @@ const DRAWER: &str = "oteryn:item.tibia.i17358";
 const WARDROBE: &str = "oteryn:item.tibia.i17356";
 const VERDANT_HEAD: &str = "oteryn:item.tibia.i26096";
 const DECORATION_KIT: &str = "oteryn:item.tibia.i23398";
+const DORMANT_DRACOYLE: &str = "oteryn:item.tibia.i9040";
+const DORMANT_DRACOYLE_ROTATED: &str = "oteryn:item.tibia.i9035";
 const SOURCES: [&str; 4] = [
     "oteryn:item.tibia.i26099",
     "oteryn:item.tibia.i34276",
@@ -60,6 +62,16 @@ fn w18_house_placed_verdant_head_rotates_into_kit_in_the_same_custody() -> TestR
 #[test]
 fn w18_house_static_verdant_head_rotates_into_kit_and_opens_its_tile() -> TestResult {
     run_case(None, VERDANT_HEAD)
+}
+
+#[test]
+fn w18_house_placed_dormant_dracoyle_rotates_without_charging() -> TestResult {
+    run_case(Some(DORMANT_DRACOYLE), CHAIR)
+}
+
+#[test]
+fn w18_house_static_dormant_dracoyle_rotates_without_charging() -> TestResult {
+    run_case(None, DORMANT_DRACOYLE)
 }
 
 fn run_case(placed_root: Option<&'static str>, base_definition: &'static str) -> TestResult {
@@ -233,7 +245,16 @@ async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str)
     if placed_root == Some(DRAWER) {
         assert_placed_drawer_rotation(h, &owner, admitted, &catalogue).await?;
     } else if placed_root == Some(VERDANT_HEAD) {
-        assert_placed_verdant_rotation(h, &owner, admitted, &catalogue).await?;
+        assert_placed_rotation(h, &owner, admitted, &catalogue, DECORATION_KIT).await?;
+    } else if placed_root == Some(DORMANT_DRACOYLE) {
+        assert_placed_rotation(h, &owner, admitted, &catalogue, DORMANT_DRACOYLE_ROTATED).await?;
+        let timer: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid)",
+        )
+        .bind(id(74).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(!timer);
     } else if placed_root.is_some() {
         assert_portable_rotation(h, &owner, admitted, &catalogue).await?;
     } else {
@@ -268,6 +289,16 @@ async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str)
     assert_eq!(writes, (0, 0));
     if base_definition == DRAWER {
         assert_static_rotation(h, &owner, admitted, &installed[0], neighbor, WARDROBE).await?;
+    }
+    if base_definition == DORMANT_DRACOYLE {
+        assert_static_rotation(h, &owner, admitted, &installed[0], neighbor, DORMANT_DRACOYLE_ROTATED)
+            .await?;
+        let deadline: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_house_base_decorations WHERE decay_deadline_ms IS NOT NULL)",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(!deadline);
     }
     if base_definition == VERDANT_HEAD {
         use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
@@ -452,17 +483,18 @@ async fn assert_placed_drawer_rotation(
     Ok(())
 }
 
-async fn assert_placed_verdant_rotation(
+async fn assert_placed_rotation(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     catalogue: &wire::Catalogue,
+    destination: &str,
 ) -> TestResult {
     let target = Target::Item {
         item: id(74),
         expected_revision: 1,
     };
-    assert!(catalogue.entries.iter().any(|entry| entry.target == target));
+    assert!(catalogue.entries.iter().any(|entry| entry.target == target), "placed rotation to {destination} must be offered");
     let item = id(74);
     let custody = || {
         sqlx::query_scalar::<_, serde_json::Value>(
@@ -479,9 +511,9 @@ async fn assert_placed_verdant_rotation(
         committed
     );
     assert_eq!(execute(owner, admitted, 3, request).await, committed);
-    assert_eq!(item_state(h, 74).await?, (DECORATION_KIT.into(), 2));
+    assert_eq!(item_state(h, 74).await?, (destination.into(), 2));
     assert_eq!(custody().await?, before);
-    eprintln!("POSTGRES_CASE_COMPLETED placed verdant head rotation");
+    eprintln!("POSTGRES_CASE_COMPLETED placed rotation to {destination}");
     Ok(())
 }
 

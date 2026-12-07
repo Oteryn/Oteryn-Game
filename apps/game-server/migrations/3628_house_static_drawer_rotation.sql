@@ -6,6 +6,7 @@ ALTER FUNCTION game_house_base_decoration_pair(TEXT,TEXT)
 CREATE FUNCTION game_house_base_decoration_pair(p_source TEXT,p_target TEXT)
 RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS $$
  SELECT CASE WHEN (p_source,p_target) IN(
+  ('oteryn:item.tibia.i9040','oteryn:item.tibia.i9035'),
   ('oteryn:item.tibia.i17358','oteryn:item.tibia.i17356'),
   ('oteryn:item.tibia.i26096','oteryn:item.tibia.i23398'))
   THEN TRUE ELSE game_house_base_decoration_pair_before_drawer(p_source,p_target) END
@@ -24,6 +25,7 @@ ALTER FUNCTION game_house_decoration_pair(TEXT,TEXT)
 CREATE FUNCTION game_house_decoration_pair(p_source TEXT,p_target TEXT)
 RETURNS BOOLEAN LANGUAGE sql IMMUTABLE STRICT AS $$
  SELECT (p_source,p_target) IN(
+  ('oteryn:item.tibia.i9040','oteryn:item.tibia.i9035'),
   ('oteryn:item.tibia.i17358','oteryn:item.tibia.i17356'),
   ('oteryn:item.tibia.i26096','oteryn:item.tibia.i23398'))
  OR game_house_decoration_pair_before_drawer(p_source,p_target)

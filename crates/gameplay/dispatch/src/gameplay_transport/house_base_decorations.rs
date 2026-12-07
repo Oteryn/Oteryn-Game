@@ -49,6 +49,14 @@ fn catalogue() -> Option<&'static Catalogue> {
 }
 fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
     let catalogue = catalogue()?;
+    // Crystal items.xml:24109-24129 identifies the dormant pair. Global
+    // requires an enchanted emerald to charge either form.
+    static DORMANT_DRACOYLE_ROTATION: Pair = Pair {
+        item_id: 9040,
+        target: 9035,
+        kind: None,
+        noop: false,
+    };
     // Crystal 201189f8 items.xml:35424-35427. Static placement rotation
     // changes the map definition without converting a live container graph.
     static DRAWER_ROTATION: Pair = Pair {
@@ -63,11 +71,16 @@ fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
         kind: None,
         noop: false,
     };
-    if rotate && id == DRAWER_ROTATION.item_id {
-        return Some((&DRAWER_ROTATION, false));
-    }
-    if rotate && id == VERDANT_HEAD_ROTATION.item_id {
-        return Some((&VERDANT_HEAD_ROTATION, false));
+    if rotate
+        && let Some(pair) = [
+            &DORMANT_DRACOYLE_ROTATION,
+            &DRAWER_ROTATION,
+            &VERDANT_HEAD_ROTATION,
+        ]
+        .into_iter()
+        .find(|pair| pair.item_id == id)
+    {
+        return Some((pair, false));
     }
     if !rotate && let Some(pair) = catalogue.windows.iter().find(|pair| pair.item_id == id) {
         return Some((pair, true));
