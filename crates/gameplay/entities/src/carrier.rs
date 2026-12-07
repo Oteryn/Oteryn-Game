@@ -395,6 +395,7 @@ pub struct CurrentOwnerExactActorLookup<'a> {
 pub struct CurrentOwnerExactActorCommit<'a> {
     owner_cycle: Option<&'a mut oteryn_gameplay_foundation::foundation::ScopeRuntimeFence>,
     content: Option<&'a ChannelContentPin>,
+    raid_spawns: Option<&'a raid_spawn::RaidSpawnLedger>,
     carrier: &'a mut ChannelActorCarrier,
     continuity: &'a NamespaceContinuityGuard,
     /// The owner clock (ms) of this turn, recorded on each commit's receipt and contributor.
@@ -1423,6 +1424,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: None,
             now_us: None,
         }
@@ -1439,6 +1441,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: Some(now_ms),
             now_us: None,
         }
@@ -1454,6 +1457,7 @@ impl ChannelRuntimeV1 {
             carrier: &mut self.carrier,
             continuity: &self.continuity,
             content: Some(&self.content),
+            raid_spawns: Some(&self.raid_spawns),
             now_ms: Some(now_us / 1_000),
             now_us: Some(now_us),
         }

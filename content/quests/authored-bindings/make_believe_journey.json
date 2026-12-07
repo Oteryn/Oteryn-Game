@@ -14,6 +14,18 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/thalassara",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 18
+        },
+        {
+          "key": "oteryn:quest-progress/make-believe/juggernaut",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
         }
       ],
       "stages": [
@@ -218,6 +230,130 @@
                 ]
               }
             ]
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/pocaro-enlist",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.mayor_pocaro",
+              "keywords": [
+                "help"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/story",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Stand with us when the moonspawn attack. Return after you have struck a Juggernaut."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mayor_pocaro.lua:59-83",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735",
+                "content/world/npc-placements/placements-00500-00999.json"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 34073,
+                  "y": 32504,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34073,
+                  "y": 32504,
+                  "floor": -6
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s4",
+          "completes": false,
+          "trigger": {
+            "kind": "hit",
+            "objective": {
+              "key": "oteryn:quest-transition/native-hits/make-believe-salgadora-defence",
+              "creature": "oteryn:creature.moonspawn_juggernaut",
+              "source": {
+                "kind": "raid",
+                "raid": "oteryn:raid.salgadora_moonspawn_invasion"
+              },
+              "track": "oteryn:quest-progress/make-believe/juggernaut",
+              "gate": "oteryn:quest-progress/make-believe/thalassara",
+              "gate_value": 1,
+              "advance_gate_to": 2
+            }
+          }
+        },
+        {
+          "key": "s5",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/make-believe/pocaro-report",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "npc": "oteryn:npc.mayor_pocaro",
+              "keywords": [
+                "success"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "You have earned our trust. Search Recifar for the white-robed cult and find a disguise."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/mayor_pocaro.lua:59-83",
+                "https://www.tibiawiki.com.br/index.php?title=Make_Believe_Quest&oldid=440735",
+                "content/world/npc-placements/placements-00500-00999.json"
+              ],
+              "npc_area": {
+                "minimum": {
+                  "x": 34073,
+                  "y": 32504,
+                  "floor": -6
+                },
+                "maximum": {
+                  "x": 34073,
+                  "y": 32504,
+                  "floor": -6
+                }
+              }
+            }
           }
         }
       ],

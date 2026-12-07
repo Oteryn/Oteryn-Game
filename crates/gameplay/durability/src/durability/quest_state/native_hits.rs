@@ -1,6 +1,8 @@
 //! Fenced successful-hit credit backed by a native-minted retained damage witness.
 use super::*;
-use oteryn_gameplay_entities::runtime_actor_carrier::CommittedNativeHit;
+use oteryn_gameplay_entities::runtime_actor_carrier::{CommittedNativeHit, RaidSpawnIdentity};
+#[path = "raid_hit_source.rs"]
+mod raid_hit_source;
 use oteryn_gameplay_quests::quest::authored_bindings::hits;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,27 +25,35 @@ pub struct NativeQuestHit {
     creature: String,
     item: String,
     spell: Option<String>,
+    raid: Option<RaidSpawnIdentity>,
     observed_revision: u64,
     definition_hash: [u8; 32],
     witness: CommittedNativeHit,
 }
+#[derive(Debug)]
+pub(super) struct CapturedQuestHitSource {
+    pub(super) transition: String,
+    pub(super) creature: String,
+    pub(super) item: String,
+    pub(super) spell: Option<String>,
+    pub(super) observed_revision: u64,
+    pub(super) definition_hash: [u8; 32],
+}
+
 impl NativeQuestHit {
-    pub fn from_committed(
-        transition: String,
-        creature: String,
-        item: String,
-        spell: Option<String>,
-        observed_revision: u64,
-        definition_hash: [u8; 32],
+    pub(super) fn from_committed(
+        source: CapturedQuestHitSource,
+        raid: Option<RaidSpawnIdentity>,
         witness: CommittedNativeHit,
     ) -> Self {
         Self {
-            transition,
-            creature,
-            item,
-            spell,
-            observed_revision,
-            definition_hash,
+            transition: source.transition,
+            creature: source.creature,
+            item: source.item,
+            spell: source.spell,
+            raid,
+            observed_revision: source.observed_revision,
+            definition_hash: source.definition_hash,
             witness,
         }
     }
@@ -76,7 +86,12 @@ impl NativeQuestHit {
             && request.cause == QuestCause::NativeHit(self.occurrence())
             && hits::objective_for(catalogue, &self.transition).is_some_and(|(quest, objective)| {
                 catalogue.definition_hash(quest) == Some(self.definition_hash)
-                    && objective.matches(&self.creature, &self.item, self.spell.as_deref())
+                    && match objective.source.raid_key() {
+                        Some(_) => objective.creature == self.creature
+                            && self.raid.is_some() && self.witness.raid_subject() == self.raid,
+                        None => self.raid.is_none()
+                            && objective.matches(&self.creature, &self.item, self.spell.as_deref()),
+                    }
             })
     }
     pub(super) fn bind(&self, binding: &mut [u8; 33]) {
@@ -94,6 +109,13 @@ impl NativeQuestHit {
         digest.update([u8::from(self.spell.is_some())]);
         if let Some(spell) = &self.spell {
             digest.update(spell.as_bytes());
+        }
+        if let Some(raid) = self.raid {
+            digest.update(b"raid-spawn-v1");
+            digest.update(raid.firing_id);
+            digest.update(raid.wave.to_be_bytes());
+            digest.update(raid.entry.to_be_bytes());
+            digest.update(raid.index.to_be_bytes());
         }
         binding[1..].copy_from_slice(&digest.finalize());
     }
@@ -115,6 +137,12 @@ impl NativeQuestHit {
         }
         let (_, objective) = hits::objective_for(catalogue, &self.transition)
             .ok_or(DurabilityError::InvalidStoredState)?;
+        if let Some(key) = objective.source.raid_key() {
+            let Some(subject) = self.raid else { return Ok(false); };
+            if !raid_hit_source::admits(tx, fence, subject, key, &self.creature).await? {
+                return Ok(false);
+            }
+        }
         let initial = catalogue
             .track(&objective.gate)
             .ok_or(DurabilityError::InvalidStoredState)?

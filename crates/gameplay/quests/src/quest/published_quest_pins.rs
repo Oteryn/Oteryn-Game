@@ -534,13 +534,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
         &[HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION],
     ),
-    // Origin/staging 8da51e1ce, measured with quest_definition_hashes.
     (
         "oteryn:quest.authored.make_believe_quest",
-        hash(b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b"),
-        &[hash(
-            b"2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c",
-        )],
+        hash(b"0136ec43f5ce512d13466ccd897d39973cefa0358d2ebb0a6fa15dabeb4cbea3"),
+        &[
+            // The active staging quest before the Salgadora defence.
+            hash(b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b"),
+            hash(b"2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c"),
+        ],
     ),
     (
         "oteryn:quest.cradle_of_monsters",

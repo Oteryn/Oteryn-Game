@@ -2490,12 +2490,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 *due = deadline;
             }
             // Personal rewards and observations leave the shared object intact.
+            // Filling a container must also retain the original dust decay.
             // Scene changes and shared-world progress still publish their revision.
             let personal_use_preserves_object = (callback.item_reward().is_some()
                 || matches!(
                     callback.key.as_str(),
                     "oteryn:quest-callback/m09-treasure-telescope-legacy"
                         | "oteryn:quest-callback/authored-courtyard-sightline-inspect"
+                        | super::cook_quest::FILL_RATHA_CONTAINER
                 ))
                 && callback.effects.item_reward_cycle.is_none()
                 && !callback.effects.item_reward_per_use

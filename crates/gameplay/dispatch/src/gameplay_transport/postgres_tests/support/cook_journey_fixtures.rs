@@ -98,12 +98,13 @@ async fn walk(
     step(owner, admitted, command, to).await
 }
 
-fn ratha_ash_appearance(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<u16> {
-    use crate::map::view::{MapEntryKey, compose_tile, placement_key};
+fn ratha_ash(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<(u16, u64)> {
+    use crate::map::view::{MapEntryKey, MapFacts, compose_tile, placement_key};
 
     let map = owner.bundle_map().ok_or("Cook source map")?;
     let at = tile(DUST);
-    let placement = MapEntryKey::Base(placement_key(at, 1).ok_or("Ratha ash placement")?);
+    let key = placement_key(at, 1).ok_or("Ratha ash placement")?;
+    let placement = MapEntryKey::Base(key);
     let current = compose_tile(&map.overlay, &map.facts, at)
         .map_err(debug)?
         .ok_or("Ratha ash tile")?;
@@ -111,7 +112,7 @@ fn ratha_ash_appearance(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResul
         .entries
         .iter()
         .find(|entry| entry.source.key() == placement)
-        .map(|entry| entry.facts.appearance_id)
+        .map(|entry| (entry.facts.appearance_id, map.facts.object_revision(key)))
         .ok_or_else(|| "Ratha ash appearance".into())
 }
 
@@ -124,7 +125,7 @@ async fn wait_for_ratha_ashes(
         let result = tokio::time::timeout(std::time::Duration::from_secs(9), async {
             let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
             loop {
-                if ratha_ash_appearance(owner)? == 3134 {
+                if ratha_ash(owner)?.0 == 3134 {
                     match owner.root.read_quest_clock().await {
                         Ok(now) if now >= previous + 6 => return Ok(()),
                         Ok(_) => {}
@@ -320,13 +321,15 @@ pub(super) async fn exercise(
             UseDisposition::Committed,
             "Harp cue for essence {total}",
         );
-        assert_eq!(ratha_ash_appearance(owner)?, 44598);
+        let dust = ratha_ash(owner)?;
+        assert_eq!(dust.0, 44598);
         assert_eq!(
             apply_tool(owner, admitted, EMPTY, DUST).await?,
             UseDisposition::Committed
         );
         assert_eq!(carried(h, EMPTY).await?, 0);
         assert_eq!(carried(h, FILLED).await?, 1);
+        assert_eq!(ratha_ash(owner)?, dust, "filling the container preserves the ash timer");
         arrive(owner, admitted, tile(position(33387, 31454, -15))).await?;
         assert_eq!(
             apply_tool(owner, admitted, FILLED, VESSEL).await?,

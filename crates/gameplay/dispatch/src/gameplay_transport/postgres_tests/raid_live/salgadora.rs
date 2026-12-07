@@ -14,9 +14,13 @@ const JUGGERNAUT: &str = "oteryn:creature.moonspawn_juggernaut";
 
 pub(super) async fn exercise(
     harness: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     catalogue: &RaidCatalogue,
     seed: [u8; 32],
+    defence: Option<(
+        &mut super::super::AdmittedSession,
+        oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    )>,
 ) -> TestResult {
     let key = crate::content::ProductionKey::new(KEY).map_err(debug)?;
     let raid = catalogue
@@ -171,6 +175,9 @@ pub(super) async fn exercise(
     .fetch_one(&harness.pool)
     .await?;
     assert_eq!(placed, 5);
+    if let Some((admitted, mayor)) = defence {
+        super::defence::defend(owner, admitted, harness, mayor, firing).await?;
+    }
 
     owner
         .drive_raid_firing(

@@ -188,7 +188,7 @@ fn scenario(configured_admin: &str, claim_treasure: bool) -> TestResult {
                 1,
                 1,
                 "runtime-scope-assignment:1",
-                8,
+                if claim_treasure { 12 } else { 8 },
                 pin,
             )
             .map_err(debug)?;

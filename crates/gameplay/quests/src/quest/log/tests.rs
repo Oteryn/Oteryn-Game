@@ -850,3 +850,57 @@ fn wayland_journal_shows_each_radiant_attire_price_and_the_finished_commission()
     }
     Ok(())
 }
+
+#[test]
+fn make_believe_journal_follows_the_salgadora_defence_through_pocaros_report() -> Result<(), String>
+{
+    const STORY: &str = "oteryn:quest-progress/make-believe/story";
+    const DEFENCE: &str = "oteryn:quest-progress/make-believe/thalassara";
+    let source = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let predecessor = crate::quest::published_quest_pins::hash(
+        b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b",
+    );
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(
+            source.catalogue(),
+            "oteryn:quest.authored.make_believe_quest",
+            &predecessor
+        )
+        .is_some(),
+        "the published Venore programme can continue with Pocaro"
+    );
+    let journal = loader::load_embedded_quest_log(&source)?.content;
+    let arrived = Session::with(&[(STORY, 3)]);
+    let index = journal
+        .titles(&arrived)
+        .into_iter()
+        .find_map(|(index, title)| (title == "Make Believe").then_some(index))
+        .ok_or("Make Believe journal")?;
+    assert!(
+        journal
+            .line(&arrived, index)
+            .ok_or("arrival journal")?
+            .missions
+            .iter()
+            .all(|mission| mission.name != "Defend Salgadora")
+    );
+    for (stage, text, done) in [
+        (1, "Moonspawn Juggernaut", false),
+        (2, "Tell Mayor Pocaro", false),
+        (3, "Recifar", true),
+    ] {
+        let line = journal
+            .line(&Session::with(&[(STORY, 3), (DEFENCE, stage)]), index)
+            .ok_or("defence journal")?;
+        assert!(
+            line.missions.iter().any(|mission| {
+                mission.name == "Defend Salgadora"
+                    && mission.text.contains(text)
+                    && mission.done == done
+            }),
+            "defence stage {stage} must show {text}"
+        );
+    }
+    Ok(())
+}

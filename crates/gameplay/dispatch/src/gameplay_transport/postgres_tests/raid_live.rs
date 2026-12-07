@@ -3,6 +3,8 @@
 //! delays, creatures and end policy are the unmodified source selection.
 #[path = "raid_live/cake.rs"]
 mod cake;
+#[path = "raid_live/defence.rs"]
+mod defence;
 #[path = "raid_live/salgadora.rs"]
 mod salgadora;
 
@@ -36,6 +38,11 @@ fn raids_global_postgres_badger_map_runtime_e2e() -> TestResult {
 #[test]
 fn salgadora_spawns_a_juggernaut_during_the_second_native_defence_wave() -> TestResult {
     run_case("salgadora_scheduled_defence", salgadora::KEY, 5, false)
+}
+
+#[test]
+fn pocaro_accepts_a_nonlethal_hit_only_against_the_scheduled_juggernaut() -> TestResult {
+    run_case("salgadora_native_hit", salgadora::KEY, 5, false)
 }
 
 #[test]
@@ -90,6 +97,7 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
                         expected,
                         boss,
                         name == "nbhold_raid_publication",
+                        name == "salgadora_native_hit",
                     )
                     .await;
                     let cleanup = harness.cleanup().await;
@@ -144,8 +152,9 @@ async fn scenario(
     expected: usize,
     boss: bool,
     contention: bool,
+    defence: bool,
 ) -> TestResult {
-    prepare_current_session(harness).await?;
+    let fresh = prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -224,10 +233,15 @@ async fn scenario(
     let native_floor = i8::try_from(area.from.floor.checked_neg().ok_or("native floor")?)?;
     let world = if salgadora {
         use oteryn_gameplay_quests::quest::world_callbacks::Position;
+        let mut sites = vec![Position { x: to.0, y: to.1, floor: native_floor }];
+        if defence {
+            let crate::map::overlay::TilePos { x, y, floor } = defence::MAYOR_APPROACH;
+            sites.push(Position { x, y, floor });
+        }
         super::qc_pinned_world::crop(
             native,
             Position { x: from.0, y: from.1, floor: native_floor },
-            &[Position { x: to.0, y: to.1, floor: native_floor }],
+            &sites,
         )?
     } else {
         crate::map::spell_tiles::tests::movement_arena::rectangle(from, to, native_floor)
@@ -281,7 +295,7 @@ async fn scenario(
         1,
         1,
         "runtime-scope-assignment:1",
-        expected + 1 + usize::from(token_raid),
+        expected + 1 + usize::from(token_raid) + 2 * usize::from(defence),
         pin,
     )
     .map_err(debug)?;
@@ -305,7 +319,25 @@ async fn scenario(
     }
     owner.reset_epoch = 1;
     if salgadora {
-        return salgadora::exercise(harness, &owner, &catalogue, bundle_digest).await;
+        let mut admitted = deps.admitted;
+        let mayor = if defence {
+            owner.quest_catalogue = Some(std::sync::Arc::new(
+                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                    .map_err(debug)?
+                    .catalogue()
+                    .clone(),
+            ));
+            admitted.runtime_actor = Some(deps.actor);
+            admitted.first_entry = super::FirstEntryOutcome::Positioned;
+            defence::initialize_combat(&mut owner, &mut admitted, harness, &deps, fresh.operation())
+                .await?;
+            Some(defence::enlist(&mut owner, &admitted, harness).await?)
+        } else {
+            None
+        };
+        return salgadora::exercise(
+            harness, &mut owner, &catalogue, bundle_digest, mayor.map(|mayor| (&mut admitted, mayor)),
+        ).await;
     }
     seed(harness, &owner, &key, &selected, firing, bundle_digest).await?;
     if contention {

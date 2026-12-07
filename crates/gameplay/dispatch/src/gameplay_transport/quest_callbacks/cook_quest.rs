@@ -52,6 +52,8 @@ fn launch(
 }
 
 pub(super) const LURE_RATHA: &str = "oteryn:quest-callback/authored-cook/lure-ratha";
+pub(super) const FILL_RATHA_CONTAINER: &str =
+    "oteryn:quest-callback/authored-cook/fill-ratha-container";
 const FIND_RATHA: &str = "oteryn:quest-callback/authored-cook/find-ratha";
 const RETURN_TO_RATHA: &str = "oteryn:quest-callback/authored-cook/return-to-ratha";
 const RATHA: &str = "oteryn:creature.the_rest_of_ratha";

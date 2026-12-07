@@ -3235,28 +3235,51 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             // still borrows the retained original attempt, including the exact Rune use.
             let (attempt,batch)={
                 let mut cache=attack.kills().1.lock().map_err(|_|DurabilityError::Unavailable)?;
-                let source=if window.attempt().rune.is_some() {
+                use super::super::quest_hits::queue::{DamageTarget, damage_effects, direct_damage_target};
+                let effects=&window.attempt().prepared.batch().effects;
+                let rune=if window.attempt().rune.is_some() {
                     match spell.carrier {
                         crate::spell::Carrier::Rune {item,..}=>content.item_policy_for_source_id(item)
-                            .and_then(|policy|super::super::quest_hits::queue::direct_damage_target(&window.attempt().prepared.batch().effects)
-                                .and_then(|(target,ordinal)|runtime.companion_snapshot(target).ok().map(|snapshot|
-                                    (target,ordinal,policy.record().production_definition.production_key.as_str(),snapshot.state.policy.definition_key.clone())))),
+                            .and_then(|policy|direct_damage_target(effects).map(|target|
+                                (target,policy.record().production_definition.production_key.as_str()))),
                         _=>None,
                     }
                 } else {None};
-                let mut hits=if let Some((target,ordinal,item,creature))=&source {
-                    Some(cache.hits.prepare(&runtime,actor,*target,command,*ordinal,creature,item,Some(spell.key.as_str()))
-                        .map_err(|_|DurabilityError::Unavailable)?)
-                } else {None};
+                let mut targets=Vec::new();
+                let raid_armed=cache.hits.wants_raid_damage(actor,session);
+                for effect in damage_effects(effects).filter(|_| rune.is_some() || raid_armed) {
+                    let direct=rune.filter(|(target,_)|*target==(effect.target,effect.sub_ordinal))
+                        .map(|(_,item)|item);
+                    if direct.is_none() && !(raid_armed && runtime.live_quest_raid_source(effect.target).ok().flatten().is_some()) {
+                        continue;
+                    }
+                    let Ok(snapshot)=runtime.companion_snapshot(effect.target) else {continue;};
+                    targets.try_reserve(1).map_err(|_|DurabilityError::Unavailable)?;
+                    targets.push((effect.target,effect.sub_ordinal,snapshot.state.policy,direct));
+                }
+                let mut sources=Vec::new();
+                sources.try_reserve_exact(targets.len()).map_err(|_|DurabilityError::Unavailable)?;
+                sources.extend(targets.iter().map(|(actor,ordinal,policy,item)|DamageTarget {
+                    actor:*actor,ordinal:*ordinal,creature:&policy.definition_key,
+                    item:item.unwrap_or(""),spell:item.map(|_|spell.key.as_str()),
+                }));
+                let mut hits=if sources.is_empty() {
+                    None
+                } else {
+                    Some(cache.hits.prepare(&runtime,actor,command,&sources).map_err(|_|DurabilityError::Unavailable)?)
+                };
                 // Phase 2: no awaited work, allocation, new random draw or fallible branch.
                 let mut attempt=window.install();
                 let batch=attempt.prepared.install_commit(&mut runtime,&mut states,checked,committed.companion(),committed.direct_companion());
-                if batch.applied && let (Some(hits),Some((target,ordinal,item,creature)))=(&mut hits,&source)
-                    && batch.effects.iter().any(|effect|effect.target==*target && effect.sub_ordinal==*ordinal
-                        && effect.health.is_some_and(|health|health.committed_health_loss().is_some()))
-                    && let Ok(Some(witness))=runtime.borrow_exact_actor_commit()
-                        .committed_hit_for_bound_attacker(*target,actor,command,*ordinal) {
-                    hits.capture(witness,creature,item,Some(spell.key.as_str()));
+                if batch.applied && let Some(hits)=hits.as_mut().filter(|hits|hits.is_armed()) {
+                    for source in &sources {
+                        if batch.effects.iter().any(|effect|effect.target==source.actor && effect.sub_ordinal==source.ordinal
+                            && effect.health.is_some_and(|health|health.committed_health_loss().is_some()))
+                            && let Ok(Some(witness))=runtime.borrow_exact_actor_commit()
+                                .committed_quest_hit_for_bound_attacker(source.actor,actor,command,source.ordinal,hits.includes_raid()) {
+                            hits.capture(witness,source);
+                        }
+                    }
                 }
                 (attempt,batch)
             };

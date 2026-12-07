@@ -540,6 +540,55 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
         .track("oteryn:quest-progress/make-believe/story")?;
     // Keep the journal open and show the hold for any saved opening stage.
     let end_value = track.max.checked_add(1)?;
+    let mut missions = vec![QuestLogMission {
+        name: "Passage to Thalassara".into(),
+        track: track.key.clone(),
+        start_value: 1,
+        end_value,
+        journal: QuestJournal::PerStage(
+            [
+                (
+                    1,
+                    "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
+                ),
+                (
+                    2,
+                    "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
+                ),
+                (3, "Passage to Thalassara is currently unavailable."),
+            ]
+            .into_iter()
+            .map(|(value, text)| (value, JournalText::Text(text.into())))
+            .collect(),
+        ),
+    }];
+    if let Some(defence) = lowered
+        .catalogue()
+        .track("oteryn:quest-progress/make-believe/thalassara")
+    {
+        missions.push(QuestLogMission {
+            name: "Defend Salgadora".into(),
+            track: defence.key.clone(),
+            start_value: 1,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (
+                        1,
+                        "Damage a Moonspawn Juggernaut during Salgadora’s next invasion.",
+                    ),
+                    (2, "Tell Mayor Pocaro about your part in the defence."),
+                    (
+                        3,
+                        "Pocaro trusts you to investigate the white-robed cult in Recifar.",
+                    ),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        });
+    }
     Some(QuestLogQuest {
         key: track.quest.clone(),
         title: "Make Believe".into(),
@@ -547,28 +596,7 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
         shown_in_quest_log: true,
         start: Some((track.key.clone(), 1)),
         hide_when_completed: false,
-        missions: vec![QuestLogMission {
-            name: "Passage to Thalassara".into(),
-            track: track.key.clone(),
-            start_value: 1,
-            end_value,
-            journal: QuestJournal::PerStage(
-                [
-                    (
-                        1,
-                        "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
-                    ),
-                    (
-                        2,
-                        "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
-                    ),
-                    (3, "Passage to Thalassara is currently unavailable."),
-                ]
-                .into_iter()
-                .map(|(value, text)| (value, JournalText::Text(text.into())))
-                .collect(),
-            ),
-        }],
+        missions,
     })
 }
 

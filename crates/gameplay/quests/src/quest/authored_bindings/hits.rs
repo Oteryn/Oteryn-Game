@@ -13,27 +13,37 @@ pub const PREFIX: &str = "oteryn:quest-transition/native-hits/";
 pub enum HitSource {
     Weapon { item: String },
     Rune { item: String, spell: String },
+    Raid { raid: String },
 }
 impl HitSource {
     fn valid(&self) -> bool {
-        let (Self::Weapon { item } | Self::Rune { item, .. }) = self;
-        crate::quest::valid_quest_key(item)
-            && item.starts_with("oteryn:item.")
-            && match self {
-                Self::Weapon { .. } => true,
-                Self::Rune { spell, .. } => {
-                    spell.len() <= crate::quest::QUESTSTATE0_RL_06
-                        && (spell.starts_with("candidate:spell/")
-                            || spell.starts_with("oteryn:spell."))
-                        && !spell.ends_with('/')
-                        && spell
-                            .bytes()
-                            .all(|byte| byte.is_ascii_alphanumeric() || b"._:/-".contains(&byte))
-                }
+        let item_key =
+            |item: &str| item.starts_with("oteryn:item.") && crate::quest::valid_quest_key(item);
+        match self {
+            Self::Weapon { item } => item_key(item),
+            Self::Rune { item, spell } => {
+                item_key(item)
+                    && spell.len() <= crate::quest::QUESTSTATE0_RL_06
+                    && (spell.starts_with("candidate:spell/") || spell.starts_with("oteryn:spell."))
+                    && !spell.ends_with('/')
+                    && spell
+                        .bytes()
+                        .all(|byte| byte.is_ascii_alphanumeric() || b"._:/-".contains(&byte))
             }
+            Self::Raid { raid } => {
+                raid.starts_with("oteryn:raid.") && crate::quest::valid_quest_key(raid)
+            }
+        }
+    }
+    pub fn raid_key(&self) -> Option<&str> {
+        match self {
+            Self::Raid { raid } => Some(raid),
+            _ => None,
+        }
     }
     pub fn matches(&self, item: &str, spell: Option<&str>) -> bool {
         match self {
+            Self::Raid { .. } => false,
             Self::Weapon { item: expected } => item == expected && spell.is_none(),
             Self::Rune {
                 item: expected,
