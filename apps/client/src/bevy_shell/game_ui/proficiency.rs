@@ -13,7 +13,9 @@ use super::{
     GameModal,
     modal::ModalGuard,
 };
-use crate::play::feature_0195_weapon_proficiency::view::ProficiencyAction as ModelAction;
+use crate::play::feature_0195_weapon_proficiency::{
+    protocol::receipt::RecoveryPresentation, view::ProficiencyAction as ModelAction,
+};
 #[derive(Clone, Copy)]
 enum Kind {
     Close,
@@ -56,7 +58,7 @@ struct Search;
 struct State {
     key: Key,
     snapshot: Option<WeaponProficiencyPanel>,
-    recovery_notice: Option<&'static str>,
+    recovery_notice: Option<RecoveryPresentation>,
     root: Option<widgets::Widgets>,
     draft: draft::Draft,
     dirty: bool,
@@ -77,7 +79,7 @@ fn project(
     mut state: ResMut<State>,
     fields: Query<&bevy::text::EditableText, With<Search>>,
 ) {
-    let panel = owner
+    let presentation = owner
         .play
         .as_ref()
         .filter(|_| owner.phase == Phase::Playing)
@@ -88,11 +90,11 @@ fn project(
             if !state.draft.applying {
                 play.link.weapon_proficiency_tick(std::time::Instant::now());
             }
-            play.link.weapon_proficiency_panel_for_presentation()
+            play.link.weapon_proficiency_presentation()
         });
-    if state.key.generation != owner.generation() {
-        state.recovery_notice = None;
-    }
+    let (panel, recovery_notice) = presentation
+        .map(|(panel, notice)| (Some(panel), notice))
+        .unwrap_or_default();
     if state.key.generation != owner.generation() || panel.is_none() {
         state.search.clear();
         state.filters = default();
@@ -108,13 +110,8 @@ fn project(
         state.dirty = true;
     }
     draft::advance(&owner, &mut state, panel.as_ref());
-    let recovery_notice_pending = panel.is_some()
-        && owner
-            .play
-            .as_ref()
-            .is_some_and(|play| play.link.weapon_proficiency_recovery_notice_pending());
     if !state.dirty
-        && !recovery_notice_pending
+        && state.recovery_notice == recovery_notice
         && state.key.generation == owner.generation()
         && state.snapshot == panel
     {
@@ -126,6 +123,7 @@ fn project(
         commands.entity(widgets.overlay).despawn();
     }
     state.dirty = false;
+    state.recovery_notice = recovery_notice;
     state.key = Key {
         generation: owner.generation(),
         serial: state.key.serial.saturating_add(1),
@@ -134,11 +132,6 @@ fn project(
     if let Some(panel) = &panel {
         let mut projected = draft::projection(panel, &state.draft);
         projected.search.clone_from(&state.search);
-        if let Some(play) = &owner.play
-            && let Some(notice) = play.link.take_weapon_proficiency_recovery_notice()
-        {
-            state.recovery_notice = Some(notice);
-        }
         let state = &mut *state;
         let filters = &state.filters;
         let draft_controls = state.draft.controls();
@@ -152,7 +145,10 @@ fn project(
             key,
             &projected,
             filters,
-            state.recovery_notice,
+            state
+                .recovery_notice
+                .as_ref()
+                .map(|record| record.text.as_ref()),
         );
         draft::render(&mut commands, &skins, widgets, key, draft_controls);
     }

@@ -53,6 +53,9 @@ impl crate::play::PlayLink {
                     "{action} hid the admitted World's notice"
                 );
                 assert!(pending, "{action} hid the pending notice");
+                assert!(self.weapon_proficiency_recovery_notice_pending());
+                click(&mut app, |kind| matches!(kind, Kind::AcknowledgeNotice))?;
+                app.update();
                 assert!(!self.weapon_proficiency_recovery_notice_pending());
             }
             Ok(())

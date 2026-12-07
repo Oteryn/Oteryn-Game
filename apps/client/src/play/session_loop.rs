@@ -5,7 +5,7 @@ use super::{
     Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish,
     step_direction,
 };
-use crate::combat_input::PlayCommand;
+use crate::combat_input::{PlayCommand, ProficiencySubmission};
 use oteryn_session::LogoutResult;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -246,7 +246,12 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     Err(error) => error,
                 }
             },
-            Ok(PlayCommand::Feature(command)) => {
+            Ok(command @ (PlayCommand::Feature(_) | PlayCommand::ProficiencySubmission(_))) => {
+                let (command, stamp) = match command {
+                    PlayCommand::Feature(command) => (command, None),
+                    PlayCommand::ProficiencySubmission(ProficiencySubmission { command, stamp }) => (command, Some(stamp)),
+                    _ => continue,
+                };
                 if !outbox.live_status_preflight(&command) { continue; }
                 let item_scope = outbox.bar_action_scope();
                 use super::feature_0199_cyclopedia_character::input::is_cyclopedia_command;
@@ -265,8 +270,17 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 let preflight = Ok(true);
                 let (command, result) = match preflight {
                     Ok(true) if receipt::handles(&session, &command) => {
-                        let result = receipt::exchange(&mut session, &proficiency_admission, &command).await;
+                        let stamp = stamp.unwrap_or_else(receipt::submission_stamp);
+                        let result = receipt::exchange(&mut session, &proficiency_admission, &command, stamp).await;
                         (command, result)
+                    }
+                    Ok(true) if stamp.is_some_and(|stamp| stamp != receipt::submission_stamp()) => {
+                        (command, Ok(oteryn_session::GatedCommandResult {
+                            command_id: 0,
+                            status: oteryn_session::CommandStatus::Rejected,
+                            server_sequence: 0,
+                            payload: Vec::new(),
+                        }))
                     }
                     Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,
                     Ok(false) => { publish(&mut session, &outbox, &mut held); continue; }

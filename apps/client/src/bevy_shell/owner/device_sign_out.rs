@@ -669,13 +669,15 @@ fn proficiency_device_options_stay_logged_in_retires_receipt_before_readmission(
 #[cfg(test)]
 fn check_proficiency_options_surviving_admission(
     remember: bool,
-    later_handoff: bool,
+    interrupted: Option<oteryn_protocol_oteryn::weapon_proficiency_receipt::Submission>,
     preference_failure: bool,
+    hold_map_marks: bool,
 ) -> ReceiptForgetTestResult {
     crate::play::Outbox::test_proficiency_options_surviving_admission(
         remember,
-        later_handoff,
+        interrupted,
         preference_failure,
+        hold_map_marks,
         move |link| {
             let folder = tempfile::tempdir()?;
             let mut owner = HostOwner::new(Some(folder.path().join("preferences.json")))
@@ -699,7 +701,7 @@ fn check_proficiency_options_surviving_admission(
                     .map_err(|error| error.to_string())?,
             });
             let options = &mut owner.settings.preferences.miscellaneous;
-            options.remember_device = true;
+            options.remember_device = remember;
             options.stay_logged_in = true;
             owner.open_graphics();
             owner.edit_preferences(|draft| {
@@ -737,20 +739,28 @@ fn check_proficiency_options_surviving_admission(
 #[cfg(test)]
 #[test]
 fn proficiency_remember_device_forget_survives_refused_logout() -> ReceiptForgetTestResult {
-    check_proficiency_options_surviving_admission(true, false, false)
+    check_proficiency_options_surviving_admission(true, None, false, false)
 }
 
 #[cfg(test)]
 #[test]
 fn proficiency_stay_logged_in_forget_survives_handoff() -> ReceiptForgetTestResult {
-    check_proficiency_options_surviving_admission(false, false, false)
+    check_proficiency_options_surviving_admission(false, None, false, false)
 }
 
 #[cfg(test)]
 #[test]
 fn proficiency_options_recovers_fresh_mutation_after_later_handoff() -> ReceiptForgetTestResult {
+    use oteryn_protocol_oteryn::weapon_proficiency_receipt::Submission;
     for remember in [true, false] {
-        check_proficiency_options_surviving_admission(remember, true, false)?;
+        for submission in [Submission::Select, Submission::Modify] {
+            check_proficiency_options_surviving_admission(
+                remember,
+                Some(submission),
+                false,
+                false,
+            )?;
+        }
     }
     Ok(())
 }
@@ -759,9 +769,21 @@ fn proficiency_options_recovers_fresh_mutation_after_later_handoff() -> ReceiptF
 #[test]
 fn proficiency_options_marker_failure_keeps_surviving_mutations() -> ReceiptForgetTestResult {
     for remember in [true, false] {
-        check_proficiency_options_surviving_admission(remember, false, true)?;
+        check_proficiency_options_surviving_admission(remember, None, true, false)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_options_queued_shaping_remember_device_is_fenced() -> ReceiptForgetTestResult {
+    check_proficiency_options_surviving_admission(true, None, true, true)
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_options_queued_shaping_stay_logged_in_is_fenced() -> ReceiptForgetTestResult {
+    check_proficiency_options_surviving_admission(false, None, true, true)
 }
 
 #[cfg(test)]
@@ -821,4 +843,22 @@ fn proficiency_device_forget_intent_failure_keeps_receipt_for_readmission()
         ForgetWrite::FenceFailure,
         HostOwner::sign_out_device,
     )
+}
+
+#[cfg(test)]
+impl HostOwner {
+    pub(in crate::bevy_shell) fn test_configure_proficiency_forget(
+        &mut self,
+        folder: &std::path::Path,
+    ) -> Result<(), String> {
+        let config = Reentry::device_test_config(folder.into(), "https://localhost:1")
+            .map_err(|error| error.to_string())?;
+        assert!(self.entry.as_mut().ok_or("entry")?.configure(config));
+        Ok(())
+    }
+
+    pub(in crate::bevy_shell) fn test_finish_proficiency_forget(&mut self) {
+        assert!(self.forget_intent.is_some());
+        self.finish_forget_intent();
+    }
 }

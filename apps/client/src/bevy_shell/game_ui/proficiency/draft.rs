@@ -67,7 +67,11 @@ pub(super) fn perform(
     }
     state.dirty = true;
     match kind {
-        Kind::AcknowledgeNotice => state.recovery_notice = None,
+        Kind::AcknowledgeNotice => {
+            if let Some(record) = &state.recovery_notice {
+                link.acknowledge_weapon_proficiency_recovery(record);
+            }
+        }
         Kind::Filter(change) => state.filters.change(change),
         Kind::Perk(level, perk) => {
             let Some(entry) = panel.weapon_entry() else {
@@ -123,8 +127,8 @@ pub(super) fn perform(
             d.ask_close = false;
             if panel.pending {
                 d.feedback = tr!("Waiting for the server").into();
-            } else if send_next(link, d, panel) {
-                state.recovery_notice = None;
+            } else {
+                send_next(link, d, panel);
             }
         }
         Kind::Reset | Kind::CancelClose => {
@@ -137,9 +141,7 @@ pub(super) fn perform(
         Kind::Close if !d.choices.is_empty() => d.ask_close = true,
         Kind::DiscardClose | Kind::Close => {
             *d = Draft::default();
-            if link.weapon_proficiency_action_bound(panel, ModelAction::Close) {
-                state.recovery_notice = None;
-            }
+            link.close_weapon_proficiency(panel);
         }
         Kind::Slot(_) | Kind::Offer(_) | Kind::Modify(_) | Kind::Shape(_)
             if !d.choices.is_empty() =>
@@ -171,8 +173,7 @@ pub(super) fn perform(
         }
     }
 }
-/// Returns whether the requested close succeeded after applying the draft.
-fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficiencyPanel) -> bool {
+fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficiencyPanel) {
     if let Some((&level, &perk)) = d.choices.first_key_value() {
         if link.weapon_proficiency_action_bound(panel, ModelAction::Perk(level, perk)) {
             d.waiting = Some((level, perk));
@@ -183,13 +184,13 @@ fn send_next(link: &crate::play::PlayLink, d: &mut Draft, panel: &WeaponProficie
                 "The server observation no longer permits this draft. Reset and review it again."
                     .into();
         }
-        false
     } else {
         d.applying = false;
         d.base = None;
         d.feedback = "Draft confirmed by the server.".into();
-        std::mem::take(&mut d.close)
-            && link.weapon_proficiency_action_bound(panel, ModelAction::Close)
+        if std::mem::take(&mut d.close) {
+            link.close_weapon_proficiency(panel);
+        }
     }
 }
 fn same_catalogue(
@@ -259,9 +260,7 @@ pub(super) fn advance(
         }
         d.choices.remove(&level);
     }
-    if send_next(&play.link, d, panel) {
-        state.recovery_notice = None;
-    }
+    send_next(&play.link, d, panel);
 }
 pub(super) fn render(
     commands: &mut Commands,

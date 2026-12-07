@@ -39,17 +39,15 @@ impl PlayLink {
         }
         progress
     }
-    #[cfg(any(test, bevy_shell))]
+    #[cfg(test)]
     pub(crate) fn weapon_proficiency_recovery_notice_pending(&self) -> bool {
-        let character = super::protocol::receipt::character(&lock(&self.mailbox));
-        character
-            .as_ref()
-            .is_some_and(super::protocol::receipt::notice_pending)
+        self.weapon_proficiency_recovery_text().is_some()
     }
-    #[cfg(bevy_shell)]
-    pub(crate) fn take_weapon_proficiency_recovery_notice(&self) -> Option<&'static str> {
+
+    #[cfg(test)]
+    pub(crate) fn weapon_proficiency_recovery_text(&self) -> Option<std::sync::Arc<str>> {
         let character = super::protocol::receipt::character(&lock(&self.mailbox))?;
-        super::protocol::receipt::take_notice(&character)
+        super::protocol::receipt::recovery_presentation(&character).map(|record| record.text)
     }
     pub fn weapon_proficiency_is_open(&self) -> bool {
         lock(&self.mailbox).weapon_proficiency.open

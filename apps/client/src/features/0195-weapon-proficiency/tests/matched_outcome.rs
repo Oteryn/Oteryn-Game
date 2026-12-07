@@ -2,17 +2,23 @@ use super::*;
 
 #[test]
 fn proficiency_matched_outcome_survives_resets_until_panel_opens() -> TestResult {
-    check_matched_outcome_after_reset(&["disconnect", "logout", "scope"], false)
+    check_matched_outcome_after_reset(&["disconnect", "logout", "scope"], false, false)
 }
 
 #[test]
 fn proficiency_matched_outcome_survives_houses_query_with_trailing_space() -> TestResult {
-    check_matched_outcome_after_reset(&["scope"], true)
+    check_matched_outcome_after_reset(&["scope"], true, false)
+}
+
+#[test]
+fn proficiency_projected_matched_outcomes_survive_resets() -> TestResult {
+    check_matched_outcome_after_reset(&["disconnect", "logout", "scope"], false, true)
 }
 
 fn check_matched_outcome_after_reset(
     resets: &'static [&'static str],
     query_house: bool,
+    project_first: bool,
 ) -> TestResult {
     use crate::play::feature_0195_weapon_proficiency::protocol::receipt;
     use oteryn_client_runtime::weapon_proficiency::{SelectPerkReply, SelectPerkResult};
@@ -47,7 +53,7 @@ fn check_matched_outcome_after_reset(
                         "Modification: Accepted; slot: None",
                     ),
                 ] {
-                    let character = format!("matched-{reset}-{kind}-{query_house}");
+                    let character = format!("matched-{reset}-{kind}-{query_house}-{project_first}");
                     let queries = Arc::new(Mutex::new(Vec::new()));
                     let mut peer = Peer {
                         paid: Arc::default(),
@@ -72,18 +78,29 @@ fn check_matched_outcome_after_reset(
                             &mut peer,
                             &receipt::Admission::new(&outbox),
                             &FeatureCommand { capability: 195, kind, payload },
+                            receipt::submission_stamp(),
                         )
                         .await,
                         Err(SessionError::Io(_))
                     ));
 
                     peer.receipt.as_mut().ok_or("receipt peer")?.session = 2;
-                    let (link, commands, outbox) = admit();
+                    let (link, mut commands, outbox) = admit();
+                    outbox.weapon_proficiency_initialize(true);
                     outbox.scope_publish(&mut peer);
                     let mut admission = receipt::Admission::new(&outbox);
                     assert!(!link.weapon_proficiency_is_open());
                     assert!(receipt::recover(&mut peer, &outbox, &mut admission).await?);
-                    assert_eq!(link.weapon_proficiency_panel().result.as_deref(), Some(expected));
+                    assert_eq!(link.weapon_proficiency_recovery_text().as_deref(), Some(expected));
+                    assert!(link.weapon_proficiency_panel().result.is_none());
+                    if project_first {
+                        let labels = link.bevy_item_details_link().test_proficiency_open_text()?;
+                        assert!(labels.iter().flat_map(|label| label.lines()).any(|line| line == expected));
+                        assert!(matches!(
+                            commands.try_recv()?,
+                            crate::combat_input::PlayCommand::Feature(command) if command.kind == 660
+                        ));
+                    }
                     let (link, mut commands, outbox, mut admission) = match reset {
                         "scope" => {
                             peer.receipt.as_mut().ok_or("receipt peer")?.session = 3;

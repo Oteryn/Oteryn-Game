@@ -14,6 +14,8 @@ use oteryn_client_runtime::{
 };
 use oteryn_client_ui::weapon_proficiency::Intent;
 use oteryn_session::CommandStatus;
+#[path = "options_forget_tests.rs"]
+mod options_forget;
 #[path = "rank_max_tests.rs"]
 mod rank_max;
 
@@ -98,7 +100,14 @@ fn open(link: &crate::play::PlayLink) -> Result {
     Ok(())
 }
 fn shell(link: crate::play::PlayLink) -> std::result::Result<App, Box<dyn std::error::Error>> {
-    let mut owner = HostOwner::new(None)?;
+    shell_with_preferences(link, None)
+}
+
+fn shell_with_preferences(
+    link: crate::play::PlayLink,
+    preferences: Option<std::path::PathBuf>,
+) -> std::result::Result<App, Box<dyn std::error::Error>> {
+    let mut owner = HostOwner::new(preferences)?;
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     view.use_shared_frontend();
     owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
@@ -148,9 +157,6 @@ impl crate::play::PlayLink {
             assert!(link.weapon_proficiency_is_open());
         }
         app.update();
-        let owner = app.world().non_send::<HostOwner>();
-        let link = &owner.play.as_ref().ok_or("active play")?.link;
-        assert!(!link.weapon_proficiency_recovery_notice_pending());
         app.world_mut().resource_mut::<State>().dirty = true;
         app.update();
         Ok(texts(&mut app))

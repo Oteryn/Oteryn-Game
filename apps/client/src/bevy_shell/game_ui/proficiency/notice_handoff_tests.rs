@@ -20,7 +20,7 @@ impl crate::play::PlayLink {
             notice_visible(&mut app),
             "notice before the automatic return"
         );
-        assert!(!link.weapon_proficiency_recovery_notice_pending());
+        assert!(link.weapon_proficiency_recovery_notice_pending());
 
         handoff(&link).await?;
         app.update();
@@ -34,6 +34,7 @@ impl crate::play::PlayLink {
 
         click(&mut app, |kind| matches!(kind, Kind::Close)).map_err(|error| error.to_string())?;
         app.update();
+        assert!(!link.weapon_proficiency_recovery_notice_pending());
         open(&link).map_err(|error| error.to_string())?;
         app.update();
         assert!(

@@ -13,8 +13,8 @@ use oteryn_client_runtime::weapon_proficiency_state::{
 };
 use oteryn_session::SessionError;
 use std::{
-    collections::{BTreeMap, BTreeSet, btree_map::Entry},
-    sync::{LazyLock, Mutex, MutexGuard, PoisonError},
+    collections::{BTreeMap, btree_map::Entry},
+    sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError},
 };
 
 const MAX_NON_DEFINITIVE_REPLIES: u8 = 3;
@@ -28,12 +28,50 @@ struct Outstanding {
     attempts: u8,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::play) struct SubmissionStamp(u64);
+
+#[derive(Clone, PartialEq, Eq)]
+pub(crate) struct RecoveryPresentation {
+    generation: SubmissionStamp,
+    key: [u8; 41],
+    pub(crate) text: Arc<str>,
+}
+
 #[derive(Default)]
 struct Retained {
     device_generation: u64,
     keys: BTreeMap<Character, Outstanding>,
-    notices: BTreeSet<Character>,
-    outcomes: BTreeMap<Character, String>,
+    presentations: BTreeMap<Character, RecoveryPresentation>,
+}
+
+impl Retained {
+    fn record_recovery(
+        &mut self,
+        character: &Character,
+        outstanding: Outstanding,
+        text: impl Into<Arc<str>>,
+    ) {
+        self.presentations.insert(
+            character.clone(),
+            RecoveryPresentation {
+                generation: SubmissionStamp(device_generation(self)),
+                key: outstanding.key,
+                text: text.into(),
+            },
+        );
+    }
+
+    #[cfg(any(test, bevy_shell))]
+    fn presentation(&self, character: &Character) -> Option<&RecoveryPresentation> {
+        self.presentations
+            .get(character)
+            .filter(|record| record.generation.0 == device_generation(self))
+    }
+}
+
+fn unknown_outcome() -> &'static str {
+    oteryn_client_ui::tr!("The server refused the proficiency action")
 }
 
 // New admissions create fresh mailboxes. Retain receipts only for this device login.
@@ -55,6 +93,10 @@ fn device_generation(retained: &Retained) -> u64 {
     {
         retained.device_generation
     }
+}
+
+pub(in crate::play) fn submission_stamp() -> SubmissionStamp {
+    SubmissionStamp(device_generation(&pending()))
 }
 
 fn clear_outstanding(character: &Character, outstanding: Outstanding) -> bool {
@@ -102,17 +144,15 @@ pub(crate) fn device_receipt_retirement() -> impl FnOnce() + Send {
         #[cfg(not(test))]
         {
             retained.keys.clear();
-            retained.notices.clear();
-            retained.outcomes.clear();
-            // Fence placement probes that started before the device was forgotten.
+            retained.presentations.clear();
+            // Fence submissions from the forgotten device login.
             retained.device_generation = retained.device_generation.wrapping_add(1);
         }
         #[cfg(test)]
         if let Some(character) = fixture {
             generation.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             retained.keys.remove(&character);
-            retained.notices.remove(&character);
-            retained.outcomes.remove(&character);
+            retained.presentations.remove(&character);
         }
     }
 }
@@ -121,39 +161,55 @@ pub(in crate::play) fn character(mailbox: &Mailbox) -> Option<Character> {
     mailbox.connection.proficiency_character.clone()
 }
 
-#[cfg(any(test, bevy_shell))]
-pub(in crate::play) fn notice_pending(character: &Character) -> bool {
-    let retained = pending();
-    retained.notices.contains(character) || retained.outcomes.contains_key(character)
-}
-
-#[cfg(bevy_shell)]
-pub(in crate::play) fn take_notice(character: &Character) -> Option<&'static str> {
-    pending()
-        .notices
-        .remove(character)
-        .then_some(oteryn_client_ui::tr!(
-            "The server refused the proficiency action"
-        ))
+#[cfg(test)]
+pub(in crate::play) fn recovery_presentation(
+    character: &Character,
+) -> Option<RecoveryPresentation> {
+    pending().presentation(character).cloned()
 }
 
 #[cfg(bevy_shell)]
 impl crate::play::PlayLink {
-    pub(crate) fn weapon_proficiency_panel_for_presentation(
+    pub(crate) fn weapon_proficiency_presentation(
         &self,
-    ) -> Option<oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel> {
-        let mut retained = pending();
-        let mut mailbox = lock(&self.mailbox);
+    ) -> Option<(
+        oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel,
+        Option<RecoveryPresentation>,
+    )> {
+        let retained = pending();
+        let mailbox = lock(&self.mailbox);
         if !mailbox.weapon_proficiency.open {
             return None;
         }
-        if !retained.outcomes.is_empty()
-            && let Some(character) = character(&mailbox)
-            && let Some(outcome) = retained.outcomes.remove(&character)
-        {
-            mailbox.weapon_proficiency.result = Some(outcome);
+        let record = mailbox
+            .connection
+            .proficiency_character
+            .as_ref()
+            .and_then(|character| retained.presentation(character))
+            .cloned();
+        Some((mailbox.weapon_proficiency.clone(), record))
+    }
+
+    pub(crate) fn acknowledge_weapon_proficiency_recovery(&self, observed: &RecoveryPresentation) {
+        let Some(character) = character(&lock(&self.mailbox)) else {
+            return;
+        };
+        let mut retained = pending();
+        if retained.presentation(&character) == Some(observed) {
+            retained.presentations.remove(&character);
         }
-        Some(mailbox.weapon_proficiency.clone())
+    }
+
+    pub(crate) fn close_weapon_proficiency(
+        &self,
+        expected: &oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel,
+    ) {
+        let mut retained = pending();
+        if self.weapon_proficiency_action_bound(expected, super::super::view::ProficiencyAction::Close)
+            && let Some(character) = character(&lock(&self.mailbox))
+        {
+            retained.presentations.remove(&character);
+        }
     }
 }
 
@@ -194,7 +250,16 @@ pub(in crate::play) async fn exchange<T: Stepper>(
     session: &mut T,
     admission: &Admission,
     command: &FeatureCommand,
+    stamp: SubmissionStamp,
 ) -> Result<GatedCommandResult, SessionError> {
+    if stamp != submission_stamp() {
+        return Ok(GatedCommandResult {
+            command_id: 0,
+            status: CommandStatus::Rejected,
+            server_sequence: 0,
+            payload: Vec::new(),
+        });
+    }
     if !is_mutation(command) {
         let mut result = session.feature(command).await?;
         if accepted(&result) {
@@ -216,8 +281,6 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             .try_into()
             .map_err(|_| SessionError::SessionUnusable)?,
     );
-    // Snapshot before probing so a forget fences this submission even if play survives.
-    let submission_generation = device_generation(&pending());
     // Observe the placement immediately before the mutation, including selections that
     // never opened shaping. A scope barrier here cancels the mutation before it is sent.
     // Session consumes consecutive IDs. This task owns the exchange, and the next
@@ -255,7 +318,7 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             attempts: 0,
         };
         let mut retained = pending();
-        if submission_generation != device_generation(&retained) {
+        if stamp.0 != device_generation(&retained) {
             return None;
         }
         // Preserve an unresolved submission even if the destination panel was reset.
@@ -332,7 +395,7 @@ pub(in crate::play) async fn recover<T: Stepper>(
             return Err(error);
         }
     };
-    if complete(outbox, character, outstanding, &result) {
+    if complete(outbox, character, outstanding, lookup_generation, &result) {
         return Ok(true);
     }
 
@@ -345,7 +408,7 @@ pub(in crate::play) async fn recover<T: Stepper>(
         entry.get_mut().attempts += 1;
         if entry.get().attempts == MAX_NON_DEFINITIVE_REPLIES {
             entry.remove();
-            retained.notices.insert(character.clone());
+            retained.record_recovery(character, outstanding, unknown_outcome());
             reset_observation(outbox);
         }
     }
@@ -364,12 +427,16 @@ fn complete(
     outbox: &Outbox,
     character: &Character,
     outstanding: Outstanding,
+    lookup_generation: u64,
     result: &GatedCommandResult,
 ) -> bool {
     if !accepted(result) {
         return false;
     }
     let mut retained = pending();
+    if lookup_generation != device_generation(&retained) {
+        return false;
+    }
     let Entry::Occupied(entry) = retained.keys.entry(character.clone()) else {
         return false;
     };
@@ -378,7 +445,7 @@ fn complete(
     }
     if result.proficiency_receipt_not_found() {
         entry.remove();
-        retained.notices.insert(character.clone());
+        retained.record_recovery(character, outstanding, unknown_outcome());
         reset_observation(outbox);
         return true;
     }
@@ -389,14 +456,14 @@ fn complete(
     if !accepted(&submission)
         || !outbox.apply_weapon_proficiency_result(&submission, |panel| {
             panel.mutation_uncertain = false;
-            outcome.clone_from(&panel.result);
+            outcome = panel.result.take();
         })
     {
         return false;
     }
     entry.remove();
     if let Some(outcome) = outcome {
-        retained.outcomes.insert(character.clone(), outcome);
+        retained.record_recovery(character, outstanding, outcome);
     }
     true
 }
@@ -462,11 +529,26 @@ fn proficiency_matching_receipt_completes_once_for_each_submission_kind()
             server_sequence: 43,
             payload: reply.encode().ok_or("receipt encoding")?,
         };
-        assert!(complete(&outbox, &character, outstanding, &result));
-        assert!(link.weapon_proficiency_panel().result.is_some());
+        let generation = submission_stamp().0;
+        assert!(complete(
+            &outbox,
+            &character,
+            outstanding,
+            generation,
+            &result
+        ));
+        let presentation = recovery_presentation(&character).ok_or("matched outcome")?;
+        assert_eq!(presentation.key, outstanding.key);
         assert!(!pending().keys.contains_key(&character));
-        lock(&outbox.0).weapon_proficiency.result = None;
-        assert!(!complete(&outbox, &character, outstanding, &result));
+        assert!(link.weapon_proficiency_panel().result.is_none());
+        assert!(!complete(
+            &outbox,
+            &character,
+            outstanding,
+            generation,
+            &result
+        ));
+        assert!(recovery_presentation(&character) == Some(presentation));
         assert!(link.weapon_proficiency_panel().result.is_none());
     }
     Ok(())

@@ -57,3 +57,36 @@ fn proficiency_recovery_notice_survives_automatic_room_return() -> TestResult {
     }
     Ok(())
 }
+
+#[test]
+fn proficiency_projected_notices_survive_readmission() -> TestResult {
+    for (character, exhausted) in [
+        ("projected-not-found", false),
+        ("projected-exhausted", true),
+    ] {
+        let (link, _commands, outbox) =
+            crate::play::PlayLink::proficiency_notice_test_channel(character, exhausted)?;
+        outbox.weapon_proficiency_initialize(true);
+        let before = link.test_proficiency_open_text()?;
+        outbox.end(oteryn_platform_client::native_login::PublicClass::SessionUnavailable);
+        let (link, _commands, outbox) =
+            crate::play::PlayLink::admitted_play_channel(WORLD_A, character);
+        outbox.weapon_proficiency_initialize(true);
+        let after = link.test_proficiency_open_text()?;
+        let notice = "The server refused the proficiency action";
+        assert!(
+            before
+                .iter()
+                .flat_map(|text| text.lines())
+                .any(|line| line == notice)
+        );
+        assert!(
+            after
+                .iter()
+                .flat_map(|text| text.lines())
+                .any(|line| line == notice),
+            "{character}"
+        );
+    }
+    Ok(())
+}

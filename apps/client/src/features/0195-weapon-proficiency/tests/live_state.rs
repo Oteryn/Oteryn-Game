@@ -347,7 +347,6 @@ fn proficiency_receipt_reconnect(
                             if panel.state_selected
                                 && !panel.pending
                                 && (reply.is_none()
-                                    || panel.result.is_some()
                                     || link.weapon_proficiency_recovery_notice_pending())
                             {
                                 break;
@@ -360,12 +359,12 @@ fn proficiency_receipt_reconnect(
                     match &reply {
                         Some(Reply::Modified(_)) => {
                             assert!(
-                                panel
-                                    .result
+                                link.weapon_proficiency_recovery_text()
                                     .as_deref()
                                     .is_some_and(|v| v.contains("Accepted"))
                             );
                             assert!(panel.state_refresh_needed);
+                            assert!(panel.result.is_none());
                         }
                         Some(Reply::NotFound) => {
                             assert!(panel.result.is_none());
@@ -438,8 +437,15 @@ fn proficiency_receipt_reconnect(
                         })
                         .await?;
                         assert_eq!(queries.lock().map_err(|_| "receipt queries lock")?.len(), 1,);
-                        let panel = link.weapon_proficiency_panel();
-                        assert_eq!(panel.result.is_some(), reply.is_none());
+                        assert_eq!(
+                            link.weapon_proficiency_recovery_text().as_deref(),
+                            Some(if reply.is_none() {
+                                "Modification: Accepted; slot: None"
+                            } else {
+                                "The server refused the proficiency action"
+                            }),
+                        );
+                        assert!(link.weapon_proficiency_panel().result.is_none());
                         drop(link);
                         task.await?;
                     }
@@ -779,7 +785,7 @@ impl crate::play::Outbox {
                 assert_eq!(sent.len(), 1);
             }
             let identity = (world, character.into());
-            assert!(receipt::notice_pending(&identity));
+            assert!(receipt::recovery_presentation(&identity).is_some());
             receipt::with_device_forget_fixture(identity, &forget)?;
             let mut notice = None;
             let (notice_lookups, _) = runtime.block_on(proficiency_readmit_with(
@@ -789,13 +795,13 @@ impl crate::play::Outbox {
                 LookupReply::Decoded(Reply::NotFound),
                 false,
                 |link| {
-                    notice = link.take_weapon_proficiency_recovery_notice();
+                    notice = link.weapon_proficiency_recovery_text();
                     Ok(())
                 },
             ))?;
             assert!(notice_lookups.is_empty());
             assert_eq!(
-                (sent.len(), notice),
+                (sent.len(), notice.as_deref()),
                 (
                     usize::from(expect_lookup),
                     expect_lookup.then_some("The server refused the proficiency action"),
@@ -877,15 +883,13 @@ fn proficiency_exhausted_notice_survives_poll_and_readmission() -> TestResult {
                     |link| {
                         assert!(link.weapon_proficiency_recovery_notice_pending());
                         assert!(link.weapon_proficiency_panel().feedback.is_none());
-                        #[cfg(bevy_shell)]
-                        {
+                        for _ in 0..2 {
                             assert_eq!(
-                                link.take_weapon_proficiency_recovery_notice(),
+                                link.weapon_proficiency_recovery_text().as_deref(),
                                 Some("The server refused the proficiency action"),
                             );
-                            assert_eq!(link.take_weapon_proficiency_recovery_notice(), None);
-                            assert!(!link.weapon_proficiency_recovery_notice_pending());
                         }
+                        assert!(link.weapon_proficiency_recovery_notice_pending());
                         Ok(())
                     },
                 )
