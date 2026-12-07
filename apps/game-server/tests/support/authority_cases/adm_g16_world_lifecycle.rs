@@ -5,8 +5,8 @@ use oteryn_admin_contracts::{
     EffectApprovalEvidence, Request, digest, effect_command_digest, effect_intent_digest, sign,
 };
 use oteryn_gameplay_durability::admin_effects::{
-    Attempt, authorize_effect, lock_effect_attempt, record_effect_attempt, register_effect_attempt,
-    store_effect_preview,
+    Attempt, EffectLedgerRead, authorize_effect, lock_effect_attempt, read_effect_ledger,
+    record_effect_attempt, register_effect_attempt, store_effect_preview,
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -109,6 +109,17 @@ async fn exercise_creation(pool: &PgPool) -> fixture::TestResult {
     let unreceipted = tx.commit().await;
     assert!(unreceipted.is_err_and(|error| has_sqlstate(&error, "23514")));
     assert!(!visible(pool, WORLD).await?);
+    let unresolved = effect_receipt(pool, &approved, 1).await?;
+    assert_eq!(unresolved["status"], "issued_unknown");
+    assert!(unresolved["receipt"].is_null());
+
+    let mut tx = pool.begin().await?;
+    authorize_execution(&mut tx, &approved).await?;
+    create(&mut tx, WORLD, OPERATION, &CHANNELS).await?;
+    finish_effect(&mut tx, &approved, &[0; 32]).await?;
+    let wrong_receipt = tx.commit().await;
+    assert!(wrong_receipt.is_err_and(|error| has_sqlstate(&error, "23514")));
+    assert!(!visible(pool, WORLD).await?);
 
     let mut tx = pool.begin().await?;
     authorize_execution(&mut tx, &approved).await?;
@@ -118,6 +129,16 @@ async fn exercise_creation(pool: &PgPool) -> fixture::TestResult {
     );
     finish_effect(&mut tx, &approved, &revision).await?;
     tx.commit().await?;
+    let recorded = effect_receipt(pool, &approved, 1).await?;
+    assert_eq!(recorded["status"], "committed");
+    assert_eq!(
+        recorded["receipt"]["result"],
+        json!({"world_id": WORLD, "state": "closed"})
+    );
+    assert_eq!(
+        recorded["receipt"]["effective_revision"],
+        URL_SAFE_NO_PAD.encode(&revision)
+    );
 
     let mut tx = pool.begin().await?;
     sqlx::query("SET LOCAL ROLE oteryn_game_admin_read")
@@ -269,6 +290,12 @@ async fn exercise_retirement(pool: &PgPool) -> fixture::TestResult {
     finish_effect(&mut tx, &approved, &revision).await?;
     tx.commit().await?;
     assert!(cut(pool, WORLD).await?.is_none());
+    let recorded = effect_receipt(pool, &approved, 2).await?;
+    assert_eq!(recorded["status"], "committed");
+    assert_eq!(
+        recorded["receipt"]["result"]["archive_digest"],
+        hash_bytes(ARCHIVE)
+    );
 
     let (archive_pinned, state, archived_revision): (bool, String, Vec<u8>) = sqlx::query_as(
         "SELECT archive_digest = sha256(convert_to($2, 'UTF8')), admission_state, effect_revision
@@ -282,13 +309,35 @@ async fn exercise_retirement(pool: &PgPool) -> fixture::TestResult {
     assert_eq!(state, "closed");
     assert_eq!(archived_revision, revision);
 
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+        .execute(&mut *tx)
+        .await?;
     let reopen =
         sqlx::query("UPDATE admin_world_admission SET state='open' WHERE world_id=$1::text::uuid")
             .bind(WORLD)
-            .execute(pool)
+            .execute(&mut *tx)
             .await;
-    assert!(reopen.is_err_and(|e| has_sqlstate(&e, "23514")));
+    assert!(reopen.is_err_and(|error| retired_refusal(&error)));
+    tx.rollback().await?;
+
+    let incoming = sqlx::query(
+        "UPDATE game_character_roots SET world_id=$1::text::uuid
+         WHERE character_id=encode($2, 'hex')::uuid",
+    )
+    .bind(WORLD)
+    .bind(fixture::id(fixture::CHARACTER).as_slice())
+    .execute(pool)
+    .await;
+    assert!(incoming.is_err_and(|error| retired_refusal(&error)));
     Ok(())
+}
+
+fn retired_refusal(error: &sqlx::Error) -> bool {
+    has_sqlstate(error, "23514")
+        && error
+            .as_database_error()
+            .is_some_and(|error| error.message() == "World is retired")
 }
 
 fn has_sqlstate(error: &sqlx::Error, code: &str) -> bool {
@@ -304,7 +353,7 @@ async fn fresh_ids_and_time(pool: &PgPool, request: &mut Request) -> fixture::Te
         sqlx::query_as(
             r#"SELECT uuidv7()::text, uuidv7()::text, uuid_send(uuidv7()),
                to_char(now() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
-               to_char(now() AT TIME ZONE 'UTC' + interval '2 minutes', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"#,
+               to_char((now() AT TIME ZONE 'UTC') + interval '2 minutes', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"#,
         )
         .fetch_one(pool)
         .await?;
@@ -330,7 +379,7 @@ async fn approved_execution(
     let approver = vector["execute"]["request"]["approvals"][0]["admin_id"]
         .as_str()
         .ok_or("missing approver")?;
-    let grants = [&requester, approver].map(|admin| {
+    let grants = [requester.as_str(), approver].map(|admin| {
         json!({
             "admin_id": admin,
             "operation": request.operation,
@@ -500,4 +549,26 @@ async fn finish_effect(
         .await
         .map_err(fixture::debug)?;
     Ok(())
+}
+
+async fn effect_receipt(
+    pool: &PgPool,
+    request: &Request,
+    owner_epoch: i64,
+) -> fixture::TestResult<Value> {
+    let mut tx = pool.begin().await?;
+    let command_digest = effect_command_digest(request)?;
+    let read = EffectLedgerRead {
+        issuer: "platform/test",
+        operation_id: &request.admin_operation_id,
+        intent_digest: &command_digest,
+        previous_request_id: &request.request_id,
+        agent_id: AGENT,
+        owner_epoch,
+    };
+    let evidence = read_effect_ledger(&mut tx, &read, None)
+        .await?
+        .ok_or("missing bound lifecycle attempt")?;
+    tx.commit().await?;
+    Ok(evidence)
 }
