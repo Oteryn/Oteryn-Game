@@ -67,13 +67,13 @@ impl Outbox {
                         tracked,
                     }) if tracked.is_empty() => {
                         let panel = &mut mailbox.quest;
-                        #[cfg(bevy_shell)]
+                        #[cfg(any(bevy_shell, test))]
                         let prior = before_list(panel);
                         panel.tracker.observe(&list);
                         panel.state.list = list;
                         panel.tracker.confirm(&panel.state.log.tracked);
                         panel.state.refusal = None;
-                        #[cfg(bevy_shell)]
+                        #[cfg(any(bevy_shell, test))]
                         if let Some(prior) = prior {
                             let changes = list_changes(panel, &prior);
                             mailbox.achievement_banners.extend(changes);
@@ -103,7 +103,7 @@ impl Outbox {
     }
 }
 
-#[cfg(bevy_shell)]
+#[cfg(any(bevy_shell, test))]
 fn before_list(
     panel: &oteryn_client_ui::quest_log::QuestPanel,
 ) -> Option<std::collections::BTreeMap<u32, bool>> {
@@ -123,7 +123,7 @@ fn before_list(
     })
 }
 
-#[cfg(bevy_shell)]
+#[cfg(any(bevy_shell, test))]
 fn list_changes(
     panel: &oteryn_client_ui::quest_log::QuestPanel,
     prior: &std::collections::BTreeMap<u32, bool>,
@@ -134,8 +134,8 @@ fn list_changes(
         .iter()
         .filter_map(|entry| {
             let label = match prior.get(&entry.quest_index) {
-                Some(false) if entry.completed => "Quest completed",
-                None if !entry.completed => "Quest started",
+                Some(false) | None if entry.completed => "Quest completed",
+                None => "Quest started",
                 _ => return None,
             };
             Some(format!("{label}: {}", panel.title(entry.quest_index)))
@@ -149,7 +149,7 @@ pub(in crate::play) fn reduce(
 ) {
     let panel = &mut mailbox.quest;
     for delta in deltas {
-        #[cfg(bevy_shell)]
+        #[cfg(any(bevy_shell, test))]
         let prior = matches!(&delta, QuestUpdate::Delta(_))
             .then(|| before_list(panel))
             .flatten();
@@ -157,7 +157,7 @@ pub(in crate::play) fn reduce(
             panel.state.refusal = Some(refusal);
             continue;
         }
-        #[cfg(bevy_shell)]
+        #[cfg(any(bevy_shell, test))]
         if let Some(prior) = prior {
             mailbox
                 .achievement_banners
