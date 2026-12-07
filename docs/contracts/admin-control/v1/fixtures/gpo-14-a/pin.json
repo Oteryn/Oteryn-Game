@@ -1,0 +1,12 @@
+{
+  "game_commit": "ba5fd93f04b1bebfb1576426e46b53728bdda1d3",
+  "operation": "bazaar.custody.status.get",
+  "operation_version": 1,
+  "result_schema_version": 1,
+  "sha256": {
+    "fixtures/gpo-14-a/custody-status.json": "36ec20d6bafefb03b72977a9e1460056d9a96b309306df006a4486caf2994640",
+    "bazaar.custody.status.get.params.schema.json": "b9bd8af497d1cdb2f5a6122413c9db1917815f44f1667093a2c7f373ea28aa11",
+    "bazaar.custody.status.get.result.schema.json": "388918ae566a2df99b23fe56d0d940df8234c295ed86eb3d100aa1fc7e80e1e8",
+    "result.schema.json": "5c515316734760dd973c45c7c1744570f9d0169566687d7cecae4fab6f15a232"
+  }
+}

@@ -106,12 +106,18 @@ pub enum ErrorCode {
     AdmAgentSuperseded,
     AdmLimitExceeded,
     AdmInternal,
+    DeletionScheduleSuperseded,
+    DeletionStatusUnavailable,
+    ScopeDenied,
 }
 impl ErrorCode {
     pub fn retryable(self) -> bool {
         matches!(
             self,
-            Self::AdmTargetUnavailable | Self::AdmBusy | Self::AdmInternal
+            Self::AdmTargetUnavailable
+                | Self::AdmBusy
+                | Self::AdmInternal
+                | Self::DeletionStatusUnavailable
         )
     }
 }

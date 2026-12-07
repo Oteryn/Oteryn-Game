@@ -1,0 +1,198 @@
+{
+  "execution_request": {
+    "actor": {
+      "admin_id": "a-17",
+      "ip_hash": "test-hash",
+      "mfa_at": "2026-11-05T11:59:00Z",
+      "permission": "game.node.admin",
+      "roles": [
+        "fixture"
+      ],
+      "session_ref": "test-session",
+      "step_up_at": "2026-11-05T11:59:00Z"
+    },
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000043",
+    "approvals": [
+      {
+        "admin_id": "a-29",
+        "approval_id": "fixture-approval-17",
+        "approved_at": "2026-11-05T12:00:10Z"
+      }
+    ],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": false,
+    "expires_at": "2026-11-05T12:01:00Z",
+    "issued_at": "2026-11-05T12:00:15Z",
+    "kind": "command",
+    "nonce": "QkJCQkJCQkJCQkJCQkJCQg",
+    "operation": "node.remove",
+    "operation_version": 1,
+    "params": {
+      "expected_inventory_revision": "7b2c539b8717f3d9179ecedcbc2a2cbadf220ac730196e0282abba789dfe8a24",
+      "preview_digest": "_aLeODOo90xek8lBh8IyEl4f8TuxRn7vYnqsSV3RL4w"
+    },
+    "reason": {
+      "code": "HOST_CHANGE",
+      "text": "Rotate the test fleet.",
+      "ticket_ref": "CHG-17"
+    },
+    "request_id": "019a5620-0000-7000-8000-000000000042",
+    "risk_class": "R4",
+    "signature": "Voke1VdP5YsPHgDSCgDnu95fsOx5YJ0kJRCs6BFBX8Zb7RTS-phFISPcyXB_gapt6c8y8Ld0LLmKRy0WVfRHAw",
+    "signer_key_id": "fixture-platform-test",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": "node-moon",
+      "world_id": null
+    }
+  },
+  "execution_response": {
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000043",
+    "agent_build": "adm-g17-fixture",
+    "agent_id": "fixture-control-test",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-05T12:00:20Z",
+    "dry_run_preview": null,
+    "effective_revision": "598078f6dc7394bf35793249df488ea351f7898e8453c82ae5725535b9efc83a",
+    "error": null,
+    "game_ledger_id": "019a5620-0000-7000-8000-000000000044",
+    "progress": null,
+    "request_id": "019a5620-0000-7000-8000-000000000042",
+    "result": {
+      "revocation_id": "revoke-moon"
+    },
+    "signature": "y6q6AlGeBROiZn-acF79FRseYptNRsxnjdZPxPvb7KVpqJUHk3LtGyWeLmTcYMiV2jmEP2YTD_TQmXHw-33TDg",
+    "status": "succeeded"
+  },
+  "preview_evidence": {
+    "effects": [
+      {
+        "after_revision": null,
+        "aggregate": "node_admission",
+        "before_revision": "d3aa1fbe9e471d5984e442ab60f25ce18f709ec344278c2d77e80927e9dc5aca",
+        "id": "node-moon"
+      },
+      {
+        "after_revision": null,
+        "aggregate": "channel_assignment",
+        "before_revision": "3bac62031e10d3fdd1f1e68365cef733ed4eb9dc4bc68e2d387cba1f106a989c",
+        "id": "assignment-antica-main"
+      },
+      {
+        "after_revision": null,
+        "aggregate": "launch_authorization",
+        "before_revision": "61d265787fce8bddee44fcdc7c02e117f13615042cd670a4d18c575a9de5ef2c",
+        "id": "launch-moon"
+      },
+      {
+        "after_revision": null,
+        "aggregate": "host_agent_certificate",
+        "before_revision": "8429d915f8344c0982d1a051d6998bb342b8e6ec42986e122206b3f91277bcae",
+        "id": "certificate-moon"
+      }
+    ],
+    "environment": "test",
+    "host_id": "host-moon",
+    "operation": "node.remove",
+    "operation_version": 1,
+    "owner_epoch": "14",
+    "params": {
+      "expected_inventory_revision": "7b2c539b8717f3d9179ecedcbc2a2cbadf220ac730196e0282abba789dfe8a24"
+    },
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": "node-moon",
+      "world_id": null
+    },
+    "trust_revision": "e3d2268847965c8c87d6291d4650b2192bd0509d3e880981a52fa841717c1fb0"
+  },
+  "preview_request": {
+    "actor": {
+      "admin_id": "a-17",
+      "ip_hash": "test-hash",
+      "mfa_at": "2026-11-05T11:59:00Z",
+      "permission": "game.node.admin",
+      "roles": [
+        "fixture"
+      ],
+      "session_ref": "test-session",
+      "step_up_at": "2026-11-05T11:59:00Z"
+    },
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000041",
+    "approvals": [],
+    "contract": "oteryn.admin-control.v1",
+    "dry_run": true,
+    "expires_at": "2026-11-05T12:01:00Z",
+    "issued_at": "2026-11-05T12:00:00Z",
+    "kind": "command",
+    "nonce": "QEBAQEBAQEBAQEBAQEBAQA",
+    "operation": "node.remove",
+    "operation_version": 1,
+    "params": {
+      "expected_inventory_revision": "7b2c539b8717f3d9179ecedcbc2a2cbadf220ac730196e0282abba789dfe8a24"
+    },
+    "reason": {
+      "code": "HOST_CHANGE",
+      "text": "Rotate the test fleet.",
+      "ticket_ref": "CHG-17"
+    },
+    "request_id": "019a5620-0000-7000-8000-000000000040",
+    "risk_class": "R4",
+    "signature": "QHkYODZoSkCso1XgZpVnRKKMomPh10chmCnyrrt51lXiEaSai5nXVGAMvCUaoB31atNhGejGneRKUM0NmpDXDA",
+    "signer_key_id": "fixture-platform-test",
+    "target": {
+      "account_ref": null,
+      "character_id": null,
+      "node_id": "node-moon",
+      "world_id": null
+    }
+  },
+  "preview_response": {
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000041",
+    "agent_build": "adm-g17-fixture",
+    "agent_id": "fixture-control-test",
+    "audit_event_ids": [],
+    "completed_at": "2026-11-05T12:00:01Z",
+    "dry_run_preview": {
+      "digest": "_aLeODOo90xek8lBh8IyEl4f8TuxRn7vYnqsSV3RL4w",
+      "effects": [
+        {
+          "after_revision": null,
+          "aggregate": "node_admission",
+          "before_revision": "d3aa1fbe9e471d5984e442ab60f25ce18f709ec344278c2d77e80927e9dc5aca",
+          "id": "node-moon"
+        },
+        {
+          "after_revision": null,
+          "aggregate": "channel_assignment",
+          "before_revision": "3bac62031e10d3fdd1f1e68365cef733ed4eb9dc4bc68e2d387cba1f106a989c",
+          "id": "assignment-antica-main"
+        },
+        {
+          "after_revision": null,
+          "aggregate": "launch_authorization",
+          "before_revision": "61d265787fce8bddee44fcdc7c02e117f13615042cd670a4d18c575a9de5ef2c",
+          "id": "launch-moon"
+        },
+        {
+          "after_revision": null,
+          "aggregate": "host_agent_certificate",
+          "before_revision": "8429d915f8344c0982d1a051d6998bb342b8e6ec42986e122206b3f91277bcae",
+          "id": "certificate-moon"
+        }
+      ]
+    },
+    "effective_revision": null,
+    "error": null,
+    "game_ledger_id": null,
+    "progress": null,
+    "request_id": "019a5620-0000-7000-8000-000000000040",
+    "result": null,
+    "signature": "cL38xDVohP0Su7cCa81JjhMAlZqKw6IRxojJ4IAy99QDAqmlTqiirsl8DycFNQeZG6430Cj_znqMzRTzD600AQ",
+    "status": "succeeded"
+  },
+  "request_public_key": "0EqyMnQrtKs6E2i9RhXk5tAiSrcaAWuvhSCjMsl3hzc",
+  "result_public_key": "IEBA42TBDyvsnB_lAKHNTCR8idZQoB7X6CyrqGeHfCE"
+}

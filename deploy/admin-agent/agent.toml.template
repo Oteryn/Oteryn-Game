@@ -1,0 +1,20 @@
+# Set agent_id, platform_endpoint (HTTPS origin), owner_epoch, worlds,
+# nodes and build_revision from the staging Platform binding and release.
+db_url_env_name = "OTERYN_ADMIN_DATABASE_URL"
+# read_db_url_env_name = "OTERYN_ADMIN_READ_DATABASE_URL"
+
+mtls_ca_path = "/etc/oteryn/admin-agent/staging/platform-ca.pem"
+mtls_certificate_path = "/etc/oteryn/admin-agent/staging/client.crt.pem"
+mtls_private_key_path = "/etc/oteryn/admin-agent/staging/client.key.pem"
+policy_file_path = "/etc/oteryn/admin-agent/staging/policy.toml"
+signing_key_path = "/etc/oteryn/admin-agent/staging/result.seed"
+
+[environment_trust]
+environment = "staging"
+# Set public_key and the integer not_before and not_after UTC Unix seconds
+# from the staging binding for result.seed.
+
+# To opt in to the local node route, uncomment this table and add node_id,
+# world_id and node_uid from this node's registration and service account.
+# [node_admin]
+# socket_path = "/run/oteryn-admin/node.sock"

@@ -1,4 +1,8 @@
-use crate::{RiskClass, WireError};
+use crate::node_identity::valid_node_identity_target;
+use crate::{
+    DbQueryReadParams, DbQueryReadResult, NodeEnrollResult, NodeIdentityParams, NodeRemoveResult,
+    RiskClass, WireError,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -10,9 +14,52 @@ macro_rules! closed {
         pub struct $name { $($(#[$meta])* pub $field: $ty),* }
     };
 }
+#[path = "adm_g14.rs"]
+mod adm_g14;
+#[path = "adm_g14_house.rs"]
+mod adm_g14_house;
+#[path = "bazaar_custody.rs"]
+mod bazaar_custody;
 #[path = "phase2.rs"]
 mod phase2;
+pub use adm_g14::*;
+pub use adm_g14_house::*;
+pub use bazaar_custody::*;
 pub use phase2::*;
+
+closed!(CharacterDeletionStatusParams {
+    #[schemars(regex(
+        pattern = "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    ))]
+    schedule_operation_id: String,
+    #[schemars(regex(pattern = "^[A-Za-z0-9._:-]{1,128}$"))]
+    case_ref: String
+});
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(
+    tag = "lifecycle",
+    rename_all = "SCREAMING_SNAKE_CASE",
+    deny_unknown_fields
+)]
+pub enum CharacterDeletionStatus {
+    DeletionPending {
+        deletion_effective_at: String,
+        character_revision: String,
+        projection_epoch: String,
+        projection_revision: String,
+        source_observed_at: String,
+    },
+    Deleted {
+        deletion_effective_at: String,
+        character_revision: String,
+        projection_epoch: String,
+        projection_revision: String,
+        source_observed_at: String,
+        tombstone_ref: String,
+        finalized_at: String,
+    },
+}
 
 closed!(ReadParams { preview_digest: Option<String> });
 closed!(Page { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String> });
@@ -132,7 +179,13 @@ macro_rules! operations {
 
             pub(crate) fn insert_schemas(out: &mut std::collections::BTreeMap<String, String>) -> Result<(), WireError> {
                 $(crate::schema::insert_pair::<$params, $result>(out, $name)?;)+
-                economy_schemas(out)
+                economy_schemas(out)?;
+                crate::schema::insert_pair::<HouseOccupancyParams, HouseOccupancyResult>(
+                    out, "analytics.query.house_occupancy",
+                )?;
+                crate::schema::insert_pair::<KillsByCreatureParams, KillsByCreatureResult>(
+                    out, "analytics.query.kills_by_creature",
+                )
             }
         }
 
@@ -145,37 +198,43 @@ macro_rules! operations {
 }
 
 operations! {
-    OpsOverviewGet => ("ops.overview.get", 1, Query, R0, "game.ops.read", ReadParams, Overview),
-    WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
-    WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
-    NodeList => ("node.list", 1, Query, R0, "game.node.read", Page, NodePage),
-    NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
-    DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
-    DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
-    PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
-    PlayerCharacterGet => ("player.character.get", 1, Query, R1, "game.player.read", ReadParams, Character),
-    PlayerInventoryGet => ("player.inventory.get", 1, Query, R1, "game.player.read", Page, Inventory),
-    SanctionList => ("sanction.list", 1, Query, R1, "game.sanction.read", Page, SanctionPage),
+    AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AdminLedgerQuery => ("admin.ledger.query", 1, Query, R1, "game.audit.read", LedgerQuery, LedgerPage),
     AdminPolicyGet => ("admin.policy.get", 1, Query, R0, "game.ops.read", ReadParams, PolicyView),
-    AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
+    BazaarCustodyStatusGet => ("bazaar.custody.status.get", 3, Query, R1, "game.bazaar.custody.read", BazaarCustodyParams, BazaarCustodyStatus),
+    CharacterDeletionStatusGet => ("character.deletion.status.get", 1, Query, R1, "game.player.deletion.status.read", CharacterDeletionStatusParams, CharacterDeletionStatus),
+    DbBackupList => ("db.backup.list", 2, Query, R0, "game.db.read", BackupListParams, BackupListResult),
+    DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
+    DbQueryRead => ("db.query.read", 3, Query, R1, "game.db.query", DbQueryReadParams, DbQueryReadResult),
+    DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
+    NodeEnroll => ("node.enroll", 4, Command, R4, "game.node.admin", NodeIdentityParams, NodeEnrollResult),
+    NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
+    NodeList => ("node.list", 1, Query, R0, "game.node.read", Page, NodePage),
+    NodeRemove => ("node.remove", 4, Command, R4, "game.node.admin", NodeIdentityParams, NodeRemoveResult),
     OpsAlertsAck => ("ops.alerts.ack", 2, Command, R2, "game.ops.write", AlertAckParams, AlertAckResult),
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
     OpsLogsTail => ("ops.logs.tail", 2, Query, R1, "game.ops.logs.read", LogsParams, LogsResult),
     OpsMetricsSeries => ("ops.metrics.series", 2, Query, R0, "game.ops.read", MetricsParams, MetricsResult),
+    OpsOverviewGet => ("ops.overview.get", 1, Query, R0, "game.ops.read", ReadParams, Overview),
+    PlayerCharacterGet => ("player.character.get", 1, Query, R1, "game.player.read", ReadParams, Character),
+    PlayerInventoryGet => ("player.inventory.get", 1, Query, R1, "game.player.read", Page, Inventory),
     PlayerKick => ("player.kick", 2, Command, R2, "game.player.moderate", KickParams, KickResult),
     PlayerMessage => ("player.message", 2, Command, R2, "game.player.moderate", MessageParams, MessageResult),
+    PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
     PlayerTeleport => ("player.teleport", 2, Command, R2, "game.player.moderate", TeleportParams, TeleportResult),
     SanctionBanAccount => ("sanction.ban.account", 2, Command, R3, "game.sanction.ban", BanParams, BanAccountResult),
     SanctionBanCharacter => ("sanction.ban.character", 2, Command, R3, "game.sanction.ban", BanParams, BanCharacterResult),
+    SanctionList => ("sanction.list", 1, Query, R1, "game.sanction.read", Page, SanctionPage),
     SanctionMute => ("sanction.mute", 2, Command, R2, "game.sanction.write", MuteParams, MuteResult),
     SanctionNotationAdd => ("sanction.notation.add", 2, Command, R2, "game.sanction.write", NotationParams, NotationResult),
     SanctionRevoke => ("sanction.revoke", 2, Command, R3, "game.sanction.ban", RevokeParams, RevokeResult),
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
+    WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
+    WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
     WorldMotdSet => ("world.motd.set", 2, Command, R2, "game.world.ops", MotdParams, MotdResult),
     WorldRestart => ("world.restart", 2, Command, R3, "game.world.ops", RestartParams, RestartResult),
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
@@ -203,7 +262,7 @@ impl Operation {
     pub fn is_global_read(self) -> bool {
         matches!(
             self,
-            Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus
+            Self::AdminPolicyGet | Self::DbBackupList | Self::DbMigrationsList | Self::DbStatus
         )
     }
 
@@ -220,15 +279,25 @@ impl Operation {
     }
 
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
+        if self == Self::BazaarCustodyStatusGet {
+            return bazaar_custody::validate_target(target);
+        }
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
             Self::AnalyticsQuery
+            | Self::DbQueryRead
             | Self::WorldGet
             | Self::WorldMotdSet
             | Self::WorldRestart
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
+            Self::CharacterDeletionStatusGet => {
+                present(&target.world_id)
+                    && present(&target.account_ref)
+                    && present(&target.character_id)
+            }
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
+            Self::NodeEnroll | Self::NodeRemove => valid_node_identity_target(target),
             Self::PlayerCharacterGet
             | Self::PlayerInventoryGet
             | Self::PlayerKick
@@ -248,9 +317,14 @@ impl Operation {
         }
         let incompatible = match self {
             op if op.is_sanction_write() => target.node_id.is_some(),
-            Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
+            op if op.is_global_read() => {
                 target.world_id.is_some()
                     || target.node_id.is_some()
+                    || target.character_id.is_some()
+                    || target.account_ref.is_some()
+            }
+            Self::DbQueryRead => {
+                target.node_id.is_some()
                     || target.character_id.is_some()
                     || target.account_ref.is_some()
             }
@@ -264,7 +338,8 @@ impl Operation {
                     || (matches!(self, Self::WorldGet | Self::WorldList)
                         && target.node_id.is_some())
             }
-            Self::PlayerCharacterGet
+            Self::CharacterDeletionStatusGet
+            | Self::PlayerCharacterGet
             | Self::PlayerInventoryGet
             | Self::PlayerSearch
             | Self::SanctionList => target.node_id.is_some(),

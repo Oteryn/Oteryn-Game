@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "BackupListResult",
+  "type": "object",
+  "properties": {
+    "backups": {
+      "$ref": "#/$defs/BackupRows"
+    },
+    "published_at": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "published_at",
+    "backups"
+  ],
+  "$defs": {
+    "BackupEntry": {
+      "type": "object",
+      "properties": {
+        "backup_id": {
+          "type": "string",
+          "pattern": "^[0-9]{8}T[0-9]{6}Z$"
+        },
+        "created_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "restore_test": {
+          "$ref": "#/$defs/BackupRestoreEvidence"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "size_bytes": {
+          "type": "string",
+          "maxLength": 20,
+          "pattern": "^[1-9][0-9]*$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "backup_id",
+        "created_at",
+        "size_bytes",
+        "sha256",
+        "restore_test"
+      ]
+    },
+    "BackupRestoreEvidence": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/BackupRestoreTest"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "BackupRestoreStatus": {
+      "type": "string",
+      "enum": [
+        "passed",
+        "failed"
+      ]
+    },
+    "BackupRestoreTest": {
+      "type": "object",
+      "properties": {
+        "completed_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "status": {
+          "$ref": "#/$defs/BackupRestoreStatus"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "completed_at"
+      ]
+    },
+    "BackupRows": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/BackupEntry"
+      },
+      "maxItems": 100
+    }
+  }
+}

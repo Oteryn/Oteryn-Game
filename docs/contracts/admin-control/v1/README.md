@@ -22,7 +22,7 @@ UPDATE_ADMIN_GOLDENS=1 cargo test -p oteryn-admin-contracts -p oteryn-admin-agen
 cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 ```
 
-The 91 schema goldens cover two envelopes, 35 operation pairs, seven
+The 107 schema goldens cover two envelopes, 41 operation pairs, nine
 named-query pairs, three local node socket schemas, and the kick v2 pair. Phase-1 envelope vectors live directly under `vectors/`.
 The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
@@ -160,6 +160,7 @@ Q denotes a query and C denotes a command. The table lists minimum risk tiers.
 | `world.get` | Q | R0 | `game.world.read` | 1 |
 | `world.list` | Q | R0 | `game.world.read` | 1 |
 | `analytics.query` | Q | R0/R1 | `game.analytics.read` | 2 |
+| [`db.backup.list`](adm-g7.md) | Q | R0 | `game.db.read` | 2 |
 | `node.drain` | C | R2 | `game.node.ops` | 2 |
 | `ops.alerts.ack` | C | R2 | `game.ops.write` | 2 |
 | `ops.alerts.list` | Q | R0 | `game.ops.read` | 2 |

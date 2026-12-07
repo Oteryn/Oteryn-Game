@@ -1,7 +1,11 @@
 mod analytics;
+mod backup_list;
+mod bazaar_custody;
 mod channel;
+mod node_identity;
 mod ops;
 mod postgres;
+mod sql_read;
 mod verifier;
 use crate::policy::Policy;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
