@@ -3,14 +3,12 @@
 import unittest
 from copy import deepcopy
 
-from jsonschema import Draft202012Validator, ValidationError
-
-from tools.agents.tests.test_gpo0_disposition_fixtures import FIXTURES, _load
+from tools.agents.tests.test_gpo0_disposition_fixtures import FIXTURES, _check_schema, _load
 
 
 class Gpo0AdmRequiredMembersTests(unittest.TestCase):
     def test_nullable_members_require_presence(self):
-        schema = _load(FIXTURES / "contract.schema.json")
+        definitions = _load(FIXTURES / "contract.schema.json")["$defs"]
         wire = _load(FIXTURES / "wire.json")
         control = _load(FIXTURES / "control.json")
         execute_poll = wire["701"]["poll_item"]
@@ -35,9 +33,9 @@ class Gpo0AdmRequiredMembersTests(unittest.TestCase):
         )
 
         for site, definition, fixture, request_path in sites:
-            validator = Draft202012Validator({**schema, "$ref": f"#/$defs/{definition}"})
+            shape = definitions[definition]
             with self.subTest(site=site, form="base"):
-                validator.validate(fixture)
+                self.assertTrue(_check_schema(fixture, shape, definitions))
 
             for member_path in member_paths:
                 envelope = deepcopy(fixture)
@@ -49,9 +47,8 @@ class Gpo0AdmRequiredMembersTests(unittest.TestCase):
                 field = ".".join(member_path)
                 with self.subTest(site=site, field=field, form="null"):
                     container[member] = None
-                    validator.validate(envelope)
+                    self.assertTrue(_check_schema(envelope, shape, definitions))
 
                 with self.subTest(site=site, field=field, form="omitted"):
                     del container[member]
-                    with self.assertRaises(ValidationError):
-                        validator.validate(envelope)
+                    self.assertFalse(_check_schema(envelope, shape, definitions))

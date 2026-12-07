@@ -4,10 +4,12 @@ import base64
 import hashlib
 import json
 import re
+import subprocess
 import unittest
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from uuid import UUID
 
 ROOT = Path(__file__).resolve().parents[3] / "docs/contracts/admin-control/v1"
@@ -34,6 +36,22 @@ def _unb64(encoded):
 
 def _digest(data):
     return _b64(hashlib.sha256(data).digest())
+
+
+def _sign_platform_fixture(request):
+    # PKCS#8 DER wrapping the contract's synthetic Ed25519 seed.
+    private_key = bytes.fromhex("302e020100300506032b657004220420") + bytes.fromhex("11" * 32)
+    with TemporaryDirectory() as temp_dir:
+        message = Path(temp_dir) / "request.json"
+        key_file = Path(temp_dir) / "key.der"
+        message.write_bytes(_jcs({name: value for name, value in request.items() if name != "signature"}))
+        key_file.write_bytes(private_key)
+        result = subprocess.run(
+            ["openssl", "pkeyutl", "-sign", "-rawin", "-keyform", "DER",
+             "-inkey", str(key_file), "-in", str(message)],
+            check=True, capture_output=True,
+        )
+    return _b64(result.stdout)
 
 
 def _assert_disposition_proof(publication, frame, dispatch, publisher_agent_id, publishing_epoch):
@@ -129,11 +147,14 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             self.assertEqual(case["frame"]["request_fingerprint"], _digest(_jcs(case["request"])))
         self.assertIn("702 and 703 decode fixtures have no Platform dispatch", self.contract)
 
-    def test_wire_bundles_match_schema_markdown_and_header_bytes(self):
+    def documented_request_fingerprints(self):
         fingerprint_table = self.contract.split("| Fixture | Request fingerprint", 1)[1].split("\n\n", 1)[0]
-        templates = dict(re.findall(
+        return dict(re.findall(
             r'\| `([a-z_]+)` \| `([A-Za-z0-9_-]{43})`', fingerprint_table
         ))
+
+    def test_wire_bundles_match_schema_markdown_and_header_bytes(self):
+        templates = self.documented_request_fingerprints()
         for ref, name in zip(("701", "702", "703", "704", "705"),
                              ("collision", "bad_request", "bad_operation", "world_replay", "ban_replay"),
                              strict=True):
@@ -151,14 +172,14 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             request_schema = _load(ROOT / "request.schema.json")
             self.assertTrue(_check_schema(poll["request"], request_schema, request_schema["$defs"]))
             self.assertEqual(poll["assignment"]["request_fingerprint"], frame["request_fingerprint"])
+            if ref == "704":
+                self.check_704_publication_binding(item)
             if poll["history"] is not None:
                 bundle = poll["history"]
                 self.assertEqual(bundle["evidence"], frame["payload"]["evidence"])
                 self.assertEqual(bundle["receipt_base64url"], frame["payload"]["receipt_base64url"])
-                self.assertEqual(bundle["grant"]["history_ref"], _digest(_jcs(bundle["evidence"])))
-                self.assertEqual(bundle["grant"]["history_ref"], poll["assignment"]["history_ref"])
                 self.assertEqual(bundle["evidence"]["receipt_sha256"], _digest(_unb64(bundle["receipt_base64url"])))
-                self.assertLessEqual(bundle["grant"]["expires_at"], poll["request"]["expires_at"])
+                self.check_replay_disclosure_grant(poll, frame)
             for publication in item["publication"]:
                 proof = publication["proof"]
                 self.assertTrue(self.check("publication_proof", proof))
@@ -166,6 +187,117 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                 self.assertLessEqual(len(publication["header_base64url"]), 2048)
                 self.assertEqual(proof["body_sha256"], _digest(_jcs(frame)))
                 self.assertEqual(proof["dispatch_ref"], ref)
+
+    def check_704_publication_binding(self, item):
+        poll = item["poll_item"]
+        assignment = poll["assignment"]
+        frame = item["frame"]
+        self.assertEqual(len(item["publication"]), 2)
+        self.assertEqual(assignment["dispatch_ref"], frame["dispatch_ref"], "704 assignment dispatch_ref")
+        world_id = poll["request"]["target"]["world_id"]
+        self.assertIsNotNone(world_id)
+        self.assertEqual(assignment["route"], f"world/{world_id}", "704 assignment route")
+        self.assertEqual(frame["route"], assignment["route"])
+        for publication in item["publication"]:
+            proof = publication["proof"]
+            for field in ("dispatch_ref", "route"):
+                self.assertEqual(proof[field], assignment[field], f"704 publication {field}")
+
+    def check_replay_disclosure_grant(self, poll, frame):
+        assignment = poll["assignment"]
+        history = poll["history"]
+        grant = history["grant"]
+        for field in ("dispatch_ref", "request_fingerprint", "history_ref"):
+            self.assertEqual(grant[field], assignment[field], f"grant {field} must match the assignment")
+        self.assertEqual(grant["history_ref"], _digest(_jcs(history["evidence"])),
+                         "grant history_ref must match the signed evidence")
+
+        issued_at = datetime.fromisoformat(grant["issued_at"])
+        expires_at = datetime.fromisoformat(grant["expires_at"])
+        recorded_at = datetime.fromisoformat(frame["recorded_at"])
+        request_expires_at = datetime.fromisoformat(poll["request"]["expires_at"])
+        self.assertLess(issued_at, expires_at, "grant interval must be non-empty")
+        self.assertLessEqual(issued_at, recorded_at, "grant must be live at the fixture recording time")
+        self.assertLess(recorded_at, expires_at, "grant must be live at the fixture recording time")
+        self.assertLessEqual(expires_at, request_expires_at)
+        self.assertLessEqual(expires_at - issued_at, timedelta(seconds=self.policies["bounds"]["grant_seconds"]))
+        if assignment["dispatch_ref"] == "705":
+            # The conformance case issues both together and keeps the reader session live past request expiry.
+            self.assertEqual(issued_at, datetime.fromisoformat(poll["request"]["issued_at"]))
+            self.assertEqual(expires_at, request_expires_at)
+
+    def test_704_rejects_assignment_dispatch_or_route_mismatch(self):
+        for field, replacement in (("dispatch_ref", "999"), ("route", "global")):
+            with self.subTest(field=field):
+                item = deepcopy(self.wire["704"])
+                item["poll_item"]["assignment"][field] = replacement
+                with self.assertRaisesRegex(AssertionError, f"704 assignment {field}"):
+                    self.check_704_publication_binding(item)
+
+    def check_705_first_posts(self, contract, poll):
+        marker = "- `disposition_replay_grant_expires_and_revocation_fences_acceptance`"
+        case = next(line for line in contract.splitlines() if line.startswith(marker))
+        clock = r"`([0-9]{2}:[0-9]{2}:[0-9]{2}Z)`"
+        session = re.search(r"reader session live through " + clock, case)
+        accepted = re.search(r"first POST at " + clock + r" returns HTTP (\d+) and settles once", case)
+        denied = re.search(
+            r"first POST at " + clock + r" returns HTTP (\d+) `(ADM_[A-Z_]+)`"
+            r" with `retryable:(false|true)` and zero terminal transitions",
+            case,
+        )
+        self.assertIsNotNone(session)
+        self.assertIsNotNone(accepted)
+        self.assertIsNotNone(denied)
+        grant = poll["history"]["grant"]
+        issued_at = datetime.fromisoformat(grant["issued_at"])
+        expires_at = datetime.fromisoformat(grant["expires_at"])
+        session_expires_at = datetime.combine(issued_at.date(), time.fromisoformat(session[1]))
+        self.assertEqual(expires_at, min(
+            issued_at + timedelta(seconds=self.policies["bounds"]["grant_seconds"]),
+            datetime.fromisoformat(poll["request"]["expires_at"]),
+            session_expires_at,
+        ))
+        accepted_at = datetime.combine(issued_at.date(), time.fromisoformat(accepted[1]))
+        denied_at = datetime.combine(issued_at.date(), time.fromisoformat(denied[1]))
+        self.assertLessEqual(issued_at, accepted_at)
+        self.assertLess(accepted_at, expires_at, "705 successful first POST must have a live grant")
+        self.assertEqual(accepted_at, expires_at - timedelta(seconds=1))
+        self.assertEqual(denied_at, expires_at)
+        self.assertEqual(int(accepted[2]), self.http["bare_ack"]["status"])
+        refusal = self.http["ADM_FORBIDDEN"]
+        self.assertEqual(int(denied[2]), refusal["status"])
+        self.assertEqual({"error": {"code": denied[3], "retryable": json.loads(denied[4])}},
+                         json.loads(refusal["body_utf8"]))
+
+    def test_705_first_post_outcomes_follow_effective_grant_expiry(self):
+        self.check_705_first_posts(self.contract, self.wire["705"]["poll_item"])
+
+    def test_705_rejects_first_post_after_grant_expiry(self):
+        changed = self.contract.replace("first POST at `12:00:59Z`", "first POST at `12:05:09Z`", 1)
+        self.assertNotEqual(changed, self.contract)
+        with self.assertRaisesRegex(AssertionError, "705 successful first POST"):
+            self.check_705_first_posts(changed, self.wire["705"]["poll_item"])
+
+    def test_replay_disclosure_grants_reject_misbindings_and_invalid_intervals(self):
+        for ref, other in (("704", "705"), ("705", "704")):
+            other_grant = self.wire[other]["poll_item"]["history"]["grant"]
+            item = self.wire[ref]
+            grant = item["poll_item"]["history"]["grant"]
+            recorded_at = datetime.fromisoformat(item["frame"]["recorded_at"])
+            for field, replacement, message in (
+                ("dispatch_ref", other_grant["dispatch_ref"], "grant dispatch_ref"),
+                ("request_fingerprint", other_grant["request_fingerprint"], "grant request_fingerprint"),
+                ("history_ref", other_grant["history_ref"], "grant history_ref"),
+                ("expires_at", grant["issued_at"], "grant interval must be non-empty"),
+                ("expires_at", item["frame"]["recorded_at"], "grant must be live"),
+                ("issued_at", (recorded_at + timedelta(seconds=1)).isoformat().replace("+00:00", "Z"),
+                 "grant must be live"),
+            ):
+                with self.subTest(dispatch=ref, field=field, replacement=replacement):
+                    changed = deepcopy(item)
+                    changed["poll_item"]["history"]["grant"][field] = replacement
+                    with self.assertRaisesRegex(AssertionError, message):
+                        self.check_replay_disclosure_grant(changed["poll_item"], changed["frame"])
 
     def collision_proofs(self):
         section = self.contract.split("Canonical publication proofs before header", 1)[1]
@@ -250,15 +382,117 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             "code": "ADM_TARGET_NOT_FOUND", "message": "AdmTargetNotFound", "retryable": False,
         })
 
+    def check_issued_request_bytes(self, request, fingerprint):
+        self.assertEqual(request["signer_key_id"], "platform-admin-signer-1", "issuer key ID")
+        self.assertEqual(request["signature"], _sign_platform_fixture(request), "issuer signature")
+        self.assertEqual(_digest(_jcs(request)), fingerprint, "signed request fingerprint")
+
+    def test_platform_issuer_key_and_signed_bytes_match_all_seven_requests(self):
+        fingerprints = self.documented_request_fingerprints()
+        for ref, name in (("704", "world"), ("705", "ban")):
+            item = self.wire[ref]
+            poll = item["poll_item"]
+            replay = fingerprints[f"{name}_replay"]
+            original = fingerprints[f"{name}_original"]
+            for label, request, fingerprint in (
+                ("fresh", item["request"], replay),
+                ("poll", poll["request"], replay),
+                ("original", item["historical_request"], original),
+            ):
+                with self.subTest(dispatch=ref, envelope=label):
+                    self.check_issued_request_bytes(request, fingerprint)
+            self.assertEqual(poll["assignment"]["request_fingerprint"], replay)
+            self.assertEqual(poll["history"]["evidence"]["original_request_fingerprint"], original)
+
+        exchanges = _load(FIXTURES / "control.json")
+        lookup = exchanges["lookup_bare_issuance"]["response"]["request"]
+        evidence = exchanges["bridge_bare_delivery"]["request"]["evidence"]
+        self.check_issued_request_bytes(lookup, fingerprints["world_original"])
+        self.assertEqual(evidence["original_request_fingerprint"], fingerprints["world_original"])
+
+    def test_705_rejects_historical_request_resigned_with_old_issuer_id(self):
+        item = deepcopy(self.wire["705"])
+        original = item["historical_request"]
+        self.assertEqual(original["signature"], _sign_platform_fixture(original))
+        original["signer_key_id"] = "fixture-platform"
+        original["signature"] = _sign_platform_fixture(original)
+        with self.assertRaisesRegex(AssertionError, "issuer key ID"):
+            self.check_issued_request_bytes(original, self.documented_request_fingerprints()["ban_original"])
+        with self.assertRaisesRegex(AssertionError, "fingerprint"):
+            self.check_705_original_signing_audit(item)
+
+    def check_705_original_signing_audit(self, item):
+        original = item["historical_request"]
+        evidence = item["poll_item"]["history"]["evidence"]
+        self.assertEqual(evidence["original_request_fingerprint"], _digest(_jcs(original)),
+                         "705 original signed request fingerprint")
+        self.assertEqual(item.get("historical_signing_audit"), {
+            "actor": original["actor"]["admin_id"],
+            "action": "admin.control.phase2.signed",
+            "target": original["request_id"],
+            "before": None,
+            "after": None,
+            "request_id": original["request_id"],
+        }, "705 original signing audit must match the original issuance")
+
+    def test_705_signing_audit_matches_original_issuance(self):
+        self.check_705_original_signing_audit(self.wire["705"])
+
+    def test_705_rejects_missing_or_misbound_signing_audit(self):
+        for field in ("removed", "request_id", "target", "actor"):
+            with self.subTest(field=field):
+                item = deepcopy(self.wire["705"])
+                if field == "removed":
+                    del item["historical_signing_audit"]
+                else:
+                    request = item["request"]
+                    replacement = (item["poll_item"]["history"]["grant"]["principal_admin_id"]
+                                   if field == "actor" else request["request_id"])
+                    item["historical_signing_audit"][field] = replacement
+                with self.assertRaisesRegex(AssertionError, "705 original signing audit"):
+                    self.check_705_original_signing_audit(item)
+
     def check_705_disposition_proof(self, item):
         publications = item.get("publication", [])
         self.assertEqual(len(publications), 1, "705 requires exactly one disposition proof")
         dispatch = item["poll_item"]["assignment"]
         _assert_disposition_proof(publications[0], item["frame"], dispatch,
                                   dispatch["agent_id"], dispatch["owner_epoch"])
+        proof = dict(publications[0]["proof"])
+        signature = _unb64(proof.pop("signature"))
+        key = self.policies["key_examples"]["agent"]
+        self.assertEqual((key["agent_id"], key["owner_epoch"]), (dispatch["agent_id"], dispatch["owner_epoch"]))
+        self.assertEqual(key["purpose"], "agent_result")
+        self.assertEqual(key["key_id"], self.policies["negotiation"]["result_key_id"])
+        # DER SubjectPublicKeyInfo for the raw Ed25519 key (OID 1.3.101.112).
+        public_key = bytes.fromhex("302a300506032b6570032100") + _unb64(key["public_key"])
+        with TemporaryDirectory() as temp_dir:
+            message = Path(temp_dir) / "proof.json"
+            signature_file = Path(temp_dir) / "signature.bin"
+            key_file = Path(temp_dir) / "key.der"
+            message.write_bytes(_jcs(proof))
+            signature_file.write_bytes(signature)
+            key_file.write_bytes(public_key)
+            result = subprocess.run(
+                ["openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
+                 "-inkey", str(key_file), "-in", str(message), "-sigfile", str(signature_file)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, f"705 publication signature: {result.stdout}{result.stderr}")
 
     def test_705_disposition_proof_is_bound_to_its_dispatch(self):
         self.check_705_disposition_proof(self.wire["705"])
+
+    def test_705_rejects_corrupt_disposition_proof_signature(self):
+        item = deepcopy(self.wire["705"])
+        publication = item["publication"][0]
+        proof = publication["proof"]
+        signature = bytearray(_unb64(proof["signature"]))
+        signature[0] ^= 1
+        proof["signature"] = _b64(signature)
+        publication["header_base64url"] = _b64(_jcs(proof))
+        with self.assertRaisesRegex(AssertionError, "705 publication signature"):
+            self.check_705_disposition_proof(item)
 
     def test_705_rejects_missing_or_mismatched_disposition_proof(self):
         collision = self.wire["701"]
@@ -435,7 +669,21 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                                  r"\A[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
 
     def test_bare_recovery_consumes_exact_operator_authorization(self):
-        exchanges = _load(FIXTURES / "control.json")
+        self.check_bare_recovery_operator_authorization(_load(FIXTURES / "control.json"))
+
+    def test_706_rejects_invalid_or_misbound_staff_session_hash(self):
+        for id_hash, message in (
+            ("invalid", "706 staff session id_hash must encode 32 bytes"),
+            ("\\x" + "00" * 31, "706 staff session id_hash must encode 32 bytes"),
+            ("\\x" + "00" * 32, "706 staff session id_hash must match the seeded session"),
+        ):
+            with self.subTest(id_hash=id_hash):
+                exchanges = _load(FIXTURES / "control.json")
+                exchanges["recover_bare_disposition"]["staff_session"]["id_hash"] = id_hash
+                with self.assertRaisesRegex(AssertionError, message):
+                    self.check_bare_recovery_operator_authorization(exchanges)
+
+    def check_bare_recovery_operator_authorization(self, exchanges):
         recovery = exchanges["recover_bare_disposition"]
         original = exchanges["lookup_bare_issuance"]["response"]["request"]
         mapping = exchanges["bridge_bare_delivery"]["response"]
@@ -461,6 +709,12 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertIsNotNone(session)
         self.assertEqual(session["session_id"], authorization["session_id"])
         self.assertEqual(session["account_id"], authorization["admin_id"])
+        id_hash = session.get("id_hash", "")
+        self.assertRegex(id_hash, r"\A\\x[0-9a-f]{64}\Z", "706 staff session id_hash must encode 32 bytes")
+        # Platform hashes the ASCII cookie ID. The synthetic 706 cookie uses 32 repetitions of hex 73.
+        seeded_hash = hashlib.sha256(b"73" * 32).digest()
+        self.assertEqual(bytes.fromhex(id_hash[2:]), seeded_hash,
+                         "706 staff session id_hash must match the seeded session")
         self.assertEqual(authorization["request_id"], original["request_id"])
         self.assertEqual(authorization["capability"], original["actor"]["permission"])
         self.assertNotEqual(authorization["admin_id"], original["actor"]["admin_id"])

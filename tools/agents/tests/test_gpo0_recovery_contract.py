@@ -4,20 +4,73 @@ import base64
 import hashlib
 import json
 import re
+import subprocess
 import unittest
 from copy import deepcopy
+from datetime import datetime
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import Mock
 
 from tools.agents.tests.test_gpo0_disposition_fixtures import (
     _assert_disposition_proof,
     _b64,
     _check_schema,
+    _digest,
     _jcs,
+    _unb64,
 )
 
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/admin-control/v1/delivery-dispositions.md"
 FIXTURES = CONTRACT.parent / "fixtures/delivery-dispositions"
+
+
+def _signature_message(signed):
+    return _jcs({key: value for key, value in signed.items() if key != "signature"})
+
+
+def _verify_signature(signed, public_key, label):
+    with TemporaryDirectory() as directory:
+        key = Path(directory) / "ed25519.spki"
+        message = Path(directory) / "message"
+        signature = Path(directory) / "signature"
+        # RFC 8410 SubjectPublicKeyInfo prefix followed by the raw public key.
+        key.write_bytes(bytes.fromhex("302a300506032b6570032100") + _unb64(public_key))
+        message.write_bytes(_signature_message(signed))
+        signature.write_bytes(_unb64(signed["signature"]))
+        result = subprocess.run([
+            "openssl", "pkeyutl", "-verify", "-rawin", "-pubin", "-keyform", "DER",
+            "-inkey", str(key), "-in", str(message), "-sigfile", str(signature),
+        ], capture_output=True, text=True)
+    assert result.returncode == 0, f"{label} signature verification failed: {result.stderr.strip()}"
+
+
+def _corrupt_signature(signed):
+    signature = _unb64(signed["signature"])
+    signed["signature"] = _b64(bytes([signature[0] ^ 1]) + signature[1:])
+
+
+def _sign_with_original_fixture_key(signed):
+    with TemporaryDirectory() as directory:
+        key = Path(directory) / "agent-a.pkcs8"
+        message = Path(directory) / "message"
+        # Ed25519 PKCS#8 wrapper around the contract's synthetic agent-a seed.
+        key.write_bytes(bytes.fromhex("302e020100300506032b657004220420" + "22" * 32))
+        message.write_bytes(_signature_message(signed))
+        signature = subprocess.check_output([
+            "openssl", "pkeyutl", "-sign", "-rawin", "-keyform", "DER",
+            "-inkey", str(key), "-in", str(message),
+        ])
+    signed["signature"] = _b64(signature)
+
+
+def _rebind_result_proof(case):
+    publication = case["publication"]
+    proof = publication["proof"]
+    case["body_sha256"] = proof["body_sha256"] = _digest(_jcs(case["body"]))
+    _sign_with_original_fixture_key(proof)
+    publication["header_base64url"] = _b64(_jcs(proof))
 
 
 def _check_historical_settlement_proof(exchanges):
@@ -27,6 +80,28 @@ def _check_historical_settlement_proof(exchanges):
     _assert_disposition_proof(recovery.get("publication", {}), recovery["frame"], dispatch,
                               request["publisher_agent_id"], request["publishing_epoch"])
 
+    publication = recovery["publication"]
+    proof = publication["proof"]
+    assert proof["contract"] == "oteryn.admin-publication.v1", "historical proof contract mismatch"
+    assert proof["body_sha256"] == _digest(_jcs(recovery["frame"])), "historical proof body mismatch"
+    assert publication["header_base64url"] == _b64(_jcs(proof)), "historical proof header mismatch"
+    # The contract assigns the 706 successor to agent-b/11 and publishes its test key.
+    assert (proof["publisher_agent_id"], proof["publishing_epoch"]) == ("agent-b", 11)
+    _verify_signature(proof, "F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4", "historical proof")
+
+
+def _authority_record(records, ref):
+    assert isinstance(ref, str), f"publication authority: invalid reference {ref!r}"
+    filename, separator, pointer = ref.partition("#/")
+    assert separator and pointer, f"publication authority: invalid reference {ref!r}"
+    record = records.get(filename)
+    for field in pointer.split("/"):
+        if not isinstance(record, dict) or field not in record:
+            raise AssertionError(f"publication authority: unresolved reference {ref!r}")
+        record = record[field]
+    assert isinstance(record, dict), f"publication authority: invalid record at {ref!r}"
+    return record
+
 
 class Gpo0RecoveryContractTests(unittest.TestCase):
     @classmethod
@@ -34,6 +109,14 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         cls.contract = CONTRACT.read_text(encoding="utf-8")
         cls.machine_vectors = json.loads((FIXTURES / "recovery.json").read_text(encoding="utf-8"))
         cls.wire = json.loads((FIXTURES / "wire.json").read_text(encoding="utf-8"))
+        cls.authority_records = {
+            "wire.json": cls.wire,
+            **{
+                name: json.loads((FIXTURES / name).read_text(encoding="utf-8"))
+                for name in ("policies.json", "control.json")
+            },
+        }
+        cls.result_schema = json.loads((CONTRACT.parent / "result.schema.json").read_text(encoding="utf-8"))
         cls.schema = json.loads((FIXTURES / "contract.schema.json").read_text(encoding="utf-8"))["$defs"]
 
     def vector(self, name):
@@ -218,19 +301,22 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         settlement = "unsettled"
         terminal_transitions = 0
         self.assertEqual(vector["post_order"], ["signed_rejection", "wrong_result_digest", "matching_success"])
+        def compare_receipt(body, actual_digest):
+            self.assertEqual(
+                {key: body[key] for key in ("request_id", "admin_operation_id", "agent_id")},
+                {key: expected_fields[key] for key in ("request_id", "admin_operation_id", "agent_id")},
+            )
+            fields_match = all(body[key] == value for key, value in expected_fields.items())
+            agreement = "matches" if fields_match and actual_digest == result_digest else "mismatch"
+            return fields_match, agreement
+
         for name in vector["post_order"]:
             case = vector["posts"][name]
             with self.subTest(case=name):
                 body = case["body"]
-                self.assertEqual(digest(canonical(body)), case["body_sha256"])
-                actual_digest = digest(canonical(body["result"]))
-                self.assertEqual(actual_digest, case["result_sha256"])
-                self.assertEqual(
-                    {key: body[key] for key in ("request_id", "admin_operation_id", "agent_id")},
-                    {key: expected_fields[key] for key in ("request_id", "admin_operation_id", "agent_id")},
+                fields_match, agreement = self.compare_prepared_post(
+                    vector, case, frame, self.authority_records, compare_receipt,
                 )
-                fields_match = all(body[key] == value for key, value in expected_fields.items())
-                agreement = "matches" if fields_match and actual_digest == result_digest else "mismatch"
                 self.assertEqual(agreement, case["receipt_agreement"])
                 decision, delta = self.rule("Bare mapping fence", ("prepared", settlement, agreement))
                 self.assertEqual((decision, int(delta)), (case["decision"], case["terminal_transitions"]))
@@ -243,7 +329,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     self.assertEqual(body["status"], "rejected")
                 elif name == "wrong_result_digest":
                     self.assertTrue(fields_match)
-                    self.assertNotEqual(actual_digest, result_digest)
+                    self.assertNotEqual(case["result_sha256"], result_digest)
                 if agreement == "mismatch":
                     error = {"error": {"code": "ADM_IDEMPOTENCY_CONFLICT", "retryable": False}}
                     self.assertEqual(case["response"], {"status": 422, "body": error})
@@ -255,28 +341,231 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     self.assertEqual(case["v1_response"], case["response"])
         self.assertEqual(terminal_transitions, 1)
 
-    def test_706_negotiated_result_posts_carry_bound_publication_proofs(self):
+    def check_prepared_authority(self, vector, frame, records):
+        self.assertIn("negotiated", vector, "publication authority: missing negotiated state")
+        state = vector["negotiated"]
+        hello, owners, key, issuance, audit, bridge = (
+            _authority_record(records, state[field]) for field in (
+                "hello_ref", "route_owners_ref", "result_key_ref",
+                "issuance_ref", "signing_audit_ref", "bridge_ref",
+            )
+        )
+        request = issuance["request"]
+        evidence = frame["payload"]["evidence"]
+        agent = evidence["original_agent_id"]
+        epoch = evidence["original_owner_epoch"]
+        world = request["target"]["world_id"]
+        route = f"world/{world}"
+        fingerprint = _digest(_jcs(request))
+        environment = evidence["issuer"].removeprefix("platform/")
+        version = "oteryn.admin-dispatch.v1"
+        self.assertEqual(
+            (hello["header"], hello["version"], hello["environment"], hello["verified_agent_id"],
+             hello["session_epoch"], hello["admission_generation"]),
+            ({"Oteryn-Admin-Dispatch": version}, version, environment, agent, epoch,
+             state["current_admission_generation"]),
+            "publication authority: negotiated hello binding",
+        )
+        self.assertIs(hello["feature_enabled"], True, "publication authority: disabled hello")
+        self.assertEqual(state["authenticated_agent_id"], agent, "publication authority: principal")
+        self.assertIsInstance(state["world_scope"], list, "publication authority: invalid scope")
+        self.assertIn(world, state["world_scope"], "publication authority: route scope")
+        self.assertEqual((frame["route"], evidence["route"]), (route, route),
+                         "publication authority: original route")
+        self.assertEqual(owners.get(route), {"agent_id": agent, "owner_epoch": epoch},
+                         "publication authority: current route owner")
+        self.assertEqual(
+            tuple(key.get(field) for field in ("key_id", "environment", "purpose", "agent_id", "owner_epoch")),
+            (hello["result_key_id"], environment, "agent_result", agent, epoch),
+            "publication authority: negotiated result key",
+        )
+        now = datetime.fromisoformat(state["db_now"])
+        validity = state["result_key_validity"]
+        self.assertIs(validity["revoked"], False, "publication authority: revoked result key")
+        self.assertTrue(
+            datetime.fromisoformat(validity["not_before"]) <= now < datetime.fromisoformat(validity["not_after"]),
+            "publication authority: result key outside validity interval",
+        )
+        self.assertEqual(
+            (state["method"], state["path"], state["expected_publication_authority"],
+             state["fence_before"], state["settlement_before"], state["work_status_before"], state["results_before"]),
+            ("POST", "/internal/v1/admin-control/results", "original_publication_fence",
+             "prepared", "unsettled", "Delivered", []),
+            "publication authority: eligible original work",
+        )
+        self.assertIs(state["install_confirmed"], False, "publication authority: install already confirmed")
+        self.assertIsNone(state["delivery_admission_generation"], "publication authority: fabricated generation")
+        self.assertEqual(
+            (request["request_id"], request["admin_operation_id"], request["operation"],
+             request["operation_version"], fingerprint, issuance["original_agent_id"], issuance["original_owner_epoch"]),
+            (evidence["original_request_id"], evidence["admin_operation_id"], "world.state.set",
+             1, evidence["original_request_fingerprint"], agent, epoch),
+            "publication authority: original signed request",
+        )
+        self.assertEqual(audit, {
+            "actor": request["actor"]["admin_id"], "action": "admin.control.phase2.signed",
+            "target": request["request_id"], "before": None, "after": None, "request_id": request["request_id"],
+        }, "publication authority: original signing audit")
+        self.assertEqual(bridge["request"], {
+            "kind": "bridge_bare_delivery", "delivered_event_id": issuance["delivered_event_id"],
+            **frame["payload"],
+        }, "publication authority: bridge source evidence")
+        self.assertEqual(bridge["response"], {
+            "dispatch_ref": vector["dispatch_ref"], "request_fingerprint": fingerprint,
+            "route": route, "original_agent_id": agent, "original_owner_epoch": epoch,
+        }, "publication authority: original publication fence")
+        return bridge["response"], request, key["public_key"]
+
+    def compare_prepared_post(self, vector, case, frame, records, compare_receipt):
+        dispatch, request, public_key = self.check_prepared_authority(vector, frame, records)
+        body = case["body"]
+        self.assertIn("publication", case, "result publication proof required")
+        publication = case["publication"]
+        proof = publication["proof"]
+        body_digest = _digest(_jcs(body))
+        self.assertEqual(body_digest, case["body_sha256"])
+        self.assertEqual(proof, {
+            "contract": "oteryn.admin-publication.v1", "purpose": "result",
+            "dispatch_ref": dispatch["dispatch_ref"],
+            "request_fingerprint": dispatch["request_fingerprint"],
+            "route": dispatch["route"], "body_sha256": body_digest,
+            "publisher_agent_id": dispatch["original_agent_id"],
+            "publishing_epoch": dispatch["original_owner_epoch"],
+            "signature": proof["signature"],
+        })
+        self.assertRegex(proof["signature"], r"\A[A-Za-z0-9_-]{86}\Z")
+        self.assertEqual(publication["header_base64url"], _b64(_jcs(proof)))
+        _verify_signature(proof, public_key, "result proof")
+        _verify_signature(body, public_key, "result body")
+        self.assertTrue(_check_schema(body, self.result_schema, self.result_schema["$defs"]),
+                        "typed result envelope does not match the ADM result schema")
+        self.assertEqual(
+            (body["request_id"], body["admin_operation_id"], body["agent_id"]),
+            (request["request_id"], request["admin_operation_id"], dispatch["original_agent_id"]),
+            "publication authority: result IDs and claimant",
+        )
+        result_digest = _digest(_jcs(body["result"]))
+        self.assertEqual(result_digest, case["result_sha256"])
+        agreement = compare_receipt(body, result_digest)
+        self.assertIs(case.get("receipt_comparison_reached"), True,
+                      "receipt comparison flag disagrees with the observed path")
+        return agreement
+
+    def test_706_authority_mutations_block_receipt_comparison(self):
         vector = self.vector("prepared_bare_post_requires_attested_receipt")
         frame = self.check_frame(vector["attested_history"])
-        evidence = frame["payload"]["evidence"]
-        for name, case in vector["posts"].items():
+        route = frame["route"]
+        mutations = (
+            ("revoked key", ("negotiated", "result_key_validity", "revoked"), True),
+            ("expired key", ("negotiated", "result_key_validity", "not_after"),
+             vector["negotiated"]["db_now"]),
+            ("wrong generation", ("negotiated", "current_admission_generation"), 8),
+            ("dangling hello", ("negotiated", "hello_ref"), "policies.json#/absent"),
+            ("dangling owners", ("negotiated", "route_owners_ref"), "policies.json#/absent"),
+            ("dangling key", ("negotiated", "result_key_ref"), "policies.json#/absent"),
+            ("wrong key use", ("negotiated", "result_key_ref"), "policies.json#/key_examples/control"),
+            ("dangling issuance", ("negotiated", "issuance_ref"), "control.json#/absent"),
+            ("wrong signing audit", ("negotiated", "signing_audit_ref"),
+             "wire.json#/705/historical_signing_audit"),
+            ("dangling bridge", ("negotiated", "bridge_ref"), "control.json#/absent"),
+            ("wrong principal", ("negotiated", "authenticated_agent_id"), "agent-b"),
+            ("wrong scope", ("negotiated", "world_scope"), []),
+            ("fabricated generation", ("negotiated", "delivery_admission_generation"), 7),
+            ("install confirmed", ("negotiated", "install_confirmed"), True),
+            ("wrong work status", ("negotiated", "work_status_before"), "Pending"),
+            ("wrong route", ("control.json", "bridge_bare_delivery", "response", "route"), "global"),
+            ("wrong owner", ("policies.json", "route_owners", route, "agent_id"), "agent-b"),
+            ("wrong owner epoch", ("policies.json", "route_owners", route, "owner_epoch"), 11),
+            ("disabled hello", ("policies.json", "negotiation", "feature_enabled"), False),
+            ("wrong environment", ("policies.json", "negotiation", "environment"), "test"),
+            ("wrong session epoch", ("policies.json", "negotiation", "session_epoch"), 11),
+            ("wrong key ID", ("policies.json", "negotiation", "result_key_id"), "fixture-result-b"),
+            ("wrong delivered event", ("control.json", "bridge_bare_delivery", "request",
+                                       "delivered_event_id"), "misbound"),
+            ("wrong original ID", ("control.json", "lookup_bare_issuance", "response",
+                                   "request", "admin_operation_id"), "misbound"),
+            ("missing authority", ("negotiated",), None),
+        )
+        for name in vector["post_order"]:
+            for mutation, path, replacement in mutations:
+                with self.subTest(post=name, mutation=mutation):
+                    changed = deepcopy(vector)
+                    case = changed["posts"][name]
+                    records = deepcopy(self.authority_records)
+                    record = changed if path[0] == "negotiated" else records
+                    for field in path[:-1]:
+                        record = record[field]
+                    if replacement is None:
+                        del record[path[-1]]
+                        case["receipt_comparison_reached"] = False
+                    else:
+                        record[path[-1]] = replacement
+
+                    compare_receipt = Mock()
+                    with self.assertRaisesRegex(AssertionError, "publication authority"):
+                        self.compare_prepared_post(changed, case, frame, records, compare_receipt)
+                    compare_receipt.assert_not_called()
+
+    def test_706_receipt_comparison_flag_records_the_observed_path(self):
+        vector = self.vector("prepared_bare_post_requires_attested_receipt")
+        frame = self.check_frame(vector["attested_history"])
+        for name in vector["post_order"]:
             with self.subTest(post=name):
-                self.assertIn("publication", case.keys(), f"{name} requires a result publication proof")
-                publication = case["publication"]
-                proof = publication["proof"]
-                self.assertEqual(proof, {
-                    "contract": "oteryn.admin-publication.v1", "purpose": "result",
-                    "dispatch_ref": vector["dispatch_ref"],
-                    "request_fingerprint": evidence["original_request_fingerprint"],
-                    "route": frame["route"], "body_sha256": case["body_sha256"],
-                    "publisher_agent_id": evidence["original_agent_id"],
-                    "publishing_epoch": evidence["original_owner_epoch"],
-                    "signature": proof["signature"],
-                })
-                self.assertRegex(proof["signature"], r"\A[A-Za-z0-9_-]{86}\Z")
-                encoded = json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()
-                self.assertEqual(publication["header_base64url"],
-                                 base64.urlsafe_b64encode(encoded).decode().rstrip("="))
+                case = deepcopy(vector["posts"][name])
+                case["receipt_comparison_reached"] = False
+                compare_receipt = Mock()
+                with self.assertRaisesRegex(AssertionError, "receipt comparison flag"):
+                    self.compare_prepared_post(
+                        vector, case, frame, self.authority_records, compare_receipt,
+                    )
+                compare_receipt.assert_called_once()
+
+    def test_706_result_signature_mutations_block_receipt_comparison(self):
+        vector = self.vector("prepared_bare_post_requires_attested_receipt")
+        frame = self.check_frame(vector["attested_history"])
+        for name in vector["post_order"]:
+            for target in ("proof", "body"):
+                with self.subTest(post=name, signature=target):
+                    case = deepcopy(vector["posts"][name])
+                    publication = case["publication"]
+                    proof = publication["proof"]
+                    if target == "proof":
+                        _corrupt_signature(proof)
+                        publication["header_base64url"] = _b64(_jcs(proof))
+                    else:
+                        _corrupt_signature(case["body"])
+                        _rebind_result_proof(case)
+
+                    compare_receipt = Mock()
+                    with self.assertRaisesRegex(AssertionError, f"result {target} signature"):
+                        self.compare_prepared_post(vector, case, frame, self.authority_records, compare_receipt)
+                    compare_receipt.assert_not_called()
+
+    def test_706_resigned_untyped_result_blocks_receipt_comparison(self):
+        vector = self.vector("prepared_bare_post_requires_attested_receipt")
+        frame = self.check_frame(vector["attested_history"])
+        for name in vector["post_order"]:
+            with self.subTest(post=name):
+                case = deepcopy(vector["posts"][name])
+                body = case["body"]
+                body["agent_build"] = 7
+                _sign_with_original_fixture_key(body)
+                _rebind_result_proof(case)
+
+                compare_receipt = Mock()
+                with self.assertRaisesRegex(AssertionError, "typed result envelope"):
+                    self.compare_prepared_post(
+                        vector, case, frame, self.authority_records, compare_receipt,
+                    )
+                compare_receipt.assert_not_called()
+
+    def test_706_historical_settlement_rejects_corrupt_proof_signature(self):
+        exchanges = json.loads((FIXTURES / "control.json").read_text(encoding="utf-8"))
+        publication = exchanges["recover_bare_disposition"]["publication"]
+        _corrupt_signature(publication["proof"])
+        publication["header_base64url"] = _b64(_jcs(publication["proof"]))
+        with self.assertRaisesRegex(AssertionError, "historical proof signature"):
+            _check_historical_settlement_proof(exchanges)
 
     def test_bare_dispatch_706_uses_audited_phase_two_v1_issuance(self):
         exchanges = json.loads((FIXTURES / "control.json").read_text(encoding="utf-8"))
