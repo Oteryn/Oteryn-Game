@@ -685,7 +685,9 @@ async fn pull_once(
 
 fn classify_apply_failure(error: DurabilityError) -> Failure {
     match error {
-        DurabilityError::Unavailable | DurabilityError::RootUnavailable => Failure::NotIssued,
+        DurabilityError::Unavailable
+        | DurabilityError::RootNotReady
+        | DurabilityError::HolderBusy(_) => Failure::NotIssued,
         DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed => {
             Failure::IssuedUnknown
         }

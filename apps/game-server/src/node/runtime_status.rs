@@ -22,9 +22,9 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::watch;
-pub(super) mod workers;
 
 mod event_instances;
+pub(super) mod workers;
 
 /// The assignment is re-read at most this often. Between reads the snapshot
 /// verified by the `ready = true` commit (or by the last read) stands, so no

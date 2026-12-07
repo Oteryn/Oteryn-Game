@@ -632,7 +632,7 @@ fn security_revocation_evidence_pins_committed_progress_and_refusal_classes()
         .map(|ack| fields(revocation_ack_line(ack)))
         .chain(
             [
-                classify_apply_failure(DurabilityError::RootUnavailable),
+                classify_apply_failure(DurabilityError::RootNotReady),
                 Failure::Pull(PullFailure::Timeout),
                 Failure::Malformed,
                 classify_apply_failure(DurabilityError::CommitRejected),
