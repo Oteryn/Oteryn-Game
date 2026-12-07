@@ -415,7 +415,9 @@ BEGIN
     END IF;
     RETURN QUERY UPDATE public.game_character_last_positions p SET
         tile_x=(destination->>0)::integer,tile_y=(destination->>1)::integer,
-        tile_floor=(destination->>2)::smallint,write_sequence=p_write+1
+        tile_floor=(destination->>2)::smallint,write_sequence=p_write+1,
+        house_key=NULL,origin_channel_id=NULL,
+        origin_tile_x=NULL,origin_tile_y=NULL,origin_tile_floor=NULL
     WHERE p.character_id=p_character RETURNING p.tile_x,p.tile_y,p.tile_floor;
     PERFORM public.game_admin_offline_audit(p_request,'player.position.reset','R2','succeeded',
         p_character,NULL,jsonb_build_object('operation_id', request->>'operation_id',

@@ -379,6 +379,15 @@ impl RecoverySource {
         account: [u8; 16],
         character: [u8; 16],
     ) -> TestResult<String> {
+        Self::fresh_token_for_generation(nonce, account, character, 1)
+    }
+
+    pub(super) fn fresh_token_for_generation(
+        nonce: u8,
+        account: [u8; 16],
+        character: [u8; 16],
+        generation: u64,
+    ) -> TestResult<String> {
         use base64::Engine;
         use ed25519_dalek::Signer;
         let now = std::time::SystemTime::now()
@@ -398,7 +407,7 @@ impl RecoverySource {
             "world_id":"2a020304-0506-7008-800a-0b0c0d0e0f2a",
             "channel_id":"2b020304-0506-7008-800a-0b0c0d0e0f2b",
             "account_security_generation":"1", "route_revision":"route-1",
-            "runtime_observation_revision":"runtime-1", "scope_ownership_generation":"1",
+            "runtime_observation_revision":"runtime-1", "scope_ownership_generation":generation.to_string(),
             "protocol_major":1, "transport_profile":1, "ruleset_revision":"ruleset-1",
             "content_revision":"content-1", "map_revision":"map-1",
             "world_policy_revision":"policy-1", "offer_revision":"offer-1"

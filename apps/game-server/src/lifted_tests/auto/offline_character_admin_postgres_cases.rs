@@ -16,7 +16,7 @@ use sqlx::{Connection, PgConnection};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
-fn offline_kick_releases_exact_session_and_temple_reset_preserves_saved_vitals() -> TestResult {
+fn offline_kick_releases_exact_session_and_temple_reset_clears_saved_house_scope() -> TestResult {
     run(true, false)
 }
 
@@ -418,9 +418,11 @@ async fn relocate(
     .await?;
     sqlx::query("INSERT INTO game_character_last_positions(character_id,world_id,tile_x,tile_y,tile_floor,
         coordinate_frame_digest,map_revision_digest,server_artifact_digest,character_lease_generation,
-        write_sequence,health,mana) VALUES($1::text::uuid,$2::text::uuid,1,1,7,$3,$4,$5,$6::text::numeric,1,42,17)")
+        write_sequence,health,mana,rest,house_key,origin_channel_id,origin_tile_x,origin_tile_y,origin_tile_floor)
+        VALUES($1::text::uuid,$2::text::uuid,1,1,7,$3,$4,$5,$6::text::numeric,1,42,17,
+            ARRAY[5,60000,2000,1000],'oteryn:content.house.admiral_s_avenue_1',$7::text::uuid,2,3,7)")
         .bind(&character).bind(world).bind(frame.as_slice()).bind(map_digest.as_slice())
-        .bind(artifact.as_slice()).bind(&lease_generation).execute(&h.pool).await?;
+        .bind(artifact.as_slice()).bind(&lease_generation).bind(&channel).execute(&h.pool).await?;
     let cell = LastPositionCell {
         x: 100,
         y: 201,
@@ -491,13 +493,19 @@ async fn relocate(
                 if (x, y, floor) == (cell.x, cell.y, cell.floor)))
     );
     drop(offline_root);
-    let stored: (i32, i32, i16, i32, i32, String) = sqlx::query_as(
-        "SELECT tile_x,tile_y,tile_floor,health,mana,write_sequence::text
+    let stored: (i32, i32, i16, i32, i32, Vec<i32>, String, bool) = sqlx::query_as(
+        "SELECT tile_x,tile_y,tile_floor,health,mana,rest,write_sequence::text,
+            house_key IS NULL AND origin_channel_id IS NULL AND origin_tile_x IS NULL
+            AND origin_tile_y IS NULL AND origin_tile_floor IS NULL
          FROM game_character_last_positions WHERE character_id=$1::text::uuid",
     )
     .bind(character)
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(stored, (cell.x, cell.y, cell.floor, 42, 17, "2".into()));
+    assert_eq!(
+        stored,
+        (cell.x, cell.y, cell.floor, 42, 17, vec![5, 60_000, 2_000, 1_000], "2".into(), true),
+        "temple relocation must clear the saved House scope and preserve vitals and rest"
+    );
     Ok(())
 }
