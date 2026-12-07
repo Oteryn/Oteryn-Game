@@ -4,6 +4,7 @@ use crate::item_transfer_postgres_cases as fixture;
 use fixture::{
     CHANNEL, CHARACTER, Harness, TestResult, WORLD, configured_admin, debug, id, runtime,
 };
+use oteryn_admin_contracts::adm_g10::result_metadata;
 use oteryn_admin_contracts::{
     EffectLedgerEvidence, EffectLedgerReceipt, EffectLedgerStatus, ErrorCode, NodeAdminReply,
     NodeAdminRequest, NodeReceipt, Operation, Request, effect_command_digest, parse_json, sign,
@@ -99,6 +100,7 @@ async fn exercise_grant(h: &Harness) -> TestResult {
 
     let preview_request = registered(h, &draft, 101).await?;
     let preview = completed(route.process(preview_request).await)?;
+    assert!(result_metadata(&preview.result).is_none());
     let digest = preview.preview.ok_or("no preview")?.digest;
     let before_effect: i64 =
         sqlx::query_scalar("SELECT count(*) FROM game_adm_g10_pending_gm_grants")
@@ -153,16 +155,16 @@ async fn exercise_grant(h: &Harness) -> TestResult {
         ErrorCode::AdmIdempotencyConflict
     );
 
-    let outbox: (i64, i64, i64) = sqlx::query_as(
+    let effect: (i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM game_adm_g10_pending_gm_grants),
-                (SELECT count(*) FROM game_adm_g10_admin_outbox WHERE source='ADMIN'),
                 (SELECT count(*) FROM admin_node_receipts WHERE request_id=$1::uuid)",
     )
-    .bind(first.request_id)
+    .bind(&first.request_id)
     .fetch_one(&h.pool)
     .await?;
-    assert_eq!(outbox, (1, 1, 1));
+    assert_eq!(effect, (1, 1));
     assert_revoked(h, &route, &execute, 107).await?;
+    assert_only_committed_audit(h, &first, Operation::PlayerGmGrant).await?;
     Ok(())
 }
 
@@ -327,6 +329,11 @@ async fn exercise_stats(h: &Harness) -> TestResult {
         native: Some(&native),
     };
     let preview = completed(route.process(registered(h, &draft, 111).await?).await)?;
+    assert!(result_metadata(&preview.result).is_none());
+    let events: i64 = sqlx::query_scalar("SELECT count(*) FROM game_adm_g10_admin_outbox")
+        .fetch_one(&h.pool)
+        .await?;
+    assert_eq!(events, 0);
     let mut execute = draft;
     execute.dry_run = false;
     execute.params["preview_digest"] = json!(preview.preview.ok_or("no stats preview")?.digest);
@@ -372,14 +379,41 @@ async fn exercise_stats(h: &Harness) -> TestResult {
     );
     let durable: (i32, i64, i64) = sqlx::query_as(
         "SELECT stamina_minutes,(SELECT count(*) FROM game_adm_g10_stats_receipts),
-                (SELECT count(*) FROM game_adm_g10_admin_outbox WHERE source='ADMIN')
+                (SELECT count(*) FROM admin_node_receipts WHERE request_id=$2::uuid)
          FROM game_character_build_state WHERE character_id=$1",
     )
     .bind(target.character)
+    .bind(&committed.request_id)
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(durable, (2400, 1, 1));
     assert_revoked(h, &route, &execute, 116).await?;
+    assert_only_committed_audit(h, &committed, Operation::PlayerStatsSet).await?;
+    Ok(())
+}
+
+async fn assert_only_committed_audit(
+    h: &Harness,
+    receipt: &NodeReceipt,
+    operation: Operation,
+) -> TestResult {
+    let (event_id, _) = result_metadata(&receipt.result).ok_or("missing receipt audit event ID")?;
+    let events: Vec<(String, String, String, String, String)> = sqlx::query_as(
+        "SELECT event_id::text,operation_id::text,operation,event_family,source
+         FROM game_adm_g10_admin_outbox",
+    )
+    .fetch_all(&h.pool)
+    .await?;
+    assert_eq!(
+        events,
+        [(
+            event_id.to_owned(),
+            receipt.operation_id.clone(),
+            operation.name().to_owned(),
+            "ADMIN_ACTION".to_owned(),
+            "ADMIN".to_owned(),
+        )]
+    );
     Ok(())
 }
 
