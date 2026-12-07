@@ -1,0 +1,110 @@
+# ADM-03 direct host start and status
+
+Owner decision 2026-12-07 (#3841) accepts ADM-03 for test/staging. Both use
+the signed `test` value in ADM-03 v1. The executor refuses every lifecycle verb
+in the installed production environment with `ADM_FORBIDDEN`.
+
+`HostExecutor` is the agent entry point for direct signed `start` and `status`.
+The caller must supply authenticated local host inventory and an in-window,
+unrevoked, purpose-bound ops key. ADM-01 cannot send requests to this entry
+point. Direct start and status retain their R2 contract validation. The ADM-03
+dry-run receipt carries the signed impact. The ADM-01 result envelope is
+unchanged.
+
+The native systemd unit is `oteryn-game-server.service`. The sudoers fragment
+grants the dedicated local executor account exactly the start and stop
+commands embedded in the systemd adapter. The transport relay needs no sudoers entry. The fragment
+is for test/staging only and requires a preinstalled, root-owned native unit
+and launch configuration. Validate the fragment with `visudo -cf FILE` before
+installing it mode 0440. Keep unit, drop-ins, and all executable and configuration
+inputs out of the executor account's write access. The managed unit must use
+`KillMode=control-group` and `Restart=no`. Keep all launch and stop scheduling
+for that unit under the same host owner.
+
+The unit's one-use launch binding must match the executor's installed binding.
+The World and Channel are separate IDs. Migration 3672 grants the existing
+read role a bounded lookup of exactly that launch and Channel. Start requires
+an unused, unrevoked bootstrap authorization. The running receipt requires
+the exact incarnation's committed Runtime readiness guard for its current
+Channel ownership generation and the same systemd invocation on both sides
+of the readiness read. An existing running unit with that proof is a no-op.
+
+The local supervisor must supply a private, durable journal directory and a
+dedicated host receipt key. The journal serializes callers with a file lock,
+persists accepted, in-progress and final receipts, and binds each command ID
+to its unsigned request digest and sequence. Lost or ambiguous issuance is
+reconciled to a failed receipt at the last safe point, blocks a fresh start,
+and never automatically repeats the systemd call. The current journal
+retains up to 1,024 command records and refuses fresh admission at capacity.
+
+## Installed supervisor
+
+The socket and service templates dispatch each authenticated connection to
+`oteryn-host-supervisor`. The dedicated relay's configured UID, GID and
+unified cgroup service path must match the socket peer. The socket is
+root-owned and restricted to the relay group. The supervisor starts only
+the fixed game unit and has no IP network path. Game read access uses a
+local PostgreSQL Unix socket and the existing read role. The supervisor's
+state directory holds the host journal, and systemd supplies the separate
+receipt signing seed from `/etc/oteryn/host-receipt-seed`.
+
+The root-owned `/etc/oteryn/host-lifecycle.toml` names the local `environment`,
+`host_id`, `node_id`, `relay_uid`, `relay_gid`, `relay_cgroup`,
+`receipt_key_id`, `postgres_socket`, `postgres_user`, and
+`postgres_database`. Its `runtime_target` table contains `world_id`,
+`channel_id` and `launch_binding`. The `ops_signers` and `release_signers`
+tables use the existing Game signer fields `key_id`, `public_key`,
+`not_before`, and `not_after`. Deploy the current `revoked_keys` array and
+`revocations_valid_until` with that trust configuration. Ops, release and
+receipt keys must have distinct IDs and key material. Replace the trust
+configuration atomically when updating the pins or revocations.
+
+The socket/service templates establish the root supervisor path. The
+existing sudoers fragment authorizes only the fixed command for callers
+using the separately installed, restricted local executor account. The
+relay account has no sudo access in either path. Both approved wire
+environments share the narrow start/status execution path. Other verbs are
+refused, and authenticated pre-admission refusals currently close the socket
+and log the refusal code.
+
+## Native staged releases
+
+The host-owned release store resolves `releases/<package_digest>` beneath
+an installed root-owned node directory. Publish `SHA256SUMS` with the
+build. It contains the lowercase SHA-256 and two spaces before each
+case-sensitive relative regular-file path, in byte order with a final
+newline. The signed `package_digest` is the SHA-256 of those exact manifest
+bytes. Include `bin/oteryn-game-server` as an executable. The manifest
+covers every file except itself. Stages must remain immutable after
+publication.
+
+The verifier opens relative to retained directory descriptors with no
+symlink following and rejects traversal, hard links, writable entries,
+special files and unlisted entries. The switch rechecks the complete
+stage under the active-pointer lock. It atomically replaces
+`activation/current` with a relative link to the verified directory and
+syncs the containing directory. The prior and new digest provide the
+host stage's effect evidence. The full deploy command must also verify
+the signed release, confirm current drain/save evidence and unit exit
+before calling the switch, and await a new runtime readiness attestation.
+
+## Integration remaining
+
+- The outbound ADM-03 relay and an end-to-end staging run with systemd
+  remain pending. This branch supplies the local supervisor entry point.
+- ADM-G4R at `0ec9c91d46cdfb87b8881492ee904810b899fba4` owns the fenced World
+  admission effect. Its head has no drain effect or save receipt issuer.
+- GPO-1 at `182bbb0f21267e5d0848dae57d42b1f2133a5ea7` supplies Channel
+  impact, fenced windows, and maintenance preview and job admission. Its
+  runtime effects depend on ADM-G4R. Deferred admission still needs agreement
+  on signed plan fields and the separate per-stage drain and restart grants.
+- GPO-0 is merged at `b5dbc6542c741751d1e86e6172def94f598a41cb`.
+  The host verifies its signed runtime receipt evidence against the original
+  World, node, operation and current owner epoch. Closed v1 receipts alone
+  cannot establish the current drain generation or saved revision. The
+  deferred-stage reader checks the admitted plan, authorization revision and
+  current owner without closing or reissuing a Game stage.
+- Stop, restart and deploy remain closed until their current drain/save
+  fence and unit transition are composed. Delegation consumption,
+  reconciliation clearance, host audit export and the other closed verbs
+  also remain pending. Real infrastructure provisioning is outside ADM-03.
