@@ -1271,6 +1271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     crate::durability::house_transfer::HouseAdmissionRead {
                         interior: read.interior,
                         hirelings: read.hirelings,
+                        released_solids: read.released_solids,
                     },
                 ) {
                     return Err(Rejected);
@@ -1336,6 +1337,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 origin_channel: *self.channel_id.as_bytes(),
                 house: HouseId::new(self.world_id, &state.house).ok_or(Rejected)?,
                 content_digest: stored.record.server_artifact_digest,
+                bundle: self.bundle_map().map(|map| map.overlay.base().digest()),
             })
         } else {
             None

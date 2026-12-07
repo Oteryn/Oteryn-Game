@@ -1084,7 +1084,7 @@ async fn plan_loop_destination<C: ItemLoopContent>(
             } else {
                 None
             };
-            if house_limit.is_some() && let Some(retained) = rotated_drawer_capacity(&mut **tx, parent, &parent_definition).await? {
+            if house_limit.is_some() && let Some(retained) = rotated_drawer_capacity(tx, parent, &parent_definition).await? {
                 capacity = u32::from(retained);
             }
             if house_limit.is_some_and(|limit| capacity > limit) {

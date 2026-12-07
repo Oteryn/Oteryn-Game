@@ -23,6 +23,8 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 const CHAIR: &str = "oteryn:item.tibia.i2358";
 const DRAWER: &str = "oteryn:item.tibia.i17358";
 const WARDROBE: &str = "oteryn:item.tibia.i17356";
+const VERDANT_HEAD: &str = "oteryn:item.tibia.i26096";
+const DECORATION_KIT: &str = "oteryn:item.tibia.i23398";
 const SOURCES: [&str; 4] = [
     "oteryn:item.tibia.i26099",
     "oteryn:item.tibia.i34276",
@@ -48,6 +50,16 @@ fn w18_house_static_drawer_rotates_to_wardrobe_and_replays() -> TestResult {
 #[test]
 fn w18_house_placed_drawer_rotation_keeps_children_and_eight_slots() -> TestResult {
     run_case(Some(DRAWER), CHAIR)
+}
+
+#[test]
+fn w18_house_placed_verdant_head_rotates_into_kit_in_the_same_custody() -> TestResult {
+    run_case(Some(VERDANT_HEAD), CHAIR)
+}
+
+#[test]
+fn w18_house_static_verdant_head_rotates_into_kit_and_opens_its_tile() -> TestResult {
+    run_case(None, VERDANT_HEAD)
 }
 
 fn run_case(placed_root: Option<&'static str>, base_definition: &'static str) -> TestResult {
@@ -159,12 +171,17 @@ async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str)
         x: arrival.x.checked_add(1).ok_or("neighbor tile")?,
         ..arrival
     };
+    let north = TilePos {
+        y: arrival.y.checked_sub(1).ok_or("bound furniture tile")?,
+        ..arrival
+    };
     let world = furniture_world(
         deps.admitted.world_id,
         deps.admitted.channel_id,
         (base_definition, reference, solid),
         arrival,
         neighbor,
+        north,
     )?;
     let furniture_cells = world
         .movement_cells(deps.room.movement_cells())
@@ -173,6 +190,8 @@ async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str)
 
     if let Some(root) = placed_root {
         seed_portable(h, root, [position.x, position.y, i32::from(position.floor)]).await?;
+    }
+    if matches!(placed_root, Some(DRAWER | "oteryn:item.tibia.i34278")) {
         assert_eq!(
             owner
                 .move_loop_item(
@@ -197,8 +216,8 @@ async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str)
     else {
         return Err("House rotation catalogue".into());
     };
-    let base_target = |ordinal| -> TestResult<Target> {
-        let key = placement_key(neighbor, ordinal).ok_or("furniture placement")?;
+    let base_target = |at| -> TestResult<Target> {
+        let key = placement_key(at, 1).ok_or("furniture placement")?;
         Ok(Target::Base(WorldObjectTarget {
             placement: world
                 .base()
@@ -209,10 +228,12 @@ async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str)
             expected_revision: 0,
         }))
     };
-    let bound = base_target(1)?;
-    let eligible = base_target(2)?;
+    let bound = base_target(north)?;
+    let eligible = base_target(neighbor)?;
     if placed_root == Some(DRAWER) {
         assert_placed_drawer_rotation(h, &owner, admitted, &catalogue).await?;
+    } else if placed_root == Some(VERDANT_HEAD) {
+        assert_placed_verdant_rotation(h, &owner, admitted, &catalogue).await?;
     } else if placed_root.is_some() {
         assert_portable_rotation(h, &owner, admitted, &catalogue).await?;
     } else {
@@ -246,18 +267,35 @@ async fn scenario(h: &Harness, placed_root: Option<&str>, base_definition: &str)
     .await?;
     assert_eq!(writes, (0, 0));
     if base_definition == DRAWER {
-        assert_static_drawer_rotation(h, &owner, admitted, &installed[0], neighbor).await?;
+        assert_static_rotation(h, &owner, admitted, &installed[0], neighbor, WARDROBE).await?;
+    }
+    if base_definition == VERDANT_HEAD {
+        use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
+        let actor = admitted.runtime_actor.ok_or("House actor")?;
+        let session = admitted.game_session_id;
+        let (before, _) = owner
+            .house_paced_step(actor, session, StepDirection::East)
+            .await;
+        assert_ne!(before.disposition, StepDisposition::Moved);
+        assert_static_rotation(h, &owner, admitted, &installed[0], neighbor, DECORATION_KIT)
+            .await?;
+        let (after, _) = owner
+            .house_paced_step(actor, session, StepDirection::East)
+            .await;
+        assert_eq!(after.disposition, StepDisposition::Moved);
+        eprintln!("POSTGRES_CASE_COMPLETED verdant head releases its solid placement");
     }
     eprintln!("POSTGRES_CASE_COMPLETED House catalogue only advertises the eligible placement");
     Ok(())
 }
 
-async fn assert_static_drawer_rotation(
+async fn assert_static_rotation(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     target: &Target,
     position: TilePos,
+    destination: &str,
 ) -> TestResult {
     let position: Vec<u8> = [
         i32::from(position.x),
@@ -293,13 +331,13 @@ async fn assert_static_drawer_rotation(
         sqlx::query_as("SELECT definition_key, revision::text FROM game_house_base_decorations")
             .fetch_all(&h.pool)
             .await?;
-    assert_eq!(after, [(WARDROBE.into(), "1".into())]);
+    assert_eq!(after, [(destination.into(), "1".into())]);
     let receipts: i64 =
         sqlx::query_scalar("SELECT count(*) FROM game_house_base_decoration_receipts")
             .fetch_one(&h.pool)
             .await?;
     assert_eq!(receipts, 1);
-    eprintln!("POSTGRES_CASE_COMPLETED static drawer rotation");
+    eprintln!("POSTGRES_CASE_COMPLETED static rotation to {destination}");
     Ok(())
 }
 
@@ -414,6 +452,39 @@ async fn assert_placed_drawer_rotation(
     Ok(())
 }
 
+async fn assert_placed_verdant_rotation(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    catalogue: &wire::Catalogue,
+) -> TestResult {
+    let target = Target::Item {
+        item: id(74),
+        expected_revision: 1,
+    };
+    assert!(catalogue.entries.iter().any(|entry| entry.target == target));
+    let item = id(74);
+    let custody = || {
+        sqlx::query_scalar::<_, serde_json::Value>(
+        "SELECT jsonb_build_array(to_jsonb(l),to_jsonb(p)) FROM game_item_house_interior_locations l
+         JOIN game_item_house_reclaim_provenance p USING(item_instance_id)
+         WHERE l.item_instance_id=encode($1,'hex')::uuid",
+    ).bind(item.as_slice()).fetch_one(&h.pool)
+    };
+    let before = custody().await?;
+    let request = Request::Rotate(target);
+    let committed = Some(Reply::Applied(UseDisposition::Committed));
+    assert_eq!(
+        execute(owner, admitted, 3, request.clone()).await,
+        committed
+    );
+    assert_eq!(execute(owner, admitted, 3, request).await, committed);
+    assert_eq!(item_state(h, 74).await?, (DECORATION_KIT.into(), 2));
+    assert_eq!(custody().await?, before);
+    eprintln!("POSTGRES_CASE_COMPLETED placed verdant head rotation");
+    Ok(())
+}
+
 async fn seed_portable(h: &Harness, root: &str, position: [i32; 3]) -> TestResult {
     let mut entries = SOURCES.map(|source| (source, 1)).to_vec();
     entries[3].0 = root;
@@ -470,6 +541,7 @@ fn furniture_world(
     (key, reference, solid): (&str, std::num::NonZeroU32, Option<bool>),
     arrival_position: TilePos,
     neighbor: TilePos,
+    bound_position: TilePos,
 ) -> TestResult<boot::BundleWorld> {
     use boot::tests as fixture;
     use oteryn_world_bundle::{bundle, sector::Item};
@@ -491,17 +563,20 @@ fn furniture_world(
     let mut furniture = arrival.clone();
     furniture.x = neighbor.x;
     furniture.y = neighbor.y;
+    let mut bound_tile = arrival.clone();
+    bound_tile.x = bound_position.x;
+    bound_tile.y = bound_position.y;
     let mut bound = Item {
         attrs: Default::default(),
         ..item
     };
     bound.attrs.description = Some("Bound fixture furniture".into());
-    furniture.items.push(bound);
+    bound_tile.items.push(bound);
     furniture.items.push(Item {
         attrs: Default::default(),
         ..item
     });
-    sector.tiles = vec![arrival, furniture];
+    sector.tiles = vec![bound_tile, arrival, furniture];
     sector.sx = 1009;
     sector.sy = 1025;
     data.manifest.world.min_x = 32288;

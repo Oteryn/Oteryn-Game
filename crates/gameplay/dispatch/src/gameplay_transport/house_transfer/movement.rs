@@ -104,6 +104,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             fence,
             origin_channel: *self.channel_id.as_bytes(),
             house,
+            bundle: self.bundle_map().map(|map| map.overlay.base().digest()),
             content_digest: self
                 .runtime
                 .lock()
@@ -153,12 +154,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             house: &state.house,
                             items: &items,
                             doors: doors.blocking_cells(),
+                            released_solids: &read.released_solids,
                         };
                         let tile_cost = |at| {
                             let tile = cell(at);
                             (!blocker.blocks(tile)
-                                && cells.index().lookup(cells.scope(), tile)
+                                && (cells.index().lookup(cells.scope(), tile)
                                     == Ok(CollisionClass::Walkable)
+                                    || blocker.releases_static_blocker(tile))
                                 && !runtime
                                     .house_cell_occupied_except(
                                         actor,
@@ -271,6 +274,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 origin_channel: *self.channel_id.as_bytes(),
                 house,
                 content_digest: runtime.content_pin().server_artifact_digest(),
+                bundle: self.bundle_map().map(|map| map.overlay.base().digest()),
             };
             Some((request, expected, fence))
         });
@@ -484,6 +488,7 @@ impl Turn<'_, '_, '_, '_> {
             house: &current.state().house,
             items: &items,
             doors: self.doors,
+            released_solids: &read.released_solids,
         };
         let pvp = crate::gameplay_transport::pvp_live::PvpBlocker {
             inner: &blocker,
@@ -726,10 +731,33 @@ struct HouseBlocker<'a> {
     house: &'a str,
     items: &'a ItemCells,
     doors: &'a BTreeSet<LogicalCell>,
+    released_solids: &'a [u64],
 }
 impl CellBlocker for HouseBlocker<'_> {
     fn blocks(&self, cell: LogicalCell) -> bool {
         self.blocks_with_entry_threshold(cell, false)
+    }
+
+    fn releases_static_blocker(&self, cell: LogicalCell) -> bool {
+        if self.released_solids.is_empty()
+            || !is_house_cell(self.cells, self.bundle, self.house, cell)
+        {
+            return false;
+        }
+        let (Ok(x), Ok(y), Some(floor)) = (
+            u16::try_from(cell.x),
+            u16::try_from(cell.y),
+            i8::try_from(cell.z).ok().and_then(i8::checked_neg),
+        ) else {
+            return false;
+        };
+        self.bundle.is_some_and(|bundle| {
+            bundle.facts.house_replacements_walkable(
+                bundle.overlay.base(),
+                crate::map::overlay::TilePos { x, y, floor },
+                self.released_solids,
+            )
+        })
     }
 }
 
@@ -849,6 +877,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             origin_channel: *self.channel_id.as_bytes(),
             house,
             content_digest: record.server_artifact_digest,
+            bundle: self.bundle_map().map(|map| map.overlay.base().digest()),
         };
         let mut context = (self, expected, record, None);
         let result = self
@@ -888,6 +917,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 crate::durability::house_transfer::HouseAdmissionRead {
                                     interior: read.interior,
                                     hirelings: read.hirelings,
+                                    released_solids: read.released_solids,
                                 },
                             ),
                     );
@@ -952,6 +982,7 @@ impl PlacementCheck<'_, '_, '_, '_> {
             house: &self.candidate.house,
             items: &items,
             doors: self.doors,
+            released_solids: &read.released_solids,
         };
         // ENTRY can place a resident on the closed threshold. The recorded
         // origin must still resolve to this exact door in the pinned content.
@@ -962,6 +993,7 @@ impl PlacementCheck<'_, '_, '_, '_> {
             ) == Some(self.candidate.position);
         let walkable = match cells.index().lookup(cells.scope(), at) {
             Ok(CollisionClass::Walkable) => true,
+            Ok(CollisionClass::Blocked) if blocker.releases_static_blocker(at) => true,
             Ok(CollisionClass::Blocked) if retain_entry_threshold => self
                 .owner
                 .bundle_map()

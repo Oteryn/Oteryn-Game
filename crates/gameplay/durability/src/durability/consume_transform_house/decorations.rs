@@ -94,12 +94,18 @@ fn item_id(key: &str) -> Option<u32> {
 
 fn placed_transform(rules: &Catalogue, id: u32, rotate: bool) -> Option<&NativeTransform> {
     static DRAWER_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
-    if rotate && id == 17358 {
-        return Some(DRAWER_ROTATION.get_or_init(|| NativeTransform {
+    static VERDANT_HEAD_ROTATION: OnceLock<NativeTransform> = OnceLock::new();
+    let special = match (rotate, id) {
+        (true, 17358) => Some((&DRAWER_ROTATION, 17356, "data/items/items.xml:35424-35427")),
+        (true, 26096) => Some((&VERDANT_HEAD_ROTATION, 23398, "data/items/items.xml:51333-51342")),
+        _ => None,
+    };
+    if let Some((rule, target, donor)) = special {
+        return Some(rule.get_or_init(|| NativeTransform {
             item_id: id,
-            target: 17356,
+            target,
             kind: "ROTATE".into(),
-            donor: "data/items/items.xml:35424-35427".into(),
+            donor: donor.into(),
             noop: false,
         }));
     }
@@ -467,7 +473,7 @@ pub(super) async fn plan(
             return Ok(Some(Err(UseDisposition::NotPossible)));
         }
         house_container_capacity = crate::durability::item_loop_move::rotated_drawer_capacity(
-            &mut ***tx, request.source, definition,
+            tx, request.source, definition,
         ).await?.or(before.container_capacity);
         if before.decay.is_some() || after.decay.is_some() {
             let after_ref = TypedDefinitionRef {

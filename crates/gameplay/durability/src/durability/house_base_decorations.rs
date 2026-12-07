@@ -56,6 +56,11 @@ const RECOVER: &str = concat!(
     fence_args!(),
     ",$10,$11::text::numeric,$12)"
 );
+const RELEASED_SOLIDS: &str = concat!(
+    "SELECT game_house_base_released_solids_fenced(",
+    fence_args!(),
+    ",$10) AS placement_key"
+);
 const SET: &str = concat!(
     "SELECT game_house_base_decoration_set_fenced(",
     fence_args!(),
@@ -99,6 +104,41 @@ fn disposition(value: &str) -> UseDisposition {
         "exhausted" => UseDisposition::Exhausted,
         _ => UseDisposition::NotPossible,
     }
+}
+
+pub(super) async fn read_house_released_solids(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: CurrentCharacterItemFence,
+    house: &HouseId,
+    bundle: Option<[u8; 32]>,
+    wait: bool,
+) -> Result<Option<Vec<u64>>, DurabilityError> {
+    let Some(bundle) = bundle else {
+        return Ok(Some(Vec::new()));
+    };
+    if !wait {
+        let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock_shared(hashtextextended('oteryn:house-base:'||encode($1,'hex')::uuid::text||':'||$2,0))")
+            .bind(house.world_id().as_bytes().as_slice()).bind(house.house_key())
+            .fetch_one(&mut **tx).await?;
+        if !locked {
+            return Ok(None);
+        }
+    }
+    let rows = fenced_query(RELEASED_SOLIDS, node, fence, house)
+        .bind(bundle.to_vec())
+        .fetch_all(&mut **tx)
+        .await?;
+    if rows.len() > 2000 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    rows.into_iter()
+        .map(|row| {
+            u64::try_from(row.try_get::<i64, _>("placement_key")?)
+                .map_err(|_| DurabilityError::InvalidStoredState)
+        })
+        .collect::<Result<Vec<_>, _>>()
+        .map(Some)
 }
 
 impl DurabilityRoot {

@@ -208,7 +208,7 @@ pub(super) async fn prepare<C: ItemLoopContent>(
             .and_then(|facts| facts.container_capacity) else {
             return refuse(LoopMoveRefusal::NotSupported);
         };
-        let capacity = rotated_drawer_capacity(&mut **tx, root, &definition).await?.map_or(capacity, u32::from);
+        let capacity = rotated_drawer_capacity(tx, root, &definition).await?.map_or(capacity, u32::from);
         if capacity > context.capacity_limit() {
             return refuse(LoopMoveRefusal::NotSupported);
         }

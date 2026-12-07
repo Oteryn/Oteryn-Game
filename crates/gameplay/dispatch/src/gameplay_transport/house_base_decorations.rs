@@ -57,8 +57,17 @@ fn source_rule(id: u32, rotate: bool) -> Option<(&'static Pair, bool)> {
         kind: None,
         noop: false,
     };
+    static VERDANT_HEAD_ROTATION: Pair = Pair {
+        item_id: 26096,
+        target: 23398,
+        kind: None,
+        noop: false,
+    };
     if rotate && id == DRAWER_ROTATION.item_id {
         return Some((&DRAWER_ROTATION, false));
+    }
+    if rotate && id == VERDANT_HEAD_ROTATION.item_id {
+        return Some((&VERDANT_HEAD_ROTATION, false));
     }
     if !rotate && let Some(pair) = catalogue.windows.iter().find(|pair| pair.item_id == id) {
         return Some((pair, true));
@@ -493,12 +502,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return outcome(UseDisposition::NotPossible);
         };
-        // House pacing consumes the immutable base collision map. Admit only transformations
-        // preserving its walkability; projectile presentation uses the actual target facts.
-        if policy.record().attributes.blocks_movement.is_none()
-            || policy.record().attributes.blocks_movement
-                != after.record().attributes.blocks_movement
-        {
+        let before_solid = policy.record().attributes.blocks_movement;
+        let after_solid = after.record().attributes.blocks_movement;
+        // Movement and placement consume this exact release from the House owner.
+        let releases_verdant_head = rotate
+            && (rule.item_id, rule.target, before_solid, after_solid)
+                == (26096, 23398, Some(true), Some(false));
+        if before_solid.is_none() || (before_solid != after_solid && !releases_verdant_head) {
             return outcome(UseDisposition::NotPossible);
         }
         {

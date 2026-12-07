@@ -5,7 +5,9 @@ ALTER FUNCTION game_house_base_decoration_pair(TEXT,TEXT)
 
 CREATE FUNCTION game_house_base_decoration_pair(p_source TEXT,p_target TEXT)
 RETURNS BOOLEAN LANGUAGE sql IMMUTABLE AS $$
- SELECT CASE WHEN p_source='oteryn:item.tibia.i17358' AND p_target='oteryn:item.tibia.i17356'
+ SELECT CASE WHEN (p_source,p_target) IN(
+  ('oteryn:item.tibia.i17358','oteryn:item.tibia.i17356'),
+  ('oteryn:item.tibia.i26096','oteryn:item.tibia.i23398'))
   THEN TRUE ELSE game_house_base_decoration_pair_before_drawer(p_source,p_target) END
 $$;
 DO $$
@@ -21,7 +23,9 @@ ALTER FUNCTION game_house_decoration_pair(TEXT,TEXT)
  RENAME TO game_house_decoration_pair_before_drawer;
 CREATE FUNCTION game_house_decoration_pair(p_source TEXT,p_target TEXT)
 RETURNS BOOLEAN LANGUAGE sql IMMUTABLE STRICT AS $$
- SELECT (p_source,p_target)=('oteryn:item.tibia.i17358','oteryn:item.tibia.i17356')
+ SELECT (p_source,p_target) IN(
+  ('oteryn:item.tibia.i17358','oteryn:item.tibia.i17356'),
+  ('oteryn:item.tibia.i26096','oteryn:item.tibia.i23398'))
  OR game_house_decoration_pair_before_drawer(p_source,p_target)
 $$;
 
@@ -80,4 +84,31 @@ END $patch$;
 REVOKE ALL ON FUNCTION game_house_decoration_pair(TEXT,TEXT),game_house_drawer_capacity(UUID)
  FROM PUBLIC,oteryn_game_control;
 GRANT EXECUTE ON FUNCTION game_house_decoration_pair(TEXT,TEXT),game_house_drawer_capacity(UUID)
+ TO oteryn_game_runtime;
+
+-- Read collision releases under the same static House lock as rotation.
+-- The movement owner checks the original placement against the current bundle.
+CREATE FUNCTION game_house_base_released_solids_fenced(
+ p_session UUID,p_character UUID,p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC,
+ p_node UUID,p_node_revision NUMERIC,p_world UUID,p_house TEXT,p_bundle BYTEA)
+RETURNS SETOF BIGINT LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+ IF octet_length(p_bundle) IS DISTINCT FROM 32 OR NOT game_house_base_decoration_authorize(
+  p_session,p_character,p_connection,p_lease,p_scope,p_node,p_node_revision,p_world,p_house) THEN
+  RAISE EXCEPTION 'House collision projection requires its current fence' USING ERRCODE='23514';
+ END IF;
+ PERFORM pg_advisory_xact_lock_shared(hashtextextended('oteryn:house-base:'||p_world::text||':'||p_house,0));
+ RETURN QUERY
+  SELECT d.placement_key::bigint FROM game_house_base_decorations d
+  WHERE d.world_id=p_world AND d.house_key=p_house AND d.bundle_digest=p_bundle
+   AND d.definition_key='oteryn:item.tibia.i23398'
+  ORDER BY d.placement_key LIMIT 2001;
+END $$;
+DO $$
+BEGIN
+ EXECUTE format('ALTER FUNCTION game_house_base_released_solids_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA) SET search_path=pg_catalog,%I,pg_temp',current_schema());
+END $$;
+REVOKE ALL ON FUNCTION game_house_base_released_solids_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA)
+ FROM PUBLIC,oteryn_game_control;
+GRANT EXECUTE ON FUNCTION game_house_base_released_solids_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,BYTEA)
  TO oteryn_game_runtime;
