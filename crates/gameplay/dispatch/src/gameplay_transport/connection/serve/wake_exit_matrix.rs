@@ -59,6 +59,7 @@ struct Authority {
     lost_vip_ack: bool,
     door: Option<DoorFixture>,
     receipt_busy_until: std::cell::Cell<Option<tokio::time::Instant>>,
+    observed_activity: std::cell::Cell<Option<tokio::time::Instant>>,
 }
 
 const ENTRY_DOOR: &[u8] = b"oteryn:cell/entry-door";
@@ -103,8 +104,10 @@ impl FreshAdmissionAuthority for Authority {
         if let Some(until) = self.receipt_busy_until.get() {
             return if tokio::time::Instant::now() < until {
                 Err(DurabilityError::RootNotReady)
-            } else {
+            } else if self.door.is_none() {
                 Ok(Some(CommandReceipt::Committed))
+            } else {
+                Ok(None)
             };
         }
         if let Some(door) = &self.door {
@@ -119,6 +122,11 @@ impl FreshAdmissionAuthority for Authority {
 
     async fn observe_world_object_overlay(&self) -> Option<WorldObjectOverlayEntry> {
         self.door.as_ref().map(DoorFixture::overlay)
+    }
+
+    fn observe_gameplay_idle(&self, admitted: AdmittedSession) {
+        self.observed_activity
+            .set(admitted.continuity.gameplay_idle.last_activity());
     }
 
     async fn use_object(
@@ -661,6 +669,166 @@ async fn read_probe(
             _ => {}
         }
     }
+}
+
+#[test]
+fn parked_receipt_keeps_full_window_in_channel() -> TestResult {
+    parked_admission(false, AdmissionCase::Deadline)
+}
+
+#[test]
+fn parked_receipt_keeps_full_window_in_house() -> TestResult {
+    parked_admission(true, AdmissionCase::Deadline)
+}
+
+#[test]
+fn parked_use_keeps_activity_stamp_in_channel() -> TestResult {
+    parked_admission(false, AdmissionCase::Activity)
+}
+
+#[test]
+fn parked_use_keeps_activity_stamp_in_house() -> TestResult {
+    parked_admission(true, AdmissionCase::Activity)
+}
+
+#[test]
+fn parked_use_keeps_rate_decision_in_channel() -> TestResult {
+    parked_admission(false, AdmissionCase::Rate)
+}
+
+#[test]
+fn parked_use_keeps_rate_decision_in_house() -> TestResult {
+    parked_admission(true, AdmissionCase::Rate)
+}
+
+#[derive(Clone, Copy)]
+enum AdmissionCase {
+    Deadline,
+    Activity,
+    Rate,
+}
+
+fn parked_admission(house: bool, case: AdmissionCase) -> TestResult {
+    use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+    use oteryn_protocol_oteryn::world_object::{
+        WorldObjectTarget, decode_use_result, encode_use_intent,
+    };
+    use std::time::Duration;
+    use tokio::time::Instant;
+
+    oteryn_task_supervisor::spawn_thread_supervised("parked-admission", 64 << 20, move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let selected =
+                SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &[4, 6, 15])
+                    .ok_or("item use selection")?;
+            assert!(selected.contains(CAPABILITY_ITEM_USE_V1));
+            let admitted = admitted_for_matrix(selected)?;
+            let authority = Authority {
+                door: (!matches!(case, AdmissionCase::Deadline)).then(|| DoorFixture {
+                    first_read_error: std::cell::Cell::new(None),
+                    reads: std::cell::Cell::new(0),
+                    closed: std::cell::Cell::new(false),
+                }),
+                ..Authority::default()
+            };
+            authority.commands.admit(admitted.game_session_id);
+            let (server, mut client) = tokio::io::duplex(1 << 17);
+            let drive = async {
+                let encode = |command_id, command_type, payload| {
+                    encode_client_command(
+                        1,
+                        &ClientCommandValue {
+                            command_id,
+                            command_type,
+                            payload,
+                        },
+                    )
+                };
+                let (id, busy_for) = match case {
+                    AdmissionCase::Deadline => (1, 775),
+                    AdmissionCase::Activity => (1, 100),
+                    AdmissionCase::Rate => {
+                        let seed = encode(1, u32::MAX, &[])?;
+                        // Retained replays count against the same 100-command window.
+                        for _ in 0..100 {
+                            write_frame(&mut client, &seed).await?;
+                            read_result(&mut client)
+                                .await?
+                                .ok_or("missing rate-window result")?;
+                        }
+                        (2, 200)
+                    }
+                };
+                tokio::time::sleep(Duration::from_millis(if id == 2 { 900 } else { 100 })).await;
+                let activity_at = Instant::now();
+                authority
+                    .receipt_busy_until
+                    .set(Some(activity_at + Duration::from_millis(busy_for)));
+                let payload = encode_use_intent(&WorldObjectTarget {
+                    placement: ENTRY_DOOR.to_vec(),
+                    expected_revision: 1,
+                })
+                .map_err(|error| format!("{error:?}"))?;
+                write_frame(&mut client, &encode(id, COMMAND_TYPE_USE_INTENT, &payload)?).await?;
+                let (result_id, _, payload) = read_result(&mut client)
+                    .await?
+                    .ok_or("missing use result")?;
+                assert_eq!(result_id, id);
+                let disposition =
+                    decode_use_result(&payload).map_err(|error| format!("{error:?}"))?;
+                match case {
+                    AdmissionCase::Deadline => assert_eq!(
+                        disposition,
+                        UseDisposition::Committed,
+                        "receipt still within its window"
+                    ),
+                    AdmissionCase::Activity => {
+                        assert_eq!(
+                            disposition,
+                            if house {
+                                UseDisposition::Rejected
+                            } else {
+                                UseDisposition::Committed
+                            }
+                        );
+                        assert_eq!(
+                            authority.observed_activity.get(),
+                            Some(activity_at),
+                            "use keeps its original activity stamp"
+                        );
+                    }
+                    AdmissionCase::Rate => {
+                        assert_eq!(
+                            disposition,
+                            UseDisposition::Exhausted,
+                            "receipt miss keeps the rate refusal"
+                        );
+                        assert!(
+                            !authority
+                                .door
+                                .as_ref()
+                                .is_some_and(|door| door.closed.get())
+                        );
+                    }
+                }
+                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+            };
+            let (end, drove) = tokio::time::timeout(Duration::from_secs(3), async {
+                tokio::join!(serve_case(server, &authority, admitted, house), drive)
+            })
+            .await?;
+            drove?;
+            end?;
+            Ok(())
+        })
+    })?
+    .join()
+    .map_err(|_| "parked admission test panicked")?
 }
 
 #[test]

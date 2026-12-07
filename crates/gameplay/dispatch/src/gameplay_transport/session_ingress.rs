@@ -76,7 +76,6 @@ struct PendingDelivery {
 struct BufferedGuard {
     command_type: u32,
     stash_page: Option<u32>,
-    receipt_pending: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -796,21 +795,6 @@ impl SessionCommandStream {
         &mut self,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     ) -> bool {
-        self.buffer_undispatched(command, false)
-    }
-
-    pub(super) fn buffer_receipt(
-        &mut self,
-        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    ) {
-        self.buffer_undispatched(command, true);
-    }
-
-    fn buffer_undispatched(
-        &mut self,
-        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-        receipt_pending: bool,
-    ) -> bool {
         let Some(entry) = &self.state else {
             return false;
         };
@@ -833,18 +817,12 @@ impl SessionCommandStream {
         pending.buffered_guard = Some(BufferedGuard {
             command_type: command.command_type,
             stash_page,
-            receipt_pending,
         });
         true
     }
 
     pub(super) fn has_buffered_guard(&self, command_id: u64, command_type: u32) -> bool {
         self.buffered_guard(command_id, command_type).is_some()
-    }
-
-    pub(super) fn has_buffered_receipt(&self, command_id: u64, command_type: u32) -> bool {
-        self.buffered_guard(command_id, command_type)
-            .is_some_and(|guard| guard.receipt_pending)
     }
 
     fn buffered_guard(&self, command_id: u64, command_type: u32) -> Option<BufferedGuard> {

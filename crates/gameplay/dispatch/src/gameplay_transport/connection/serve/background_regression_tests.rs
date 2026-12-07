@@ -1171,6 +1171,7 @@ fn expired_parked_step_without_write_is_refused_in_sequence() -> TestResult {
                             received_at,
                             dispatched_at: received_at,
                             buffered_original: false,
+                            admission: None,
                             arrived_while_buffered: false,
                             deadline,
                             holder_waiter: None,
@@ -1282,6 +1283,7 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
                             received_at: tokio::time::Instant::now(),
                             dispatched_at: tokio::time::Instant::now(),
                             buffered_original: false,
+                            admission: None,
                             arrived_while_buffered: false,
                             deadline: tokio::time::Instant::now()
                                 + std::time::Duration::from_secs(30),
@@ -1695,6 +1697,7 @@ fn holder_parked_step(retry: bool) -> TestResult {
                             received_at: tokio::time::Instant::now(),
                             dispatched_at: tokio::time::Instant::now(),
                             buffered_original: false,
+                            admission: None,
                             arrived_while_buffered: false,
                             deadline: tokio::time::Instant::now()
                                 + std::time::Duration::from_secs(30),

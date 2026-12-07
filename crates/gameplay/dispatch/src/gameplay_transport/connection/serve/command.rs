@@ -30,6 +30,7 @@ pub(super) fn park_retry(
     generation: u64,
     received_at: tokio::time::Instant,
     deadline: tokio::time::Instant,
+    admission: FrameAdmission,
     mut holder_waiter: Option<crate::durability::HolderWaiter>,
     write: crate::gameplay_transport::WriteState,
     root: Option<&crate::durability::DurabilityRoot>,
@@ -46,7 +47,12 @@ pub(super) fn park_retry(
             .ok_or(ServeEnd::Disconnected)?;
     }
     if holder_waiter.is_none() {
-        holder_waiter = root.and_then(|root| root.holder_waiter_by(deadline));
+        let holder_deadline = if admission.receipt_pending {
+            admission.receipt_deadline
+        } else {
+            deadline
+        };
+        holder_waiter = root.and_then(|root| root.holder_waiter_by(holder_deadline));
     }
     let eof_recovery = buffered_step
         || (write.is_not_issued()
@@ -58,6 +64,7 @@ pub(super) fn park_retry(
         deadline,
         holder_waiter,
         write,
+        admission: Box::new(admission),
         paced: false,
         eof_recovery,
     })
@@ -82,11 +89,52 @@ fn receipt_selected(session: &ServeState, command_type: u32) -> bool {
         && session.selected_capabilities.command_selected(command_type)
 }
 
+pub(super) struct ReceiptProbe {
+    pub(super) outcome: routing::receipt::Replay,
+    deadline: tokio::time::Instant,
+    activity_at: tokio::time::Instant,
+}
+
+pub(super) async fn probe_receipt(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: &AdmittedSession,
+    command: ClientCommandView<'_>,
+) -> ReceiptProbe {
+    let activity_at = authority.gameplay_idle_now();
+    let deadline = tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+    let outcome = routing::receipt::replay(authority, admitted, command, deadline).await;
+    ReceiptProbe {
+        outcome,
+        deadline,
+        activity_at,
+    }
+}
+
+pub(super) async fn admit_frame(
+    authority: &impl FreshAdmissionAuthority,
+    integrity: &mut integrity::Integrity,
+    parked: Option<FrameAdmission>,
+    probe: Option<&ReceiptProbe>,
+) -> FrameAdmission {
+    if let Some(admission) = parked {
+        return admission;
+    }
+    // Charge every network command once, including retained replays.
+    let activity_at =
+        probe.map_or_else(|| authority.gameplay_idle_now(), |probe| probe.activity_at);
+    let limited = integrity.admit().await;
+    let receipt_deadline = probe.map_or_else(
+        || tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        |probe| probe.deadline,
+    );
+    FrameAdmission::new(activity_at, receipt_deadline, limited)
+}
+
 pub(super) async fn probe_ready_frame(
     authority: &impl FreshAdmissionAuthority,
     session: &ServeState,
     frame: &[u8],
-) -> Option<routing::receipt::Replay> {
+) -> Option<ReceiptProbe> {
     if session.buffered.is_some()
         || session.reconcile_original_bank
         || !matches!(
@@ -105,8 +153,7 @@ pub(super) async fn probe_ready_frame(
     {
         return None;
     }
-    let deadline = tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
-    Some(routing::receipt::replay(authority, &session.admitted, command, deadline).await)
+    Some(probe_receipt(authority, &session.admitted, command).await)
 }
 
 pub(super) async fn execute_after_probe<S, A>(
@@ -114,7 +161,7 @@ pub(super) async fn execute_after_probe<S, A>(
     authority: &A,
     session: &mut ServeState,
     input: inbound::Input,
-    replayed: Option<routing::receipt::Replay>,
+    replayed: Option<ReceiptProbe>,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -122,7 +169,14 @@ where
 {
     let write = input.write;
     let parked = matches!(input.park, Some(ParkWake::Turn));
-    let sql_retry_until = input.dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+    let sql_retry_until = input
+        .admission
+        .as_deref()
+        .filter(|admission| admission.receipt_pending)
+        .map_or(
+            input.dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            |admission| admission.receipt_deadline,
+        );
     let session_id = session.admitted.game_session_id;
     let identity = match decode_wire_envelope(&input.frame)
         .and_then(|envelope| envelope.client_command(session.generation))
@@ -217,7 +271,7 @@ async fn execute_inner<S, A>(
     authority: &A,
     session: &mut ServeState,
     input: inbound::Input,
-    replayed: Option<routing::receipt::Replay>,
+    replayed: Option<ReceiptProbe>,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -227,6 +281,7 @@ where
         frame,
         arrived_while_buffered,
         buffered_original,
+        admission,
         received_at,
         dispatched_at,
         deadline,
@@ -274,14 +329,14 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
-    // Charge network commands, including replays, but never the server's delayed step.
-    // A full window backpressures reads for at most one second. The bounded held-frame
-    // queue and frame reader remain the only buffering; no work reaches the owner yet.
-    let mut limited = if buffered_original {
-        false
-    } else {
-        session.integrity.admit().await
-    };
+    let mut admission = admit_frame(
+        authority,
+        &mut session.integrity,
+        admission.map(|admission| *admission),
+        replayed.as_ref(),
+    )
+    .await;
+    let mut limited = admission.limited;
     match session.commands.begin(
         command.command_id,
         session.generation,
@@ -338,7 +393,9 @@ where
     } else {
         crate::gameplay_transport::COMMAND_HOLDER_WINDOW
     };
-    let execution_deadline = if woken {
+    let execution_deadline = if admission.receipt_pending {
+        admission.receipt_deadline
+    } else if woken {
         dispatched_at + window
     } else {
         // The receive timestamp still bounds SQL retries. A first command can
@@ -378,15 +435,17 @@ where
         None
     } else {
         let receipt = match replayed {
-            Some(receipt) => receipt,
+            Some(probe) => probe.outcome,
             None if park == Some(ParkWake::Expired) && write.is_not_issued() => {
                 Ok(ReceiptOutcome::not_issued())
             }
             None => {
-                let receipt_deadline = if park == Some(ParkWake::Turn) {
-                    deadline.min(execution_deadline)
-                } else {
+                // A later owner retry can reconcile an issued effect under its
+                // own budget. The original preflight always keeps its deadline.
+                let receipt_deadline = if buffered_original && !admission.receipt_pending {
                     execution_deadline
+                } else {
+                    admission.receipt_deadline
                 };
                 routing::receipt::replay(authority, &session.admitted, command, receipt_deadline)
                     .await
@@ -395,8 +454,9 @@ where
         match receipt {
             Ok(receipt) => receipt.route_if_not_issued(),
             Err(busy) if park != Some(ParkWake::Expired) => {
+                admission.receipt_pending |= !buffered_original;
                 if write.is_not_issued() {
-                    session.commands.buffer_receipt(command);
+                    session.commands.buffer_guard(command);
                 }
                 session.buffered = Some(park_retry(
                     &mut session.commands,
@@ -404,6 +464,7 @@ where
                     session.generation,
                     received_at,
                     deadline,
+                    admission,
                     holder_waiter,
                     write,
                     authority.item_move_holder_root(),
@@ -416,6 +477,7 @@ where
             ))),
         }
     };
+    admission.receipt_pending = false;
     #[cfg(test)]
     let replayed =
         super::wake_exit_matrix::probe(authority, &session.admitted, command).or(replayed);
@@ -546,6 +608,7 @@ where
                         session.generation,
                         received_at,
                         deadline,
+                        admission,
                         holder_waiter,
                         crate::gameplay_transport::current_write(),
                         authority.item_move_holder_root(),
@@ -594,6 +657,7 @@ where
                     session.generation,
                     received_at,
                     deadline,
+                    admission,
                     holder_waiter,
                     crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),
@@ -611,13 +675,9 @@ where
         drop(input_permit.take());
     }
 
-    // Count a newly received action once, never its retained replay or delayed step.
-    let activity_at = authority.gameplay_idle_now();
-    let gameplay_activity = !buffered_original
-        && super::super::gameplay_idle::meaningful(
-            command,
-            session.selected_capabilities.as_slice(),
-        );
+    let activity_at = admission.activity_at;
+    let gameplay_activity =
+        super::super::gameplay_idle::meaningful(command, session.selected_capabilities.as_slice());
     // Unknown command types and malformed payloads have no effect. The result payload
     // belongs to the command type, so an unregistered type gets none. USE_INTENT (command
     // type 2, USE-WIRE-V1 #162 5868482467) is dispatched under the same FND-02 CommandId
@@ -810,11 +870,7 @@ where
                     .integrity
                     .observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                 if gameplay_activity {
-                    session
-                        .admitted
-                        .continuity
-                        .gameplay_idle
-                        .activity(activity_at);
+                    admission.record_activity(&mut session.admitted.continuity);
                 }
                 session.buffered = Some(BufferedStep {
                     frame,
@@ -823,6 +879,7 @@ where
                     deadline,
                     holder_waiter,
                     write: crate::gameplay_transport::WriteState::not_issued(),
+                    admission: Box::new(admission),
                     paced: true,
                     eof_recovery: true,
                 });
@@ -836,6 +893,7 @@ where
                     session.generation,
                     received_at,
                     deadline,
+                    admission,
                     holder_waiter,
                     crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),
@@ -877,6 +935,7 @@ where
                     session.generation,
                     received_at,
                     deadline,
+                    admission,
                     holder_waiter,
                     crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),
@@ -896,11 +955,7 @@ where
             .training(activity_at, result.disposition == 1);
     }
     if gameplay_activity && input_permit.is_some() && !matches!(dispatch, Dispatch::Unregistered) {
-        session
-            .admitted
-            .continuity
-            .gameplay_idle
-            .activity(activity_at);
+        admission.record_activity(&mut session.admitted.continuity);
     }
     authority.observe_gameplay_idle(session.admitted);
     let mut no_path = false;
@@ -971,6 +1026,7 @@ where
                             session.generation,
                             received_at,
                             deadline,
+                            admission,
                             holder_waiter,
                             crate::gameplay_transport::current_write(),
                             authority.item_move_holder_root(),
@@ -996,6 +1052,7 @@ where
                     session.generation,
                     received_at,
                     deadline,
+                    admission,
                     holder_waiter,
                     crate::gameplay_transport::current_write(),
                     authority.item_move_holder_root(),

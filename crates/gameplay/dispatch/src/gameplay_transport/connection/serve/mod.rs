@@ -49,6 +49,64 @@ mod result;
 mod route;
 mod use_effects;
 
+/// State established on the first admission of one network frame.
+#[derive(Clone, Copy)]
+pub(super) struct FrameAdmission {
+    activity_at: tokio::time::Instant,
+    receipt_deadline: tokio::time::Instant,
+    limited: bool,
+    activity_recorded: bool,
+    receipt_pending: bool,
+}
+
+impl FrameAdmission {
+    fn new(
+        activity_at: tokio::time::Instant,
+        receipt_deadline: tokio::time::Instant,
+        limited: bool,
+    ) -> Self {
+        Self {
+            activity_at,
+            receipt_deadline,
+            limited,
+            activity_recorded: false,
+            receipt_pending: false,
+        }
+    }
+
+    fn record_activity(&mut self, continuity: &mut SessionContinuity) {
+        if !self.activity_recorded
+            && continuity
+                .gameplay_idle
+                .last_activity()
+                .is_none_or(|last| last <= self.activity_at)
+        {
+            continuity.gameplay_idle.activity(self.activity_at);
+        }
+        self.activity_recorded = true;
+    }
+}
+
+impl BufferedStep {
+    async fn wait(&self, root: Option<&crate::durability::DurabilityRoot>) -> ParkWake {
+        if self.paced {
+            tokio::time::sleep_until(self.due).await;
+            ParkWake::Paced
+        } else if self.admission.receipt_pending {
+            // A read-only preflight has the full original receipt window.
+            wait_parked_until(
+                root,
+                self.holder_waiter.as_ref(),
+                self.due,
+                self.admission.receipt_deadline,
+            )
+            .await
+        } else {
+            wait_parked(root, self.holder_waiter.as_ref(), self.due, self.deadline).await
+        }
+    }
+}
+
 /// Routes a storage refusal through the ordinary sequenced USE result.
 pub(crate) fn reject_unavailable_use() -> UseOutcome {
     UseOutcome::rejected()
@@ -618,7 +676,7 @@ where
                 {
                     priority_reply = command::probe_ready_frame(authority, &session, &frame)
                         .await
-                        .filter(|receipt| !matches!(receipt, Ok(ReceiptOutcome::NotIssued)));
+                        .filter(|probe| !matches!(probe.outcome, Ok(ReceiptOutcome::NotIssued)));
                     if priority_reply.is_some() {
                         // Give the receipt or its reservation one turn
                         // without skipping the timer.
@@ -680,7 +738,7 @@ where
             if staff_due
                 && !replayed
                     .as_ref()
-                    .is_some_and(|receipt| !matches!(receipt, Ok(ReceiptOutcome::NotIssued)))
+                    .is_some_and(|probe| !matches!(probe.outcome, Ok(ReceiptOutcome::NotIssued)))
             {
                 match observed(
                     "staff_refresh",

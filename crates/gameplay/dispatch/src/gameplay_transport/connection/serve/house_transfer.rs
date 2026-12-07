@@ -325,11 +325,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .and_then(|envelope| envelope.client_command(generation))
                     && command.command_id == commands.next_command_id()
                 {
-                    let deadline = Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
-                    let receipt = routing::receipt::replay(authority, &admitted, command, deadline)
-                        .await;
-                    priority_reply = Some(receipt)
-                        .filter(|receipt| !matches!(receipt, Ok(ReceiptOutcome::NotIssued)));
+                    priority_reply = Some(super::command::probe_receipt(authority, &admitted, command).await)
+                        .filter(|probe| !matches!(probe.outcome, Ok(ReceiptOutcome::NotIssued)));
                 }
                 if priority_reply.is_some() {
                     // Periodic ticks were already consumed by the queue. A walk stays
@@ -358,6 +355,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 frame,
                 arrived_while_buffered,
                 buffered_original,
+                admission,
                 received_at,
                 dispatched_at,
                 deadline,
@@ -461,23 +459,16 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     podium = Some(walk);
                 }
             }
-            let mut limited = if buffered_original {
-                false
-            } else {
-                integrity.admit().await
-            };
+            let mut admission = super::command::admit_frame(
+                authority, integrity, admission.map(|admission| *admission), priority_reply.as_ref(),
+            ).await;
+            let mut limited = admission.limited;
             let new_command = command.command_id == commands.next_command_id();
-            let retry_receipt = park == Some(ParkWake::Turn)
-                && commands.has_buffered_receipt(command.command_id, command.command_type);
+            let retry_receipt = park == Some(ParkWake::Turn) && admission.receipt_pending;
             let replayed = if priority_reply.is_some() {
-                priority_reply
+                priority_reply.map(|probe| probe.outcome)
             } else if (new_command || retry_receipt) && park != Some(ParkWake::Expired) {
-                let receipt_deadline = if retry_receipt {
-                    deadline
-                } else {
-                    Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW
-                };
-                let receipt = routing::receipt::replay(authority, &admitted, command, receipt_deadline)
+                let receipt = routing::receipt::replay(authority, &admitted, command, admission.receipt_deadline)
                     .await;
                 Some(receipt).filter(|receipt| !matches!(receipt, Ok(ReceiptOutcome::NotIssued)))
             } else {
@@ -508,8 +499,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let replayed = match replayed {
                 Some(Ok(receipt)) => receipt.route_if_not_issued(),
                 Some(Err(busy)) => {
+                    admission.receipt_pending = true;
                     if write.is_not_issued() {
-                        commands.buffer_receipt(command);
+                        commands.buffer_guard(command);
                     }
                     queue.park(super::command::park_retry(
                         &mut commands,
@@ -517,6 +509,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         generation,
                         received_at,
                         deadline,
+                        admission,
                         holder_waiter,
                         write,
                         authority.item_move_holder_root(),
@@ -526,18 +519,23 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 None => None,
             };
+            admission.receipt_pending = false;
             #[cfg(test)]
             let replayed =
                 super::wake_exit_matrix::probe(authority, &admitted, command).or(replayed);
             let expired = park == Some(ParkWake::Expired);
             limited |= expired;
             let retry_until = deadline;
-            let deadline = dispatched_at
-                + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
-                    crate::durability::ROOT_RECOVERY_WINDOW
-                } else {
-                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW
-                };
+            let deadline = if retry_receipt {
+                admission.receipt_deadline
+            } else {
+                dispatched_at
+                    + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
+                        crate::durability::ROOT_RECOVERY_WINDOW
+                    } else {
+                        crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                    }
+            };
             let receipt_result = replayed.is_some();
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
@@ -605,6 +603,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             generation,
                             received_at,
                             retry_until,
+                            admission,
                             holder_waiter,
                             write,
                             authority.item_move_holder_root(),
@@ -648,6 +647,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             generation,
                             received_at,
                             retry_until,
+                            admission,
                             holder_waiter,
                             write,
                             authority.item_move_holder_root(),
@@ -690,7 +690,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     close(stream, admitted, FoundationProtocolError::MalformedEnvelope).await,
                 );
             }
-            let activity_at = authority.gameplay_idle_now();
             let gameplay_activity = permit.is_some()
                 && selected.command_selected(command.command_type)
                 && matches!(
@@ -867,7 +866,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                             integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
                             // The reserved original runs once when due. Release the input
                             // permit while the bounded queue keeps later frames in order.
-                            queue.buffer(frame, due, received_at, retry_until, true);
+                            queue.buffer(frame, due, received_at, retry_until, admission);
                             continue;
                         }
                         route::StepAction::HolderBusy(busy) => {
@@ -877,6 +876,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 generation,
                                 received_at,
                                 retry_until,
+                                admission,
                                 holder_waiter,
                                 write,
                                 authority.item_move_holder_root(),
@@ -1009,6 +1009,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 generation,
                                 received_at,
                                 retry_until,
+                                admission,
                                 holder_waiter,
                                 write,
                                 authority.item_move_holder_root(),
@@ -1035,6 +1036,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     }
                     let mut buffered = super::command::park_retry(
                         &mut commands, frame, generation, received_at, retry_until,
+                        admission,
                         holder_waiter, write, authority.item_move_holder_root(), busy,
                     )?;
                     buffered.eof_recovery |= guard_buffered || is_item_move;
@@ -1095,7 +1097,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 admitted = next;
             }
             if gameplay_activity {
-                admitted.continuity.gameplay_idle.activity(activity_at);
+                admission.record_activity(&mut admitted.continuity);
             }
             authority.observe_gameplay_idle(admitted);
             if matches!(
