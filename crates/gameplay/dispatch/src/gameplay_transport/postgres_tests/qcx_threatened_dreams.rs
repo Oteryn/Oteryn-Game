@@ -8,6 +8,7 @@ use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
 };
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
+use crate::map::view::MapFacts;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
 use oteryn_gameplay_quests::quest::{threatened_dreams as quest, world_callbacks::{Offering, Position}};
 use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
@@ -498,7 +499,7 @@ async fn earn_map_fragments(
         }).map_err(debug)?;
         let command_id = admitted.continuity.next_command_id;
         let result = wire(owner, admitted, command_id, COMMAND_TYPE_USE_INTENT, payload).await?;
-        assert_eq!(decode_use_result(&result).map_err(debug)?, UseDisposition::Committed);
+        assert_eq!(decode_use_result(&result).map_err(debug)?, UseDisposition::Committed, "Rake at {site:?}");
     }
     assert_eq!(quantity(h, RAKE).await?, 1);
     relocate(owner, actor, session, west(MOSAIC)).await?;
@@ -574,5 +575,5 @@ fn object_target(
         .ok_or("fairy treasure placement")?;
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
-    Ok(WorldObjectTarget { placement, expected_revision: 0 })
+    Ok(WorldObjectTarget { placement, expected_revision: map.facts.object_revision(key) })
 }
