@@ -26,7 +26,7 @@ state. Every field in the table is present.
 The storage envelope also carries `stream_id`, `node_id`, `world_id`,
 `channel_id` and `sequence`. A stream is one fresh UUID per active producer
 process and node/world/channel assignment. The producer registers immutable
-scope UUIDs once per stream. WorldId and ChannelId are separate dimensions.
+Game NodeId, WorldId and ChannelId UUIDv7 values once per stream. WorldId and ChannelId are separate dimensions.
 The spool assigns sequence on accepted append. Timestamps support bucketing
 and never substitute for transport order. The database sequence orders events
 within a stream only.
@@ -48,7 +48,8 @@ bytes. Other text fields are 1–64 bytes. Counts, levels and stage ordinals are
 integer JSON numbers. Levels, party size and aggregate counts are positive,
 stage ordinals and elapsed milliseconds are nonnegative. These numbers and
 timestamps fit in the exact JSON integer range. Client version, when known,
-is a release identifier supplied by the negotiated client contract.
+is a release identifier supplied by the negotiated client contract. Its ASCII
+characters are letters, digits, period, plus, underscore or hyphen.
 
 | Kind | Payload fields |
 |---|---|
@@ -128,3 +129,16 @@ Metrics labels may identify the family or bounded reason only.
 
 This contract adds no ADM operation, modifies no signed envelope and
 introduces no protocol capability or gameplay command.
+
+## PostgreSQL producer interface
+
+Migration 3669 installs the restricted `game_analytics_spool` schema in Game.
+A runtime connection calls `register(stream_id, node_id, world_id, channel_id)`
+once and can repeat the same registration. It calls
+`append(stream_id, events_json_array, queue_full, publish_failed, observed_through_ms, close)`
+with cumulative local counters. An empty array publishes heartbeat and progress.
+Only an empty append can close the stream. The database counts capacity
+rejections. A false return settles that batch as dropped, including retries
+of the last capacity-rejected batch. The worker has read access to the stream
+and event columns and calls `acknowledge(stream_id, sequence)` after its
+analytics commit. Game code has execute-only access to the producer functions.
