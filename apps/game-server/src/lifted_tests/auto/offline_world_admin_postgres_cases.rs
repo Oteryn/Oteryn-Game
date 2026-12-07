@@ -103,7 +103,7 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
         Some("42501")
     );
     let error = sqlx::query("SELECT game_admin_offline_maintenance($1)")
-        .bind(oteryn_admin_contracts::canonical(&set)?)
+        .bind(oteryn_admin_contracts::canonical(&set).map_err(debug)?)
         .execute(&mut connection)
         .await
         .expect_err("calling the procedure directly must still respect World custody");
