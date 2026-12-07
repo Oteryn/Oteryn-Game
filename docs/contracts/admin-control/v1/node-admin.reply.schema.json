@@ -149,6 +149,10 @@
         "id"
       ]
     },
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -182,6 +186,82 @@
       "additionalProperties": false,
       "required": [
         "fenced_session_generation"
+      ]
+    },
+    "MarketCancelResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "gold": {
+              "type": "integer",
+              "format": "uint64",
+              "maximum": 999999999999,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "gold_returned"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "gold"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gold": {
+              "type": "integer",
+              "format": "uint64",
+              "maximum": 999999999999,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "gold_held"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "gold"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item_units": {
+              "type": "integer",
+              "format": "uint32",
+              "maximum": 64000,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "items_returned"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "item_units"
+          ]
+        }
       ]
     },
     "MessageResult": {
@@ -253,6 +333,23 @@
     },
     "NodeResult": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "market.offer.cancel"
+            },
+            "result": {
+              "$ref": "#/$defs/MarketCancelResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
         {
           "type": "object",
           "properties": {

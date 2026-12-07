@@ -7,6 +7,23 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "market.offer.cancel"
+        },
+        "params": {
+          "$ref": "#/$defs/MarketCancelParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "node.drain"
         },
         "params": {
@@ -215,6 +232,26 @@
       "additionalProperties": false,
       "required": [
         "expected_session_generation"
+      ]
+    },
+    "MarketCancelParams": {
+      "type": "object",
+      "properties": {
+        "offer_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "offer_id"
       ]
     },
     "MessageParams": {

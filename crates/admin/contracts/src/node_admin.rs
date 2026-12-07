@@ -72,6 +72,7 @@ macro_rules! commands {
 }
 
 commands! {
+    MarketOfferCancel("market.offer.cancel"): MarketCancelParams => MarketCancelResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerKick("player.kick"): KickParams => KickResult,
     PlayerMessage("player.message"): MessageParams => MessageResult,

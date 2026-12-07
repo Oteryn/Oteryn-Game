@@ -1242,6 +1242,82 @@
         "lines"
       ]
     },
+    "MarketCancelResult": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "gold": {
+              "type": "integer",
+              "format": "uint64",
+              "maximum": 999999999999,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "gold_returned"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "gold"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "gold": {
+              "type": "integer",
+              "format": "uint64",
+              "maximum": 999999999999,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "gold_held"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "gold"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "item_units": {
+              "type": "integer",
+              "format": "uint32",
+              "maximum": 64000,
+              "minimum": 1
+            },
+            "outcome": {
+              "type": "string",
+              "const": "items_returned"
+            },
+            "settlement_id": {
+              "$ref": "#/$defs/EnforcementId"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "outcome",
+            "settlement_id",
+            "item_units"
+          ]
+        }
+      ]
+    },
     "MarketPriceRow": {
       "type": "object",
       "properties": {
@@ -1911,6 +1987,9 @@
         },
         {
           "$ref": "#/$defs/WorldStateResult"
+        },
+        {
+          "$ref": "#/$defs/MarketCancelResult"
         }
       ]
     },
