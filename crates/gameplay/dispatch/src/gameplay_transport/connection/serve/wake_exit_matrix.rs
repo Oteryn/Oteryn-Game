@@ -545,10 +545,11 @@ async fn real_writer_results_convert_to_reported_wake_exit_class() -> TestResult
     ));
 
     let absent = reject_parked_command(&admitted, command, WriteState::not_issued(), false)?;
+    // An unregistered command ID with no writer keeps its unissued refusal; it never
+    // becomes a receipt recovery.
     assert!(matches!(
         absent,
-        super::wake_exit::ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
-            if payload.is_empty()
+        super::wake_exit::ParkedCommandExit::Unregistered
     ));
     Ok(())
 }
