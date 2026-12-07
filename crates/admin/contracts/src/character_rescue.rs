@@ -17,6 +17,24 @@ pub struct CharacterRescueParams {
     pub preview_digest: Option<RescuePreviewDigest>,
 }
 
+impl CharacterRescueParams {
+    /// Bind preview and execution to their common intent, before resolving Game state.
+    pub fn intent_digest(&self, request: &crate::Request) -> Result<String, crate::WireError> {
+        let mut params = serde_json::to_value(self)?;
+        params
+            .as_object_mut()
+            .ok_or("invalid rescue params")?
+            .remove("preview_digest");
+        crate::digest(&(
+            "character.rescue.teleport.intent.v1",
+            &request.target,
+            &request.actor.admin_id,
+            &request.reason,
+            params,
+        ))
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct CharacterRescueResult {

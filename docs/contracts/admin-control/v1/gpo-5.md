@@ -91,7 +91,7 @@ ordered array of `character.rescue.teleport.preview.v1`, trusted issuer, effect
 intent digest and the Game placement decision. The decision binds the World,
 Channel, owner generation, source and successor revisions, allowlisted cell and
 policy revision, movement restriction decision and revision, placement frame
-and character lease generation. The signed preview exposes only the closed
+character lease generation, content activation sequence and reset epoch. The signed preview exposes only the closed
 effect references and their revisions. The restricted fixture
 `preview-digest.json` gives the canonical digest input for a synthetic case.
 
@@ -100,7 +100,9 @@ checks its issuer against the retained dry-run record. It binds a committed
 receipt to issuer, operation ID and intent digest and stores it in the same
 transaction as the ordered position write, decision audit and ADM ledger.
 Exact socket replay reads the immutable receipt before considering a second
-write. A stale lease or position key cannot advance the write. The audit
+write. The node's `relocate_character` effect owns that write independently
+of the ADM operation and can be shared by the legacy teleport handler. A stale
+lease or position key cannot advance the write. The audit
 retains source and destination references, both involved revisions, the
 restriction decision and the commit-boundary authorization revision.
 
@@ -117,15 +119,22 @@ generation and canonical intent digest. A single row of `issuer text` and
 `authorization_revision text` means the request passed the current bound
 signer, route, actor and scope checks. The adapter acquires the GPO-0
 authorization and revocation fence in the caller's transaction, with locks
-held through commit. No row means denied. Game checks this interface before
+held through commit. The adapter verifies the authenticated delivery route
+and owner epoch for the request. The GPO-0 delivery owner fences superseded
+attempts and closes authoritative no-effect outcomes. No row means denied. Game checks this interface before
 receipt access and again immediately before the effect. The issuer must be
 stable across signer rotation. This adapter does not issue attempts or
 introduce request reissuance.
 
+The panel needs a Game-owned read carrying the remembered Channel, location
+revision and destination policy revision before submission. Exposing those
+fields through the existing character dossier requires a versioned read
+profile. Game control can read the same inputs for isolated qualification.
+
 Platform can copy the signed requests, preview, success, refusal set and
 provenance files from [fixtures/gpo-5](fixtures/gpo-5/) at the Game delivery
 commit. The public key in the provenance file is for fixture verification
-only. The exact Game commit is the delivery SHA of that fixture directory.
+only. The provenance file pins the Game commit containing the signed vectors.
 
 [proposal]: https://github.com/Oteryn/Oteryn-Platform/blob/main/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#6-stuck-character-rescue-or-teleport
 [matrix]: https://github.com/Oteryn/Oteryn-Platform/blob/main/docs/architecture/PANELS_CAPABILITY_MATRIX.md

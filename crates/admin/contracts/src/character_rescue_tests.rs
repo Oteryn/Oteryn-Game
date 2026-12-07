@@ -67,6 +67,11 @@ fn character_rescue_fixtures_have_signed_closed_results() -> Result<(), WireErro
     let evidence: Value = serde_json::from_str(include_str!(
         "../../../../docs/contracts/admin-control/v1/fixtures/gpo-5/preview-digest.json"
     ))?;
+    for wire in [PREVIEW_REQUEST, EXECUTE_REQUEST] {
+        let request: Request = serde_json::from_str(wire)?;
+        let params: CharacterRescueParams = serde_json::from_value(request.params.clone())?;
+        assert_eq!(evidence["intent_digest"], params.intent_digest(&request)?);
+    }
     assert_eq!(
         proof.digest,
         digest(&(

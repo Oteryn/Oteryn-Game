@@ -59,6 +59,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         .active_generation
         .and_then(|active| active.native_gameplay());
     let runtime = owners.runtime;
+    let movement_cells = owners.movement_cells;
     let premium = owners.premium_coordinator;
     let config = &material.config;
     let (active_layers_epoch, active_layers) =
@@ -117,6 +118,22 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         shutdown,
     )));
     use super::super::admin_socket;
+    let rescue_map = {
+        let channel = runtime.lock().await;
+        let pin = channel.content_pin();
+        admin_socket::RescuePlacementMap {
+            world: material.world,
+            channel: material.channel,
+            registration: proof.fact(),
+            generation,
+            cells: movement_cells,
+            activation_sequence: pin.activation_sequence(),
+            frame_digest: pin.frame_binding_digest(),
+            client_digest: pin.client_artifact_digest(),
+            map_digest: channel.map_revision_digest(),
+            reset_epoch,
+        }
+    };
     let mut admin = holder_family(Box::pin(admin_socket::serve(
         config.admin.as_ref(),
         root,
@@ -126,6 +143,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             registration: proof.fact(),
             generation,
         },
+        rescue_map,
         &loops_stop,
     )));
     let mut expiry = holder_family(Box::pin(both(

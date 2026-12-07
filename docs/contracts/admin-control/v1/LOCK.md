@@ -39,13 +39,13 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
 | `fixtures/gpo-5/preview-digest.json` | `ae2d652becf60e643e96a6147d94fc8b06d3a6ac3cad73e7e4020cb0c76321fe` |
-| `fixtures/gpo-5/provenance.json` | `43d047d259c5eb3b86845056065e33cedc8dc9ac873feeb2665af3e6367f249a` |
+| `fixtures/gpo-5/provenance.json` | `327468a19f0a78210eadea3cfc88e2c50daeade7f90ef3e4a20143d7d9406163` |
 | `fixtures/gpo-5/refusals.json` | `fe33f680daf87d4c89285ab700fdc789291c39be949dd233c2ab1e79f8b246d3` |
 | `fixtures/gpo-5/request.execute.json` | `d15dafda725237e79ca0bd3bdfa31e52af9b87a7d4e12f91dfcfaaeb1d20f6fb` |
 | `fixtures/gpo-5/request.preview.json` | `5d52ecff31d7241e37118667d52acc1f18c8257bd801fd9d369e40c4a115febb` |
 | `fixtures/gpo-5/result.preview.json` | `27f7b8f6a87324efe910f42002ccd329a54f1211fa68afc3e49caead6723b260` |
 | `fixtures/gpo-5/result.succeeded.json` | `15f02ba4d9a2d49886252521e1442f00fc996c1b6e42f421b02daca2c8bf9d6d` |
-| `gpo-5.md` | `d161a80c8ef0f48c78141e9f3c414fbbb81f3532c9a23167c5adbe4e989599e4` |
+| `gpo-5.md` | `154ba7a88f27974dcd884371412bf67f04dc56b93fac379eb4c5ba4df599fd5e` |
 | `node-admin.command.schema.json` | `9d99e3ab235b8073af8470d28e66015dc6514e40fb00b4d068d3b4be5296d12e` |
 | `node-admin.reply.schema.json` | `43f818552921a0a91248b8a91628c997292cd2f33bbf87a2313eeb64bee34ecc` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |

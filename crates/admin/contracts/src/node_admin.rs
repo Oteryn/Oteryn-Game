@@ -116,4 +116,8 @@ pub enum NodeAdminReply {
 }
 
 /// Operations with a runtime owner wired on this build.
-pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[Operation::PlayerKick, Operation::WorldStateSet];
+pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::CharacterRescueTeleport,
+    Operation::PlayerKick,
+    Operation::WorldStateSet,
+];

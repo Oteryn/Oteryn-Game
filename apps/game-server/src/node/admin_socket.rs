@@ -27,6 +27,10 @@ use tokio::{
     time::timeout,
 };
 
+mod character_rescue;
+
+pub use character_rescue::{RescuePlacementMap, execute_character_rescue};
+
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -109,6 +113,7 @@ pub(super) async fn serve(
     config: Option<&AdminConfig>,
     root: &DurabilityRoot,
     scope: Scope,
+    rescue_map: RescuePlacementMap<'_>,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -146,9 +151,16 @@ pub(super) async fn serve(
         };
         // After issuance the operation runs to its own bounded conclusion even
         // if the client closes the socket. A retry consults the durable receipt.
-        let reply = timeout(COMMAND_TIMEOUT, execute(root, &scope, request))
-            .await
-            .unwrap_or(Reply::IssuedUnknown);
+        let reply = timeout(COMMAND_TIMEOUT, async {
+            match Operation::parse(&request.request.operation) {
+                Some(Operation::CharacterRescueTeleport) => {
+                    execute_character_rescue(root, &rescue_map, request).await
+                }
+                _ => execute(root, &scope, request).await,
+            }
+        })
+        .await
+        .unwrap_or(Reply::IssuedUnknown);
         if let Ok(bytes) = serde_json::to_vec(&reply)
             && let Ok(length) = u32::try_from(bytes.len())
             && bytes.len() <= NODE_ADMIN_MAX_FRAME

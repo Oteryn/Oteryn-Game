@@ -1,6 +1,8 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
 mod catalog;
 mod character_rescue;
+#[cfg(test)]
+mod character_rescue_tests;
 mod envelope;
 mod host_lifecycle;
 mod json;
@@ -75,7 +77,3 @@ pub fn verify_signature<T: Serialize>(
 pub fn digest<T: Serialize>(value: &T) -> Result<String, WireError> {
     Ok(URL_SAFE_NO_PAD.encode(Sha256::digest(canonical(value)?)))
 }
-
-#[cfg(test)]
-#[path = "character_rescue_tests.rs"]
-mod character_rescue_tests;

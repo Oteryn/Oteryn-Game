@@ -1,3 +1,5 @@
+mod character_rescue;
+
 use super::*;
 use crate::{
     channel::{Agent, Clock, Transport},
