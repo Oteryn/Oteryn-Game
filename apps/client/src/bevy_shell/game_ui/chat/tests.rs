@@ -863,3 +863,45 @@ fn private_channel_reentry_deduplicates_membership_and_replayed_message()
 
 #[path = "tests/export.rs"]
 mod export;
+
+#[test]
+fn native_refusal_empty_chat_reply_reaches_the_composer()
+-> std::result::Result<(), crate::bevy_shell::game_ui::refusal_tests::Error> {
+    use super::super::refusal_tests::{Error, play, run, wait_for};
+    use oteryn_session::{CommandStatus, test_support::wire::chat};
+    run(|| {
+        oteryn_client_runtime::ClientRuntime::new()?.block_on(async {
+            let (link, commands, outbox) = play_channel();
+            let rooms = chat::encode_chat_rooms(ChatRoomSet::default());
+            let request = chat::encode_chat_intent(&ChatIntent::Say {
+                mode: ChatSpeechMode::Whisper,
+                text: "hello".into(),
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let peer = play(
+                commands,
+                outbox,
+                &[7],
+                None,
+                &[(12, 1, &rooms)],
+                vec![(13, request, CommandStatus::Rejected, vec![])],
+            )
+            .await?;
+            wait_for(|| link.chat_panel().selected).await?;
+            assert!(submit(&link, 7, 7, Mode::Whisper, "hello"));
+            let _transport = peer.await??;
+            wait_for(|| {
+                !link.chat_panel().pending
+                    || matches!(link.poll(), Some(crate::play::PlayEvent::Ended(_)))
+            })
+            .await?;
+            let panel = link.chat_panel();
+            assert!(panel.selected);
+            assert_eq!(
+                panel.feedback.as_deref(),
+                Some("The server rejected the chat command")
+            );
+            Ok::<(), Error>(())
+        })?
+    })
+}

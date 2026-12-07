@@ -225,10 +225,16 @@ impl LiveShop {
         self.pending = false;
         self.pending_pack_in_backpacks = None;
         self.feedback = match result {
-            NpcIntentDisposition::Ok => tr!("Completed").into(),
-            NpcIntentDisposition::InsufficientFunds => tr!("Insufficient funds").into(),
-            NpcIntentDisposition::InsufficientCapacity => tr!("Capacity").into(),
-            _ => lfmt!("Trade refused: {result:?}", result = result),
+            NpcIntentDisposition::Ok | NpcIntentDisposition::InsufficientFunds => {
+                crate::npc_dialogue::intent_feedback(result).into()
+            }
+            NpcIntentDisposition::Stale => {
+                tr!("The shop quote changed. Check the new price before trading").into()
+            }
+            _ => lfmt!(
+                "Trade refused: {}",
+                crate::npc_dialogue::intent_feedback(result)
+            ),
         };
     }
     pub fn text(&self) -> String {

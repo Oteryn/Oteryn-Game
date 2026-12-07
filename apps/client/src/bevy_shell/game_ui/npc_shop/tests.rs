@@ -870,3 +870,6 @@ fn inspected_purchase(pays_with_coins: bool) -> Result {
 
 #[path = "tests/options.rs"]
 mod options;
+
+#[path = "trade_refusal_tests.rs"]
+mod refusal_tests;
