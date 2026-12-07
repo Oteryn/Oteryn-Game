@@ -542,8 +542,7 @@ fn perform(
             let store = play.link.store_panel();
             if store.selected && !store.pending && store.confirmed_purchase.is_none() {
                 state.xp_request = Some(owner.generation());
-                play.link.store_browse("featured", "XP Boost", 0, 0);
-                play.link.store_set_open(true);
+                play.link.store_open_cyclopedia_xp_boost();
             }
             return;
         }

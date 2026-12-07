@@ -4874,6 +4874,8 @@ dependencies = [
  "serde_jcs",
  "serde_json",
  "sha2 0.11.3",
+ "time",
+ "uuid",
 ]
 
 [[package]]

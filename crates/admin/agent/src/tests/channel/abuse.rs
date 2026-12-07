@@ -21,10 +21,10 @@ fn last_result(agent: &TestAgent) -> Result<Value, WireError> {
 
 fn assert_no_commit(agent: &TestAgent, label: &str) -> Result<(), WireError> {
     assert!(
-        !agent.store.commit_attempted.load(Ordering::Relaxed),
+        !agent.store.commit_attempted.load(Ordering::SeqCst),
         "{label}: commit called"
     );
-    let pending = agent.store.pending.lock().map_err(|_| "poisoned")?;
+    let pending = agent.store.pending.lock().map_err(|_| "poisoned pending")?;
     assert!(pending.is_empty(), "{label}: effect journaled");
     Ok(())
 }
@@ -35,7 +35,8 @@ async fn rejected(
     code: E,
     label: &str,
 ) -> Result<Value, WireError> {
-    let retained = serde_json::to_value(&agent.store.results)?;
+    let retained =
+        serde_json::to_value(&*agent.store.results.lock().map_err(|_| "poisoned results")?)?;
     let audits = agent.store.rejected_audits;
     let body = json!([request]);
     assert_eq!(agent.deliver(body).await, Ok(()), "{label}");
@@ -68,7 +69,7 @@ async fn rejected(
     // The base records a refusal audit. No effect transaction or replay result may be written.
     assert_eq!(agent.store.rejected_audits, audits + 1, "{label}");
     assert_eq!(
-        serde_json::to_value(&agent.store.results)?,
+        serde_json::to_value(&*agent.store.results.lock().map_err(|_| "poisoned results")?)?,
         retained,
         "{label}"
     );
@@ -78,8 +79,15 @@ async fn rejected(
 
 fn assert_no_store_activity(agent: &TestAgent, label: &str) -> Result<(), WireError> {
     assert_no_commit(agent, label)?;
-    let results = agent.store.results.lock().map_err(|_| "poisoned")?;
-    assert!(results.is_empty(), "{label}: retained result");
+    assert!(
+        agent
+            .store
+            .results
+            .lock()
+            .map_err(|_| "poisoned results")?
+            .is_empty(),
+        "{label}: retained result"
+    );
     assert!(agent.store.nonces.is_empty(), "{label}: claimed nonce");
     assert_eq!(agent.store.rejected_audits, 0, "{label}: refusal audit");
     assert!(
@@ -181,7 +189,15 @@ async fn rejects_tampered_unsigned_untrusted_and_retired_signers() -> Result<(),
     rotated.signature = sign(&rotated, &foreign)?;
     assert_eq!(agent.deliver(json!([rotated])).await, Ok(()));
     assert_eq!(last_result(&agent)?["status"], json!(Status::Succeeded));
-    assert_eq!(agent.store.results.lock().map_err(|_| "poisoned")?.len(), 1);
+    assert_eq!(
+        agent
+            .store
+            .results
+            .lock()
+            .map_err(|_| "poisoned results")?
+            .len(),
+        1
+    );
     Ok(())
 }
 
@@ -385,9 +401,17 @@ async fn rejects_nonce_replay_and_operation_id_conflict_without_a_second_commit(
     assert_eq!(agent.deliver(json!([first])).await, Ok(()));
     let committed = last_result(&agent)?;
     assert_eq!(committed["status"], json!(Status::Succeeded));
-    assert!(agent.store.commit_attempted.load(Ordering::Relaxed));
-    assert_eq!(agent.store.results.lock().map_err(|_| "poisoned")?.len(), 1);
-    agent.store.commit_attempted.store(false, Ordering::Relaxed);
+    assert!(agent.store.commit_attempted.load(Ordering::SeqCst));
+    assert_eq!(
+        agent
+            .store
+            .results
+            .lock()
+            .map_err(|_| "poisoned results")?
+            .len(),
+        1
+    );
+    agent.store.commit_attempted.store(false, Ordering::SeqCst);
     rejected(&mut agent, &first, E::AdmReplay, "captured envelope").await?;
 
     let mut older_nonce = first.clone();

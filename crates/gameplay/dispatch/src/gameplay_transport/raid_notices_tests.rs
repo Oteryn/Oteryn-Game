@@ -343,3 +343,90 @@ fn raid_notice_wakes_outbound_without_a_timer_and_survives_cancelled_poll() -> T
 }
 
 include!("raid_notices_connection_tests.rs");
+
+#[test]
+fn channel_broadcast_rejects_stale_authority_and_replays_to_the_original_snapshot() -> TestResult {
+    use crate::foundation::{
+        ChannelContentPin, ChannelRuntimeV1, NodeId, RuntimeScopeRefV1, WorldId,
+    };
+    let world = WorldId::decode(&id(600))?;
+    let channel = ChannelId::decode(&id(601))?;
+    let scope = RuntimeScopeRefV1::channel(world, channel);
+    let generation = ScopeOwnershipGeneration::new(1)?;
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        channel,
+        NodeId::decode(&id(605))?,
+        1,
+        generation.get(),
+        1,
+        "runtime-scope-assignment:1",
+        2,
+        ChannelContentPin::test(world),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    let hub = ServerMessageHub::default();
+    let current = session(11)?;
+    let late = session(12)?;
+    let publication = id(606);
+    let text = "Market opens at dawn.";
+    assert!(hub.join(current, 2));
+
+    let foreign_world = RuntimeScopeRefV1::channel(WorldId::decode(&id(608))?, channel);
+    let foreign_channel = RuntimeScopeRefV1::channel(world, ChannelId::decode(&id(607))?);
+    for wrong_scope in [foreign_world, foreign_channel] {
+        assert_eq!(
+            enqueue_channel_broadcast(&runtime, &hub, wrong_scope, generation, publication, text),
+            Err(ChannelBroadcastRefusal::StaleScope)
+        );
+    }
+    assert_eq!(
+        enqueue_channel_broadcast(
+            &runtime,
+            &hub,
+            scope,
+            ScopeOwnershipGeneration::new(2)?,
+            publication,
+            text,
+        ),
+        Err(ChannelBroadcastRefusal::StaleScope)
+    );
+    assert_eq!(
+        enqueue_channel_broadcast(&runtime, &hub, scope, generation, publication, ""),
+        Err(ChannelBroadcastRefusal::PublicationRefused)
+    );
+    assert_eq!(hub.take(current, 2), None);
+
+    assert_eq!(
+        enqueue_channel_broadcast(&runtime, &hub, scope, generation, publication, text),
+        Ok(())
+    );
+    assert_eq!(hub.take_notification(current, 1), None);
+    assert_eq!(
+        hub.take_notification(current, 2),
+        Some(ServerNotification {
+            message: ServerMessage::Warning(text.into()),
+            category: ServerMessageCategory::Global,
+        })
+    );
+    assert!(hub.join(late, 1));
+    assert_eq!(
+        enqueue_channel_broadcast(&runtime, &hub, scope, generation, publication, text),
+        Ok(())
+    );
+    assert_eq!(
+        enqueue_channel_broadcast(&runtime, &hub, scope, generation, publication, "Changed."),
+        Err(ChannelBroadcastRefusal::PublicationRefused)
+    );
+    assert_eq!(hub.take(current, 2), None);
+    assert_eq!(hub.take(late, 1), None);
+
+    runtime.retire_owner_cycle();
+    assert_eq!(
+        enqueue_channel_broadcast(&runtime, &hub, scope, generation, id(609), text),
+        Err(ChannelBroadcastRefusal::StaleScope)
+    );
+    assert_eq!(hub.take(current, 2), None);
+    assert_eq!(hub.take(late, 1), None);
+    Ok(())
+}

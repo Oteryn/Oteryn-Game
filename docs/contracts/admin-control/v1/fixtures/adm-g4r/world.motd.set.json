@@ -1,0 +1,10 @@
+{
+  "operation": "world.motd.set",
+  "operation_version": 1,
+  "params": {
+    "text": ""
+  },
+  "result": {
+    "text": ""
+  }
+}

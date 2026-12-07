@@ -1,0 +1,47 @@
+{
+  "contract": "oteryn.admin-control.v1",
+  "request_id": "019a5620-0000-7000-8000-000000000007",
+  "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+  "operation": "character.rescue.teleport",
+  "operation_version": 1,
+  "kind": "command",
+  "target": {
+    "world_id": "019a5620-0000-7000-8000-000000000003",
+    "node_id": null,
+    "account_ref": "019a5620-0000-7000-8000-000000000006",
+    "character_id": "019a5620-0000-7000-8000-000000000005"
+  },
+  "params": {
+    "channel_id": "019a5620-0000-7000-8000-000000000004",
+    "expected_location_revision": "12:47",
+    "stuck_evidence_ref": "support:2026-11-28-042/collision",
+    "safe_destination_id": "thais_temple",
+    "destination_policy_revision": "3",
+    "expected_session_generation": null,
+    "preview_digest": "8S1hkoDAa9q0mrStKkx7zzQ3Y2YJfU8s_rIsFy-xpMY"
+  },
+  "dry_run": false,
+  "actor": {
+    "admin_id": "gm-fixture",
+    "roles": [
+      "game-master"
+    ],
+    "permission": "game.player.rescue",
+    "mfa_at": "2026-11-28T11:45:00Z",
+    "step_up_at": "2026-11-28T11:58:00Z",
+    "ip_hash": "Ip5pKis7lCo4RqHyP5AI-08Epqt5k0glHyOyXQHY5sY",
+    "session_ref": "019a5620-0000-7000-8000-00000000000b"
+  },
+  "reason": {
+    "code": "STUCK",
+    "text": "Unable to exit a collision cell",
+    "ticket_ref": "support:2026-11-28-042"
+  },
+  "approvals": [],
+  "risk_class": "R3",
+  "issued_at": "2026-11-28T12:00:00Z",
+  "expires_at": "2026-11-28T12:01:00Z",
+  "nonce": "CwsLCwsLCwsLCwsLCwsLCw",
+  "signer_key_id": "gpo-5-fixture",
+  "signature": "xLsN9c6WnpUN4WWHua9qtMmbijiibcg7SQqhOGOVQuiqn87oIZz8QXvTHRJcpzxXTdihM4GAn5QRE-OhdvhfDA"
+}
