@@ -115,22 +115,31 @@ fn pending_retry_at(command: &[u8], r: &EnforcementResult) -> Result<Option<i64>
         super::enforcement_transport::PENDING_SCAN_INTERVAL_MS,
     ))))
 }
+#[derive(Clone, Copy)]
+enum ResultDestination {
+    Platform,
+    Admin,
+    Offline,
+}
+
 async fn persist(
     tx: &mut Tx<'_>,
     id: &CommandIdentity,
     command: &[u8],
     r: &EnforcementResult,
-    admin: bool,
+    destination: ResultDestination,
 ) -> Result<Vec<u8>, DurabilityError> {
     let raw = r.encode().ok_or(DurabilityError::InvalidStoredState)?;
     let pending_due = pending_retry_at(command, r)?;
     sqlx::query("INSERT INTO game_platform_enforcement_receipts(operation_id,sanction_stream_id,command_bytes,command_digest,receipt_revision,result_bytes,pending_retry_at_ms,publication_stopped) VALUES($1::uuid,$2::uuid,$3,$4,$5,$6,$7,$8) ON CONFLICT(operation_id) DO UPDATE SET receipt_revision=EXCLUDED.receipt_revision,result_bytes=EXCLUDED.result_bytes,pending_retry_at_ms=EXCLUDED.pending_retry_at_ms WHERE game_platform_enforcement_receipts.command_bytes=EXCLUDED.command_bytes AND game_platform_enforcement_receipts.command_digest=EXCLUDED.command_digest")
-  .bind(&id.operation_id).bind(&id.sanction_stream_id).bind(command).bind(&r.command_digest).bind(i32::from(r.receipt_revision)).bind(&raw).bind(pending_due).bind(admin).execute(&mut **tx).await?;
-    if admin {
-        sqlx::query("INSERT INTO game_platform_enforcement_result_outbox(operation_id,command_digest,receipt_revision,result_bytes,acknowledged) VALUES($1::uuid,$2,$3,$4,true)")
-            .bind(&r.operation_id).bind(&r.command_digest).bind(i32::from(r.receipt_revision)).bind(&raw).execute(&mut **tx).await?;
-    } else {
-        outbox(tx, r, &raw).await?;
+  .bind(&id.operation_id).bind(&id.sanction_stream_id).bind(command).bind(&r.command_digest).bind(i32::from(r.receipt_revision)).bind(&raw).bind(pending_due).bind(!matches!(destination, ResultDestination::Platform)).execute(&mut **tx).await?;
+    match destination {
+        ResultDestination::Admin => {
+            sqlx::query("INSERT INTO game_platform_enforcement_result_outbox(operation_id,command_digest,receipt_revision,result_bytes,acknowledged) VALUES($1::uuid,$2,$3,$4,true)")
+                .bind(&r.operation_id).bind(&r.command_digest).bind(i32::from(r.receipt_revision)).bind(&raw).execute(&mut **tx).await?;
+        }
+        ResultDestination::Platform => outbox(tx, r, &raw).await?,
+        ResultDestination::Offline => {}
     }
     Ok(raw)
 }
@@ -325,7 +334,7 @@ impl DurabilityRoot {
     // These exact immutable bytes can never execute. A terminal refusal leaves
     // the attempt reconciliable rather than pending forever on a parser error.
     let r=result(&id,&hash,generation,now,platform_view(current.as_ref()),Code::InternalNonRetryable);
-    let bytes=persist(&mut tx,&id,&raw,&r,false).await?;
+    let bytes=persist(&mut tx,&id,&raw,&r,ResultDestination::Platform).await?;
     commit_semantic_transaction(tx,deadline).await?;return Ok(bytes);
    };
    let root=sqlx::query("SELECT account_id::text,lifecycle FROM game_character_roots WHERE character_id=$1::uuid")
@@ -370,7 +379,7 @@ impl DurabilityRoot {
      outbox(&mut tx,&old,&bytes).await?;commit_semantic_transaction(tx,deadline).await?;return Ok(bytes);
     }
    }
-   let bytes=persist(&mut tx,&id,&raw,&r,false).await?;commit_semantic_transaction(tx,deadline).await?;Ok(bytes)
+   let bytes=persist(&mut tx,&id,&raw,&r,ResultDestination::Platform).await?;commit_semantic_transaction(tx,deadline).await?;Ok(bytes)
   })).await
     }
     pub async fn platform_mute_for_session(

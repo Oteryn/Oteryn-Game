@@ -278,6 +278,7 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
             );
         }
         assert_eq!(h.count("game_platform_enforcement_receipts").await?, 4);
+        assert_eq!(h.count("game_platform_enforcement_result_outbox").await?, 0);
     }
     let reason: String = sqlx::query_scalar(
         "SELECT convert_from(canonical_request,'UTF8')::jsonb->>'reason'

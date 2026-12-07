@@ -322,8 +322,6 @@ BEGIN
             ('game_journal_export_settings', NULL, 'TABLE', 'SELECT'),
             ('game_platform_enforcement_configuration', NULL, 'TABLE', 'SELECT'),
             ('game_platform_enforcement_receipts', NULL, 'TABLE', 'SELECT, INSERT, UPDATE'),
-            ('game_platform_enforcement_result_outbox', NULL, 'TABLE', 'INSERT'),
-            ('game_platform_enforcement_result_outbox_delivery_position_seq', NULL, 'SEQUENCE', 'USAGE'),
             ('game_platform_enforcement_streams', NULL, 'TABLE', 'SELECT, INSERT, UPDATE'),
             ('game_admin_offline_recovery_fence()', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_lock_character(uuid,uuid,numeric,numeric)', NULL, 'FUNCTION', 'EXECUTE'),

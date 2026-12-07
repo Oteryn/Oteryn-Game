@@ -63,7 +63,7 @@ pub async fn decide_admin_enforcement(
     tx: &mut Tx<'_>,
     input: &AdminDecision<'_>,
 ) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
-    decide(tx, input, true).await
+    decide(tx, input, ResultDestination::Admin).await
 }
 
 pub async fn decide_offline_enforcement(
@@ -80,13 +80,13 @@ pub async fn decide_offline_enforcement(
     }
     // The offline caller rolls back an operation conflict. Its login needs no
     // permission to insert the live owner's conflict evidence.
-    decide(tx, input, false).await
+    decide(tx, input, ResultDestination::Offline).await
 }
 
 async fn decide(
     tx: &mut Tx<'_>,
     input: &AdminDecision<'_>,
-    retain_conflicts: bool,
+    destination: ResultDestination,
 ) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
     if !uuid7(input.operation)
         || !uuid7(input.stream)
@@ -172,7 +172,7 @@ async fn decide(
         if row.try_get::<Vec<u8>, _>("command_bytes")? != raw
             || row.try_get::<String, _>("command_digest")? != hash
         {
-            if retain_conflicts {
+            if matches!(destination, ResultDestination::Admin) {
                 sqlx::query("INSERT INTO game_platform_enforcement_conflicts(operation_id,command_digest,command_bytes,result_code) VALUES($1::uuid,$2,$3,'OPERATION_CONFLICT') ON CONFLICT DO NOTHING")
                     .bind(&id.operation_id).bind(&hash).bind(&raw).execute(&mut **tx).await?;
             }
@@ -188,7 +188,7 @@ async fn decide(
     let Some((account, live_session)) = target else {
         let mut r = result(&id, &hash, generation, now, None, Code::TargetNotApplicable);
         r.capability_revision = ADMIN_CAPABILITY.into();
-        persist(tx, &id, &raw, &r, true).await?;
+        persist(tx, &id, &raw, &r, destination).await?;
         return Ok((r, Vec::new()));
     };
     let c = Decision {
@@ -274,6 +274,6 @@ async fn decide(
                 RuntimeEffect::None
             };
     }
-    persist(tx, &id, &raw, &r, true).await?;
+    persist(tx, &id, &raw, &r, destination).await?;
     Ok((r, fenced))
 }
