@@ -149,6 +149,43 @@ test-only Ed25519 keys.
 [Signed wire vectors](fixtures/adm-g11/world.content.activate.v1.vectors.json) ·
 [Game wire ratification and remaining GPO-0 prerequisites](https://github.com/Oteryn/Oteryn-Game/blob/93af12f7eb64e447d3363afd650d732a1935e59b/docs/contracts/ADMIN_CONTROL_AGENT_WIRE_RATIFICATION.md#refusals-and-hand-off)
 
+## Runtime consumers and qualification
+
+Channel boot reads the newest native issuance for its World and Channel before
+constructing gameplay state. The resulting content pin supplies movement
+collision cells, door content, spawn source, and the active gameplay catalogue
+used to load spells. A change to the staged manifest alone must fail boot until
+the same Channel has a matching issuance. Qualification must observe gameplay
+data from the newly issued generation and keep other Channels on their own
+issuances.
+
+[Channel boot consumer](../../../../apps/game-server/src/node/serve/channel_boot.rs) ·
+[Native activation](../../../../crates/gameplay/content/src/content/activation.rs)
+
+The scheduled-event catalogue supplies concrete multipliers to kill rewards,
+combat training and spawn, with time-bound settlement for training. It has no
+durable per-World base-rate input. Each supported base rate needs an owned
+revision read at the corresponding gameplay boundary, combined with the
+existing event rate. Pending settlements must retain the rate used to prepare
+them. The durable field-world policy already supplies PvP mode through the
+runtime scope's current policy revision.
+
+[Scheduled rates](../../../../crates/gameplay/foundation/src/scheduled_events.rs) ·
+[Kill reward consumer](../../../../crates/gameplay/dispatch/src/gameplay_transport/kill_reward.rs) ·
+[World PvP policy](../../../../crates/gameplay/durability/src/durability/spell_field_policy.rs)
+
+The node loads Store purchase mode from its startup configuration. Store
+purchase admission and reconciliation use that mode. A separate World flag
+needs a durable runtime input that gates fresh purchases and preserves
+completion of retained operations. Node restore restrictions continue to
+apply independently of a World flag. The coin market's client capability
+switch also comes from deployment configuration. No ADM flag uses these
+startup settings as its authority.
+
+[Node Store config](../../../../apps/game-server/src/node/config.rs) ·
+[Store purchase consumer](../../../../crates/gameplay/dispatch/src/gameplay_transport/store.rs) ·
+[Coin market consumer](../../../../crates/gameplay/dispatch/src/gameplay_transport/coin_market.rs)
+
 ## Remaining ADM-G11 operations
 
 - `world.configure` includes rates under ADM-01 §6.1. It needs a Game-owned
