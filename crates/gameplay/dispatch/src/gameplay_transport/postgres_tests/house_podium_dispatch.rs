@@ -561,14 +561,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 ConnectionEnd::AdmittedThenDisconnected(_)
             ));
             assert!(!result.protocol_error);
-            assert_eq!(
-                result.replies,
-                [
-                    (command, CommandStatus::Rejected, Vec::new()),
-                    (command + 1, CommandStatus::Rejected, Vec::new())
-                ],
-            );
             if matches!(case, Case::WalkReadFailed) {
+                assert_eq!(
+                    result.replies,
+                    [
+                        (command, CommandStatus::Rejected, Vec::new()),
+                        (command + 1, CommandStatus::Rejected, Vec::new())
+                    ],
+                );
                 assert_eq!(
                     result.steps, 2,
                     "the actor must reach the podium before the read fails"
@@ -579,6 +579,9 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 )
                 .execute(&h.pool)
                 .await?;
+            } else {
+                assert!(result.replies.is_empty());
+                assert_eq!(result.steps, 0);
             }
             if matches!(case, Case::GuardBusyResume | Case::WalkReadFailed) {
                 let session = admitted.game_session_id;
@@ -588,7 +591,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     ControlLossResult::Recorded
                 );
                 let token = RecoverySource::token(94)?;
-                let resumed = owner
+                let mut resumed = owner
                     .resume(ResumeAttempt {
                         game_session_id: session,
                         recovery_material: token.as_bytes(),
@@ -607,7 +610,16 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     })?;
                 assert_eq!(resumed.game_session_id, session);
                 assert_eq!(resumed.continuity.connection_generation, generation + 1);
+                if matches!(case, Case::WalkReadFailed) {
                 assert_eq!(resumed.continuity.next_command_id, command + 2);
+                } else {
+                assert_eq!(resumed.continuity.next_command_id, command + 1);
+                assert_eq!(
+                    exchange(&owner, &mut resumed, command, wire::COMMAND_QUERY, payload)
+                        .await?,
+                    Some((CommandStatus::DuplicateReplay, Vec::new()))
+                );
+                }
             }
             return Ok(());
         }

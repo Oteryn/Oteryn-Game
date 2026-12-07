@@ -4,7 +4,11 @@ mod envelope;
 mod host_lifecycle;
 mod json;
 mod node_admin;
+mod node_identity;
+#[cfg(test)]
+mod node_identity_tests;
 mod schema;
+mod sql_read;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 pub use catalog::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
@@ -12,10 +16,14 @@ pub use envelope::*;
 pub use host_lifecycle::*;
 pub use json::parse_json;
 pub use node_admin::*;
+pub use node_identity::{
+    NodeEnrollResult, NodeIdentityParams, NodeIdentityPreviewDigest, NodeRemoveResult,
+};
 pub use schema::schemas;
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+pub use sql_read::*;
 
 pub const CONTRACT: &str = "oteryn.admin-control.v1";
 pub type WireError = Box<dyn std::error::Error + Send + Sync>;

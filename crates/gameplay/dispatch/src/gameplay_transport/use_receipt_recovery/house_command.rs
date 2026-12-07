@@ -236,7 +236,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
                 {
-                    Ok(Some(_)) | Err(BankError::SuspendedConfirmation { .. }) => {
+                    Ok(Some(completion)) => {
+                        let line = super::super::npc_command::bank_completion_reply(
+                            &completion.request,
+                            &completion.outcome,
+                            completion.recipient_name,
+                        );
+                        self.states
+                            .npc_conversations
+                            .retain_recovered_bank_lines(reference, vec![line])?;
+                        Some(npc_purchase_reply(true))
+                    }
+                    Err(BankError::SuspendedConfirmation { npc_key, .. }) => {
+                        self.states.npc_conversations.retain_recovered_bank_lines(
+                            reference,
+                            vec![super::super::npc_command::bank_suspension_line(&npc_key)],
+                        )?;
                         Some(npc_purchase_reply(true))
                     }
                     Ok(None) => Some(npc_purchase_reply(false)),

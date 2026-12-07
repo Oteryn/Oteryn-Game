@@ -166,7 +166,7 @@ pub(super) async fn exercise(
             Ok(wire.last_dialogue_sequence)
         }).await?;
         owner.states.npc_conversations.acknowledge_replies(admitted.game_session_id, sent, true);
-        assert!(owner.states.npc_conversations.recovered_quest_lines(admitted.game_session_id).is_none());
+        assert!(owner.states.npc_conversations.recovered_reply_lines(admitted.game_session_id).is_none());
         assert_eq!(snapshot(h).await?, committed);
         assert_eq!(quantity(h, STEEL).await?, 3);
     }

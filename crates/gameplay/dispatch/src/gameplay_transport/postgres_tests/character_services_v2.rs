@@ -126,9 +126,10 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             if tag.ends_with("replay") {
                 source.stop_peer();tokio::task::yield_now().await;
                 assert!(source.evidence.refresh_account(&h.root,&h.node,&account).await.is_err());
-                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),Input::Intent(&raw)).await.map_err(debug)?,Some(Decision::Publish{receipt:rename_receipt.clone(),result_code:"CHAR_CMD_OK".into()}));
+                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),1,Input::Intent(&raw)).await.map_err(debug)?,Some(Decision::Publish{receipt:rename_receipt.clone(),result_code:"CHAR_CMD_OK".into()}));
                 let changed=std::str::from_utf8(&raw)?.replace("Aldric Vale","Aldric View").into_bytes();
-                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),Input::Intent(&changed)).await.map_err(debug)?,Some(Decision::Conflict));
+                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),1,Input::Intent(&changed)).await.map_err(debug)?,Some(Decision::Conflict));
+                eprintln!("PG_ASSERT character_services_v2_replay_binding ok");
                 return Ok(());
             }
             let changed=std::str::from_utf8(&raw)?.replace("Aldric Vale","Aldric View").into_bytes();
