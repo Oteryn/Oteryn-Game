@@ -28,8 +28,11 @@ fn non_mint_command_9_sql_exhaustion_returns_replayable_rejection() {
 #[test]
 fn non_mint_command_9_only_parks_for_holder_contention() {
     let route = include_str!("connection/routing/item_move.rs");
-    assert!(route.contains(
-        "ItemMoveStep::HolderBusy(busy) => {\n            transport::park_command(busy);"
+    // Holder contention dispatches Retry; serve/command.rs parks it (staging #3809).
+    assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
+    let serve = include_str!("connection/serve/command.rs");
+    assert!(serve.contains(
+        "Dispatch::Retry(busy) => {\n                    crate::gameplay_transport::park_command(busy);"
     ));
     let compact: String = route.split_whitespace().collect();
     assert!(compact.contains(
@@ -42,8 +45,11 @@ fn non_mint_command_9_only_parks_for_holder_contention() {
 #[test]
 fn non_mint_command_9_busy_exhaustion_parks_instead_of_disconnects() {
     let route = include_str!("connection/routing/item_move.rs");
-    assert!(route.contains(
-        "ItemMoveStep::HolderBusy(busy) => {\n            transport::park_command(busy);"
+    // Holder contention dispatches Retry; serve/command.rs parks it (staging #3809).
+    assert!(route.contains("ItemMoveStep::HolderBusy(busy) => Dispatch::Retry(busy)"));
+    let serve = include_str!("connection/serve/command.rs");
+    assert!(serve.contains(
+        "Dispatch::Retry(busy) => {\n                    crate::gameplay_transport::park_command(busy);"
     ));
     let owner = include_str!("item_move.rs");
     assert!(owner.contains("LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale"));

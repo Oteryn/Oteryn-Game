@@ -41,11 +41,12 @@ pub(in super::super) async fn replay<A: FreshAdmissionAuthority>(
         command_id: command.command_id,
         item_fence: admitted.item_fence,
     };
-    let named_house = if command.command_type == oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT {
-        let (selection, stack_count) = move_selection(admitted.continuity.selected_capabilities);
-        if item_move::decode_move(command.payload, selection, stack_count).is_err() {
-            return ReceiptOutcome::not_issued();
-        }
+    let (selection, stack_count) = move_selection(admitted.continuity.selected_capabilities);
+    // The named House probe needs a valid move wire. The shared receipt
+    // probes use the original command reference, even if decoding fails.
+    let named_house = if command.command_type == oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+        && item_move::decode_move(command.payload, selection, stack_count).is_ok()
+    {
         match probe_house_move(authority, actor, use_command, command.payload, original).await {
             Ok(HouseProbe::NotHouse) => false,
             Ok(HouseProbe::Absent) => true,
