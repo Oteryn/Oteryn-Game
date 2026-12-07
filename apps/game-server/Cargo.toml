@@ -59,6 +59,7 @@ oteryn-gameplay-domain = { version = "=0.1.0", path = "../../crates/gameplay/dom
 base64.workspace = true
 console-subscriber = { workspace = true, optional = true }
 ed25519-dalek.workspace = true
+httparse = "=1.10.1"
 oteryn-error-codes = { version = "=0.1.0", path = "../../crates/error-codes" }
 oteryn-task-supervisor = { version = "=0.1.0", path = "../../crates/task-supervisor" }
 oteryn-foundation = { version = "=0.1.0", path = "../../crates/foundation" }

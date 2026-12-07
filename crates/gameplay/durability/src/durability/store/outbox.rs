@@ -143,6 +143,36 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// Retrieve a registration only while its generation is the active reconciled generation.
+    pub async fn read_current_premium_store_registration(
+        &self,
+        operation: [u8; 16],
+    ) -> Result<Option<(String, String, i64)>, StoreDurabilityError> {
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let registration = sqlx::query_as(
+                        "SELECT encode(p.binding_digest,'hex'),p.recovery_generation::text,p.decided_at
+                         FROM game_store_premium_registrations p
+                         JOIN (
+                             SELECT recovery_generation,reconciled_at
+                             FROM game_character_recovery_admissions
+                             ORDER BY recovery_generation DESC LIMIT 1
+                         ) current_admission USING(recovery_generation)
+                         WHERE p.operation_id=encode($1,'hex')::uuid
+                           AND current_admission.reconciled_at IS NOT NULL",
+                    )
+                    .bind(operation.as_slice())
+                    .fetch_optional(&mut *tx)
+                    .await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(Ok(registration))
+                })
+            })
+            .await?
+    }
+
     /// Read committed delivery evidence even after the outbox was acknowledged.
     pub async fn read_retained_store_delivery(
         &self,

@@ -77,12 +77,12 @@ impl Controls {
     }
     // Team Finder opens through the discovery panel and its retained Bevy window.
     fn discovery(link: &crate::play::PlayLink, events: &[NormalizedInputEvent]) -> bool {
-        let handled = link.discovery_input(events);
-        if handled && oteryn_client_ui::purchase_history::open_key(events) {
-            link.store_set_open(true);
-            link.purchase_history(false);
+        if oteryn_client_ui::purchase_history::open_key(events) {
+            link.store_open_history();
+            true
+        } else {
+            link.discovery_input(events)
         }
-        handled
     }
 }
 impl HostOwner {
@@ -311,7 +311,7 @@ impl HostOwner {
             return;
         }
         if crate::input::store_key(&routed) {
-            play.link.store_set_open(!play.link.store_panel().open);
+            play.link.store_toggle_open();
             return;
         }
         if oteryn_client_ui::minimap::create_mark_key(&routed) && play.view.minimap_input(&routed) {

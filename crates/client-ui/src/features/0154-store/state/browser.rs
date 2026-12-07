@@ -13,10 +13,38 @@ pub struct Browser {
     pub sort: u8,
     pub selected: usize,
     pub cursors: Vec<String>,
-    pending_cursors: Option<Vec<String>>,
+    pending: Option<PendingBrowse>,
+    page_query: Option<(bool, b::Query)>,
     pub gender: usize,
     pub direction: u8,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PendingBrowse {
+    recent: bool,
+    query: b::Query,
+    cursors: Vec<String>,
+}
+
+impl Browser {
+    /// The filter that issued the displayed page's opaque cursors.
+    pub fn page_filter(&self) -> (bool, &str, &str, u8) {
+        if let Some((recent, query)) = &self.page_query {
+            (*recent, &query.category, &query.search, query.sort)
+        } else {
+            (self.recent, &self.category, &self.search, self.sort)
+        }
+    }
+}
+
+impl StorePanel {
+    pub fn abandon_browse(&mut self) {
+        self.browser.pending = None;
+        self.home_banners_pending = false;
+        self.pending = false;
+    }
+}
+
 impl Default for Browser {
     fn default() -> Self {
         Self {
@@ -27,7 +55,8 @@ impl Default for Browser {
             sort: 0,
             selected: 0,
             cursors: vec![String::new()],
-            pending_cursors: None,
+            pending: None,
+            page_query: None,
             gender: 0,
             direction: 2,
         }
@@ -46,8 +75,8 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     }
     panel.category = BLESSINGS_CATEGORY.into();
     panel.catalogue = None;
-    let command = if panel.browser.page.is_none() || panel.browser.recent {
-        browse(panel, BLESSINGS_CATEGORY, "", 0, 0)?
+    let command = if panel.browser.page.is_none() || panel.browser.page_filter().0 {
+        browse_products(panel, BLESSINGS_CATEGORY, "", 0)?
     } else {
         super::protocol::catalogue(panel)?
     };
@@ -62,6 +91,7 @@ pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     browser.sort = 0;
     browser.selected = 0;
     browser.cursors = vec![String::new()];
+    browser.page_query = None;
     if let Some(page) = &mut browser.page {
         page.products.clear();
         page.next.clear();
@@ -103,6 +133,36 @@ pub fn browse(
     browse_page(panel, category, search, sort, step, false)
 }
 
+/// Explicit Products navigation retains the existing view-switch behavior.
+pub fn browse_products(
+    panel: &mut StorePanel,
+    category: &str,
+    search: &str,
+    sort: u8,
+) -> Option<ServerMechanicCommand> {
+    browse(panel, category, search, sort, 0)
+}
+
+/// Open the first Products page for a shortcut's filter.
+pub fn browse_shortcut(
+    panel: &mut StorePanel,
+    category: &str,
+    search: &str,
+) -> Option<ServerMechanicCommand> {
+    browse(panel, category, search, 0, 0)
+}
+
+fn switch_view(panel: &mut StorePanel, recent: bool) {
+    let browser = &mut panel.browser;
+    if browser.page_filter().0 != recent {
+        browser.page = None;
+        browser.page_query = None;
+        browser.selected = 0;
+        browser.cursors = vec![String::new()];
+        panel.catalogue = None;
+    }
+}
+
 pub fn browse_recent(
     panel: &mut StorePanel,
     search: &str,
@@ -127,12 +187,7 @@ fn browse_page(
         return None;
     }
     let browser = &panel.browser;
-    let view_changed = browser.recent != recent;
-    let changed = view_changed
-        || browser.category != category
-        || browser.search != search
-        || browser.sort != sort;
-    let reset = changed || step == 0;
+    let reset = step == 0 || browser.page_filter() != (recent, category, search, sort);
     let mut cursors = if reset {
         vec![String::new()]
     } else {
@@ -179,23 +234,19 @@ fn browse_page(
             payload,
         },
     )?;
-    let browser = &mut panel.browser;
-    if view_changed {
-        browser.page = None;
-        browser.selected = 0;
-        panel.catalogue = None;
-    }
-    browser.recent = recent;
-    browser.category = category.into();
-    browser.search = search.into();
-    browser.sort = sort;
     if reset {
-        browser.cursors = cursors;
-        browser.pending_cursors = None;
-    } else {
-        // Keep the displayed page's history until its replacement is decoded.
-        browser.pending_cursors = Some(cursors);
+        switch_view(panel, recent);
+        let browser = &mut panel.browser;
+        browser.recent = recent;
+        browser.category.clone_from(&query.category);
+        browser.search.clone_from(&query.search);
+        browser.sort = sort;
     }
+    panel.browser.pending = Some(PendingBrowse {
+        recent,
+        query,
+        cursors,
+    });
     Some(command)
 }
 pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
@@ -227,7 +278,7 @@ pub fn select_product(panel: &mut StorePanel, index: usize) -> bool {
 }
 pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.pending = false;
-    let cursors = panel.browser.pending_cursors.take();
+    let pending = panel.browser.pending.take();
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -240,8 +291,15 @@ pub fn apply_browse(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             if panel.confirmed_purchase.is_none() {
                 panel.catalogue = None;
             }
-            if let Some(cursors) = cursors {
-                panel.browser.cursors = cursors;
+            if let Some(PendingBrowse {
+                recent,
+                query,
+                cursors,
+            }) = pending
+            {
+                let browser = &mut panel.browser;
+                browser.cursors = cursors;
+                browser.page_query = Some((recent, query));
             }
             panel.browser.page = Some(page);
             panel.browser.selected = 0;

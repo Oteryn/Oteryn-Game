@@ -14,6 +14,8 @@ use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, Mutex};
 use tokio::{sync::Notify, time::Instant};
 
+mod metrics;
+
 /// An independent future scope, its owning task, or the thread driving it outside any task.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(super) enum OwnerKey {
@@ -181,7 +183,7 @@ impl HolderQueue {
     /// A refused checkout keeps the owner's ticket waiting.
     pub(super) fn refused(&mut self, owner: OwnerKey, now: Instant) {
         if let Some(waiter) = self.waiter_mut(owner) {
-            waiter.refused_at = Some(now);
+            waiter.refused_at.get_or_insert(now);
             waiter.last_refused = Some(now);
         }
     }
