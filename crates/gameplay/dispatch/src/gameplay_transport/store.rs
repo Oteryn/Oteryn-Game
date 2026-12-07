@@ -1052,7 +1052,7 @@ async fn purchase_retained_or_new(
             } else {
                 PurchaseResult::OfferUnavailable
             };
-            retain_platform_answer(owner, &binding, &journal, &answer, service_fence).await?
+            retain_platform_answer(owner, &binding, &journal, &answer, service_fence).await.ok()?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
@@ -1070,6 +1070,7 @@ async fn purchase_retained_or_new(
     // A retained accepted answer proves this exact purchase already issued,
     // even when this stream did not need to repeat the Platform request.
     purchase_recovery::platform(&binding, &journal, checkout_world, platform_currency, unit_kind);
+    purchase_recovery::platform_sent();
     if prey_product.is_some() || charm_expansion || binding.offer_key.starts_with(catalogue::BLESSING_OFFER_PREFIX) {
         // Each of these offers has exactly one effect, so validate the retained order
         // before committing its entitlement.
@@ -1108,26 +1109,21 @@ async fn request_platform_purchase(
     unit_kind: &str,
 ) -> Option<PurchaseResult> {
     purchase_recovery::platform(binding, journal, world, currency, unit_kind);
-    purchase_answer(
-        platform
-            .lock()
-            .await
-            .purchase(
-                &PurchaseStoreOffer {
-                    purchase_request_id: uuid_text(&journal.purchase_request_id),
-                    account_id: uuid_text(&journal.account_id),
-                    character_id: uuid_text(&journal.character_id),
-                    offer_key: binding.offer_key.clone(),
-                    catalog_revision: binding.catalog_revision.clone(),
-                    unit_price: binding.price.to_string(),
-                    world_id: uuid_text(&world),
-                    quantity: 1,
-                    currency: currency.into(),
-                },
-                unit_kind,
-            )
-            .await,
-    )
+    let mut client = platform.lock().await;
+    purchase_recovery::platform_sent();
+    purchase_answer(client.purchase(
+        &PurchaseStoreOffer {
+            purchase_request_id: uuid_text(&journal.purchase_request_id),
+            account_id: uuid_text(&journal.account_id),
+            character_id: uuid_text(&journal.character_id),
+            offer_key: binding.offer_key.clone(),
+            catalog_revision: binding.catalog_revision.clone(),
+            unit_price: binding.price.to_string(),
+            world_id: uuid_text(&world),
+            quantity: 1,
+            currency: currency.into(),
+        }, unit_kind,
+    ).await)
 }
 
 async fn retain_platform_answer(
@@ -1136,7 +1132,7 @@ async fn retain_platform_answer(
     journal: &PurchaseRequest,
     answer: &PurchaseResult,
     recovery_fence: Option<CurrentCharacterGameplayFence>,
-) -> Option<Vec<u8>> {
+) -> Result<Vec<u8>, crate::durability::store::StoreDurabilityError> {
     let history = match answer {
         PurchaseResult::Accepted { order_id, .. } => {
             uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
@@ -1149,7 +1145,10 @@ async fn retain_platform_answer(
         }
         _ => None,
     };
-    let bytes = serde_json::to_vec(&RetainedAnswer::of(answer)).ok()?;
+    let bytes = serde_json::to_vec(&RetainedAnswer::of(answer)).map_err(|_| {
+        crate::durability::store::StoreDurabilityError::Unavailable(crate::durability::DurabilityError::InvalidStoredState)
+    })?;
+    let write = async {
     if let Some(fence) = recovery_fence {
         owner
             .root
@@ -1163,15 +1162,21 @@ async fn retain_platform_answer(
             )
             .await
             .inspect_err(purchase_recovery::flag)
-            .ok()
     } else {
         owner
             .root
             .record_store_answer_with_history(journal.clone(), bytes, history)
             .await
             .inspect_err(purchase_recovery::flag)
-            .ok()
     }
+    };
+    #[cfg(test)]
+    if purchase_recovery::STALL_ANSWER_WRITE.try_with(|()| ()).is_ok() {
+        let (result, stalled) = crate::durability::with_stalled_commit_response(write).await;
+        assert!(stalled, "the real answer writer must reach COMMIT");
+        return result;
+    }
+    write.await
 }
 
 /// Read the Platform intent and apply its effect under the current gameplay fence.
@@ -1349,7 +1354,9 @@ async fn gameplay_fence(
         .await
         .inspect_err(purchase_recovery::flag_durable)
         .ok()?;
-    if current.session_state() != super::GameSessionState::Active
+    if (current.session_state() != super::GameSessionState::Active
+        && !(current.session_state() == super::GameSessionState::Reconnectable
+            && purchase_recovery::recovering(admitted)))
         || super::item_fence_of(current) != Some(expected)
     {
         return None;

@@ -139,7 +139,7 @@ async fn recover_pending(
                 unit_kind,
             )
             .await?;
-            retain_platform_answer(owner, &binding, &journal, &answer, Some(fence)).await?
+            retain_platform_answer(owner, &binding, &journal, &answer, Some(fence)).await.ok()?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&bytes).ok()?;

@@ -10,23 +10,23 @@ pub(in crate::gameplay_transport) struct Recovery(Arc<Mutex<State>>);
 #[derive(Default)]
 struct State {
     journal: Option<PurchaseRequest>,
-    platform: Option<PlatformPurchase>,
+    platform: bool,
     token: bool,
     failure: bool,
     definitive: bool,
     issues: usize,
     owns_command: bool,
-}
-
-struct PlatformPurchase {
-    binding: rules::PurchaseStoreOffer,
-    world: [u8; 16],
-    currency: String,
-    unit: String,
+    original: Option<(AdmittedSession, u32, Vec<u8>)>,
+    recovering: bool,
 }
 
 tokio::task_local! {
     static PURCHASE: Recovery;
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static STALL_ANSWER_WRITE: ();
 }
 
 fn update(f: impl FnOnce(&mut State)) {
@@ -44,22 +44,46 @@ pub(super) fn journal(request: &PurchaseRequest, token: bool) {
     });
 }
 
+/// Capture a validated request before waiting for the Platform client.
 pub(super) fn platform(
-    binding: &rules::PurchaseStoreOffer,
+    _binding: &rules::PurchaseStoreOffer,
     request: &PurchaseRequest,
-    world: [u8; 16],
-    currency: &str,
-    unit: &str,
+    _world: [u8; 16],
+    _currency: &str,
+    _unit: &str,
 ) {
     journal(request, false);
+}
+
+/// The remote purchase can debit from this point; waiting for its client lock cannot.
+pub(super) fn platform_sent() {
+    let mut owns_command = false;
     update(|state| {
-        state.platform = Some(PlatformPurchase {
-            binding: binding.clone(),
-            world,
-            currency: currency.into(),
-            unit: unit.into(),
-        });
+        owns_command = state.owns_command;
+        state.platform = true;
+        if owns_command {
+            state.issues += 1;
+            state.definitive = false;
+        }
     });
+    if owns_command {
+        super::super::record_unresolved();
+    }
+}
+
+/// Only the retained original owner may retry under its reconnectable session.
+pub(super) fn recovering(admitted: AdmittedSession) -> bool {
+    PURCHASE
+        .try_with(|recovery| {
+            recovery.0.lock().is_ok_and(|state| {
+                state.recovering
+                    && state.original.as_ref().is_some_and(|(original, _, _)| {
+                        original.game_session_id == admitted.game_session_id
+                            && original.item_fence == admitted.item_fence
+                    })
+            })
+        })
+        .unwrap_or(false)
 }
 
 pub(super) fn flag(error: &StoreDurabilityError) {
@@ -84,7 +108,7 @@ fn issued(command: CommandRef) {
     update(|state| {
         // Journals and product reservations precede purchase issuance. Their
         // existing retry owners retain them after a sequenced read refusal.
-        value_write = state.owns_command && (state.token || state.platform.is_some());
+        value_write = state.owns_command && (state.token || state.platform);
         if value_write {
             state.issues += 1;
             state.definitive = false;
@@ -109,6 +133,7 @@ pub(in crate::gameplay_transport) async fn execute(
     let recovery = Recovery::default();
     if let Ok(mut state) = recovery.0.lock() {
         state.owns_command = true;
+        state.original = Some((admitted, command_type, payload.to_vec()));
     }
     let ingress = &owner.states.command_ingress;
     if ingress.remember_use_wire(command, payload).is_none() {
@@ -142,7 +167,7 @@ pub(in crate::gameplay_transport) async fn execute(
             ))
             .map(|()| REJECTED);
     };
-    if state.issues > 0 && !(state.definitive && state.issues == 1 && state.platform.is_none()) {
+    if state.issues > 0 && !(state.definitive && state.issues == 1 && !state.platform) {
         return super::super::command_write::unresolved_write()
             .unwrap_or(ReceiptOutcome::ReceiptReadFailed(
                 ReceiptReadFailure::RetainedOwner,
@@ -161,62 +186,39 @@ pub(in crate::gameplay_transport) async fn recover(
     command: CommandRef,
     recovery: &Recovery,
 ) -> Option<()> {
-    let (journal, token, platform) = {
-        let state = recovery.0.lock().ok()?;
-        let Some(journal) = state.journal.clone() else {
-            return owner
-                .states
-                .command_ingress
-                .complete_reconciled(command, true, &[]);
-        };
-        let platform = state.platform.as_ref().map(|p| {
-            (
-                p.binding.clone(),
-                p.world,
-                p.currency.clone(),
-                p.unit.clone(),
-            )
-        });
-        (journal, state.token, platform)
-    };
-    let mut answer = owner
-        .root
-        .read_store_purchase_answer(journal.clone())
-        .await
-        .inspect_err(flag)
-        .ok()?;
-    if answer.is_none() && !token {
-        let (binding, world, currency, unit) = platform?;
-        let platform = owner.store.as_ref()?;
-        let result =
-            request_platform_purchase(platform, &binding, &journal, world, &currency, &unit)
-                .await?;
-        answer = retain_platform_answer(owner, &binding, &journal, &result, None).await;
-    }
-    let Some(answer) = answer else {
-        // Token debit and its answer share one transaction. An observed absence
-        // after its holder returned proves the debit did not commit.
-        return owner
-            .states
-            .command_ingress
-            .complete_reconciled(command, true, &[]);
-    };
-    let result = if token {
-        wire::decode_purchase_result(&answer).ok()?
-    } else {
-        let answer: RetainedAnswer = serde_json::from_slice(&answer).ok()?;
-        let code = answer.code()?;
-        wire::StorePurchaseResult {
-            code,
-            order_id: answer.order_id.as_deref().and_then(uuid_bytes),
-            operation_id: answer.operation_ids.first().and_then(|id| uuid_bytes(id)),
+    let (admitted, command_type, payload) = {
+        let mut state = recovery.0.lock().ok()?;
+        // Actual purchase issuance always retained its validated journal first.
+        state.journal.as_ref()?;
+        let original = state.original.clone()?;
+        if original.0.game_session_id != command.game_session_id() {
+            return None;
         }
+        state.recovering = true;
+        original
     };
-    owner.states.command_ingress.complete_reconciled(
-        command,
-        false,
-        &wire::encode_purchase_result(&result).ok()?,
-    )
+    // The original Store owner replays its exact request, journal and complete
+    // fulfilment. A saved Platform answer alone cannot prove item delivery.
+    let (status, payload) = PURCHASE
+        .scope(
+            recovery.clone(),
+            super::execute(
+                owner,
+                admitted,
+                command.command_id().get(),
+                command_type,
+                &payload,
+            ),
+        )
+        .await;
+    if status != CommandStatus::Accepted {
+        return None;
+    }
+    wire::decode_purchase_result(&payload).ok()?;
+    owner
+        .states
+        .command_ingress
+        .complete_reconciled(command, false, &payload)
 }
 
 /// Read-only commands share error classification without acquiring a purchase owner.

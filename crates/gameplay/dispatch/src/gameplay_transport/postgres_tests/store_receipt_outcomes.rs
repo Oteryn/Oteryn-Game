@@ -226,3 +226,531 @@ fn case(read_failure: bool) -> TestResult {
         h.cleanup().await
     })
 }
+
+#[derive(Clone, Copy)]
+enum PurchaseFault {
+    DebitResponse,
+    RecoveryAnswer,
+    ForegroundAnswer,
+    RetainedIntent,
+}
+
+#[test]
+fn store_purchase_lost_platform_debit_response_keeps_owner_postgres() -> TestResult {
+    purchase_fault_case(PurchaseFault::DebitResponse)
+}
+
+#[test]
+fn store_purchase_recovery_answer_commit_lost_ack_keeps_owner_postgres() -> TestResult {
+    purchase_fault_case(PurchaseFault::RecoveryAnswer)
+}
+
+#[test]
+fn store_purchase_answer_commit_lost_ack_resumes_item_delivery_once_postgres() -> TestResult {
+    purchase_fault_case(PurchaseFault::ForegroundAnswer)
+}
+
+#[test]
+fn store_purchase_retained_acceptance_intent_read_failure_keeps_owner_postgres() -> TestResult {
+    purchase_fault_case(PurchaseFault::RetainedIntent)
+}
+
+/// Drop a response only after the real Platform double has debited and saved its idempotent answer.
+struct PurchaseResponseLoss {
+    inner: FakePlatform,
+    lose_debit: Arc<std::sync::atomic::AtomicBool>,
+    lose_intent: Arc<std::sync::atomic::AtomicBool>,
+}
+impl crate::native_admission_source::store::StoreTransport for PurchaseResponseLoss {
+    fn exchange<'a>(
+        &'a mut self,
+        operation: crate::native_admission_source::descriptor::Operation,
+        body: &'a str,
+    ) -> std::pin::Pin<
+        Box<
+            dyn std::future::Future<
+                    Output = Result<
+                        Vec<u8>,
+                        crate::native_admission_source::store::TransportFailure,
+                    >,
+                > + Send
+                + 'a,
+        >,
+    > {
+        use crate::native_admission_source::{
+            descriptor::Operation,
+            store::{StoreTransport, TransportFailure},
+        };
+        let lose_debit = self.lose_debit.clone();
+        let lose_intent = self.lose_intent.clone();
+        let response = self.inner.exchange(operation, body);
+        Box::pin(async move {
+            let bytes = response.await?;
+            if (operation == Operation::PurchaseStoreOfferV1
+                && lose_debit.swap(false, std::sync::atomic::Ordering::SeqCst))
+                || (operation == Operation::ReadStoreOperationIntentV1
+                    && lose_intent.swap(false, std::sync::atomic::Ordering::SeqCst))
+            {
+                return Err(TransportFailure::Unavailable);
+            }
+            Ok(bytes)
+        })
+    }
+}
+
+fn purchase_fault_case(fault: PurchaseFault) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        let lose_debit = Arc::new(std::sync::atomic::AtomicBool::new(matches!(
+            fault,
+            PurchaseFault::DebitResponse | PurchaseFault::RecoveryAnswer
+        )));
+        let lose_intent = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let h = Harness::create_with_admission_seed(
+            admin,
+            "store_purchase_receipt_repair",
+            true,
+            false,
+        )
+        .await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let (generation, pin) =
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(
+                deps.admitted.world_id,
+                None,
+            );
+        let mut owner = deps.owner(&h, &authority);
+        owner.active_generation = generation.active();
+        deps.initialize(&owner).await;
+        owner
+            .runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let current = crate::gameplay_transport::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(admitted.game_session_id)
+            .await?
+            .0;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        // Match the fixture's durable Account, rather than assuming the runtime controller seed.
+        let account: sqlx::types::Uuid = sqlx::query_scalar(
+            "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(
+            admitted
+                .item_fence
+                .ok_or("fence")?
+                .character_id
+                .as_bytes()
+                .as_slice(),
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        admitted.controller.as_mut().ok_or("controller")?.account_id = *account.as_bytes();
+        let ledger = Arc::new(Mutex::new(Ledger {
+            balance: 60,
+            advertise_claims: true,
+            world: uuid(admitted.world_id.as_bytes()),
+            ..Ledger::default()
+        }));
+        owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+            Box::new(PurchaseResponseLoss {
+                inner: FakePlatform(ledger.clone()),
+                lose_debit: lose_debit.clone(),
+                lose_intent: lose_intent.clone(),
+            }),
+            "oteryn-game/store-consumer".into(),
+        ))));
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[wire::CAPABILITY_STORE_V1],
+        )
+        .ok_or("Store selection")?;
+
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4) ON CONFLICT DO NOTHING")
+            .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice())
+            .bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice())
+            .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+        let commands = [purchase_request(81, "store:exercise-sword", 25)?];
+        let command = CommandRef::new(
+            admitted.game_session_id,
+            CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+        );
+        let response = if matches!(
+            fault,
+            PurchaseFault::ForegroundAnswer | PurchaseFault::RetainedIntent
+        ) {
+            crate::gameplay_transport::store::purchase_recovery::STALL_ANSWER_WRITE
+                .scope((), serve(&owner, &mut admitted, &commands))
+                .await?
+        } else {
+            serve(&owner, &mut admitted, &commands).await?
+        };
+        assert!(
+            response.is_empty(),
+            "issued purchase must withhold terminal Rejected"
+        );
+        let ingress = &owner.states.command_ingress;
+        assert!(ingress.pending(command));
+        assert_purchase_owner(ingress, admitted, command, &commands[0].1)?;
+        assert_eq!(
+            store_item_count(&h).await?,
+            0,
+            "foreground stopped before delivery"
+        );
+        assert_eq!(ledger.lock().map_err(debug)?.debits, [25]);
+        if matches!(
+            fault,
+            PurchaseFault::RecoveryAnswer | PurchaseFault::DebitResponse
+        ) {
+            // On the repaired tree recovery now sends the exact idempotent request,
+            // then really COMMITs its answer; lose only that successful response.
+            let recovered = crate::gameplay_transport::store::purchase_recovery::STALL_ANSWER_WRITE
+                .scope(
+                    (),
+                    owner.recover_pending_use_receipt_at_loss(&admitted, None),
+                )
+                .await;
+            assert_eq!(
+                recovered, None,
+                "answer writer failure is not proof of absence"
+            );
+            assert!(ingress.pending(command));
+            assert_purchase_owner(ingress, admitted, command, &commands[0].1)?;
+            let answered: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM store_purchase_requests WHERE state=2")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(
+                answered, 1,
+                "fault must follow the successful answer COMMIT"
+            );
+            assert_eq!(store_item_count(&h).await?, 0);
+        }
+        if matches!(fault, PurchaseFault::RetainedIntent) {
+            lose_intent.store(true, std::sync::atomic::Ordering::SeqCst);
+            assert_eq!(
+                owner
+                    .recover_pending_use_receipt_at_loss(&admitted, None)
+                    .await,
+                None
+            );
+            assert!(ingress.pending(command));
+            assert_eq!(store_item_count(&h).await?, 0);
+        }
+        // Record real control loss: fulfilment must use the original generations
+        // through the native reconnectable fence, without granting live control.
+        assert_eq!(
+            owner.lose_control(admitted, Duration::ZERO, None).await,
+            crate::gameplay_transport::connection::ControlLossResult::Recorded
+        );
+        let lost = crate::gameplay_transport::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(admitted.game_session_id)
+            .await?
+            .0;
+        assert_eq!(
+            lost.session_state(),
+            crate::foundation::GameSessionState::Reconnectable
+        );
+        assert_eq!(
+            owner
+                .recover_pending_use_receipt_at_loss(&admitted, None)
+                .await,
+            Some(())
+        );
+        assert!(!ingress.pending(command));
+        assert_eq!(
+            store_item_count(&h).await?,
+            1,
+            "purchase accepts only after its item exists"
+        );
+        assert_eq!(
+            owner
+                .recover_pending_use_receipt_at_loss(&admitted, None)
+                .await,
+            Some(())
+        );
+        assert_eq!(store_item_count(&h).await?, 1);
+        assert_eq!(ledger.lock().map_err(debug)?.debits, [25]);
+        ingress
+            .recover_trade_continuity(&mut admitted)
+            .ok_or("resume continuity")?;
+        let mut resumed = crate::gameplay_transport::session_ingress::SessionCommandStream::open(
+            Some(ingress),
+            &admitted,
+        )
+        .ok_or("resumed command stream")?;
+        let action = resumed.begin(
+            command.command_id().get(),
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            false,
+        );
+        let Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame, _)) =
+            action
+        else {
+            return Err("original purchase did not replay".into());
+        };
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame).map_err(debug)?;
+        let result =
+            oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+        assert_eq!(result.status, CommandStatus::DuplicateReplay);
+        assert_eq!(
+            wire::decode_purchase_result(result.payload)
+                .map_err(debug)?
+                .code,
+            wire::StorePurchaseCode::Accepted
+        );
+        drop(resumed);
+        eprintln!("STORE_PURCHASE_REPAIR_POSTGRES_EXECUTED");
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}
+
+fn assert_purchase_owner(
+    ingress: &crate::gameplay_transport::session_ingress::SessionCommands,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    command: CommandRef,
+    payload: &[u8],
+) -> TestResult {
+    let (reference, bytes, receipt) = ingress
+        .pending_use_receipt(admitted.game_session_id, admitted.item_fence)
+        .ok_or("pending receipt read")?
+        .ok_or("purchase owner missing")?;
+    assert_eq!(reference, command);
+    assert_eq!(bytes, payload);
+    assert!(
+        matches!(receipt, crate::gameplay_transport::session_ingress::UseReceipt::StorePurchase(fence, _) if Some(fence) == admitted.item_fence)
+    );
+    Ok(())
+}
+
+async fn store_item_count(h: &Harness) -> TestResult<i64> {
+    Ok(sqlx::query_scalar("SELECT count(*) FROM game_item_character_inbox_locations x JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key='oteryn:item.tibia.i28552' AND i.lifecycle=1")
+        .fetch_one(&h.pool).await?)
+}
+
+#[test]
+fn store_claim_house_read_failure_after_holder_wake_keeps_stream_usable_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        use super::house_transfer_fixtures::{
+            RecoverySource, TRANSFER_TEST_HOUSE, initialize_transfer_source, prepare_owned_session,
+            prepare_transfer_scene,
+        };
+        use oteryn_protocol_oteryn::house_transfer as house_wire;
+
+        let h =
+            Harness::create_with_admission_seed(admin, "store_house_receipt", true, false).await?;
+        let evidence = RecoverySource::start(&h).await?;
+        prepare_owned_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let (content, cells, deps) = prepare_transfer_scene(&h).await?;
+        let mut owner = deps.owner(&h, &authority);
+        owner.active_generation = content.active();
+        owner.movement_cells = (&cells).into();
+        owner.evidence = &evidence.evidence;
+        owner.store = Some(super::store_fixtures::platform(
+            deps.admitted.world_id.as_bytes(),
+        ));
+        let mut admitted =
+            initialize_transfer_source(&h, &owner, &deps, cells.scope().generation_digest).await?;
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::connection::fresh_capability_selection(
+                &owner,
+                &[
+                    house_wire::CAPABILITY_HOUSE_TRANSFER_V1,
+                    wire::CAPABILITY_STORE_V1,
+                ],
+            )
+            .await
+            .ok_or("House Store selection")?;
+
+        // Enter through the production framed handoff before exercising its House loop.
+        let mut enter = vec![8, 1, 18, u8::try_from(TRANSFER_TEST_HOUSE.len())?];
+        enter.extend_from_slice(TRANSFER_TEST_HOUSE.as_bytes());
+        let entered = store_house_serve(
+            &owner,
+            &mut admitted,
+            &[(house_wire::COMMAND_TYPE_HOUSE_TRANSFER, enter)],
+        )
+        .await?;
+        assert_eq!(entered.len(), 1);
+        assert_eq!(entered[0].0, CommandStatus::Accepted);
+        let fence = admitted.item_fence.ok_or("House item fence")?;
+        assert!(matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ));
+        let house = owner
+            .runtime
+            .lock()
+            .await
+            .house_actor_state(
+                admitted.runtime_actor.ok_or("House actor")?,
+                admitted.game_session_id,
+            )
+            .map_err(debug)?;
+        assert_eq!(house.house, TRANSFER_TEST_HOUSE);
+        assert_eq!(house.scope, fence.runtime_scope);
+
+        let payload = wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
+            fulfilment_unit_id: uuid(&super::fixture::id(201)),
+        })
+        .map_err(debug)?;
+        let page = wire::encode_catalogue_request(&wire::StoreCatalogueRequest {
+            category: "consumables.exercise-weapons".into(),
+            page_cursor: String::new(),
+        })
+        .map_err(debug)?;
+        let command = CommandRef::new(
+            admitted.game_session_id,
+            CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+        );
+        let mut blocker = h.pool.begin().await?;
+        let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *blocker)
+            .await?;
+        sqlx::query("LOCK TABLE game_store_claim_operations IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *blocker)
+            .await?;
+        let held = crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+        let commands = [
+            (wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload),
+            (wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE, page),
+        ];
+        let replies = {
+            let mut serving = std::pin::pin!(store_house_serve(&owner, &mut admitted, &commands));
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    tokio::select! {
+                        result = &mut serving => return Err(format!("House stream ended before holder park: {result:?}").into()),
+                        _ = tokio::task::yield_now() => {}
+                    }
+                    if h.root.has_holder_waiter() {
+                        return Ok::<_, Box<dyn std::error::Error>>(());
+                    }
+                }
+            }).await??;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            // Prove that the resumed command reached the actual claim SELECT;
+            // a generic House admission refusal cannot satisfy this barrier.
+            let waiting = async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))",
+                    ).bind(blocker_pid).fetch_one(&h.pool).await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::select! {
+                result = &mut serving => return Err(format!("House stream skipped claim read barrier: {result:?}").into()),
+                result = tokio::time::timeout(Duration::from_secs(10), waiting) => result??,
+            }
+            // Keep the real table lock through the read deadline. The next
+            // catalogue command uses the same House connection and must succeed.
+            tokio::time::timeout(Duration::from_secs(30), &mut serving).await??
+        };
+        blocker.rollback().await?;
+        assert_eq!(replies.len(), 2);
+        assert_eq!(replies[0], (CommandStatus::Rejected, Vec::new()));
+        assert_eq!(replies[1].0, CommandStatus::Accepted);
+        assert!(!owner.states.command_ingress.pending(command));
+        assert_eq!(admitted.item_fence, Some(fence));
+        eprintln!("STORE_RECEIPT_OUTCOMES_POSTGRES_EXECUTED house_claim_read_failure");
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}
+
+// House handoff advances the connection generation; encode each stream with
+// its real admitted generation rather than the Channel-only fixture's seed.
+async fn store_house_serve(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    commands: &[(u32, Vec<u8>)],
+) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let first_command = admitted.continuity.next_command_id;
+    let mut input = Vec::new();
+    for (command_id, (command_type, payload)) in (first_command..).zip(commands) {
+        let frame = oteryn_protocol_oteryn::encode_client_command(
+            admitted.continuity.connection_generation,
+            &oteryn_protocol_oteryn::ClientCommandValue {
+                command_id,
+                command_type: *command_type,
+                payload,
+            },
+        )
+        .map_err(debug)?;
+        input.extend(u32::try_from(frame.len())?.to_be_bytes());
+        input.extend(frame);
+    }
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    client.write_all(&input).await?;
+    client.shutdown().await?;
+    let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+    drop(server);
+    *admitted = match end {
+        ConnectionEnd::AdmittedThenDisconnected(current)
+        | ConnectionEnd::AdmittedThenClosed(current, _) => current,
+        _ => return Err(format!("House Store connection end: {end:?}").into()),
+    };
+    let mut output = Vec::new();
+    client.read_to_end(&mut output).await?;
+    let mut cursor = 0;
+    let mut replies = Vec::new();
+    let mut previous_sequence = None;
+    while cursor < output.len() {
+        let length = u32::from_be_bytes(output[cursor..cursor + 4].try_into()?) as usize;
+        let envelope =
+            decode_wire_envelope(&output[cursor + 4..cursor + 4 + length]).map_err(debug)?;
+        cursor += length + 4;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result =
+                oteryn_protocol_oteryn::decode_command_result(envelope.payload()).map_err(debug)?;
+            assert_eq!(
+                result.command_id,
+                first_command + u64::try_from(replies.len())?
+            );
+            if let Some(previous) = previous_sequence {
+                assert!(envelope.server_sequence() > previous);
+            }
+            previous_sequence = Some(envelope.server_sequence());
+            replies.push((result.status, result.payload.to_vec()));
+        }
+    }
+    Ok(replies)
+}

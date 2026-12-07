@@ -193,7 +193,9 @@ async fn finish(
             // Reconcile its original request id and immutable quote, never create a new id.
             let unit_kind = platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?;
             purchase_recovery::platform(binding, &journal, *admitted.world_id.as_bytes(), "COINS", unit_kind);
-            let answer = purchase_answer(platform.lock().await.purchase(&PurchaseStoreOffer {
+            let mut client = platform.lock().await;
+            purchase_recovery::platform_sent();
+            let answer = purchase_answer(client.purchase(&PurchaseStoreOffer {
                 purchase_request_id: uuid_text(&journal.purchase_request_id),
                 account_id: uuid_text(&journal.account_id),
                 character_id: uuid_text(&journal.character_id),
@@ -204,7 +206,8 @@ async fn finish(
                 quantity: 1,
                 currency: "COINS".into(),
             }, unit_kind).await)?;
-            retain_platform_answer(owner, binding, &journal, &answer, Some(fence)).await?
+            drop(client);
+            retain_platform_answer(owner, binding, &journal, &answer, Some(fence)).await.ok()?
         }
     };
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
@@ -215,6 +218,7 @@ async fn finish(
     }
     purchase_recovery::platform(binding, &journal, *admitted.world_id.as_bytes(), "COINS",
         platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?);
+    purchase_recovery::platform_sent();
     let (order_id, operation_id) = delivery_ids(&answer)?;
     deliver(owner, platform, admitted, binding, &answer.operation_ids[0], product).await?;
     Some(Resume::Completed(wire::StorePurchaseResult {
