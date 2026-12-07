@@ -347,3 +347,54 @@ async fn admit(
         None,
     ))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{MaintenanceAction, stages};
+
+    #[test]
+    fn gpo_1_preview_freezes_each_actions_stage_order_grants_and_deadline()
+    -> Result<(), serde_json::Error> {
+        let maintenance = "game.world.maintenance.set";
+        let drain = "game.world.drain";
+        let restart = "game.world.restart";
+        let deadline = "4102444800000000";
+        let expected: &[(MaintenanceAction, &[(&str, &str)])] = &[
+            (
+                MaintenanceAction::EnterMaintenance,
+                &[("close_admission", maintenance)],
+            ),
+            (
+                MaintenanceAction::ExitMaintenance,
+                &[
+                    ("verify_readiness", maintenance),
+                    ("open_admission", maintenance),
+                ],
+            ),
+            (
+                MaintenanceAction::Drain,
+                &[("close_admission", drain), ("drain", drain)],
+            ),
+            (
+                MaintenanceAction::Restart,
+                &[
+                    ("close_admission", drain),
+                    ("drain", drain),
+                    ("save", restart),
+                    ("restart", restart),
+                    ("verify_readiness", restart),
+                ],
+            ),
+        ];
+        for (action, expected_stages) in expected {
+            let plan = stages(*action, deadline);
+            assert_eq!(plan.len(), expected_stages.len(), "{action:?}");
+            for (stage, (kind, permission)) in plan.iter().zip(*expected_stages) {
+                assert_eq!(serde_json::to_value(stage.stage)?, *kind, "{action:?}");
+                assert_eq!(stage.permission, *permission, "{action:?}");
+                assert_eq!(stage.deadline_unix_us, deadline, "{action:?}");
+            }
+        }
+        Ok(())
+    }
+}
