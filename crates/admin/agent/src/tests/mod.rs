@@ -1,6 +1,7 @@
 mod analytics;
 mod backup_list;
 mod channel;
+mod node_identity;
 mod ops;
 mod postgres;
 mod sql_read;

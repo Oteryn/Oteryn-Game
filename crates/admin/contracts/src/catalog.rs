@@ -1,4 +1,8 @@
-use crate::{DbQueryReadParams, DbQueryReadResult, RiskClass, WireError};
+use crate::node_identity::valid_node_identity_target;
+use crate::{
+    DbQueryReadParams, DbQueryReadResult, NodeEnrollResult, NodeIdentityParams, NodeRemoveResult,
+    RiskClass, WireError,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -176,6 +180,8 @@ operations! {
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
+    NodeEnroll => ("node.enroll", 4, Command, R4, "game.node.admin", NodeIdentityParams, NodeEnrollResult),
+    NodeRemove => ("node.remove", 4, Command, R4, "game.node.admin", NodeIdentityParams, NodeRemoveResult),
     OpsAlertsAck => ("ops.alerts.ack", 2, Command, R2, "game.ops.write", AlertAckParams, AlertAckResult),
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
     OpsLogsTail => ("ops.logs.tail", 2, Query, R1, "game.ops.logs.read", LogsParams, LogsResult),
@@ -244,6 +250,7 @@ impl Operation {
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
+            Self::NodeEnroll | Self::NodeRemove => valid_node_identity_target(target),
             Self::PlayerCharacterGet
             | Self::PlayerInventoryGet
             | Self::PlayerKick

@@ -1131,6 +1131,18 @@
         "day"
       ]
     },
+    "HostId": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    },
+    "HostNumber": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0
+    },
     "HouseGrain": {
       "type": "string",
       "enum": [
@@ -2022,6 +2034,22 @@
         "memory_bytes"
       ]
     },
+    "NodeEnrollResult": {
+      "type": "object",
+      "properties": {
+        "enrollment_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "token_expires_at": {
+          "$ref": "#/$defs/HostNumber"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "enrollment_id",
+        "token_expires_at"
+      ]
+    },
     "NodePage": {
       "type": "object",
       "properties": {
@@ -2041,6 +2069,18 @@
       "additionalProperties": false,
       "required": [
         "nodes"
+      ]
+    },
+    "NodeRemoveResult": {
+      "type": "object",
+      "properties": {
+        "revocation_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "revocation_id"
       ]
     },
     "NotationResult": {
@@ -2241,6 +2281,12 @@
         },
         {
           "$ref": "#/$defs/DrainResult"
+        },
+        {
+          "$ref": "#/$defs/NodeEnrollResult"
+        },
+        {
+          "$ref": "#/$defs/NodeRemoveResult"
         },
         {
           "$ref": "#/$defs/AlertAckResult"
