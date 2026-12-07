@@ -31,7 +31,7 @@ mod native_tests;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
 pub(super) use pending_use::{
-    ItemMutationReceipt, RotationReply, TerrainQuestController, UseReceipt,
+    ItemMutationReceipt, RotationReply, TerrainQuestController, TimedReply, UseReceipt,
 };
 
 #[derive(Default)]
@@ -350,6 +350,32 @@ impl SessionCommands {
         disposition: oteryn_protocol_oteryn::world_object::UseDisposition,
     ) -> Option<()> {
         self.retain_native_result(command, ProvenNativeReply::ItemUse(disposition))
+    }
+
+    pub(super) fn complete_timed_item(
+        &self,
+        command: crate::foundation::CommandRef,
+        result: oteryn_protocol_oteryn::timed_item::TimedItemResult,
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let selected = state.pending_delivery?.selected;
+        let encoded =
+            oteryn_protocol_oteryn::timed_item::encode_timed_item_result_with_refusal_revision(
+                result,
+            )
+            .ok()?;
+        let (status, payload) = super::timed_item_wire::reply(
+            encoded,
+            selected.contains(
+                oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+            ),
+        )?;
+        state.complete_reconciled(
+            command.command_id(),
+            status == crate::foundation::CommandStatus::Rejected,
+            &payload,
+        )
     }
 
     pub(super) fn complete_quick_loot(

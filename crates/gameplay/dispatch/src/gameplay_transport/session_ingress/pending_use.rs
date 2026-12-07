@@ -40,6 +40,11 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     RewardBag([u8; 16]),
     TaskBoard,
     Terrain,
+    TimedItem {
+        transaction: [u8; 16],
+        binding: [u8; 32],
+        reply: TimedReply,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -47,6 +52,12 @@ pub(in crate::gameplay_transport) enum RotationReply {
     WorldUse,
     Generic,
     House,
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::gameplay_transport) enum TimedReply {
+    NativeUse,
+    Standalone,
 }
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {

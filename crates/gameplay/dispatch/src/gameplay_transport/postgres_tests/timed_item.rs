@@ -185,6 +185,14 @@ fn timed_item_postgres_wire_charges_replay_repair_and_owner_expiry() -> TestResu
     Ok(())
 }
 fn scenario() -> TestResult {
+    scenario_with_lost_ack(false)
+}
+
+pub(super) fn timed_item_lost_ack_scenario() -> TestResult {
+    scenario_with_lost_ack(true)
+}
+
+fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "timed_item_wire", true, false).await?;
         prepare_current_session(&h).await?;
@@ -298,6 +306,72 @@ fn scenario() -> TestResult {
             npc: None,
         };
         let payload = intent_bytes(intent)?;
+        if lost_ack {
+            use crate::foundation::{CommandId, CommandRef};
+            use crate::gameplay_transport::session_ingress::{TimedReply, UseReceipt};
+            use sha2::{Digest, Sha256};
+
+            let last_sequence = admitted.continuity.server_sequence;
+            let (mut server, mut client) = tokio::io::duplex(1 << 20);
+            let frame = oteryn_protocol_oteryn::encode_client_command(
+                1,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: 1,
+                    command_type: COMMAND_TYPE_TIMED_ITEM_INTENT,
+                    payload: &payload,
+                },
+            )?;
+            client.write_all(&u32::try_from(frame.len())?.to_be_bytes()).await?;
+            client.write_all(&frame).await?;
+            client.shutdown().await?;
+            let end = crate::gameplay_transport::timed_item::TIMED_ITEM_LOST_ACK
+                .scope(
+                    (),
+                    serve_admitted(&mut server, admitted, &WireOwner(&owner), IDLE_LIVENESS),
+                )
+                .await;
+            let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+                return Err(format!("lost timed acknowledgement ended with {end:?}").into());
+            };
+            let reference = CommandRef::new(lost.game_session_id, CommandId::new(1).map_err(debug)?);
+            let transaction = crate::gameplay_transport::npc_trade_command::derived(
+                b"oteryn:timed-command:v1",
+                lost.game_session_id,
+                1,
+            );
+            let binding: [u8; 32] = Sha256::digest(&payload).into();
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_timed_commands WHERE session_id=encode($1,'hex')::uuid AND transaction_id=encode($2,'hex')::uuid")
+                    .bind(lost.game_session_id.as_bytes().as_slice())
+                    .bind(transaction.as_slice())
+                    .fetch_one(&h.pool).await?,
+                1
+            );
+            let ingress = &owner.states.command_ingress;
+            assert!(ingress.pending_reconciliation(reference));
+            let (pending, original, receipt) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence).flatten().ok_or("timed receipt")?;
+            assert_eq!(pending, reference);
+            assert_eq!(original, payload);
+            assert!(matches!(receipt, UseReceipt::TimedItem { transaction: retained_transaction, binding: retained_binding, reply: TimedReply::Standalone } if retained_transaction == transaction && retained_binding == binding));
+            let (resumed, replay) = super::item_mutation_receipt::resume_replay_command(
+                &owner,
+                lost,
+                reference,
+                COMMAND_TYPE_TIMED_ITEM_INTENT,
+                &payload,
+                last_sequence,
+            ).await?;
+            assert_eq!(resumed.continuity.next_command_id, 2);
+            assert!(!ingress.pending_reconciliation(reference));
+            assert_eq!(result_value(&replay)?.disposition, TimedDisposition::Ok);
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_timed_state_writes WHERE item_instance_id=encode($1,'hex')::uuid")
+                    .bind(id(90).as_slice()).fetch_one(&h.pool).await?,
+                1
+            );
+            eprintln!("TIMED_ITEM_LOST_ACK_OK");
+            return Ok(());
+        }
         let results = exchange(&owner, admitted, &[(1, payload.clone())]).await?;
         assert_eq!(results.len(), 1, "real wire result");
         let result = result_value(&results[0])?;

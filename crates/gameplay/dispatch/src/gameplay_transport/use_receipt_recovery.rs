@@ -2,7 +2,7 @@
 use super::connection::{AdmittedSession, UseCommand};
 use super::item_ref_admission::NativeItemWeights;
 use super::session_ingress::{
-    ItemMutationReceipt, RotationReply, TerrainQuestController, UseReceipt,
+    ItemMutationReceipt, RotationReply, TerrainQuestController, TimedReply, UseReceipt,
 };
 use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::durability::command_replay::ReceiptKey;
@@ -505,6 +505,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             return ingress.complete_item_use(reference, disposition);
         }
+        if let UseReceipt::TimedItem {
+            transaction,
+            binding,
+            reply,
+        } = receipt
+        {
+            let result = self
+                .root
+                .read_timed_command(self.character, lost.game_session_id, transaction, binding)
+                .await
+                .ok()?;
+            return match reply {
+                TimedReply::NativeUse => ingress.complete_item_use(
+                    reference,
+                    if result.is_some_and(|result| {
+                        result.disposition
+                            == oteryn_protocol_oteryn::timed_item::TimedDisposition::Ok
+                    }) {
+                        UseDisposition::Committed
+                    } else {
+                        UseDisposition::Rejected
+                    },
+                ),
+                TimedReply::Standalone => ingress.complete_timed_item(
+                    reference,
+                    result.unwrap_or_else(|| {
+                        oteryn_protocol_oteryn::timed_item::TimedItemResult::refused(
+                            oteryn_protocol_oteryn::timed_item::TimedDisposition::Rejected,
+                        )
+                    }),
+                ),
+            };
+        }
         if let UseReceipt::HouseTransfer {
             fence: original,
             transition,
@@ -799,7 +832,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::Consumable(_)
             | UseReceipt::Forge(_)
             | UseReceipt::PackedNpcTrade
-            | UseReceipt::HouseCommand(..) => return None,
+            | UseReceipt::HouseCommand(..)
+            | UseReceipt::TimedItem { .. } => return None,
             UseReceipt::QuickLoot { .. } | UseReceipt::TaskBoard => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &wire, &encoded)

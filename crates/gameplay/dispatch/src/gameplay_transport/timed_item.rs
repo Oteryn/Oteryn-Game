@@ -24,6 +24,11 @@ use std::{
     num::NonZeroU32,
 };
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static TIMED_ITEM_LOST_ACK: ();
+}
+
 #[derive(Default)]
 pub(super) struct TimedRuntime {
     imbuements: super::imbuement_clock::ImbuementClocks,
@@ -231,6 +236,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(intent) = decode_timed_item_intent(payload) else {
             return refusal(TimedDisposition::Rejected);
         };
+        if intent.action == TimedAction::Use {
+            let reference = crate::foundation::CommandRef::new(
+                command.game_session_id,
+                crate::foundation::CommandId::new(command.command_id).ok()?,
+            );
+            if !server_use {
+                self.states
+                    .command_ingress
+                    .remember_use_wire(reference, payload)?;
+            }
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::TimedItem {
+                    transaction: transaction_id,
+                    binding,
+                    reply: if server_use {
+                        super::session_ingress::TimedReply::NativeUse
+                    } else {
+                        super::session_ingress::TimedReply::Standalone
+                    },
+                }),
+            );
+        }
         if intent.action != TimedAction::Inspect {
             let replay = match self
                 .root
@@ -549,6 +577,10 @@ impl AdmittedTimedCommand<'_> {
         }
         match store.commit(request).await {
             Ok(result) => {
+                #[cfg(test)]
+                if is_use && TIMED_ITEM_LOST_ACK.try_with(|()| ()).is_ok() {
+                    return None;
+                }
                 if is_use
                     && let Some(clock) = clocks
                         .get_mut(&command.game_session_id)
