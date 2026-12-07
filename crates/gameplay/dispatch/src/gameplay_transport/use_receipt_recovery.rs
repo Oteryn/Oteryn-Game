@@ -161,7 +161,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
                 );
             }
-            ItemMutationReceipt::MapPickup(mint) => {
+            ItemMutationReceipt::MapPickup { mint, reply } => {
                 use super::ReceiptOutcome;
                 use oteryn_protocol_oteryn::item_view::ItemMoveOutcome;
 
@@ -172,15 +172,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let outcome = match super::loop_move::committed_loop_move(self, command).await {
                     ReceiptOutcome::Committed(ItemMoveOutcome::Moved) => {
-                        if super::quest_collections::finish_replayed_move(
-                            self,
-                            lost.runtime_actor?,
-                            command,
-                            RecoverableCollectReceipt::LoopMove,
-                            false,
-                        )
-                        .await
-                        .is_err()
+                        if matches!(reply, super::session_ingress::MapPickupReply::ItemMove)
+                            && super::quest_collections::finish_replayed_move(
+                                self,
+                                lost.runtime_actor?,
+                                command,
+                                RecoverableCollectReceipt::LoopMove,
+                                false,
+                            )
+                            .await
+                            .is_err()
                         {
                             return None;
                         }
@@ -194,7 +195,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 };
                 super::loop_move::map_pickup::recover_mint_origin(self, fence, mint).await?;
-                return ingress.complete_item_move(reference, outcome);
+                return match reply {
+                    super::session_ingress::MapPickupReply::ItemMove => {
+                        ingress.complete_item_move(reference, outcome)
+                    }
+                    super::session_ingress::MapPickupReply::ItemUse => {
+                        let disposition = match outcome {
+                            ItemMoveOutcome::Moved => UseDisposition::Committed,
+                            ItemMoveOutcome::Rejected => UseDisposition::Rejected,
+                            _ => return None,
+                        };
+                        ingress.complete_item_use(reference, disposition)
+                    }
+                };
             }
             ItemMutationReceipt::HouseMove(original) => {
                 use crate::durability::item_loop_move::LoopMoveReplay;

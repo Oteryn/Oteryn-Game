@@ -42,6 +42,8 @@ pub(super) enum RopeUse {
     Climb,
     Pull,
     PullLostAck,
+    PullAuthoredMintAckLost,
+    PullAuthoredMintRollback,
     PullFromFullLanding,
     PullInterrupted,
     PullCreature,
@@ -80,6 +82,8 @@ impl RopeUse {
             self,
             Self::Pull
                 | Self::PullLostAck
+                | Self::PullAuthoredMintAckLost
+                | Self::PullAuthoredMintRollback
                 | Self::PullInterrupted
                 | Self::PullFromFullLanding
                 | Self::PullCreature
@@ -384,7 +388,12 @@ async fn run(
         let repetitions = if action == RopeUse::Jam { 10 } else { 1 };
         let mut entries = vec![(tool, 1); repetitions];
         // The doorway variant keeps the pulled player's doorway free of items.
-        let ground_coin = action.ground_handle() || (pull && !action.pulls_from_door());
+        let authored_pull = matches!(
+            action,
+            RopeUse::PullAuthoredMintAckLost | RopeUse::PullAuthoredMintRollback
+        );
+        let ground_coin =
+            action.ground_handle() || (pull && !action.pulls_from_door() && !authored_pull);
         if ground_coin {
             entries.push(("oteryn:item.tibia.i3031", if pull { 7 } else { 1 }));
         }
@@ -678,14 +687,22 @@ async fn run(
                 use_with_position: None,
                 use_with_map_item: Some(map_target.clone()),
             };
-            if action == RopeUse::PullLostAck {
+            if matches!(
+                action,
+                RopeUse::PullLostAck
+                    | RopeUse::PullAuthoredMintAckLost
+                    | RopeUse::PullAuthoredMintRollback
+            ) {
                 use crate::foundation::{CommandId, CommandRef};
                 use crate::gameplay_transport::{
                     connection::{ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted},
                     item_craft::rope::ROPE_PULL_LOST_ACK,
-                    session_ingress::{ItemMutationReceipt, UseReceipt},
+                    loop_move::map_pickup::{MAP_MINT_ACK_LOST, MAP_MINT_ROLLBACK},
+                    session_ingress::{ItemMutationReceipt, MapPickupReply, UseReceipt},
                 };
+                use std::{cell::RefCell, sync::Arc};
                 use tokio::io::AsyncWriteExt;
+                use tokio::sync::Notify;
 
                 assert_eq!(command_id, admitted.continuity.next_command_id);
                 admitted.runtime_actor = Some(actor);
@@ -718,12 +735,27 @@ async fn run(
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);
                 crate::gameplay_transport::tcp_tls::write_frame(&mut client, &frame).await?;
                 client.shutdown().await?;
-                let end = ROPE_PULL_LOST_ACK
-                    .scope(
-                        (),
-                        serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
-                    )
-                    .await;
+                let serve = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
+                let end = if authored_pull {
+                    let barrier = Arc::new((Notify::new(), Notify::new()));
+                    let release = Arc::clone(&barrier);
+                    let serve = MAP_MINT_ACK_LOST.scope(RefCell::new(Some(barrier)), serve);
+                    let serve = async {
+                        if action == RopeUse::PullAuthoredMintRollback {
+                            MAP_MINT_ROLLBACK.scope((), serve).await
+                        } else {
+                            serve.await
+                        }
+                    };
+                    let release = async move {
+                        release.0.notified().await;
+                        release.1.notify_one();
+                    };
+                    let (end, ()) = tokio::join!(serve, release);
+                    end
+                } else {
+                    ROPE_PULL_LOST_ACK.scope((), serve).await
+                };
                 let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
                     return Err(format!("lost rope-pull acknowledgement ended with {end:?}").into());
                 };
@@ -731,8 +763,13 @@ async fn run(
                     lost.game_session_id,
                     CommandId::new(command_id).map_err(debug)?,
                 );
-                let moved = rope_pull_position(&h).await?;
-                assert_eq!(moved, (11, 11, -7, 7, 2));
+                let moved = if authored_pull {
+                    None
+                } else {
+                    let moved = rope_pull_position(&h).await?;
+                    assert_eq!(moved, (11, 11, -7, 7, 2));
+                    Some(moved)
+                };
                 let ingress = &owner.states.command_ingress;
                 assert!(ingress.pending_reconciliation(reference));
                 let (pending, original, receipt) = ingress
@@ -741,11 +778,25 @@ async fn run(
                     .ok_or("one outstanding rope-pull receipt")?;
                 assert_eq!(pending, reference);
                 assert_eq!(original, payload);
-                assert!(matches!(
-                    receipt,
-                    UseReceipt::ItemMutation(receipt)
-                        if matches!(receipt.as_ref(), ItemMutationReceipt::RopePull)
-                ));
+                if authored_pull {
+                    assert!(matches!(
+                        receipt,
+                        UseReceipt::ItemMutation(receipt)
+                            if matches!(
+                                receipt.as_ref(),
+                                ItemMutationReceipt::MapPickup {
+                                    reply: MapPickupReply::ItemUse,
+                                    ..
+                                }
+                            )
+                    ));
+                } else {
+                    assert!(matches!(
+                        receipt,
+                        UseReceipt::ItemMutation(receipt)
+                            if matches!(receipt.as_ref(), ItemMutationReceipt::RopePull)
+                    ));
+                }
                 let (resumed, replay) =
                     super::item_mutation_receipt::resume_replay_command(
                         &owner,
@@ -758,12 +809,27 @@ async fn run(
                     .await?;
                 assert_eq!(resumed.continuity.next_command_id, command_id + 1);
                 assert!(!ingress.pending_reconciliation(reference));
+                let expected = if action == RopeUse::PullAuthoredMintRollback {
+                    UseDisposition::Rejected
+                } else {
+                    UseDisposition::Committed
+                };
                 assert_eq!(
                     oteryn_protocol_oteryn::world_object::decode_use_result(&replay)
                         .map_err(debug)?,
-                    UseDisposition::Committed
+                    expected
                 );
-                assert_eq!(rope_pull_position(&h).await?, moved);
+                if let Some(moved) = moved {
+                    assert_eq!(rope_pull_position(&h).await?, moved);
+                } else {
+                    let counts: (i64, i64) = sqlx::query_as(
+                        "SELECT (SELECT count(*) FROM game_map_item_mint_receipts), \
+                                (SELECT count(*) FROM game_item_loop_move_receipts)",
+                    )
+                    .fetch_one(&h.pool)
+                    .await?;
+                    assert_eq!(counts, if expected == UseDisposition::Committed { (1, 1) } else { (0, 0) });
+                }
                 eprintln!("ROPE_PULL_LOST_ACK_OK");
                 drop(owner);
                 drop(authority);

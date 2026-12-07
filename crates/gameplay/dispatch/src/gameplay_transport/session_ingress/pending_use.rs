@@ -77,7 +77,10 @@ pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     RopePull,
     /// The original House move parked before its writer ran.
     UnissuedMove,
-    MapPickup(crate::durability::map_item_mint::MapItemMintRequest),
+    MapPickup {
+        mint: crate::durability::map_item_mint::MapItemMintRequest,
+        reply: MapPickupReply,
+    },
     HouseMove(crate::durability::consume_transform::HouseReceiptContext),
     HouseWrap {
         house: crate::durability::house_scope_handoff::HouseId,
@@ -105,6 +108,12 @@ pub(in crate::gameplay_transport) enum ItemMutationReceipt {
         reply: RotationReply,
     },
     InboxWithdrawal([u8; 16]),
+}
+
+#[derive(Clone, Copy)]
+pub(in crate::gameplay_transport) enum MapPickupReply {
+    ItemMove,
+    ItemUse,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

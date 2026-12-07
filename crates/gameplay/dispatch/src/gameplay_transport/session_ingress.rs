@@ -34,7 +34,8 @@ pub(super) use replay_visibility::RetainedCommand;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
 pub(super) use pending_use::{
-    ItemMutationReceipt, RotationReply, TerrainQuestController, TimedReply, UseReceipt,
+    ItemMutationReceipt, MapPickupReply, RotationReply, TerrainQuestController, TimedReply,
+    UseReceipt,
 };
 
 #[derive(Default)]
