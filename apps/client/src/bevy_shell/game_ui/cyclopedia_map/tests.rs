@@ -471,6 +471,40 @@ fn gold(app: &mut App) -> Result<String, Box<dyn std::error::Error>> {
         .to_string())
 }
 
+#[test]
+fn cyclopedia_map_renders_the_confirmed_discovery_speed_bonus()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::cyclopedia_map as map;
+
+    let (mut app, mut rx, outbox) = ready()?;
+    press(&mut app, Kind::Explore(Intent::Query))?;
+    let query = feature(&mut rx)?;
+    let (kind, payload) = map::request(0, 0).map_err(|error| format!("{error:?}"))?;
+    assert_eq!((query.kind, &query.payload), (kind, &payload));
+    let speed = feature(&mut rx)?;
+    assert_eq!(speed.kind, map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY);
+    reply(
+        &outbox,
+        &query,
+        map::encode_wire_result(&map::MapResult {
+            code: 0,
+            revision: 1,
+            discovered: true,
+            found: 7,
+            area_percent: 100,
+            pool: 0,
+            epoch: 1,
+            improved: false,
+            visible: vec![],
+        })
+        .map_err(|error| format!("{error:?}"))?,
+    );
+    reply(&outbox, &speed, 147u16.to_le_bytes().to_vec());
+    app.update();
+    assert!(has_text(&mut app, "Current discovery speed bonus: +147"));
+    Ok(())
+}
+
 include!("donation_cases.rs");
 
 #[test]
