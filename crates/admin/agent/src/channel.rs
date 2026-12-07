@@ -601,10 +601,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     pub(crate) async fn reconcile(&mut self) -> Result<(), E> {
         let epoch = self.config.owner_epoch as i64;
         for _ in 0..8 {
-            let Some(pending) = self
-                .store
-                .due(&self.config.agent_id, epoch, self.clock.now())
-                .await?
+            let Some(pending) = tokio::time::timeout(
+                DATABASE_REPLY_BUDGET,
+                self.store
+                    .due(&self.config.agent_id, epoch, self.clock.now()),
+            )
+            .await
+            .map_err(|_| E::AdmTargetUnavailable)??
             else {
                 break;
             };
@@ -615,7 +618,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             let body = if let Some(body) = pending.body {
                 body
             } else {
-                let Some(response) = self.recover(&request, &pending.binding).await else {
+                let Ok(Some(response)) = tokio::time::timeout(
+                    DATABASE_REPLY_BUDGET,
+                    self.recover(&request, &pending.binding),
+                )
+                .await
+                else {
                     continue;
                 };
                 let Ok(body) = self.wire(&request, response).await else {

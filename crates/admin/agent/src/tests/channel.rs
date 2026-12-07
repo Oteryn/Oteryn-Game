@@ -43,6 +43,8 @@ pub struct MemoryStore {
     original_wire: Option<serde_json::Value>,
     pending: Arc<Mutex<BTreeMap<String, PendingDelivery>>>,
     fail_save_delivery: bool,
+    stall_next_due: bool,
+    stall_node_receipt: bool,
     node_receipt: Option<(String, NodeReceipt)>,
     node_receipt_delay: std::time::Duration,
     stall_nonce: bool,
@@ -106,6 +108,9 @@ impl IdempotencyStore for MemoryStore {
         Ok(())
     }
     async fn due(&mut self, _: &str, epoch: i64, now: i64) -> Result<Option<PendingResult>, E> {
+        if std::mem::take(&mut self.stall_next_due) {
+            return std::future::pending().await;
+        }
         let mut pending = self.pending.lock().map_err(|_| E::AdmInternal)?;
         pending.retain(|_, item| {
             item.row.owner_epoch > epoch
@@ -163,6 +168,9 @@ impl IdempotencyStore for MemoryStore {
         request: &Request,
         binding: &str,
     ) -> Result<Option<NodeReceipt>, E> {
+        if self.stall_node_receipt {
+            return std::future::pending().await;
+        }
         if !self.node_receipt_delay.is_zero() {
             tokio::time::sleep(self.node_receipt_delay).await;
         }
@@ -1406,6 +1414,50 @@ async fn slow_receipt_read_still_delivers_the_committed_world_result() -> Result
             .lock()
             .map_err(|_| "poisoned")?
             .is_empty()
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn stalled_journal_queries_allow_later_passes_to_deliver() -> Result<(), WireError> {
+    use std::time::Duration;
+
+    let mut agent = agent()?;
+    let mut unresolved = request()?;
+    unresolved.operation = Operation::WorldStateSet.name().into();
+    let mut ready = request()?;
+    ready.request_id = uuid::Uuid::now_v7().to_string();
+    for request in [&unresolved, &ready] {
+        agent
+            .store
+            .journal("test-agent", 1, request, "recovery")
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+    }
+    // Saving the second row makes it due after the first two reconciliation ticks.
+    agent
+        .store
+        .save_delivery(
+            "test-agent",
+            1,
+            &ready.request_id,
+            &json!({"request_id": ready.request_id}),
+        )
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    agent.store.stall_next_due = true;
+    agent.store.stall_node_receipt = true;
+
+    assert!(
+        tokio::time::timeout(Duration::from_secs(14), agent.run())
+            .await
+            .is_err()
+    );
+    let pending = agent.store.pending.lock().map_err(|_| "poisoned")?;
+    assert!(pending.contains_key(&unresolved.request_id));
+    assert!(
+        !pending.contains_key(&ready.request_id),
+        "stalled queries prevented a later pass from delivering the ready row"
     );
     Ok(())
 }
