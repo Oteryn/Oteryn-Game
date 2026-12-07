@@ -720,7 +720,19 @@ pub(super) async fn wire_move(
     let actor = admitted.runtime_actor.ok_or("House container actor")?;
     let fence = admitted.item_fence.ok_or("House container fence")?;
     let stale = check == MoveCheck::StaleSource;
-    let read_failed = check == MoveCheck::ReceiptReadFailed;
+    let receipt_fault = match check {
+        MoveCheck::ReceiptReadFailed => Some((
+            "ALTER TABLE game_item_loop_move_receipts RENAME TO test_hidden_move_receipts",
+            "ALTER TABLE test_hidden_move_receipts RENAME TO game_item_loop_move_receipts",
+        )),
+        MoveCheck::EquipmentReceiptReadFailed => Some((
+            "ALTER TABLE game_character_equipment_receipts RENAME TO test_hidden_move_receipts",
+            "ALTER TABLE test_hidden_move_receipts RENAME TO game_character_equipment_receipts",
+        )),
+        _ => None,
+    };
+    let read_failed = receipt_fault.is_some();
+    let commit_rejected = check == MoveCheck::CommitRejected;
     let probe_eof = check == MoveCheck::ProbeBusyEof;
     let interrupted = matches!(fault, Some(HouseMoveCommitFault::LostResponse | HouseMoveCommitFault::Rollback));
     let recovering = interrupted || read_failed || probe_eof;
@@ -789,6 +801,7 @@ pub(super) async fn wire_move(
     let client = async {
         let (mut destination, mut source) = (None, None);
         let mut original_move = None;
+        let mut move_reply_seen = false;
         let mut last_applied_server_sequence = 0;
         loop {
             let raw = read_frame(&mut client).await?;
@@ -861,7 +874,7 @@ pub(super) async fn wire_move(
                 Ok(raw) => raw,
                 Err(error)
                     if error.kind() == std::io::ErrorKind::UnexpectedEof
-                        && recovering
+                        && (recovering || commit_rejected)
                         && move_sent.get().is_some() =>
                 {
                     break;
@@ -926,11 +939,33 @@ pub(super) async fn wire_move(
                 };
                 let payload =
                     item::encode_item_move_intent_for(&intent, selection).map_err(debug)?;
-                if read_failed {
-                    sqlx::query(
-                        "ALTER TABLE game_item_loop_move_receipts RENAME TO test_hidden_move_receipts",
+                if let Some((hide, _)) = receipt_fault {
+                    sqlx::query(hide).execute(&h.pool).await?;
+                }
+                if commit_rejected {
+                    // The move checks its constraints before placing the item at the slot.
+                    // Defer this fault from the later sort receipt so it fires at COMMIT.
+                    sqlx::raw_sql(
+                        "CREATE SEQUENCE test_house_move_commit_hits;
+                         CREATE FUNCTION test_reject_house_move_commit() RETURNS trigger LANGUAGE plpgsql AS
+                         $$ BEGIN
+                             PERFORM nextval('test_house_move_commit_hits');
+                             RAISE EXCEPTION 'test House move rollback' USING ERRCODE = '23514';
+                         END $$;
+                         CREATE CONSTRAINT TRIGGER test_reject_house_move_commit
+                         AFTER INSERT ON game_item_container_sort_receipts DEFERRABLE INITIALLY DEFERRED
+                         FOR EACH ROW EXECUTE FUNCTION test_reject_house_move_commit();
+                         CREATE FUNCTION test_defer_house_move_commit() RETURNS trigger LANGUAGE plpgsql AS
+                         $$ BEGIN
+                             SET CONSTRAINTS test_reject_house_move_commit DEFERRED;
+                             RETURN NEW;
+                         END $$;
+                         CREATE TRIGGER test_defer_house_move_commit
+                         BEFORE INSERT ON game_item_container_sort_receipts
+                         FOR EACH ROW EXECUTE FUNCTION test_defer_house_move_commit()",
                     )
-                    .execute(&h.pool).await?;
+                    .execute(&h.pool)
+                    .await?;
                 }
                 move_sent.set(Some(tokio::time::Instant::now()));
                 write_frame(
@@ -947,11 +982,14 @@ pub(super) async fn wire_move(
             } else {
                 assert_eq!(reply.command_id, move_id);
                 assert!(!recovering, "the interrupted Move must await recovery");
+                move_reply_seen = true;
                 let (base, detail) =
                     oteryn_protocol_oteryn::refusal_detail::split_item_move_refusal_detail(reply.payload)
                         .map_err(debug)?;
                 let expected = if stale {
                     item::ItemMoveOutcome::Stale
+                } else if commit_rejected {
+                    item::ItemMoveOutcome::Rejected
                 } else {
                     item::ItemMoveOutcome::Moved
                 };
@@ -966,6 +1004,9 @@ pub(super) async fn wire_move(
                 break;
             }
         }
+        if commit_rejected {
+            assert!(move_reply_seen, "a confirmed rollback must sequence a move rejection");
+        }
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>((original_move, last_applied_server_sequence))
     };
@@ -973,10 +1014,8 @@ pub(super) async fn wire_move(
         tokio::join!(server, client)
     })
     .await?;
-    if read_failed {
-        sqlx::query("ALTER TABLE test_hidden_move_receipts RENAME TO game_item_loop_move_receipts")
-            .execute(&h.pool)
-            .await?;
+    if let Some((_, restore)) = receipt_fault {
+        sqlx::query(restore).execute(&h.pool).await?;
     }
     let (original_move, last_applied_server_sequence) = result?;
     let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current) =
@@ -994,7 +1033,21 @@ pub(super) async fn wire_move(
             .is_some_and(|activity| activity >= sent),
         !recovering
     );
-    if recovering {
+    if check == MoveCheck::EquipmentReceiptReadFailed {
+        use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
+        let pending = owner
+            .states
+            .command_ingress
+            .pending_use_receipt(current.game_session_id, current.item_fence);
+        assert!(matches!(
+            pending,
+            Some(Some((reference, wire, UseReceipt::ItemMutation(receipt))))
+                if reference.command_id().get() == move_id
+                    && Some(wire.as_slice()) == original_move.as_deref()
+                    && matches!(receipt.as_ref(), ItemMutationReceipt::Move)
+        ));
+        assert_eq!(current.continuity.next_command_id, move_id);
+    } else if recovering {
         use super::super::item_mutation_receipt::resume_replay_move;
         use crate::foundation::{CommandId, CommandRef};
         use crate::gameplay_transport::connection::ControlLossResult;
@@ -1089,7 +1142,16 @@ pub(super) async fn wire_move(
         assert_eq!(parent, id(72));
         return Ok(());
     }
-    let rolled_back = read_failed || probe_eof || fault == Some(HouseMoveCommitFault::Rollback);
+    if commit_rejected {
+        assert_eq!(current.continuity.next_command_id, move_id + 1);
+        let (hits, fired): (i64, bool) =
+            sqlx::query_as("SELECT last_value, is_called FROM test_house_move_commit_hits")
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!((hits, fired), (1, true));
+    }
+    let rolled_back =
+        read_failed || commit_rejected || probe_eof || fault == Some(HouseMoveCommitFault::Rollback);
     let order: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT uuid_send(item_instance_id) FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid ORDER BY placement_ordinal DESC",
     )

@@ -183,6 +183,8 @@ pub(super) enum MoveCheck {
     Revoked,
     StaleSource,
     ReceiptReadFailed,
+    EquipmentReceiptReadFailed,
+    CommitRejected,
     ProbeBusyEof,
 }
 

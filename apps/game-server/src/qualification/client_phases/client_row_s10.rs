@@ -144,7 +144,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 break delta;
             }
         };
-        let window = wire::decode_npc_trade_window(&window_delta.payload)
+        let window = qualification_npc_trade_window(
+            &window_delta.payload,
+            client.selected_capabilities(),
+        )
             .map_err(|error| format!("step=trade window: {error:?}"))?;
         let revision = match window.open {
             Some((opened, revision)) if opened == actor => revision,
