@@ -196,6 +196,9 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     if let Some(journal) = asura_palace_journal(lowered) {
         entries.push(journal);
     }
+    if let Some(journal) = bewitched_journal(lowered) {
+        entries.push(journal);
+    }
     if let Some(journal) = blind_the_enemy_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
@@ -277,6 +280,44 @@ fn asura_palace_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
         start: Some((start.key.clone(), 1)),
         hide_when_completed: false,
         missions,
+    })
+}
+
+fn bewitched_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.bewitched";
+    const START: &str = "oteryn:quest-progress/authored/bewitched/s1";
+    const DEFENSE: &str = "oteryn:quest-progress/authored/bewitched/defense";
+    let catalogue = lowered.catalogue();
+    catalogue
+        .track(START)
+        .filter(|track| track.quest == QUEST)?;
+    catalogue
+        .track(DEFENSE)
+        .filter(|track| track.quest == QUEST)?;
+    Some(QuestLogQuest {
+        key: QUEST.into(),
+        title: "Bewitched".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((START.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Finish the contribution".into(),
+            track: DEFENSE.into(),
+            start_value: 0,
+            end_value: 3,
+            journal: QuestJournal::PerStage(
+                [
+                    (0, "Supply three spider fangs and three dry pieces of wood."),
+                    (1, "Repel the Bane Bringer in the cellar."),
+                    (2, "Return to the cauldron to finish your contribution."),
+                    (3, "You defended the cauldron and earned the reward."),
+                ]
+                .into_iter()
+                .map(|(value, text)| (value, JournalText::Text(text.into())))
+                .collect(),
+            ),
+        }],
     })
 }
 

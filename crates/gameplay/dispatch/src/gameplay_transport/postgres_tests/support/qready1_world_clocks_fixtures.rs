@@ -3,7 +3,7 @@ use super::fixture::Harness;
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 
-use oteryn_gameplay_quests::quest::world_callbacks::Callback;
+use oteryn_gameplay_quests::quest::world_callbacks::{Callback, Position};
 
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
@@ -304,6 +304,238 @@ pub(super) async fn exercise(
         snapshot(h, callback).await?,
         before_replay,
         "historical wire replay cannot mint or consume twice"
+    );
+    Ok(())
+}
+
+pub(super) const COMPLETE_BEWITCHED: &str = "qready1-bewitched-full";
+const WITCH_CELLAR: Position = Position {
+    x: 32734,
+    y: 31935,
+    floor: -12,
+};
+const BREW_STAIRS: Position = Position {
+    x: 32770,
+    y: 32026,
+    floor: -8,
+};
+const DEFENSE_APPROACH: Position = Position {
+    x: 32731,
+    y: 31936,
+    floor: -12,
+};
+const DEFENSE_ENTRY: Position = Position {
+    y: 31937,
+    ..DEFENSE_APPROACH
+};
+const REPORT_CAULDRON: Position = Position {
+    x: 32732,
+    y: 31935,
+    floor: -12,
+};
+
+pub(super) fn bewitched_start() -> Position {
+    WITCH_CELLAR
+}
+
+pub(super) fn bewitched_world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    contribution: &Callback,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    let site = contribution.selector.position.ok_or("cauldron position")?;
+    super::qc_pinned_world::crop(
+        native,
+        WITCH_CELLAR,
+        &[site, DEFENSE_ENTRY, REPORT_CAULDRON],
+    )
+}
+
+pub(super) async fn bewitched_exercise(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    contribution: &Callback,
+) -> TestResult {
+    use super::fixture::debug;
+    use super::m39_bone_journey_fixtures::stage;
+    use super::quest_world_callbacks_fixtures::{input_item, native_journal_description};
+    use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
+    use super::questpc8_mystery_geometry_fixtures::arrive;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use crate::map::overlay::TilePos;
+    use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+
+    const SURVEY: &str = "oteryn:quest-progress/authored/bewitched/s1";
+    const DEFENSE: &str = "oteryn:quest-progress/authored/bewitched/defense";
+    const COUNT: &str = "oteryn:quest-progress/authored/bewitched/bane-bringer";
+    const BANE_BRINGER: &str = "oteryn:creature.bane_bringer";
+    let tile = |pos: Position| TilePos {
+        x: pos.x,
+        y: pos.y,
+        floor: pos.floor,
+    };
+    let session = admitted.game_session_id;
+    let actor = admitted.runtime_actor.ok_or("Bewitched player")?;
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    {
+        let mut runtime = owner.runtime.lock().await;
+        native
+            .install_companion_policies(&mut runtime)
+            .map_err(debug)?;
+        runtime
+            .bind_attacker_lease(
+                actor,
+                session,
+                crate::foundation::CharacterLease::new(
+                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                        .map_err(debug)?,
+                    fence.character_lease_generation,
+                )
+                .map_err(debug)?,
+            )
+            .map_err(debug)?;
+    }
+    h.root.set_test_quest_clock(1_700_000_000)?;
+    super::l6_paradox_native_fixtures::step(owner, admitted, -1, 0).await?;
+    assert_eq!(stage(h, SURVEY).await?, Some(1));
+    arrive(owner, admitted, tile(DEFENSE_APPROACH)).await?;
+    super::l6_paradox_native_fixtures::step(owner, admitted, 0, 1).await?;
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .visible_entities()
+            .creatures
+            .is_empty()
+    );
+    let site = contribution.selector.position.ok_or("cauldron position")?;
+    arrive(owner, admitted, tile(BREW_STAIRS)).await?;
+    let brew = object_target(owner, tile(site), 1)?;
+    let before = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, before, &brew).await?,
+        UseDisposition::Rejected
+    );
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    for (ordinal, offering) in contribution.offerings.iter().enumerate() {
+        input_item(
+            owner,
+            fence.item_fence(),
+            offering,
+            100 + u64::try_from(ordinal)?,
+            false,
+        )
+        .await?;
+    }
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &brew).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(snapshot(h, contribution).await?, (1_700_000_000, 1, 0, 6));
+
+    arrive(owner, admitted, tile(DEFENSE_APPROACH)).await?;
+    super::l6_paradox_native_fixtures::step(owner, admitted, 0, 1).await?;
+    let roster = owner.runtime.lock().await.visible_entities().creatures;
+    assert_eq!(
+        roster.len(),
+        1,
+        "the stamped contribution admits its own Bane Bringer"
+    );
+    assert_eq!(stage(h, DEFENSE).await?, Some(1));
+    let defender = roster.first().ok_or("the ward's own attacker")?;
+    let command = admitted.continuity.next_command_id;
+    super::grizzly_npc_fixtures::questpc8_campaign::lethal(
+        owner,
+        admitted,
+        defender.actor,
+        BANE_BRINGER,
+        command,
+        1,
+    )
+    .await?;
+    assert_eq!(stage(h, COUNT).await?, Some(1));
+    assert_eq!(stage(h, DEFENSE).await?, Some(2));
+    let xp = || {
+        sqlx::query_scalar::<_, i64>(
+            "SELECT total_experience::bigint FROM game_character_progression_state",
+        )
+        .fetch_one(&h.pool)
+    };
+    let earned = xp().await?;
+    arrive(
+        owner,
+        admitted,
+        TilePos {
+            x: 32733,
+            ..tile(REPORT_CAULDRON)
+        },
+    )
+    .await?;
+    let report = object_target(owner, tile(REPORT_CAULDRON), 1)?;
+    let command = admitted.continuity.next_command_id;
+    assert_eq!(
+        use_target(owner, admitted, command, &report).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(stage(h, DEFENSE).await?, Some(3));
+    // The quest writer owes the reward and the normal refresh hands it to progression.
+    owner.refresh_quest_session(session, false).await;
+    assert_eq!(xp().await?, earned + 1_000);
+    let command = admitted.continuity.next_command_id;
+    let replay = object_target(owner, tile(REPORT_CAULDRON), 1)?;
+    assert_eq!(
+        use_target(owner, admitted, command, &replay).await?,
+        UseDisposition::Rejected
+    );
+    owner.refresh_quest_session(session, false).await;
+    assert_eq!(xp().await?, earned + 1_000);
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_xp_obligations
+         WHERE transition_key='oteryn:quest-callback/authored-bewitched/finish'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(pending, 0);
+
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    capabilities.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &capabilities,
+        )
+        .ok_or("Bewitched Quest Log capability")?;
+    let description = native_journal_description(
+        owner,
+        *admitted,
+        "Bewitched",
+        "Finish the contribution",
+        true,
+    )
+    .await?;
+    assert!(
+        description.contains("defended the cauldron"),
+        "{description}"
     );
     Ok(())
 }

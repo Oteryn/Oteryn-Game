@@ -629,3 +629,49 @@ fn asura_palace_journal_tracks_entry_defenders_and_treasure() -> Result<(), Stri
     }));
     Ok(())
 }
+
+#[test]
+fn bewitched_journal_shows_the_cauldron_defence_and_reward() -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.authored.bewitched";
+    const SURVEY: &str = "oteryn:quest-progress/authored/bewitched/s1";
+    const DEFENSE: &str = "oteryn:quest-progress/authored/bewitched/defense";
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let previous = crate::quest::published_quest_pins::hash(
+        b"91e2de0e2916705a84f22deaf7d1cd97c44a1dc9b46df674883fe19954532c61",
+    );
+    assert!(
+        crate::quest::npc_rules::legacy_defaults(lowered.catalogue(), QUEST, &previous).is_some(),
+        "existing cauldron contributions keep their saved quest definition",
+    );
+    let journal = loader::load_embedded_quest_log(&lowered)?.content;
+    let find_title = |facts: &Session| {
+        journal
+            .titles(facts)
+            .into_iter()
+            .find_map(|(index, title)| (title == "Bewitched").then_some(index))
+    };
+    assert!(find_title(&Session::with(&[])).is_none());
+
+    let defending = Session::with(&[(SURVEY, 1), (DEFENSE, 1)]);
+    let quest = find_title(&defending).ok_or("Bewitched absent after reaching the cauldron")?;
+    let line = journal
+        .line(&defending, quest)
+        .ok_or("Bewitched quest line")?;
+    assert!(line.missions.iter().any(|mission| {
+        mission.name == "Finish the contribution"
+            && mission.text == "Repel the Bane Bringer in the cellar."
+            && !mission.done
+    }));
+    let rewarded = Session::with(&[(SURVEY, 1), (DEFENSE, 3)]);
+    assert!(journal.progressed(&defending, &rewarded));
+    let line = journal
+        .line(&rewarded, quest)
+        .ok_or("finished Bewitched quest line")?;
+    assert!(line.missions.iter().any(|mission| {
+        mission.name == "Finish the contribution"
+            && mission.text == "You defended the cauldron and earned the reward."
+            && mission.done
+    }));
+    Ok(())
+}

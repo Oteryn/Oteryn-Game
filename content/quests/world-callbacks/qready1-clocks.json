@@ -92,7 +92,24 @@
       "reversible": false,
       "passages": [],
       "teleport": null,
-      "storage": [],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/bewitched/defense",
+          "minimum": 0,
+          "maximum": 3,
+          "set": 0
+        },
+        {
+          "track": "oteryn:quest-progress/authored/bewitched/bane-bringer",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 0
+        }
+      ],
+      "track_initials": {
+        "oteryn:quest-progress/authored/bewitched/bane-bringer": 0,
+        "oteryn:quest-progress/authored/bewitched/defense": 0
+      },
       "state_ops": [
         {
           "track": "oteryn:quest-progress/qready1-clock/qready1-bewitched-contribution",

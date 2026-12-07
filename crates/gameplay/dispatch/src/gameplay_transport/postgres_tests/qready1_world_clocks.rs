@@ -26,6 +26,14 @@ fn raven_herb_appears_at_night_and_harvests_through_real_dispatch() -> TestResul
         },
     )
 }
+#[test]
+fn bewitched_donation_admits_its_own_attacker_and_awards_experience_once() -> TestResult {
+    run(
+        super::qready1_world_clocks_fixtures::COMPLETE_BEWITCHED,
+        Position { x: 32769, y: 32026, floor: -8 },
+    )
+}
+
 fn run(name: &'static str, position: Position) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

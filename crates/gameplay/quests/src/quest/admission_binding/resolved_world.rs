@@ -131,6 +131,8 @@ mod tests {
         let callbacks = world_callbacks::load_for(catalogue)?;
         for key in [
             "oteryn:quest-callback/alawars-vault-cross-open-magic-wall",
+            "oteryn:quest-callback/authored-bewitched/finish",
+            "oteryn:quest-callback/authored-bewitched/ward",
             "oteryn:quest-callback/paradox-tower/native-skulls",
             "oteryn:quest-callback/koshei/tomb-entry",
         ] {

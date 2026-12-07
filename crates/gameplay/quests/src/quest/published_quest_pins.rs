@@ -1475,6 +1475,13 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
         )],
     ),
     (
+        "oteryn:quest.authored.bewitched",
+        hash(b"4e1ef9979b720f6fc3e4e2b39db3166194e40210174acd7e7c8319e832301ceb"),
+        &[hash(
+            b"91e2de0e2916705a84f22deaf7d1cd97c44a1dc9b46df674883fe19954532c61",
+        )],
+    ),
+    (
         "oteryn:quest.forgotten_knowledge_quest",
         FORGOTTEN_KNOWLEDGE_PREMIUM,
         &[
