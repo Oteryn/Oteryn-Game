@@ -211,7 +211,23 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.feedback = Some(lfmt!("Server refused store action: {:?}", result.status));
+        panel.feedback = Some(match panel.pending_action {
+            COMMAND_TYPE_STORE_CATALOGUE_PAGE => "Could not load the Store catalogue. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_HISTORY_PAGE if coin_history => "Could not load coin history. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_HISTORY_PAGE => "Could not load Store purchase history. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_INBOX_CLAIM if inbox_query.is_some() => "Could not load the Store Inbox. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_INBOX_CLAIM if result.status == CommandStatus::DuplicateOutcomeExpired => {
+                "The claim result has expired. Check your inventory and refresh the Store Inbox before trying again.".into()
+            }
+            COMMAND_TYPE_STORE_INBOX_CLAIM => "The server refused the claim. Refresh the Store Inbox before trying again.".into(),
+            COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE if result.status == CommandStatus::DuplicateOutcomeExpired => {
+                "The purchase result has expired. Check your purchase history before trying again.".into()
+            }
+            COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE => {
+                "The server refused the purchase. You can retry the same confirmation.".into()
+            }
+            _ => lfmt!("Server refused store action: {:?}", result.status),
+        });
         return;
     }
     if panel.pending_action
@@ -626,6 +642,9 @@ mod tests {
                 payload: vec![],
             },
         );
-        assert!(p.feedback.unwrap().contains("refused"));
+        assert_eq!(
+            p.feedback.as_deref(),
+            Some("Could not load the Store catalogue. Try refreshing it.")
+        );
     }
 }

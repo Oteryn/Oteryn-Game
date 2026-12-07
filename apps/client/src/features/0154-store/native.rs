@@ -67,7 +67,7 @@ pub(in crate::play) fn panel_text(panel: &StorePanel) -> String {
     let mut status = if let Some(feedback) = &panel.feedback {
         feedback.clone()
     } else if let Some(result) = &panel.purchase {
-        lfmt!("Purchase: {:?}", result.code)
+        store::purchase_notice(result.code).into()
     } else {
         panel.catalogue.as_ref().map_or_else(
             || tr!("Load the server catalogue").into(),

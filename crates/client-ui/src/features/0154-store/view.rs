@@ -1,5 +1,26 @@
 use super::{StorePage, StorePanel, StoreSort};
+use oteryn_client_runtime::cui3::store::StorePurchaseCode;
 use std::fmt::Write;
+
+pub fn purchase_notice(code: StorePurchaseCode) -> &'static str {
+    match code {
+        StorePurchaseCode::Accepted => "Purchase accepted.",
+        StorePurchaseCode::StaleQuote => {
+            "The price quote expired or changed. Refresh the Store and review the new price."
+        }
+        StorePurchaseCode::OfferUnavailable => {
+            "This offer is no longer available. Refresh the Store to see current offers."
+        }
+        StorePurchaseCode::PurchaseDisabled => "Store purchases are currently disabled.",
+        StorePurchaseCode::InsufficientBalance => {
+            "You do not have enough of the selected currency for this purchase."
+        }
+        StorePurchaseCode::AccountRestricted => {
+            "Your account is restricted from making this purchase."
+        }
+    }
+}
+
 pub fn panel_text(panel: &StorePanel) -> String {
     let mut text = lfmt!("Store - {:?}", panel.page);
     if let Some(balance) = panel.cosmetic_tokens {
@@ -51,7 +72,7 @@ pub fn panel_text(panel: &StorePanel) -> String {
         let _ = write!(text, "\n{reason}");
     }
     if let Some(result) = &panel.purchase {
-        let _ = lwrite!(text, "\nPurchase: {:?}", result.code);
+        let _ = write!(text, "\n{}", purchase_notice(result.code));
     }
     if let Some(feedback) = &panel.feedback {
         let _ = write!(text, "\n{feedback}");
