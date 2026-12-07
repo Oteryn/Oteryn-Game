@@ -1,5 +1,8 @@
 //! Private ADM-01 endpoint. Database-backed handlers commit their receipts and
 //! append-only ledger in the same transaction as the authoritative change.
+#[cfg(test)]
+pub(crate) mod conformance_socket;
+
 use super::{
     config::AdminConfig,
     secure_file::{effective_uid, open_read_directory},
