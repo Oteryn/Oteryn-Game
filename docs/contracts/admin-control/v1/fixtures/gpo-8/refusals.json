@@ -358,5 +358,105 @@
     "agent_id": "agent-staging-01",
     "agent_build": "0.1.0",
     "signature": "GD-5OyJxG5gxkKh9CSjw_1pUsb2_4dFrJgw-dZjye0zfD_V22qs6qo676L9xPv06B57qlWbXsHkRo5G3fb1mBQ"
+  },
+  "APPEARANCE_COMBINATION_INVALID": {
+    "request_id": "019a5620-0000-7000-8000-000000000035",
+    "admin_operation_id": "019a5620-0000-7000-8001-000000000035",
+    "status": "rejected",
+    "error": {
+      "code": "APPEARANCE_COMBINATION_INVALID",
+      "message": "AppearanceCombinationInvalid",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": null,
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-05T12:00:01Z",
+    "agent_id": "agent-staging-01",
+    "agent_build": "0.1.0",
+    "signature": "QuIYs7pzDX93tojnF9-KD33a0TvAhtuqmbtzpaqjySn0n14VLDOjzyJsqnxD1HQluVm5F1JG8SiRqbMcUIFHCw"
+  },
+  "APPEARANCE_NOT_REVERSIBLE": {
+    "request_id": "019a5620-0000-7000-8000-000000000035",
+    "admin_operation_id": "019a5620-0000-7000-8001-000000000035",
+    "status": "rejected",
+    "error": {
+      "code": "APPEARANCE_NOT_REVERSIBLE",
+      "message": "AppearanceNotReversible",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": null,
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-05T12:00:01Z",
+    "agent_id": "agent-staging-01",
+    "agent_build": "0.1.0",
+    "signature": "SfkjDg47UdmqxQ9FjlFtuevxlL3XBbNJuq0JxxNzETaTTVVrCboFMc0bzDOOc1f0HKHvDYVGffM5xAbGgvU5Cw"
+  },
+  "APPEARANCE_STATE_BUSY": {
+    "request_id": "019a5620-0000-7000-8000-000000000035",
+    "admin_operation_id": "019a5620-0000-7000-8001-000000000035",
+    "status": "rejected",
+    "error": {
+      "code": "APPEARANCE_STATE_BUSY",
+      "message": "AppearanceStateBusy",
+      "retryable": true
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": null,
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-05T12:00:01Z",
+    "agent_id": "agent-staging-01",
+    "agent_build": "0.1.0",
+    "signature": "ObxvxY3he0WCddvUaXJz3bMNXPFWim5Bm1xCGZIStOGwrN3H8V1SnQNsBSt3qEMpWBbFu0SNiWVY4N_Vv4iyAQ"
+  },
+  "COSMETIC_NOT_ENTITLED": {
+    "request_id": "019a5620-0000-7000-8000-000000000035",
+    "admin_operation_id": "019a5620-0000-7000-8001-000000000035",
+    "status": "rejected",
+    "error": {
+      "code": "COSMETIC_NOT_ENTITLED",
+      "message": "CosmeticNotEntitled",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": null,
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-05T12:00:01Z",
+    "agent_id": "agent-staging-01",
+    "agent_build": "0.1.0",
+    "signature": "3vKGpBIVCrCgSG6Hpxcz3rdCyW4F9Du4czZ1a5LbzEzwjUqVwPNmputvqt-QIUs-cZI4XyQ4eJZ4vLyDTyxZCA"
+  },
+  "OUTFIT_UNKNOWN": {
+    "request_id": "019a5620-0000-7000-8000-000000000035",
+    "admin_operation_id": "019a5620-0000-7000-8001-000000000035",
+    "status": "rejected",
+    "error": {
+      "code": "OUTFIT_UNKNOWN",
+      "message": "OutfitUnknown",
+      "retryable": false
+    },
+    "result": null,
+    "dry_run_preview": null,
+    "game_ledger_id": null,
+    "audit_event_ids": [],
+    "effective_revision": null,
+    "progress": null,
+    "completed_at": "2026-11-05T12:00:01Z",
+    "agent_id": "agent-staging-01",
+    "agent_build": "0.1.0",
+    "signature": "5qjKv2x_bSvux5JPICROfdUVv58sNS-lU7M-UMJTyoEREKYRba2aDik-ltnGS_2hkAIc3epLJMu0OJjyC23rAQ"
   }
 }

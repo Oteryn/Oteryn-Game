@@ -169,7 +169,12 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "APPEARANCE_COMBINATION_INVALID",
+        "APPEARANCE_NOT_REVERSIBLE",
+        "APPEARANCE_STATE_BUSY",
+        "COSMETIC_NOT_ENTITLED",
+        "OUTFIT_UNKNOWN"
       ]
     },
     "KickResult": {

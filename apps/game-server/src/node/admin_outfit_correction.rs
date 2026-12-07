@@ -4,7 +4,8 @@ use crate::domain::appearance::AppearanceSelection;
 use crate::domain::{AccountId, CharacterId, CharacterRevision};
 use crate::durability::character_appearance::admin_correction::{
     OutfitAuthorizationEffect, OutfitCorrectionChannel, OutfitCorrectionIntent,
-    OutfitCorrectionOutcome, OutfitCorrectionRefusal, OutfitEffectAuthorization,
+    OutfitCorrectionOutcome, OutfitCorrectionReceipt, OutfitCorrectionRefusal,
+    OutfitEffectAuthorization,
 };
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
@@ -20,6 +21,8 @@ use sqlx::{Postgres, Transaction, types::Uuid};
 use std::sync::Arc;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::sync::Mutex;
+
+pub(super) mod socket;
 
 /// Custody and active content from this running Channel's composition root.
 pub struct OutfitCorrectionExecutor<'a, 'f, 's> {
@@ -127,17 +130,7 @@ impl<'a, 'f, 's> OutfitCorrectionExecutor<'a, 'f, 's> {
                     self.refresh_riding(fence, content.source_digest(), mount)
                         .await;
                 }
-                Execution::Committed(OutfitCorrectionResult {
-                    display_look: OutfitDisplayLook {
-                        outfit_key: receipt.display_look.outfit_key,
-                        colours: receipt.display_look.colours,
-                        addons: receipt.display_look.addons,
-                        mount_key: receipt.display_look.mount_key,
-                    },
-                    appearance_revision: receipt.appearance_revision.get().to_string(),
-                    character_revision: receipt.character_revision.get().to_string(),
-                    projection_revision: receipt.projection_revision.to_string(),
-                })
+                Execution::Committed(result_body(&receipt))
             }
         }
     }
@@ -317,6 +310,20 @@ fn bound_millis(text: &str, bound: MillisBound) -> Result<i64, ErrorCode> {
     i64::try_from(rounded).map_err(|_| ErrorCode::AdmExpired)
 }
 
+fn result_body(receipt: &OutfitCorrectionReceipt) -> OutfitCorrectionResult {
+    OutfitCorrectionResult {
+        display_look: OutfitDisplayLook {
+            outfit_key: receipt.display_look.outfit_key.clone(),
+            colours: receipt.display_look.colours,
+            addons: receipt.display_look.addons,
+            mount_key: receipt.display_look.mount_key.clone(),
+        },
+        appearance_revision: receipt.appearance_revision.get().to_string(),
+        character_revision: receipt.character_revision.get().to_string(),
+        projection_revision: receipt.projection_revision.to_string(),
+    }
+}
+
 fn refusal_code(code: OutfitCorrectionRefusal) -> ErrorCode {
     use OutfitCorrectionRefusal as Refusal;
     match code {
@@ -326,17 +333,52 @@ fn refusal_code(code: OutfitCorrectionRefusal) -> ErrorCode {
         Refusal::Expired => ErrorCode::AdmExpired,
         Refusal::IdempotencyConflict => ErrorCode::AdmIdempotencyConflict,
         Refusal::StaleRevision => ErrorCode::AdmPreviewStale,
-        Refusal::Busy => ErrorCode::AdmBusy,
-        Refusal::OutfitUnknown
-        | Refusal::CombinationInvalid
-        | Refusal::NotEntitled
-        | Refusal::NotReversible => ErrorCode::AdmPreconditionFailed,
+        Refusal::Busy => ErrorCode::AppearanceStateBusy,
+        Refusal::OutfitUnknown => ErrorCode::OutfitUnknown,
+        Refusal::CombinationInvalid => ErrorCode::AppearanceCombinationInvalid,
+        Refusal::NotEntitled => ErrorCode::CosmeticNotEntitled,
+        Refusal::NotReversible => ErrorCode::AppearanceNotReversible,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gpo_8_executor_returns_platform_appearance_refusals() {
+        use OutfitCorrectionRefusal as Refusal;
+        for (owner, expected, retryable) in [
+            (Refusal::OutfitUnknown, ErrorCode::OutfitUnknown, false),
+            (
+                Refusal::CombinationInvalid,
+                ErrorCode::AppearanceCombinationInvalid,
+                false,
+            ),
+            (Refusal::NotEntitled, ErrorCode::CosmeticNotEntitled, false),
+            (Refusal::Busy, ErrorCode::AppearanceStateBusy, true),
+            (
+                Refusal::NotReversible,
+                ErrorCode::AppearanceNotReversible,
+                false,
+            ),
+        ] {
+            let wire = refusal_code(owner);
+            assert_eq!(wire, expected);
+            assert_eq!(wire.retryable(), retryable);
+        }
+    }
+
+    #[test]
+    fn gpo_8_executor_socket_is_off_by_default() -> Result<(), Box<dyn std::error::Error>> {
+        let config: super::super::config::AdminConfig =
+            serde_json::from_value(serde_json::json!({
+                "socket_path": "/run/oteryn/admin.sock",
+                "agent_uid": 60101,
+            }))?;
+        assert!(!config.outfit_correction_enabled);
+        Ok(())
+    }
 
     #[test]
     fn gpo_8_executor_binds_signed_target_and_window() -> Result<(), Box<dyn std::error::Error>> {

@@ -109,6 +109,9 @@ pub(super) async fn serve(
     config: Option<&AdminConfig>,
     root: &DurabilityRoot,
     scope: Scope,
+    outfit_correction: Option<
+        &super::admin_outfit_correction::OutfitCorrectionExecutor<'_, '_, '_>,
+    >,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -146,9 +149,17 @@ pub(super) async fn serve(
         };
         // After issuance the operation runs to its own bounded conclusion even
         // if the client closes the socket. A retry consults the durable receipt.
-        let reply = timeout(COMMAND_TIMEOUT, execute(root, &scope, request))
-            .await
-            .unwrap_or(Reply::IssuedUnknown);
+        let reply = timeout(COMMAND_TIMEOUT, async {
+            if request.request.operation == Operation::CharacterOutfitCorrect.name() {
+                return match outfit_correction {
+                    Some(executor) => executor.execute_socket(&request).await,
+                    None => refused(E::AdmUnknownOperation),
+                };
+            }
+            execute(root, &scope, request).await
+        })
+        .await
+        .unwrap_or(Reply::IssuedUnknown);
         if let Ok(bytes) = serde_json::to_vec(&reply)
             && let Ok(length) = u32::try_from(bytes.len())
             && bytes.len() <= NODE_ADMIN_MAX_FRAME
@@ -631,7 +642,7 @@ async fn set_world_state(
     Ok((result, None))
 }
 
-async fn append_ledger(
+pub(super) async fn append_ledger(
     tx: &mut PgConnection,
     input: &NodeAdminRequest,
     result: &NodeResult,

@@ -384,6 +384,8 @@ pub struct JournalConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AdminConfig {
+    #[serde(default)]
+    pub outfit_correction_enabled: bool,
     pub socket_path: PathBuf,
     pub agent_uid: u32,
 }

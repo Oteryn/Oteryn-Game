@@ -236,6 +236,7 @@ enum Case {
     Replay,
     Conflict,
     Expired,
+    ExpiredAtCommit,
     Stale,
     StaleEntitlement,
     UnknownOutfit,
@@ -253,6 +254,7 @@ enum Case {
     ResolveChannelCustody,
     ForeignChannel,
     RevokedSession,
+    UnregisteredAttempt,
 }
 
 async fn exercise(h: &Harness, case: Case) -> TestResult {
@@ -260,6 +262,32 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let mut intent = setup(h, prior).await?;
     let mut current = fence(if prior { 2 } else { 1 })?;
     let expected = match case {
+        Case::UnregisteredAttempt => {
+            let ref_sample: serde_json::Value = serde_json::from_slice(include_bytes!(
+                "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-8/request.json"
+            ))?;
+            let (exposed, sealed): (bool, bool) = sqlx::query_as(
+                "SELECT EXISTS(SELECT 1 FROM game_admin_outfit_attempt_binding($1,$2)),
+                        game_admin_seal_outfit_refusal($1,$2,'OUTFIT_UNKNOWN')",
+            )
+            .bind(sqlx::types::Json(&ref_sample))
+            .bind("gpo8-unregistered-agent")
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(!exposed);
+            assert!(!sealed);
+            assert_eq!(h.count("game_admin_outfit_corrections").await?, 0);
+            let combined_foundation: bool = sqlx::query_scalar(
+                "SELECT to_regprocedure('public.game_admin_register_effect_attempt(jsonb,text,text,bigint)')
+                 IS NOT NULL",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            if combined_foundation {
+                exercise_registered_refusal(h, ref_sample).await?;
+            }
+            return Ok(());
+        }
         Case::ResolveChannelCustody | Case::ForeignChannel | Case::RevokedSession => {
             let mut channel = OutfitCorrectionChannel {
                 scope: current.runtime_scope,
@@ -306,6 +334,23 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         Case::Expired => {
             intent.expires_at_ms = intent.issued_at_ms;
             intent.issued_at_ms -= 1_000;
+            Refusal::Expired
+        }
+        Case::ExpiredAtCommit => {
+            // Reproduce the shared GPO-0 deferred deadline's SQLSTATE after
+            // staging so a rejected COMMIT cannot surface as retryable busy.
+            sqlx::raw_sql(
+                "CREATE FUNCTION fixture_outfit_commit_deadline() RETURNS trigger LANGUAGE plpgsql AS $$
+                 BEGIN
+                     RAISE EXCEPTION USING ERRCODE = 'AD001', MESSAGE = 'ADM effect deadline elapsed';
+                 END
+                 $$;
+                 CREATE CONSTRAINT TRIGGER fixture_outfit_commit_deadline
+                 AFTER INSERT ON game_admin_outfit_corrections DEFERRABLE INITIALLY DEFERRED
+                 FOR EACH ROW EXECUTE FUNCTION fixture_outfit_commit_deadline();",
+            )
+            .execute(&h.pool)
+            .await?;
             Refusal::Expired
         }
         Case::Stale => {
@@ -397,6 +442,50 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
         h.count("game_character_appearance_receipts").await?,
         if prior { 1 } else { 0 }
     );
+    Ok(())
+}
+
+async fn exercise_registered_refusal(h: &Harness, request: serde_json::Value) -> TestResult {
+    const AGENT: &str = "gpo8-current-agent";
+    let route = format!(
+        "world/{}",
+        request["target"]["world_id"].as_str().ok_or("fixture World")?
+    );
+    let digest = oteryn_admin_contracts::digest(&request["params"]).map_err(debug)?;
+    let activated: (bool, bool) = sqlx::query_as(
+        "SELECT game_admin_replace_effect_authority('staging',1,'[]'),
+                game_admin_set_effect_owner($1,$2,1)",
+    )
+    .bind(route)
+    .bind(AGENT)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(activated, (true, true));
+    let registered: String =
+        sqlx::query_scalar("SELECT game_admin_register_effect_attempt($1,$2,$3,1)")
+            .bind(sqlx::types::Json(&request))
+            .bind(digest)
+            .bind(AGENT)
+            .fetch_one(&h.pool)
+            .await?;
+    assert_eq!(registered, "registered");
+    let sealed: bool =
+        sqlx::query_scalar("SELECT game_admin_seal_outfit_refusal($1,$2,'OUTFIT_UNKNOWN')")
+            .bind(sqlx::types::Json(&request))
+            .bind(AGENT)
+            .fetch_one(&h.pool)
+            .await?;
+    assert!(sealed);
+    let proof: serde_json::Value = sqlx::query_scalar(
+        "SELECT game_admin_reconcile_local_effect($1,$2,1,'OUTFIT_UNKNOWN')",
+    )
+    .bind(sqlx::types::Json(&request))
+    .bind(AGENT)
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(proof["status"], "no_effect");
+    assert_eq!(proof["receipt"]["reason"], "OUTFIT_UNKNOWN");
+    assert_eq!(h.count("game_admin_outfit_corrections").await?, 0);
     Ok(())
 }
 
@@ -520,6 +609,10 @@ case!(
 );
 case!(outfit_correction_conflicting_intent_refuses_reuse, Conflict);
 case!(outfit_correction_expired_window_leaves_no_effect, Expired);
+case!(
+    outfit_correction_deadline_rejection_at_commit_leaves_no_effect,
+    ExpiredAtCommit
+);
 case!(outfit_correction_stale_revision_leaves_no_effect, Stale);
 case!(outfit_correction_refuses_unknown_outfit, UnknownOutfit);
 case!(
@@ -570,4 +663,9 @@ case!(
 case!(
     outfit_correction_refuses_security_revoked_live_session,
     RevokedSession
+);
+
+case!(
+    outfit_correction_socket_seals_native_refusal_only_for_registered_attempt,
+    UnregisteredAttempt
 );

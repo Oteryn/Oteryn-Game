@@ -3,6 +3,7 @@
 use super::*;
 use crate::domain::AccountId;
 use crate::domain::appearance::EarnedCosmetics;
+use crate::durability::db::commit_semantic_transaction_allowing_rejection;
 use crate::foundation::{ConnectionGeneration, GameSessionId, ScopeOwnershipGeneration, WorldId};
 use serde::Serialize;
 use sqlx::{PgConnection, Postgres, Transaction, types::Uuid};
@@ -346,7 +347,11 @@ impl DurabilityRoot {
                         if !in_window(&mut tx, &intent).await? {
                             return Ok(without_session(Outcome::NotIssued(Refusal::Expired)));
                         }
-                        commit_semantic_transaction(tx, deadline).await?;
+                        if !commit_semantic_transaction_allowing_rejection(tx, deadline, "AD001")
+                            .await?
+                        {
+                            return Ok(without_session(Outcome::NotIssued(Refusal::Expired)));
+                        }
                         Ok(ChannelOutfitCorrectionOutcome {
                             committed_fence: Some(CurrentCharacterGameplayFence {
                                 expected_character_revision: receipt.character_revision,

@@ -62,9 +62,9 @@ fn outfit_correction_requires_case_and_exact_r2_controls() -> Result<(), WireErr
 }
 
 #[test]
-fn outfit_correction_is_unadvertised_without_effect_authority() -> Result<(), WireError> {
+fn outfit_correction_registers_the_node_executor() -> Result<(), WireError> {
     let op = Operation::parse(&request()?.operation).ok_or("catalog operation missing")?;
-    assert!(!oteryn_admin_contracts::ACTIVE_NODE_OPERATIONS.contains(&op));
+    assert!(oteryn_admin_contracts::ACTIVE_NODE_OPERATIONS.contains(&op));
     Ok(())
 }
 
@@ -113,7 +113,7 @@ fn outfit_correction_fixtures_verify_signed_closed_success_and_refusals() -> Res
     let refusals: std::collections::BTreeMap<String, Response> = serde_json::from_slice(
         include_bytes!("../../../../docs/contracts/admin-control/v1/fixtures/gpo-8/refusals.json"),
     )?;
-    assert_eq!(refusals.len(), 18);
+    assert_eq!(refusals.len(), 23);
     for (code, response) in refusals {
         verify_signature(&response, &response.signature, &result_key)?;
         assert_eq!(response.request_id, request.request_id);

@@ -2848,7 +2848,20 @@ pub async fn commit_semantic_transaction(
     transaction: Transaction<'_, Postgres>,
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
-    commit_semantic_transaction_by(deadline, || commit_transaction(transaction)).await
+    commit_semantic_transaction_by(deadline, || commit_transaction(transaction), None)
+        .await
+        .map(|_| ())
+}
+
+/// Return false only when PostgreSQL proves rollback with the caller's
+/// expected SQLSTATE. Other errors retain their usual commit classification.
+pub(super) async fn commit_semantic_transaction_allowing_rejection(
+    transaction: Transaction<'_, Postgres>,
+    deadline: TokioInstant,
+    rejection: &str,
+) -> Result<bool, DurabilityError> {
+    commit_semantic_transaction_by(deadline, || commit_transaction(transaction), Some(rejection))
+        .await
 }
 
 /// Finish a pass that did not mutate durable state. This also permits reads that
@@ -2902,7 +2915,8 @@ async fn commit_transaction(transaction: Transaction<'_, Postgres>) -> Result<()
 async fn commit_semantic_transaction_by<F, Fut>(
     deadline: TokioInstant,
     commit: F,
-) -> Result<(), DurabilityError>
+    rejection: Option<&str>,
+) -> Result<bool, DurabilityError>
 where
     F: FnOnce() -> Fut,
     Fut: Future<Output = Result<(), sqlx::Error>>,
@@ -2915,7 +2929,16 @@ where
     // The outer pass polls its operation before its timer. Using the same
     // absolute deadline lets the COMMIT classify its own timeout first.
     match tokio::time::timeout_at(deadline, commit()).await {
-        Ok(Ok(())) => Ok(()),
+        Ok(Ok(())) => Ok(true),
+        Ok(Err(error))
+            if rejection.is_some_and(|rejection| {
+                error
+                    .as_database_error()
+                    .is_some_and(|database| database.code().as_deref() == Some(rejection))
+            }) =>
+        {
+            Ok(false)
+        }
         Ok(Err(error)) => Err(DurabilityError::from_commit_error(error)),
         Err(_) => Err(DurabilityError::CommitOutcomeUnknown),
     }
