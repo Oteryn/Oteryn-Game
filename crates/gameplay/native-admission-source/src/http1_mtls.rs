@@ -132,6 +132,7 @@ const REQUEST_ENVELOPE_BYTES: usize = 10_240;
 const fn request_envelope_max(operation: Operation) -> usize {
     match operation {
         Operation::PublishGameJournalRecordV1 => 65536 + REQUEST_HEAD_BYTES,
+        Operation::ReportEventInstancesV1 => operation.request_bytes_max() + REQUEST_HEAD_BYTES,
         Operation::PublishAccountCharactersV1 => {
             super::account_characters::SNAPSHOT_BYTES + REQUEST_HEAD_BYTES
         }
@@ -285,7 +286,9 @@ async fn exchange_status(
             read_response_bounded(&mut tls, require_ok, 1024, true, &[]).await
         } else if matches!(
             operation,
-            Operation::ReportScopeAssignmentV1 | Operation::ReportScopeRevocationV1
+            Operation::ReportEventInstancesV1
+                | Operation::ReportScopeAssignmentV1
+                | Operation::ReportScopeRevocationV1
         ) {
             // `NRS-RESPONSE-BYTES` bounds the body of every status, not only 200.
             // A status outside the §4 list is final without its body.
@@ -850,13 +853,14 @@ mod tests {
 #[cfg(test)]
 mod envelope_tests {
     use super::*;
-    const OPERATIONS: [Operation; 21] = [
+    const OPERATIONS: [Operation; 22] = [
         Operation::ReadAccountSecurityV1,
         Operation::ReadFreshSigningTrustV1,
         Operation::ReadRecoveryAccountSecurityV2,
         Operation::ReadRecoverySigningTrustV2,
         Operation::ReadCharacterBootstrapIntentV1,
         Operation::ReadPremiumSnapshotV1,
+        Operation::ReportEventInstancesV1,
         Operation::ReportRuntimeStatusV1,
         Operation::PublishAccountCharactersV1,
         Operation::PublishProjectionWatermarkV1,
@@ -874,7 +878,8 @@ mod envelope_tests {
         Operation::PublishGuildV2,
     ];
     /// The operations whose snapshot bound exceeds the shared envelope.
-    const WIDENED: [Operation; 5] = [
+    const WIDENED: [Operation; 6] = [
+        Operation::ReportEventInstancesV1,
         Operation::PublishAccountCharactersV1,
         Operation::PublishWorldHighscoresV1,
         Operation::PublishWorldOnlineV1,

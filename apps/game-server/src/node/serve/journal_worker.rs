@@ -4,6 +4,10 @@ use crate::durability::journal::ProducerStore;
 use crate::native_admission_source::journal::publisher::{
     JournalDescriptor, JournalExportConfig, JournalRateGate, MtlsJournalPeer, Publisher,
 };
+use crate::node::{
+    runtime_status::workers::{self, Worker},
+    scheduler_diagnostics::pass,
+};
 
 pub(super) struct PreparedJournal {
     pub(super) leaf: CertificateDer<'static>,
@@ -134,6 +138,7 @@ pub(super) fn prepare(
                     "node",
                     "game_journal_configuration",
                 )
+                .code(BootErrorKind::ConfigInvalid.code())
                 .field("reason", oteryn_error_codes::FieldValue::Token("invalid")),
             );
             None
@@ -148,28 +153,35 @@ pub(super) async fn run(
     stop: &CancellationToken,
 ) {
     let outbox = ProducerStore { root, authority };
+    workers::started(Worker::Journal);
     let mut ticks = tokio::time::interval(Duration::from_millis(250));
     ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         if first(ticks.tick(), stop.cancelled()).await.is_none() {
             break;
         }
-        let _ = outbox.maintenance().await;
+        let pass = pass(
+            Worker::Journal,
+            "journal_pass",
+            Some(Duration::from_millis(250)),
+        );
+        let maintenance_ok = outbox.maintenance().await.is_ok();
         let Some(journal) = configured.as_mut() else {
+            pass.finish(maintenance_ok);
             continue;
         };
         // The shared peer gate limits the pool to 120 requests/minute and
         // one in-flight exchange for the consumer peer. Drain a bounded due batch, not
         // one stream per timer tick. Cancellation leaves expiring claims.
-        if first(
+        let Some(delivered) = first(
             outbox.deliver_due(&journal.source_authority, &mut journal.publishers),
             stop.cancelled(),
         )
         .await
-        .is_none()
-        {
+        else {
             break;
-        }
+        };
+        pass.finish(maintenance_ok && delivered.is_ok());
     }
 }
 

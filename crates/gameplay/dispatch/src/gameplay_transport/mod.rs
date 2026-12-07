@@ -148,6 +148,7 @@ mod native_claim_reward;
 mod native_cue_offer;
 mod newhaven_arrival;
 mod newhaven_travel;
+pub mod node_metrics;
 mod novelty_item_use;
 mod npc_actor;
 mod npc_command;
@@ -294,8 +295,8 @@ pub use seam_rooms::SeamRooms;
 pub use spell_presentations::PreparedPresentation as PreparedSpellPresentation;
 pub use staff::StaffReply;
 pub use store::{
-    StorePurchaseMode, run_retained_store_reconciliation, run_store_receipt_outbox,
-    with_store_offer,
+    StorePurchaseMode, run_retained_store_reconciliation, run_store_delivery_status_reconciliation,
+    run_store_receipt_outbox, with_store_offer,
 };
 
 use crate::achievement_catalogue::AccountAchievementsRequest;

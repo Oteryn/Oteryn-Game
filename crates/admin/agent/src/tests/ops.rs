@@ -1,3 +1,6 @@
+#[path = "ops_log_filters.rs"]
+mod log_filters;
+
 use crate::read::ops::{DiagnosticsConfig, Ring, parse_prometheus, redact};
 use oteryn_admin_contracts::WireError;
 use serde_json::json;

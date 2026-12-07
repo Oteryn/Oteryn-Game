@@ -33,6 +33,7 @@ mod daily_reward_jokers;
 mod daily_reward_picked_items;
 pub mod dawnport_departure;
 pub mod endgame_terminal;
+mod event_instances;
 pub mod exercise_training;
 pub mod field_removal;
 pub mod guild_chat;

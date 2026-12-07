@@ -31,6 +31,7 @@ pub enum Operation {
     ReadCharacterBootstrapIntentV1,
     /// Purpose-separated authenticated Premium snapshot pull.
     ReadPremiumSnapshotV1,
+    ReportEventInstancesV1,
     /// Node runtime-status report (`oteryn-game-native-runtime-status-v1` §3).
     ReportRuntimeStatusV1,
     /// `ListCharactersForAccount` snapshot (`oteryn-game-list-characters-for-account-v1` §3).
@@ -116,6 +117,7 @@ impl Operation {
                 "/internal/v1/game-auth/character-bootstrap-intents/read"
             }
             Self::ReadPremiumSnapshotV1 => "/v1/premium/snapshot",
+            Self::ReportEventInstancesV1 => super::event_instances::PATH,
             Self::ReportRuntimeStatusV1 => "/internal/v1/game-auth/native-runtime-status",
             Self::PublishAccountCharactersV1 => "/internal/v1/game-auth/native-account-characters",
             Self::PublishProjectionWatermarkV1 => {
@@ -192,6 +194,7 @@ impl Operation {
             Self::PublishBazaarTransferabilityV1 => super::bazaar::transport::TRANSFERABILITY_BYTES,
             Self::PublishBazaarListingStatusV1 => super::bazaar::transport::STATUS_BYTES,
             Self::PublishBazaarCharacterCommandReceiptV2 => super::bazaar::transport::RECEIPT_BYTES,
+            Self::ReportEventInstancesV1 => super::event_instances::REPORT_BYTES,
             Self::ReportRuntimeStatusV1 => super::runtime_status::REPORT_BYTES,
             Self::PublishAccountCharactersV1 => super::account_characters::SNAPSHOT_BYTES,
             Self::PublishProjectionWatermarkV1 => super::account_characters::WATERMARK_BYTES,
