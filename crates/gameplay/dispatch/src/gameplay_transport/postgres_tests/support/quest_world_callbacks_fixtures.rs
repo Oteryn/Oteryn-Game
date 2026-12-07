@@ -1484,3 +1484,137 @@ pub(super) fn world_with_cells(
         cells,
     )
 }
+
+
+pub(super) async fn native_journal_description(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: super::AdmittedSession,
+    quest_title: &str,
+    mission_name: &str,
+    completed: bool,
+) -> TestResult<String> {
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use crate::gameplay_transport::quest_log::QuestLogObservation;
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_client_ui::quest_log::{
+        CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestPanel,
+        QuestState, STATE_DOMAIN_QUEST_LOG, decode_quest_log, panel_text, request,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_snapshot_chunk, decode_state_delta,
+        decode_wire_envelope, encode_client_command,
+    };
+    let actor = admitted.runtime_actor.ok_or("native journal actor")?;
+    let QuestLogObservation::Changed(source) = owner
+        .observe_quest_log(actor, admitted.game_session_id, None)
+        .await
+    else {
+        return Err("native quest journal unavailable".into());
+    };
+    // The client title index is conveyed by Content. Quest visibility and the
+    // mission line come from the connection's live Quest Log domain.
+    let titles: std::collections::BTreeMap<_, _> = source.titles().into_iter().collect();
+    let quest_index = titles
+        .iter()
+        .find(|(_, title)| title.as_str() == quest_title)
+        .map(|(&index, _)| index)
+        .ok_or_else(|| format!("{quest_title} title"))?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let play = async move {
+        let mut panel = QuestPanel {
+            titles,
+            ..QuestPanel::default()
+        };
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::SnapshotChunk => {
+                    let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+                    if let Some(domain) = domains
+                        .into_iter()
+                        .find(|d| d.domain_id == STATE_DOMAIN_QUEST_LOG)
+                    {
+                        panel.state = QuestState::from_snapshot(
+                            &[CAPABILITY_QUEST_LOG_V1],
+                            Some(&oteryn_session::GatedSnapshot {
+                                domain_id: domain.domain_id,
+                                snapshot_type: domain.snapshot_type,
+                                revision: domain.revision,
+                                payload: domain.payload.to_vec(),
+                            }),
+                        )
+                        .map_err(debug)?;
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let queries = [QuestLogQuery::List, QuestLogQuery::Quest { quest_index }];
+        for (offset, query) in queries.into_iter().enumerate() {
+            let payload = request(&mut panel, &query).map_err(debug)?;
+            let command = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: admitted
+                        .continuity
+                        .next_command_id
+                        .checked_add(u64::try_from(offset)?)
+                        .ok_or("Quest Log command overflow")?,
+                    command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            write_frame(&mut client, &command).await?;
+            loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() != MessageType::StateDelta {
+                    continue;
+                }
+                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id != STATE_DOMAIN_QUEST_LOG {
+                    continue;
+                }
+                panel
+                    .state
+                    .apply(&oteryn_session::AppliedDelta {
+                        server_sequence: envelope.server_sequence(),
+                        base_revision: delta.base_revision,
+                        new_revision: delta.new_revision,
+                        value: decode_quest_log(delta.payload).map_err(debug)?,
+                    })
+                    .map_err(debug)?;
+                break;
+            }
+        }
+        let mission = panel
+            .journal_line()
+            .filter(|line| line.quest_index == quest_index)
+            .and_then(|line| {
+                line.missions
+                    .iter()
+                    .find(|mission| mission.name == mission_name)
+            })
+            .ok_or_else(|| format!("{mission_name} native mission"))?;
+        assert_eq!(mission.done, completed);
+        let description = mission.text.clone();
+        assert!(!description.is_empty());
+        panel.mission = Some(mission.mission_index);
+        let text = panel_text(&panel);
+        assert!(text.contains(quest_title) && text.contains(mission_name));
+        assert!(text.contains(&description));
+        assert_eq!(
+            text.contains(&format!("{mission_name} (completed)")),
+            completed
+        );
+        Ok(description)
+    };
+    let (_, result) = tokio::join!(
+        boxed_quest_connection(&mut server, admitted, owner),
+        tokio::time::timeout(std::time::Duration::from_secs(30), play)
+    );
+    result?
+}

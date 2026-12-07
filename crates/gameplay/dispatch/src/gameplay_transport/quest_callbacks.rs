@@ -2339,6 +2339,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let result = execution.await;
             drop(guards);
             drop(slot);
+            if result == UseDisposition::Rejected {
+                threatened_dreams::report_swan_cooldown(self, command.game_session_id, callback).await;
+            }
             if let Some((after, lever)) = source_boss_use {
                 return self.execute_source_boss_lever(
                     actor, expected, permit, &publication,

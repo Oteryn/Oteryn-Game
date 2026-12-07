@@ -529,6 +529,8 @@ def _requested_inputs(root, extra_keys=()):
                     items = {trigger["callback"]["item_on_target"]["replacement"]}
                 elif key == "maelyrra-barrier-restored":
                     items = {trigger["callback"]["give"]["item"]}
+                elif key.startswith("swan-pond-"):
+                    items = {trigger["callback"]["effects"]["item_reward"]["item"]}
                 else:
                     continue
                 authored_keys.update(items)
@@ -770,6 +772,43 @@ def complete_numbered_copper_key(record, source_items):
         )
     elif classification.get("value", {}).get("item_type") != writing.known("KEY"):
         raise ValueError("QUEST_CALLBACK_COPPER_KEY_CLASSIFICATION")
+
+
+def complete_feyrist_light_equip(document, source_items):
+    """The permanent vessels have an ungated Ammo moveevent in Crystal and Canary."""
+    slots = {
+        "25975": ("absorbpercentdeath", "DEATH"),
+        "25976": ("absorbpercentmanadrain", "MANA_DRAIN"),
+        "25977": ("absorbpercentfire", "FIRE"),
+    }
+    for record in document["records"]:
+        binding = record["production_binding"]
+        if not binding or binding["external_id"] not in slots:
+            continue
+        source_id = binding["external_id"]
+        if record["production_definition"]["production_key"] != f"oteryn:item.tibia.i{source_id}":
+            continue
+        xml_key, element = slots[source_id]
+        source = [row for row in source_items if row.get("id") == source_id]
+        if len(source) != 1:
+            raise ValueError("FEYRIST_WORN_LIGHT_SOURCE")
+        script = source[0].findall("attribute[@key='script']")
+        protection = source[0].findall(f"attribute[@key='{xml_key}']")
+        equipment = record["semantics"]["equipment"]["value"]["patterns"]["value"]
+        if (
+            len(script) != 1
+            or script[0].get("value") != "moveevent"
+            or [(child.get("key"), child.get("value")) for child in script[0]] != [("slot", "ammo")]
+            or [row.get("value") for row in protection] != ["5"]
+            or len(equipment) != 1
+            or equipment[0]["primary_slot"] != writing.known("EXTRA")
+            or record["semantics"]["protection"]["value"]["resistances"] != writing.known([
+                {"kind": element, "percent": writing.known({"numerator": 5, "denominator": 1})}
+            ])
+        ):
+            raise ValueError("FEYRIST_WORN_LIGHT_EQUIPMENT")
+        equipment[0]["level"] = writing.known(0)
+        equipment[0]["vocations"] = writing.known([])
 
 
 def canonical_native_profile(root, definition, matches, source_items):
@@ -1223,6 +1262,7 @@ def admit(
                 }
         if key == "oteryn:item.tibia.i2970":
             complete_numbered_copper_key(record, source_items)
+    complete_feyrist_light_equip(document, source_items)
     write_provider(generated, profile_path, manifest_path, order, canonical, document)
 
 

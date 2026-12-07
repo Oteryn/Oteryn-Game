@@ -75,3 +75,60 @@ pub(super) fn publish_gathering_cues(
     }
     true
 }
+
+pub(super) async fn report_swan_cooldown(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: crate::foundation::GameSessionId,
+    callback: &Callback,
+) {
+    use oteryn_gameplay_quests::quest::reward_callbacks::{StateCondition, StateOperation};
+    if callback.quest != QUEST
+        || !callback
+            .key
+            .starts_with("oteryn:quest-callback/authored-threatened-dreams/swan-pond-")
+    {
+        return;
+    }
+    let [
+        StateOperation {
+            track,
+            from: StateCondition::ElapsedAtLeast { seconds },
+            ..
+        },
+    ] = callback.state_ops.as_slice()
+    else {
+        return;
+    };
+    if callback.effects.item_reward_cycle.as_ref() != Some(track) {
+        return;
+    }
+    let last = owner
+        .states
+        .quest_sessions
+        .lock()
+        .ok()
+        .and_then(|sessions| {
+            let tracks = sessions.get(&session)?.copy.as_ref()?.tracks();
+            let guard = callback.storage.first()?;
+            let stage = tracks.get(&guard.track)?;
+            if !(guard.minimum..=guard.maximum).contains(stage) {
+                return None;
+            }
+            tracks.get(track).copied().filter(|time| *time >= 0)
+        });
+    let Some(last) = last else { return };
+    let Ok(now) = owner.root.quest_clock_seconds().await else {
+        return;
+    };
+    let remaining = last.saturating_add(i64::from(*seconds)).saturating_sub(now);
+    if remaining > 0 {
+        owner.states.chat.push_quest_feedback(
+            session,
+            &format!(
+                "You have already gathered feathers at this pond. Come back in {} hours and {} minutes.",
+                remaining / 3600,
+                remaining % 3600 / 60
+            ),
+        );
+    }
+}

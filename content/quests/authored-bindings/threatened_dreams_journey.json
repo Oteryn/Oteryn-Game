@@ -322,6 +322,60 @@
           "initial": 0,
           "minimum": 0,
           "maximum": 2
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown01",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown02",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown03",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown04",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown06",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown07",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown08",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 9223372036854775807
         }
       ],
       "stages": [
@@ -6320,6 +6374,1005 @@
                 "crystalserver:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_map.lua:3-23",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#The_Last_Part"
               ]
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33458-32291",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33458-32291",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33458,
+                    "y": 32291,
+                    "floor": -7
+                  },
+                  "ordinal": 2,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown01",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33458,32291,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown01",
+                "magic": {
+                  "position": {
+                    "x": 33458,
+                    "y": 32291,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33495-32315",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33495-32315",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33495,
+                    "y": 32315,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown02",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33495,32315,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown02",
+                "magic": {
+                  "position": {
+                    "x": 33495,
+                    "y": 32315,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33470-32249",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33470-32249",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33470,
+                    "y": 32249,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown03",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33470,32249,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown03",
+                "magic": {
+                  "position": {
+                    "x": 33470,
+                    "y": 32249,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33464-32228",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33464-32228",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33464,
+                    "y": 32228,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown04",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33464,32228,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown04",
+                "magic": {
+                  "position": {
+                    "x": 33464,
+                    "y": 32228,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33531-32254",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33531-32254",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33531,
+                    "y": 32254,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33531,32254,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                "magic": {
+                  "position": {
+                    "x": 33531,
+                    "y": 32254,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33533-32253",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33533-32253",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33533,
+                    "y": 32253,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33533,32253,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                "magic": {
+                  "position": {
+                    "x": 33533,
+                    "y": 32253,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33549-32254",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33549-32254",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33549,
+                    "y": 32254,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33549,32254,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                "magic": {
+                  "position": {
+                    "x": 33549,
+                    "y": 32254,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33545-32246",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33545-32246",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33545,
+                    "y": 32246,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33545,32246,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                "magic": {
+                  "position": {
+                    "x": 33545,
+                    "y": 32246,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33541-32236",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33541-32236",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33541,
+                    "y": 32236,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33541,32236,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown05",
+                "magic": {
+                  "position": {
+                    "x": 33541,
+                    "y": 32236,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33547-32222",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33547-32222",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33547,
+                    "y": 32222,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown06",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33547,32222,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown06",
+                "magic": {
+                  "position": {
+                    "x": 33547,
+                    "y": 32222,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33500-32191",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33500-32191",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33500,
+                    "y": 32191,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown07",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33500,32191,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown07",
+                "magic": {
+                  "position": {
+                    "x": 33500,
+                    "y": 32191,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-pond-33591-32196",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/swan-pond-33591-32196",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33591,
+                    "y": 32196,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 25445
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": true,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown08",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 72000
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "You pluck 5 swan feathers.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/actions_swan_spots.lua:1-58",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33591,32196,7",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 5
+                },
+                "item_reward_cycle": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission05/swan_feather_cooldown08",
+                "magic": {
+                  "position": {
+                    "x": 33591,
+                    "y": 32196,
+                    "floor": -7
+                  },
+                  "effect": 3
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "swan-cloak-request",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/swan-cloak-request",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.valindara",
+              "keywords": [
+                "cloak",
+                "swan"
+              ],
+              "topic": 0,
+              "next_topic": 1,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "I can make you a Swan Feather Cloak. Have you brought one hundred feathers?"
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:74-84",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "msg_contains": true,
+              "take": []
+            }
+          }
+        },
+        {
+          "key": "swan-cloak-hand-in",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/swan-cloak-hand-in",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.valindara",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i25779",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Your cloak is ready. Thank you for bringing the feathers."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:85-94",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "msg_contains": true,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 100
+                }
+              ],
+              "failure_reply": [
+                "You don't have enough swan feathers."
+              ],
+              "failure_topic": 0
+            }
+          }
+        },
+        {
+          "key": "swan-cloak-repeat-hand-in",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/swan-cloak-repeat-hand-in",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.valindara",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 2,
+                  "preserve": true
+                }
+              ],
+              "give": {
+                "item": "oteryn:item.tibia.i25779",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Your cloak is ready. Thank you for bringing the feathers."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/valindara.lua:85-94",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#Swan_Feather_Cloak"
+              ],
+              "msg_contains": true,
+              "take": [
+                {
+                  "item": "oteryn:item.tibia.i26181",
+                  "count": 100
+                }
+              ],
+              "failure_reply": [
+                "You don't have enough swan feathers."
+              ],
+              "failure_topic": 0,
+              "repeatable": true
             }
           }
         }

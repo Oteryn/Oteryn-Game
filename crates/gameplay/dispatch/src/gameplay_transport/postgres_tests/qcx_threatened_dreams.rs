@@ -143,6 +143,7 @@ enum Journey {
     Kroazur,
     CapturedFairies,
     Barrier,
+    SwanCloak,
     GhostlyWolf,
 }
 
@@ -203,6 +204,7 @@ fn scenario(journey: Journey) -> TestResult {
         let generation = controller.active().ok_or("generation")?;
         let (world, start) = match journey {
             Journey::Barrier => (native_barrier_world(generation)?, BARRIER_CAMP),
+            Journey::SwanCloak => (native_swan_world(generation)?, BARRIER_CAMP),
             Journey::GhostlyWolf => (native_ghostly_wolf_world(generation)?, BARRIER_CAMP),
             _ => (world, west(trigger)),
         };
@@ -271,7 +273,7 @@ fn scenario(journey: Journey) -> TestResult {
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
         let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
-        if matches!(journey, Journey::CapturedFairies | Journey::Barrier | Journey::GhostlyWolf) {
+        if matches!(journey, Journey::CapturedFairies | Journey::Barrier | Journey::SwanCloak | Journey::GhostlyWolf) {
             let log = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&quests)?;
             owner.quest_log_content = Some(
                 crate::gameplay_transport::quest_log::QuestLogLines::new(log.content)
@@ -288,7 +290,7 @@ fn scenario(journey: Journey) -> TestResult {
             CAPABILITY_ITEM_USE_V1,
             oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
         ];
-        if matches!(journey, Journey::CapturedFairies | Journey::Barrier | Journey::GhostlyWolf) {
+        if matches!(journey, Journey::CapturedFairies | Journey::Barrier | Journey::SwanCloak | Journey::GhostlyWolf) {
             capabilities.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
         }
         admitted.continuity.selected_capabilities =
@@ -357,6 +359,9 @@ fn scenario(journey: Journey) -> TestResult {
 
         if journey == Journey::GhostlyWolf {
             return report_to_the_published_ghostly_wolf(&mut owner, &admitted, &h, &authority).await;
+        }
+        if journey == Journey::SwanCloak {
+            return earn_swan_feather_cloak(&mut owner, &admitted, &h, &authority).await;
         }
 
         let fairy_key = "oteryn:npc.dancing_fairy";
@@ -1469,105 +1474,257 @@ async fn native_threatened_dreams_journal(
     mission_name: &str,
     completed: bool,
 ) -> TestResult<String> {
-    use crate::gameplay_transport::quest_log::QuestLogObservation;
-    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
-    use oteryn_client_ui::quest_log::{
-        CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestPanel, QuestState,
-        STATE_DOMAIN_QUEST_LOG, decode_quest_log, panel_text, request,
-    };
-    use oteryn_protocol_oteryn::{
-        ClientCommandValue, MessageType, decode_snapshot_chunk, decode_state_delta,
-        decode_wire_envelope, encode_client_command,
-    };
-    let actor = admitted.runtime_actor.ok_or("native journal actor")?;
-    let QuestLogObservation::Changed(source) = owner
-        .observe_quest_log(actor, admitted.game_session_id, None)
+    super::quest_world_callbacks_fixtures::native_journal_description(
+        owner,
+        admitted,
+        "Threatened Dreams Quest",
+        mission_name,
+        completed,
+    )
+    .await
+}
+
+const SWAN_FEATHERS: &str = "oteryn:item.tibia.i26181";
+const SWAN_CLOAK: &str = "oteryn:item.tibia.i25779";
+const SWAN_CLOAK_PHASE: &str =
+    "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak";
+const SWAN_PONDS: [(Position, u8); 8] = [
+    (ground(33458, 32291), 2),
+    (ground(33495, 32315), 1),
+    (ground(33470, 32249), 1),
+    (ground(33464, 32228), 1),
+    (ground(33531, 32254), 1),
+    (ground(33547, 32222), 1),
+    (ground(33500, 32191), 1),
+    (ground(33591, 32196), 1),
+];
+const VALINDARA_APPROACH: Position = ground(33506, 32223);
+const SAME_SWAN_POND: (Position, u8) = (ground(33533, 32253), 1);
+
+#[test]
+fn valindara_weaves_a_cloak_from_one_hundred_feathers_on_personal_pond_cooldowns() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("swan-feather-cloak", || {
+        scenario(Journey::SwanCloak)
+    })
+}
+
+fn native_swan_world(
+    generation: &crate::content::ActiveGeneration,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    let native = generation
+        .native_gameplay()
+        .ok_or("swan native generation")?;
+    super::questpc8_native_slice::world(
+        native,
+        &[
+            (32362, 32413, 32370, 32418, -7),
+            (33456, 32290, 33459, 32293, -7),
+            (33463, 32227, 33471, 32250, -7),
+            (33494, 32314, 33496, 32316, -7),
+            (33499, 32190, 33501, 32192, -7),
+            (33530, 32221, 33550, 32256, -7),
+            (33505, 32221, 33509, 32225, -7),
+            (33590, 32195, 33592, 32197, -7),
+        ],
+        &[],
+        crate::map::overlay::TilePos {
+            x: BARRIER_CAMP.x,
+            y: BARRIER_CAMP.y,
+            floor: BARRIER_CAMP.floor,
+        },
+    )
+}
+
+async fn pluck_swan_feathers(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    (position, ordinal): (Position, u8),
+    command_id: u64,
+) -> TestResult<UseDisposition> {
+    barrier_arrive(owner, admitted, position, false).await?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
         .await
-    else {
-        return Err("Threatened Dreams journal unavailable".into());
-    };
-    // The client title index is conveyed by Content. Quest visibility and the
-    // mission line come from the connection's live Quest Log domain.
-    let titles: std::collections::BTreeMap<_, _> = source.titles().into_iter().collect();
-    let quest_index = titles
-        .iter()
-        .find(|(_, title)| title.as_str() == "Threatened Dreams Quest")
-        .map(|(&index, _)| index)
-        .ok_or("Threatened Dreams title")?;
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    let play = async move {
-        let mut panel = QuestPanel { titles, ..QuestPanel::default() };
-        loop {
-            let frame = read_frame(&mut client).await?;
-            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-            match envelope.message_type() {
-                MessageType::SnapshotChunk => {
-                    let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
-                    if let Some(domain) = domains.into_iter().find(|d| d.domain_id == STATE_DOMAIN_QUEST_LOG) {
-                        panel.state = QuestState::from_snapshot(&[CAPABILITY_QUEST_LOG_V1], Some(&oteryn_session::GatedSnapshot {
-                            domain_id: domain.domain_id,
-                            snapshot_type: domain.snapshot_type,
-                            revision: domain.revision,
-                            payload: domain.payload.to_vec(),
-                        })).map_err(debug)?;
-                    }
-                }
-                MessageType::SnapshotCommit => break,
-                _ => {}
-            }
-        }
-        let queries = [QuestLogQuery::List, QuestLogQuery::Quest { quest_index }];
-        for (offset, query) in queries.into_iter().enumerate() {
-            let payload = request(&mut panel, &query).map_err(debug)?;
-            let command = encode_client_command(
-                admitted.continuity.connection_generation,
-                &ClientCommandValue {
-                    command_id: admitted.continuity.next_command_id.checked_add(u64::try_from(offset)?).ok_or("Quest Log command overflow")?,
-                    command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
-                    payload: &payload,
-                },
-            )
-            .map_err(debug)?;
-            write_frame(&mut client, &command).await?;
-            loop {
-                let frame = read_frame(&mut client).await?;
-                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
-                if envelope.message_type() != MessageType::StateDelta {
-                    continue;
-                }
-                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
-                if delta.domain_id != STATE_DOMAIN_QUEST_LOG {
-                    continue;
-                }
-                panel.state.apply(&oteryn_session::AppliedDelta {
-                    server_sequence: envelope.server_sequence(),
-                    base_revision: delta.base_revision,
-                    new_revision: delta.new_revision,
-                    value: decode_quest_log(delta.payload).map_err(debug)?,
-                }).map_err(debug)?;
-                break;
-            }
-        }
-        let mission = panel
-            .journal_line()
-            .filter(|line| line.quest_index == quest_index)
-            .and_then(|line| line.missions.iter().find(|mission| mission.name == mission_name))
-            .ok_or_else(|| format!("{mission_name} native mission"))?;
-        assert_eq!(mission.done, completed);
-        let description = mission.text.clone();
-        assert!(!description.is_empty());
-        panel.mission = Some(mission.mission_index);
-        let text = panel_text(&panel);
-        assert!(text.contains("Threatened Dreams Quest") && text.contains(mission_name));
-        assert!(text.contains(&description));
-        assert_eq!(text.contains(&format!("{mission_name} (completed)")), completed);
-        Ok(description)
-    };
-    let (_, result) = tokio::join!(
-        super::quest_world_callbacks_fixtures::boxed_quest_connection(&mut server, admitted, owner),
-        tokio::time::timeout(std::time::Duration::from_secs(30), play)
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    Ok(owner
+        .use_world_object(
+            admitted.runtime_actor.ok_or("actor")?,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id,
+                item_fence: Some(fence.item_fence()),
+            },
+            object_target(owner, position, ordinal)?,
+        )
+        .await
+        .disposition)
+}
+
+async fn earn_swan_feather_cloak(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::chat::ChatLine;
+    const COUPLE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple";
+    const COUPLE_JOURNAL: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1";
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    owner
+        .states
+        .chat
+        .admit(session, "Swan feather collector", owner.owner_now());
+    let first_day = 1_700_000_000;
+    h.root.set_test_quest_clock(first_day)?;
+    assert_ne!(
+        pluck_swan_feathers(owner, admitted, SWAN_PONDS[0], 2800).await?,
+        UseDisposition::Committed
     );
-    result?
+    assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[
+            (quest::QUESTLINE.into(), 1),
+            (COUPLE.into(), 4),
+            (COUPLE_JOURNAL.into(), 4),
+        ],
+        0xb5,
+    )
+    .await?;
+    owner.refresh_quest_session(session, false).await;
+
+    let mut valindara = None;
+    let mut command = 2801;
+    for (round, ponds) in [&SWAN_PONDS[..], &SWAN_PONDS[..], &SWAN_PONDS[..4]]
+        .into_iter()
+        .enumerate()
+    {
+        if round > 0 {
+            let earliest = first_day + i64::try_from(round)? * 72_000;
+            assert_eq!(h.root.advance_test_quest_clock(71_999)?, earliest - 1);
+            assert_ne!(
+                pluck_swan_feathers(owner, admitted, SWAN_PONDS[0], command).await?,
+                UseDisposition::Committed
+            );
+            command += 1;
+            assert_eq!(h.root.advance_test_quest_clock(1)?, earliest);
+        }
+        for pond in ponds {
+            assert_eq!(
+                pluck_swan_feathers(owner, admitted, *pond, command).await?,
+                UseDisposition::Committed,
+                "pond {:?} opens after its own personal cooldown",
+                pond.0
+            );
+            command += 1;
+        }
+        if round == 0 {
+            assert_ne!(
+                pluck_swan_feathers(owner, admitted, SAME_SWAN_POND, command).await?,
+                UseDisposition::Committed,
+                "multiple placements at the same pond share one cooldown"
+            );
+            command += 1;
+            assert!(owner.states.chat.drain(session).iter().any(|line| {
+                matches!(line, ChatLine::Private { text, .. } if text.contains("20 hours and 0 minutes"))
+            }));
+            assert_eq!(quantity(h, SWAN_FEATHERS).await?, 40);
+            let (bytes, _) = super::qc_pinned_world::artifact()?;
+            let table = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+            let [npc] = super::classic_quests_fixtures::install_published(
+                owner,
+                admitted,
+                ["oteryn:npc.valindara"],
+                &table,
+            )
+            .await?;
+            valindara = Some(npc);
+            relocate(owner, actor, session, VALINDARA_APPROACH).await?;
+            talk(owner, admitted, npc, 2850, "hi").await?;
+            talk(owner, admitted, npc, 2851, "cloak").await?;
+            talk_expecting(
+                owner,
+                admitted,
+                npc,
+                2852,
+                "yes",
+                NpcIntentDisposition::Rejected,
+            )
+            .await?;
+            assert_eq!(quantity(h, SWAN_FEATHERS).await?, 40);
+            assert_eq!(quantity(h, SWAN_CLOAK).await?, 0);
+        }
+    }
+    assert_eq!(quantity(h, SWAN_FEATHERS).await?, 100);
+    let valindara = valindara.ok_or("published Valindara")?;
+    relocate(owner, actor, session, VALINDARA_APPROACH).await?;
+    talk(owner, admitted, valindara, 2853, "hi").await?;
+    talk(owner, admitted, valindara, 2854, "cloak").await?;
+    talk(owner, admitted, valindara, 2855, "yes").await?;
+    assert_eq!(
+        progress(owner, admitted, authority, SWAN_CLOAK_PHASE).await?,
+        2
+    );
+    assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
+    assert_eq!(quantity(h, SWAN_CLOAK).await?, 1);
+    let unsolicited = talk(owner, admitted, valindara, 2856, "yes").await?;
+    assert!(
+        !unsolicited
+            .iter()
+            .any(|line| line.contains("Your cloak is ready"))
+    );
+    assert_eq!(quantity(h, SWAN_CLOAK).await?, 1);
+
+    // A second normal payment verifies the same NPC can start a new order
+    // and the claim owner charges the new payment exactly once.
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "swan cloak quest fence")?
+        .ok_or("swan cloak quest fence")?
+        .item_fence();
+    input_item(
+        owner,
+        fence,
+        &Offering {
+            position: VALINDARA_APPROACH,
+            item: SWAN_FEATHERS.into(),
+            count: 100,
+        },
+        2857,
+        true,
+    )
+    .await?;
+    talk(owner, admitted, valindara, 2858, "swan").await?;
+    assert_eq!(
+        progress(owner, admitted, authority, SWAN_CLOAK_PHASE).await?,
+        2
+    );
+    talk(owner, admitted, valindara, 2859, "yes").await?;
+    assert_eq!(quantity(h, SWAN_FEATHERS).await?, 0);
+    assert_eq!(quantity(h, SWAN_CLOAK).await?, 2);
+    assert_eq!(
+        progress(owner, admitted, authority, SWAN_CLOAK_PHASE).await?,
+        2
+    );
+    let description =
+        native_threatened_dreams_journal(owner, *admitted, "The Swan Feather Cloak", true).await?;
+    assert!(
+        description.contains("received your Swan Feather Cloak"),
+        "{description}"
+    );
+    Ok(())
 }
 
 const GHOSTLY_WOLF_APPROACH: Position = ground(33334, 32053);

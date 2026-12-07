@@ -361,6 +361,36 @@
       "reply": [
         "Three children have lost a milk tooth. Could you deliver a present to each child for me?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.valindara",
+      "keywords": [
+        "cloak",
+        "swan"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 4,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission05/swan_feather_cloak",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "I can make you a Swan Feather Cloak. Have you brought one hundred feathers?"
+      ]
     }
   ]
 }

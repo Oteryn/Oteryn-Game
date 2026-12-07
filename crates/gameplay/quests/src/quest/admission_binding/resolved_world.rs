@@ -231,10 +231,10 @@ mod tests {
         }
         // The authored bindings include the lake panpipes, three present
         // deliveries, five sentient stones, the fly agaric, the fairy rescues,
-        // and the ordinary, charged, and permanent light vessels.
-        assert_eq!(bindings.world_callbacks().count(), 194);
+        // the light vessels, and the twelve swan pond placements.
+        assert_eq!(bindings.world_callbacks().count(), 206);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_903);
+        assert_eq!(callbacks.len(), 1_915);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(
