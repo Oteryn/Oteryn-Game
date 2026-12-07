@@ -119,6 +119,12 @@ pub trait IdempotencyStore {
         binding: &str,
         node_command: bool,
     ) -> impl Future<Output = Result<Option<Response>, E>> + Send;
+    fn trusted_effect_preview(
+        &self,
+        _request: &Request,
+    ) -> impl Future<Output = Result<Option<String>, E>> + Send {
+        std::future::ready(Ok(None))
+    }
     /// Fetch the original signed wire body for outbound delivery.
     fn retained_wire(
         &self,
@@ -277,6 +283,24 @@ impl IdempotencyStore for PostgresStore {
             .map(|body| serde_json::from_value(body).map_err(|_| E::AdmInternal))
             .transpose()
     }
+    async fn trusted_effect_preview(&self, request: &Request) -> Result<Option<String>, E> {
+        let Some(digest) = request
+            .params
+            .get("preview_digest")
+            .and_then(serde_json::Value::as_str)
+        else {
+            return Ok(None);
+        };
+        let intent = oteryn_admin_contracts::effect_intent_digest(request)
+            .map_err(|_| E::AdmInvalidParams)?;
+        sqlx::query_scalar("SELECT game_admin_read_effect_preview($1,$2)")
+            .bind(digest)
+            .bind(intent)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(ack_error)
+    }
+
     async fn retained_wire(&self, response: &Response) -> Result<Option<serde_json::Value>, E> {
         sqlx::query_scalar(
             "SELECT result FROM admin_idempotency

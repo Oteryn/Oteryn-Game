@@ -298,3 +298,54 @@ RETURNS boolean LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, publ
 $$;
 REVOKE ALL ON FUNCTION game_admin_can_publish_attempt(jsonb, text, bigint) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_admin_can_publish_attempt(jsonb, text, bigint) TO oteryn_game_admin_agent;
+
+CREATE TABLE admin_effect_previews (
+    preview_digest text PRIMARY KEY,
+    intent_digest text NOT NULL,
+    preview jsonb NOT NULL,
+    request_id uuid NOT NULL REFERENCES admin_effect_attempts(request_id),
+    valid_until timestamptz NOT NULL
+);
+CREATE INDEX admin_effect_previews_request ON admin_effect_previews(request_id);
+
+CREATE FUNCTION game_admin_store_effect_preview(
+    p_request jsonb, p_digest text, p_preview jsonb
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    IF p_request->>'dry_run' IS DISTINCT FROM 'true'
+        OR p_digest IS NULL OR p_digest !~ '^[A-Za-z0-9_-]{43}$'
+        OR p_preview->>'contract' IS DISTINCT FROM 'oteryn.admin-effect-preview.v1'
+        OR p_preview->>'intent_digest' IS NULL
+        OR p_preview->>'operation' IS DISTINCT FROM p_request->>'operation'
+        OR p_preview->'operation_version' IS DISTINCT FROM p_request->'operation_version'
+        OR p_preview->'target' IS DISTINCT FROM p_request->'target'
+        OR octet_length(p_preview::text) > 131072
+        OR NOT EXISTS (SELECT FROM public.admin_effect_authorization_audit
+                       WHERE request_id = (p_request->>'request_id')::uuid) THEN
+        RETURN false;
+    END IF;
+    INSERT INTO public.admin_effect_previews AS old
+    VALUES (p_digest, p_preview->>'intent_digest', p_preview,
+            (p_request->>'request_id')::uuid, clock_timestamp() + interval '30 minutes')
+    ON CONFLICT (preview_digest) DO UPDATE
+    SET request_id = excluded.request_id, valid_until = excluded.valid_until
+    WHERE old.preview = excluded.preview;
+    RETURN FOUND;
+END;
+$$;
+
+CREATE FUNCTION game_admin_read_effect_preview(p_digest text, p_intent text)
+RETURNS text LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT p.preview_digest FROM public.admin_effect_previews p
+    JOIN public.admin_effect_attempts a ON a.request_id = p.request_id AND a.state = 'committed'
+    WHERE p.preview_digest = p_digest AND p.intent_digest = p_intent
+      AND p.valid_until > clock_timestamp()
+$$;
+
+REVOKE ALL ON admin_effect_previews FROM PUBLIC;
+REVOKE ALL ON FUNCTION game_admin_store_effect_preview(jsonb,text,jsonb),
+    game_admin_read_effect_preview(text,text) FROM PUBLIC;
+GRANT SELECT ON admin_effect_previews TO oteryn_game_control;
+GRANT EXECUTE ON FUNCTION game_admin_store_effect_preview(jsonb,text,jsonb)
+    TO oteryn_game_admin_agent, oteryn_game_runtime;
+GRANT EXECUTE ON FUNCTION game_admin_read_effect_preview(text,text) TO oteryn_game_admin_agent;

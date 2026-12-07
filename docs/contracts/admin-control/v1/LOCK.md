@@ -37,11 +37,11 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
-| `gpo-0.md` | `01ebbcf2a6c492afb11c4a8fef3f6e98b706231907ffca8af973dd213dd489b0` |
 | `fixtures/adm-g10/player.gm.grant.schema.json` | `196140592f9a16edac47b79e1da4f03ab3ff3234cf518b6f43f45b39fdfe391e` |
 | `fixtures/adm-g10/player.gm.grant.vectors.json` | `5339dfe11a03b10647436940d745638ce0b55ecaaf029cf2c1e9f9aaf6bcd620` |
 | `fixtures/adm-g10/player.stats.set.schema.json` | `262ceaecc4d91965233050fce77458ceb4e86fae6a35a07de4eeef99a775acbb` |
 | `fixtures/adm-g10/player.stats.set.vectors.json` | `961c501e33a01dd46bc2faa6e0919675bea0dd3e180dad307891eecc12fc897e` |
+| `gpo-0.md` | `9c80ea8b83feed9f44ad66e27873e84e2f1a560802b029890d81016d7c7ae068` |
 | `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
 | `node-admin.reply.schema.json` | `5995b18c2e464d064230d61d2be0c6c8e3d91605ba5522f5c589c819ba78c2ed` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
