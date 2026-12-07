@@ -112,16 +112,22 @@ Before enabling activation, Platform and Game control reconcile retained bare-mo
 
 In one Platform transaction, take the same ownership, ingress and original request locks as the bare result handler, revalidate exactly one original work row and delivered audit event, then insert or reuse a legacy mapping. Give the mapping unique keys on the original work row and its delivered audit event per environment. The mapping fixes a single `dispatch_ref`, both original IDs, full signed-envelope fingerprint, route, original agent and epoch, and the attested receipt reference. Retain those source references. This is a recovery-only record for an already-issued delivery. It has no fabricated admission generation and is never served as executable or polled again. Repeating reconciliation with the same evidence returns the same reference. Missing, ambiguous or inconsistent matches stay unresolved and yield no recovery grant. Reconcile again under the same locks if later evidence establishes a unique match.
 
-Compare any accepted ordinary result under the same locks. Match the original delivery/claimant and the exact signed agent result, or the node receipt's ledger ID, IDs and typed outcome as represented in the accepted result. Record a matching accepted result as already settled and link it to the mapping. Later historical acceptance returns only the recovery acknowledgement without a second terminal transition. A different accepted terminal outcome leaves the delivery unresolved for control reconciliation. A Platform timeout without a verified terminal result leaves recovery available. A committed mapping starts **prepared**. It fences first bare acceptance only after Platform durably confirms the committed Game revision-one install for this environment and cutover generation through the authenticated Game control path. Record that confirmation under the ownership and ingress fences used by acceptance. A drain, an install request, or an uncertain install result cannot switch the fence. If installation fails and Game confirms revision zero, reopen the bare result path with the mapping intact. The valid original claimant can still settle its retained result under the original publication fence. A new legacy admission generation does not invalidate that publication binding. A retired claimant remains fenced and a qualified successor can use historical recovery.
+Apply the receipt comparison below to any already accepted ordinary result under the same locks. Record a matching result as already settled and link it to the mapping. Later historical acceptance returns only the recovery acknowledgement without a second terminal transition. A different accepted terminal outcome leaves the delivery unresolved for control reconciliation. A Platform timeout without a verified terminal result leaves recovery available. A committed mapping starts **prepared**. It fences first bare acceptance only after Platform durably confirms the committed Game revision-one install for this environment and cutover generation through the authenticated Game control path. Record that confirmation under the ownership and ingress fences used by acceptance. A drain, an install request, or an uncertain install result cannot switch the fence. If installation fails and Game confirms revision zero, reopen the bare result path with the mapping intact. The valid original claimant can still settle its retained result under the original publication fence once it matches the attested receipt. A new legacy admission generation does not invalidate that publication binding. A retired claimant remains fenced and a qualified successor can use historical recovery.
 
-Use the same original work-row settlement in both paths, under the same ownership, ingress and request locks. A first permitted bare result settles that work and links the mapping atomically. If a historical disposition has already settled it, no bare POST can settle it again. A matching ordinary result already accepted can recover its existing ack under the original fence.
+**Receipt match before bare settlement.** Under the same ownership, ingress and original request locks, load the exact verified receipt named by the mapping and check its attested receipt hash. After normal sender, request and schema validation, compare the incoming POST with that receipt **before any first bare settlement or result-handling write that could advance the work**, including the rejection path. Use both original IDs, the immutable request and operation/version, and the authenticated original claimant, route and epoch. The POST cannot supply replacement evidence. [Pinned result acceptance][bare-accepted] · [Pinned operation receipt checks][bare-result-schema]
 
-| Bare mapping fence | Original work settlement | Valid original bare POST decision | Terminal transitions |
-| --- | --- | --- | --- |
-| `prepared` | `unsettled` | `settle_and_link` | 1 |
-| `prepared` | `matching_bare_terminal` | `stored_ack` | 0 |
-| `confirmed` | `unsettled` | `fenced` | 0 |
-| `confirmed` | `matching_bare_terminal` | `stored_ack` | 0 |
+- For an agent result, require equality of the complete JCS signed envelope to the attested receipt. This binds the outcome, error, result and preview payloads, ledger and completion fields, and original signature.
+- For a node receipt, project its original successful outcome using the Game result conversion for the bound operation/version and request. Require the projected status and error, both IDs, ledger ID, completion time, any bound effective revision and preview, and the SHA-256 of the JCS result payload to agree. For example, a live World-state result uses the receipt's operation ID as its effective revision and the receipt's typed result payload. A preview uses its exact receipt preview and a null result. Ordinary schema validation still applies to wrapper fields the receipt does not bind. [Game node result conversion][node-response]
+
+Use the same original work-row settlement for bare and historical acceptance. A matching first bare POST settles the work and links the mapping atomically. A conflicting POST returns HTTP `422` with `{"error":{"code":"ADM_IDEMPOTENCY_CONFLICT"}}` and zero terminal transitions, leaving the same mapping **prepared and unsettled** with its original evidence. An authorized historical disposition can still settle it. A matching ordinary result already accepted can recover its existing ack under the original fence. If a historical disposition settled first, preserve that terminal result.
+
+| Bare mapping fence | Original work settlement | Attested receipt agreement | Valid original bare POST decision | Terminal transitions |
+| --- | --- | --- | --- | --- |
+| `prepared` | `unsettled` | `matches` | `settle_and_link` | 1 |
+| `prepared` | `unsettled` | `mismatch` | `receipt_conflict` | 0 |
+| `prepared` | `matching_bare_terminal` | `matches` | `stored_ack` | 0 |
+| `confirmed` | `unsettled` | `any` | `fenced` | 0 |
+| `confirmed` | `matching_bare_terminal` | `matches` | `stored_ack` | 0 |
 
 A successful install confirmation and a racing first bare POST are ordered by those fences. A bare result accepted first remains the terminal result. After confirmation, an unsettled mapped delivery uses historical recovery. [Pinned result acceptance][bare-accepted]
 
@@ -134,7 +140,7 @@ Game control receives the verified mapping over the authenticated control path a
 **Accept.** In one transaction, lock ownership and the exact dispatch, recheck authorization, then compare or insert `admin_control_dispositions` keyed by `disposition_id`. Retain the canonical frame bytes and accepted publication proof. Compare any existing frame byte-for-byte. A unique terminal disposition slot per dispatch and a compare-and-set on the referenced delivery outcome prevent a second effect on Platform, including races with an ordinary result:
 
 - A conflict settles the dispatched envelope's independent rejection slot. It leaves any ordinary result slot untouched.
-- A historical replay resolves the authorized current delivery exactly once by reference to verified history. If an ordinary result already settled the original dispatch before recovery, equal historical outcome evidence only records recovery acknowledgement. Compare the exact signed agent receipt, or the verified node receipt's ledger ID, IDs and typed outcome against that accepted result. A different terminal outcome is refused.
+- A historical replay resolves the authorized current delivery exactly once by reference to verified history. If an ordinary result already settled the original dispatch before recovery, equal historical outcome evidence only records recovery acknowledgement. Apply the same receipt comparison from the bare-mode bridge to that accepted result. A different terminal outcome is refused.
 - If the original disposition POST committed and its ack was lost, authorize the successor for the same frame and return the stored acknowledgement. If the old POST never committed, the successor can insert the **same ID and same bytes** with a current publication proof. If the old publisher is still racing, the route and dispatch locks order its acceptance before takeover or fence it after. A controller may supersede an expired recovery grant only for the same dispatch, disposition ID and frame hash. Never generate a replacement disposition ID or rewrite the frame to update the publishing epoch.
 
 For an eligible disposition POST, the settlement decision is:
@@ -241,7 +247,7 @@ For dispatch `704`, the current proof uses agent-b at epoch 11. Its signature is
 
 ### Recovery sequence vectors
 
-These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `a444fb62e3ec6175d37efdbdec2cc6a2ba9887914bc75b37f671a5f9fa039ff8` is over the JCS of the JSON object below.
+These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `d67e570a6c47b9e462e1b595c3ead95b8d7ccf5cecc71f9524f2077ada0542dc` is over the JCS of the JSON object below.
 
 ```json
 {
@@ -327,9 +333,141 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
       "stored_ack"
     ],
     "terminal_transitions": 1
+  },
+  "prepared_bare_post_requires_attested_receipt": {
+    "dispatch_ref": "706",
+    "original_request_fingerprint": "IfLhmXRxzCyo5wqQ6-aJ8HUhtRAs477SodSlN1oY6hk",
+    "original_owner_epoch": 10,
+    "attested_history": {
+      "dispatch_ref": "704",
+      "disposition_id": "019a5620-0000-7000-8000-000000000064",
+      "frame_sha256": "I8voZcGxL6Wa20TEdvYgZcLAqs1rgWkMzJnh2LLQAsw"
+    },
+    "attested_result_sha256": "Kwa1jdT1xdIkc8QjArgiatZ7gvnM1WNn9hRLxyBaBA8",
+    "post_order": [
+      "signed_rejection",
+      "wrong_result_digest",
+      "matching_success"
+    ],
+    "posts": {
+      "signed_rejection": {
+        "body": {
+          "request_id": "019a5620-0000-7000-8000-000000000021",
+          "admin_operation_id": "019a5620-0000-7000-8000-000000000022",
+          "status": "rejected",
+          "error": {
+            "code": "ADM_PRECONDITION_FAILED",
+            "message": "Precondition failed",
+            "retryable": false
+          },
+          "result": null,
+          "dry_run_preview": null,
+          "game_ledger_id": "019a5620-0000-7000-8000-000000000023",
+          "audit_event_ids": [],
+          "effective_revision": null,
+          "progress": null,
+          "completed_at": "2026-11-05T12:00:00Z",
+          "agent_id": "agent-a",
+          "agent_build": "fixture",
+          "signature": "zcch8t5IvrV-dOoHy4vKh6UZb7kUkb1UlQM67Au30ctjPVGJClSSCy1fmVnTCoDaNjT_PRy8e8iScVKdmWiSCw"
+        },
+        "body_sha256": "n-fYGeKV3gtcjiwl-YAlW-Wtlbz6WOGeSxENrENk_Ag",
+        "result_sha256": "dCNOmK_nSY-12vHzasLXiswzlGT5UHA7jAGYkvmCuQs",
+        "receipt_agreement": "mismatch",
+        "decision": "receipt_conflict",
+        "response": {
+          "status": 422,
+          "body": {
+            "error": {
+              "code": "ADM_IDEMPOTENCY_CONFLICT"
+            }
+          }
+        },
+        "terminal_transitions": 0,
+        "settlement_after": "unsettled",
+        "fence_after": "prepared",
+        "dispatch_ref_after": "706"
+      },
+      "wrong_result_digest": {
+        "body": {
+          "request_id": "019a5620-0000-7000-8000-000000000021",
+          "admin_operation_id": "019a5620-0000-7000-8000-000000000022",
+          "status": "succeeded",
+          "error": null,
+          "result": {
+            "previous_state": "closed",
+            "state": "maintenance",
+            "sessions_kicked": 0
+          },
+          "dry_run_preview": null,
+          "game_ledger_id": "019a5620-0000-7000-8000-000000000023",
+          "audit_event_ids": [],
+          "effective_revision": "019a5620-0000-7000-8000-000000000022",
+          "progress": null,
+          "completed_at": "2026-11-05T12:00:00Z",
+          "agent_id": "agent-a",
+          "agent_build": "fixture",
+          "signature": "0sy-6LB-fPTrRxZ3qvJASTA38mgzvlK4XZTX36VVHIGQgCx1ffueORY8Ia_xCl6j0BC7bEdNJvk3QaFWUM3cBA"
+        },
+        "body_sha256": "PMT4a5wiTTPZw0sUDJJq8S33p8IIiigyHgjo3OTzlVw",
+        "result_sha256": "wen4oZivIKu0x9pwyeYW6dDLWR53jbbThfhuCx0DU-o",
+        "receipt_agreement": "mismatch",
+        "decision": "receipt_conflict",
+        "response": {
+          "status": 422,
+          "body": {
+            "error": {
+              "code": "ADM_IDEMPOTENCY_CONFLICT"
+            }
+          }
+        },
+        "terminal_transitions": 0,
+        "settlement_after": "unsettled",
+        "fence_after": "prepared",
+        "dispatch_ref_after": "706"
+      },
+      "matching_success": {
+        "body": {
+          "request_id": "019a5620-0000-7000-8000-000000000021",
+          "admin_operation_id": "019a5620-0000-7000-8000-000000000022",
+          "status": "succeeded",
+          "error": null,
+          "result": {
+            "previous_state": "open",
+            "state": "maintenance",
+            "sessions_kicked": 0
+          },
+          "dry_run_preview": null,
+          "game_ledger_id": "019a5620-0000-7000-8000-000000000023",
+          "audit_event_ids": [],
+          "effective_revision": "019a5620-0000-7000-8000-000000000022",
+          "progress": null,
+          "completed_at": "2026-11-05T12:00:00Z",
+          "agent_id": "agent-a",
+          "agent_build": "fixture",
+          "signature": "7mcrMC4oWHn9io9mXeWOjp0IRIvFMjLiuQ3xGL7f4qiphE6sMpzIg-iQBCzn8ZECr1_Ec7s0T49P-_GzaSEWAg"
+        },
+        "body_sha256": "QPMucDVE1Wb4wMpPwdhPlaSCddLJnXHB73PU-AeEHxc",
+        "result_sha256": "Kwa1jdT1xdIkc8QjArgiatZ7gvnM1WNn9hRLxyBaBA8",
+        "receipt_agreement": "matches",
+        "decision": "settle_and_link",
+        "response": {
+          "status": 200,
+          "body": {
+            "status": "recorded"
+          }
+        },
+        "terminal_transitions": 1,
+        "settlement_after": "matching_bare_terminal",
+        "fence_after": "prepared",
+        "dispatch_ref_after": "706"
+      }
+    }
   }
 }
 ```
+
+The `prepared_bare_post_requires_attested_receipt` vector uses the original bare World-state issuance whose signed fingerprint and node receipt appear in the replay frame for dispatch `704`. The bare mapping uses dispatch `706`, the original agent-a at epoch 10 and that verified success receipt. Apply the named POSTs in order while the original publisher remains current after revision-zero fallback. Construct the matching bare result from the pinned policy result shape, with `agent_id=agent-a`, `agent_build=fixture`, the World-state receipt IDs, completion, ledger ID and typed result, and `effective_revision` equal to the operation ID. The rejection instead sets `status=rejected`, the given error, null result and null effective revision. The wrong-result case keeps the success outcome and changes only `result.previous_state` to `closed`. Sign each body with fixture seed `22`. `body_sha256` hashes the JCS body including its signature. `result_sha256` hashes JCS of the result field. [Policy result shape][policy-result-fixture] · [Original node receipt][receipt-fixture]
 
 Platform consumer cases:
 
@@ -344,6 +482,7 @@ Platform consumer cases:
 - `ack_lost_after_accept` commits a replay, loses its ack and revalidates through exact lookup while ordinary redelivery is closed. The exact POST retry returns the recorded ack and the terminal transition count remains one.
 - `rollover_between_ingress_and_staging` commits ingress, rolls the owner before any disposition ID exists, and uses the original live grant and ingress continuation to stage. The staged frame gets a separate publisher recovery grant and settles once.
 - `install_failure_after_mapping_commit_then_fallback_retry_settles` commits a prepared mapping for a lost bare POST, fails installation before revision-one commit, reopens revision zero, and accepts the original retry once. The same mapping links that result and a second POST retrieves its ack.
+- `prepared_bare_post_requires_attested_receipt` rejects a signed rejection and a differing successful result against the same prepared success mapping. Require HTTP 422, zero terminal transitions, and the unchanged unsettled mapping in both cases. A matching POST then settles once. In a separate run, follow either refusal with a qualified historical submission and require one terminal transition.
 - `disposition_http_errors_match_status_and_retry_contract` pins flag-off, unknown dispatch, untrusted signer, bad signature, changed bytes, wrong proof purpose and true supersession. Assert that changed bytes do not stop the agent and that the route defaults off.
 
 [game-wire]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/ADMIN_CONTROL_AGENT_WIRE_RATIFICATION.md#L11-L36
@@ -365,3 +504,5 @@ Platform consumer cases:
 [envelope]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/crates/admin/contracts/src/envelope.rs#L54-L76
 [bare-delivered]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/store.rs#L1028-L1059
 [bare-accepted]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/http.rs#L515-L574
+[bare-result-schema]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/result_schema.rs#L143-L212
+[node-response]: https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/crates/admin/agent/src/channel.rs#L486-L503

@@ -34,7 +34,10 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertTrue(separator, f"missing {first_column} decision table")
         rows = body.split("\n\n", 1)[0].splitlines()[2:]
         entries = [tuple(part.strip().strip("`") for part in row.split("|")[1:-1]) for row in rows]
-        matches = [entry[len(keys):] for entry in entries if entry[:len(keys)] == keys]
+        matches = [
+            entry[len(keys):] for entry in entries
+            if all(cell in (key, "any") for cell, key in zip(entry[:len(keys)], keys, strict=True))
+        ]
         self.assertEqual(len(matches), 1, (first_column, keys))
         return matches[0]
 
@@ -59,6 +62,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertEqual(frame["disposition_id"], vector["disposition_id"])
         digest = base64.urlsafe_b64encode(hashlib.sha256(body.encode()).digest()).decode().rstrip("=")
         self.assertEqual(digest, vector["frame_sha256"])
+        return frame
 
     def check_disposition_posts(self, vector):
         outcomes = [
@@ -111,15 +115,86 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertEqual(vector["authority_revision"], 0)
         self.assertEqual(vector["dispatch_ref_before_retry"], vector["dispatch_ref_after_retry"])
         outcomes = [
-            self.rule("Bare mapping fence", (vector["fence"], state))
+            self.rule("Bare mapping fence", (vector["fence"], state, "matches"))
             for state in vector["post_states"]
         ]
         self.assertEqual([outcome for outcome, _ in outcomes], ["settle_and_link", "stored_ack"])
         self.assertEqual([outcome for outcome, _ in outcomes], vector["post_outcomes"])
         self.assertEqual(sum(int(delta) for _, delta in outcomes), 1)
         self.assertEqual(vector["terminal_transitions"], 1)
-        self.assertEqual(self.rule("Bare mapping fence", ("confirmed", "unsettled")), ("fenced", "0"))
+        self.assertEqual(self.rule("Bare mapping fence", ("confirmed", "unsettled", "matches")), ("fenced", "0"))
         self.assertEqual(
             self.rule("Disposition settlement", ("matching_bare_terminal",)),
             ("record_recovery_ack", "0"),
         )
+
+    def test_prepared_bare_post_requires_attested_receipt(self):
+        vector = self.vector("prepared_bare_post_requires_attested_receipt")
+        frame = self.check_frame(vector["attested_history"])
+        evidence = frame["payload"]["evidence"]
+        receipt_bytes = base64.urlsafe_b64decode(frame["payload"]["receipt_base64url"] + "===")
+        receipt = json.loads(receipt_bytes)
+
+        def digest(body):
+            return base64.urlsafe_b64encode(hashlib.sha256(body).digest()).decode().rstrip("=")
+
+        def canonical(body):
+            return json.dumps(body, sort_keys=True, separators=(",", ":")).encode()
+
+        self.assertEqual(digest(receipt_bytes), evidence["receipt_sha256"])
+        self.assertEqual(vector["original_request_fingerprint"], evidence["original_request_fingerprint"])
+        self.assertEqual(vector["original_owner_epoch"], evidence["original_owner_epoch"])
+        self.assertEqual(receipt["result"]["operation"], "world.state.set")
+        expected_fields = {
+            "request_id": receipt["request_id"],
+            "admin_operation_id": receipt["operation_id"],
+            "agent_id": evidence["original_agent_id"],
+            "game_ledger_id": receipt["ledger_id"],
+            "completed_at": receipt["completed_at"],
+            "status": "succeeded",
+            "error": None,
+            "progress": None,
+            "dry_run_preview": receipt["preview"],
+            "effective_revision": receipt["operation_id"],
+        }
+        result_digest = digest(canonical(receipt["result"]["result"]))
+        self.assertEqual(result_digest, vector["attested_result_sha256"])
+
+        settlement = "unsettled"
+        terminal_transitions = 0
+        self.assertEqual(vector["post_order"], ["signed_rejection", "wrong_result_digest", "matching_success"])
+        for name in vector["post_order"]:
+            case = vector["posts"][name]
+            with self.subTest(case=name):
+                body = case["body"]
+                self.assertEqual(digest(canonical(body)), case["body_sha256"])
+                actual_digest = digest(canonical(body["result"]))
+                self.assertEqual(actual_digest, case["result_sha256"])
+                self.assertEqual(
+                    {key: body[key] for key in ("request_id", "admin_operation_id", "agent_id")},
+                    {key: expected_fields[key] for key in ("request_id", "admin_operation_id", "agent_id")},
+                )
+                fields_match = all(body[key] == value for key, value in expected_fields.items())
+                agreement = "matches" if fields_match and actual_digest == result_digest else "mismatch"
+                self.assertEqual(agreement, case["receipt_agreement"])
+                decision, delta = self.rule("Bare mapping fence", ("prepared", settlement, agreement))
+                self.assertEqual((decision, int(delta)), (case["decision"], case["terminal_transitions"]))
+                terminal_transitions += int(delta)
+                if decision == "settle_and_link":
+                    settlement = "matching_bare_terminal"
+                self.assertEqual(settlement, case["settlement_after"])
+                self.assertEqual(vector["dispatch_ref"], case["dispatch_ref_after"])
+                if name == "signed_rejection":
+                    self.assertEqual(body["status"], "rejected")
+                elif name == "wrong_result_digest":
+                    self.assertTrue(fields_match)
+                    self.assertNotEqual(actual_digest, result_digest)
+                if agreement == "mismatch":
+                    self.assertEqual(case["response"], {
+                        "status": 422, "body": {"error": {"code": "ADM_IDEMPOTENCY_CONFLICT"}},
+                    })
+                    self.assertEqual(case["fence_after"], "prepared")
+                    self.assertEqual(self.rule("Disposition settlement", (settlement,)), ("settle", "1"))
+                else:
+                    self.assertEqual(case["response"], {"status": 200, "body": {"status": "recorded"}})
+        self.assertEqual(terminal_transitions, 1)
