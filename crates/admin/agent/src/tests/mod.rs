@@ -1,5 +1,6 @@
 mod analytics;
 mod channel;
+mod console_slice;
 mod ops;
 mod postgres;
 mod verifier;
