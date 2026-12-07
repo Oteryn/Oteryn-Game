@@ -119,7 +119,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .holds
                 .lock()
                 .ok()
-                .and_then(|holds| holds.get(&session).map(|held| held.frozen.fare > 0))
+                .and_then(|holds| {
+                    holds.get(&session).map(|held| {
+                        held.frozen.fare > 0 || matches!(&held.route, Departure::Paid(request) if request.route.accepts_sail_pass())
+                    })
+                })
                 .unwrap_or(false);
             let known = self.reconcile_newhaven_travel(actor, session).await;
             return npc_command::NpcTalkOutcome {

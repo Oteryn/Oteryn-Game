@@ -547,6 +547,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 "So you are saying you're looking for someone to take you to Vengoth?".into()
             } else if harlow {
                 format!("Want me to bring you to Vengoth again for {fare} gold?")
+            } else if route.accepts_sail_pass() && fare == 0 {
+                format!(
+                    "Your Sail Pass will cover the trip to {}. Do you wish to set sail?",
+                    route.display_name()
+                )
             } else {
                 format!(
                     "Do you seek a passage to {} for {fare} gold?",
@@ -667,7 +672,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     intent,
                     departure_line(&prompt.route).into(),
                 );
-                result.inventory_changed = prompt.fare > 0;
+                result.inventory_changed = prompt.fare > 0 || prompt.route.accepts_sail_pass();
                 if let Some(conversation) = result.conversation.as_mut() {
                     conversation.open = None;
                 }
@@ -785,6 +790,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             route: prompt.route.clone(),
             postman_catalogue: self.quest_catalogue.clone(),
+            sail_pass_content_digest: prompt
+                .route
+                .accepts_sail_pass()
+                .then(|| native.source_digest()),
             fee: FeeBurnRequest {
                 cause: FeeBurnCause::NpcTravel {
                     service: prompt.route.service.clone(),

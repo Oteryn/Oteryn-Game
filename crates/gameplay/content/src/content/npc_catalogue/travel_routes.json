@@ -191,13 +191,13 @@
   {
     "key": "oteryn:service.travel.captain_bluebear/targuna",
     "keyword": "targuna",
-    "price": 110,
+    "price": 5000,
     "premium": false,
     "x": 31974,
     "y": 31893,
     "floor": 6,
-    "postman": true,
-    "held": true,
+    "postman": false,
+    "held": false,
     "carpet": false,
     "native_addition": true
   },
@@ -697,6 +697,21 @@
     "postman": true,
     "held": false,
     "carpet": false
+  },
+  {
+    "key": "oteryn:service.travel.captain_indigo/thais",
+    "keyword": "thais",
+    "aliases": ["passage", "sail"],
+    "price": 5000,
+    "premium": false,
+    "x": 32312,
+    "y": 32208,
+    "floor": 6,
+    "postman": false,
+    "held": false,
+    "carpet": false,
+    "crystal_callback": true,
+    "native_addition": true
   },
   {
     "key": "oteryn:service.travel.captain_jack/tibia",

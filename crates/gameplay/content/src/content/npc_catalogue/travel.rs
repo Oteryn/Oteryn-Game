@@ -19,6 +19,8 @@ pub use return_policy::TravelReturnRequirement;
 pub const POSTMAN_TOUR_TRACK: &str =
     "oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01";
 
+pub const TARGUNA_CASH_FARE: u64 = 5000;
+
 /// A paid ticket's purchase time is a Quest-owned Unix-second track.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,6 +61,16 @@ pub struct TravelRoute {
 }
 
 impl TravelRoute {
+    /// Each crossing can be paid for with a single Sail Pass instead of cash.
+    pub fn accepts_sail_pass(&self) -> bool {
+        matches!(
+            (self.service.as_str(), self.route.key.as_str()),
+            ("oteryn:service.travel.captain_bluebear", "targuna")
+                | ("oteryn:service.travel.captain_indigo", "thais")
+        ) && self.route.price == TARGUNA_CASH_FARE
+            && !self.postman
+    }
+
     /// Format the authored destination keyword for dialogue, including multiword place names.
     pub fn display_name(&self) -> String {
         self.keyword
@@ -1223,13 +1235,15 @@ mod tests {
                 assert!(row.yalahar_town_gate.is_some());
             }
         }
-        // Global Targuna passage requires 5,000 gold or a Sail Pass.
-        assert!(
-            rows.iter()
-                .find(|row| row.key == "oteryn:service.travel.captain_bluebear/targuna")
-                .ok_or("Captain Bluebear's Targuna passage")?
-                .held
-        );
+        for key in [
+            "oteryn:service.travel.captain_bluebear/targuna",
+            "oteryn:service.travel.captain_indigo/thais",
+        ] {
+            let passage = rows.iter().find(|row| row.key == key).ok_or(key)?;
+            assert!(!passage.held, "{key}");
+            assert_eq!(passage.price, super::TARGUNA_CASH_FARE, "{key}");
+            assert!(!passage.postman, "{key}");
+        }
         Ok(())
     }
 }

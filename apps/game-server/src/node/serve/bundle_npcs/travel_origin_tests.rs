@@ -2,6 +2,51 @@ use super::tests::channel_runtime_with;
 use super::*;
 
 #[test]
+fn captain_bluebear_offers_targuna_at_the_sail_pass_fare() -> Result<(), String> {
+    use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+
+    let content = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+    let catalogue = NpcDataCatalogue::load(
+        content,
+        std::ffi::OsStr::new("world"),
+        npc_catalogue_preproduction_limits(),
+    )
+    .map_err(|error| error.to_string())?;
+    let bound = LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+        .map_err(|error| error.to_string())?;
+    let route = bound
+        .talk
+        .get("oteryn:npc.captain_bluebear")
+        .and_then(|entry| {
+            entry
+                .travel_routes
+                .iter()
+                .find(|route| route.matches_keyword("targuna"))
+        })
+        .ok_or("Captain Bluebear's Targuna passage")?;
+    assert!(!route.held, "Captain Bluebear must offer Targuna");
+    assert_eq!(route.route.price, 5000);
+    assert!(!route.postman);
+    assert!(!route.route.premium);
+    assert!(route.accepts_sail_pass());
+    let return_route = bound
+        .talk
+        .get("oteryn:npc.captain_indigo")
+        .and_then(|entry| {
+            entry
+                .travel_routes
+                .iter()
+                .find(|route| route.matches_keyword("passage"))
+        })
+        .ok_or("Captain Indigo's return passage")?;
+    assert!(!return_route.held);
+    assert!(return_route.accepts_sail_pass());
+    assert!(return_route.matches_keyword("sail"));
+    assert!(!return_route.route.premium);
+    Ok(())
+}
+
+#[test]
 fn captain_sinbeard_offers_five_passages_from_ankrahmun() -> Result<(), String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -229,6 +274,7 @@ fn check_reference_travel_origins() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_world_bundle_compiler::{
         bundle::{BuildClass, Identity},
         compile::{Input, compile},
+        project::TravelRoute,
         source,
     };
 
@@ -253,6 +299,7 @@ fn check_reference_travel_origins() -> Result<(), Box<dyn std::error::Error>> {
                 "port_hope",
                 "roshamuul",
                 "svargrond",
+                "targuna",
                 "venore",
             ],
         ),
@@ -296,6 +343,7 @@ fn check_reference_travel_origins() -> Result<(), Box<dyn std::error::Error>> {
             (33902, 31463, 6),
             &["darashia", "krailos", "oramond", "venore"],
         ),
+        ("captain_indigo", (31973, 31892, 6), &["thais"]),
         ("captain_max_calassa", (31915, 32710, 6), &["liberty_bay"]),
         (
             "captain_pelagia",
@@ -314,14 +362,40 @@ fn check_reference_travel_origins() -> Result<(), Box<dyn std::error::Error>> {
         ),
         ("kendra_thais", (32261, 32262, 7), &["nostalgia"]),
     ];
-    let arrivals = [(32659, 31957, 15), (33494, 31059, 7), (33902, 31462, 6)];
+    let arrivals = [
+        (32659, 31957, 15),
+        (33494, 31059, 7),
+        (33902, 31462, 6),
+        (31974, 31893, 6),
+        (32312, 32208, 6),
+    ];
     let regions: BTreeSet<_> = origins
         .iter()
         .map(|(_, (x, y, _), _)| (x / 256, y / 256))
         .chain(arrivals.map(|(x, y, _)| (x / 256, y / 256)))
         .collect();
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
-    let project = source::project_regions(root, &regions.into_iter().collect::<Vec<_>>())?;
+    let mut project = source::project_regions(root, &regions.into_iter().collect::<Vec<_>>())?;
+    for (service, route, destination) in [
+        ("captain_bluebear", "targuna", (31974, 31893, 6)),
+        ("captain_indigo", "thais", (32312, 32208, 6)),
+    ] {
+        let service = format!("oteryn:service.travel.{service}");
+        if let Some(entry) = project
+            .families
+            .routes
+            .iter_mut()
+            .find(|entry| entry.service == service && entry.route == route)
+        {
+            entry.destination = destination;
+        } else {
+            project.families.routes.push(TravelRoute {
+                service,
+                route: route.into(),
+                destination,
+            });
+        }
+    }
     let (resolver, palette) = source::registry(root, &project)?;
     let bundle = compile(
         &Input {
