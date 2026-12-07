@@ -41,7 +41,7 @@ pub(super) fn mark_pending(p: &mut CyclopediaCharacterPanel, completion: Complet
     p.pending = true;
     p.achievement_pending = true;
     p.achievements.pending = Some(page);
-    p.achievement_completion = Some(completion);
+    p.achievement_requested_completion = Some(completion);
     p.feedback = None;
 }
 
@@ -52,12 +52,15 @@ pub(super) fn apply_reply(
     character: Option<[u8; 16]>,
     r: &GatedCommandResult,
 ) -> bool {
-    if p.achievement_completion != Some(completion) || p.achievements.pending != Some(wanted) {
+    if p.achievement_requested_completion != Some(completion)
+        || p.achievements.pending != Some(wanted)
+    {
         return false;
     }
     p.pending = false;
     p.achievement_pending = false;
     p.achievements.pending = None;
+    p.achievement_requested_completion = None;
     if character != p.target.or(p.achievement_character) {
         return false;
     }
@@ -79,6 +82,7 @@ pub(super) fn apply_reply(
     if Some(page.character) != character || page.page.page != wanted {
         return false;
     }
+    p.achievement_completion = Some(completion);
     p.achievement_profile = Some((page.character, page.name));
     p.achievements.page = Some(page.page);
     p.achievements.error = None;

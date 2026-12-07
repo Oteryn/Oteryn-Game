@@ -51,6 +51,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         outbox.end(public_class(&error));
         return;
     }
+    let mut proficiency_admission = receipt::Admission::new(&outbox);
     let mut held = Vec::new();
     // Publish the admission queue before any query can append a new scope's
     // snapshot with the same initial sequence and revisions.
@@ -59,7 +60,6 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     let mut read_initial_features = !outbox.scope_waiting();
     let mut query_returner = true;
     let mut bar_fallback = None;
-    let proficiency_character = receipt::character(&outbox);
     let mut recover_proficiency = true;
     'session: loop {
         if outbox.session_cancelled() {
@@ -114,7 +114,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         }
         let scope_waiting = outbox.scope_waiting();
         if !scope_waiting && recover_proficiency {
-            match receipt::recover(&mut session, &outbox, &proficiency_character).await {
+            match receipt::recover(&mut session, &outbox, &mut proficiency_admission).await {
                 Ok(completed) => recover_proficiency = !completed,
                 Err(error) => {
                     if publish_scope_transition(
@@ -265,7 +265,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                 let preflight = Ok(true);
                 let (command, result) = match preflight {
                     Ok(true) if receipt::handles(&session, &command) => {
-                        let result = receipt::exchange(&mut session, &proficiency_character, &command).await;
+                        let result = receipt::exchange(&mut session, &proficiency_admission, &command).await;
                         (command, result)
                     }
                     Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,

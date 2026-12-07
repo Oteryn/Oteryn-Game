@@ -130,9 +130,11 @@ impl PreparedRequest {
             },
             Intent::KillCredits(_) => CharacterReply::KillCredits(staged.kill_credits.pending?),
             Intent::SpellAugments(_) => CharacterReply::Augments(staged.augments.requested?),
-            _ if staged.achievement_pending && staged.achievement_completion.is_some() => {
+            _ if staged.achievement_pending
+                && staged.achievement_requested_completion.is_some() =>
+            {
                 CharacterReply::FilteredAchievements {
-                    completion: staged.achievement_completion?,
+                    completion: staged.achievement_requested_completion?,
                     page: staged.achievements.pending?,
                     character: staged.target.or(staged.achievement_character)?,
                     generation: staged.profile_generation,
@@ -389,6 +391,7 @@ impl PreparedRequest {
             ) => {
                 p.achievement_pending = false;
                 p.achievements.pending = None;
+                p.achievement_requested_completion = None;
             }
             Reply::Character(CharacterReply::KillCredits(_)) => p.kill_credits.cancel(),
             Reply::Character(CharacterReply::Augments(_)) => p.augments.requested = None,
@@ -628,5 +631,6 @@ fn idle(panel: &CyclopediaCharacterPanel) -> CyclopediaCharacterPanel {
     staged.kill_credits.cancel();
     staged.achievements.pending = None;
     staged.achievement_pending = false;
+    staged.achievement_requested_completion = None;
     staged
 }

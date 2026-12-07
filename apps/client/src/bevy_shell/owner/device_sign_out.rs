@@ -56,6 +56,7 @@ impl HostOwner {
 
     pub fn sign_out_device(&mut self) {
         if self.play.is_none() && self.forget_intent.is_none() {
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::clear_for_device_sign_out();
             self.login.cancel_save();
             let configured = self.configure_offline_forget();
             self.queue_forget(ForgetAction::SignOut { configured });
@@ -531,4 +532,15 @@ fn close_and_cancel_fence_login_links_before_forget_finishes()
         assert!(epoch.is_cancelled());
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_device_sign_out_retires_receipt_before_readmission()
+-> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    crate::play::Outbox::test_proficiency_receipt_after_device_sign_out(|| {
+        let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+        owner.sign_out_device();
+        Ok(())
+    })
 }

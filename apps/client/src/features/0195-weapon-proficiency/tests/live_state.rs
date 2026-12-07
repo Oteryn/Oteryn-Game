@@ -39,10 +39,21 @@ struct Peer {
 struct ReceiptPeer {
     session: u8,
     next_command_id: u64,
-    response: Option<Reply>,
+    response: Option<LookupReply>,
     selected: bool,
     queries: Arc<Mutex<Vec<Request>>>,
+    ready: Option<tokio::sync::oneshot::Sender<()>>,
 }
+
+enum LookupReply {
+    Decoded(Reply),
+    Rejected,
+    Malformed,
+    Handoff,
+}
+
+const WORLD_A: &str = "01890a5d-ac96-774b-bcce-b302099a8058";
+const WORLD_B: &str = "01890a5d-ac96-774b-bcce-b302099a8059";
 
 fn receipt_session(id: u8) -> [u8; 16] {
     let mut bytes = [0; 16];
@@ -104,7 +115,7 @@ impl Stepper for Peer {
                 payload
             }
             (736, 6476) => {
-                let peer = self.receipt.as_ref().ok_or(SessionError::SessionUnusable)?;
+                let peer = self.receipt.as_mut().ok_or(SessionError::SessionUnusable)?;
                 assert!(peer.selected);
                 let request =
                     Request::decode(&command.payload).ok_or(SessionError::SessionUnusable)?;
@@ -112,10 +123,24 @@ impl Stepper for Peer {
                     .lock()
                     .map_err(|_| SessionError::SessionUnusable)?
                     .push(request);
-                peer.response
-                    .as_ref()
-                    .and_then(Reply::encode)
-                    .ok_or(SessionError::SessionUnusable)?
+                match &peer.response {
+                    Some(LookupReply::Decoded(reply)) => {
+                        reply.encode().ok_or(SessionError::SessionUnusable)?
+                    }
+                    Some(LookupReply::Rejected) => {
+                        return Ok(GatedCommandResult {
+                            status: CommandStatus::Rejected,
+                            ..accepted(Vec::new())
+                        });
+                    }
+                    Some(LookupReply::Malformed) => vec![2],
+                    Some(LookupReply::Handoff) => {
+                        peer.session = 9;
+                        peer.response = Some(LookupReply::Decoded(Reply::NotFound));
+                        return Err(SessionError::ActivityScopeChanged);
+                    }
+                    None => return Err(SessionError::SessionUnusable),
+                }
             }
             (195, 379) => {
                 let paid = ModificationRequest::decode(command.kind, &command.payload)
@@ -145,6 +170,9 @@ impl Stepper for Peer {
         Err(SessionError::SessionUnusable)
     }
     async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
+        if let Some(ready) = self.receipt.as_mut().and_then(|peer| peer.ready.take()) {
+            let _ = ready.send(());
+        }
         tokio::time::sleep(duration).await;
         Ok(())
     }
@@ -268,60 +296,22 @@ fn proficiency_receipt_reconnect(
                 .enable_all()
                 .build()?
                 .block_on(async {
+                    retain_paid_submission(character, WORLD_A).await?;
                     let paid = Arc::new(Mutex::new(None));
                     let queries = Arc::new(Mutex::new(Vec::new()));
                     let (link, commands, outbox) = play_channel();
                     link.world_channels(character, "", &[]);
-                    let task = tokio::spawn(run_session(
-                        Peer {
-                            paid: paid.clone(),
-                            receipt: Some(ReceiptPeer {
-                                session: 1,
-                                next_command_id: 31,
-                                response: None,
-                                selected: true,
-                                queries: queries.clone(),
-                            }),
-                        },
-                        commands,
-                        outbox,
-                    ));
-                    tokio::time::timeout(Duration::from_secs(2), async {
-                        while !link.weapon_proficiency_panel().state_selected {
-                            tokio::task::yield_now().await;
-                        }
-                    })
-                    .await?;
-                    link.weapon_proficiency_request(Intent::Catalogue);
-                    tokio::time::timeout(Duration::from_secs(2), async {
-                        while link.weapon_proficiency_panel().catalogue.is_none() {
-                            tokio::task::yield_now().await;
-                        }
-                    })
-                    .await?;
-                    link.weapon_proficiency_select_weapon(0);
-                    tokio::time::timeout(Duration::from_secs(2), async {
-                        while link.weapon_proficiency_panel().shaping.is_none() {
-                            tokio::task::yield_now().await;
-                        }
-                    })
-                    .await?;
-                    link.weapon_proficiency_request(Intent::Modify);
-                    tokio::time::timeout(Duration::from_secs(2), task).await??;
-                    assert!(paid.lock().map_err(|_| "paid command lock")?.is_some());
-                    drop(link);
-
-                    let (link, commands, outbox) = play_channel();
-                    link.world_channels(character, "", &[]);
+                    link.house_world(WORLD_A);
                     let task = tokio::spawn(run_session(
                         Peer {
                             paid,
                             receipt: Some(ReceiptPeer {
                                 session: 2,
                                 next_command_id: 51,
-                                response: reply.clone(),
+                                response: reply.clone().map(LookupReply::Decoded),
                                 selected: reply.is_some(),
                                 queries: queries.clone(),
+                                ready: None,
                             }),
                         },
                         commands,
@@ -392,18 +382,22 @@ fn proficiency_receipt_reconnect(
                     if readmit {
                         let (link, commands, outbox) = play_channel();
                         link.world_channels(character, "", &[]);
+                        link.house_world(WORLD_A);
                         let task = tokio::spawn(run_session(
                             Peer {
                                 paid: Arc::new(Mutex::new(None)),
                                 receipt: Some(ReceiptPeer {
                                     session: 3,
                                     next_command_id: 71,
-                                    response: Some(Reply::Modified(ModificationReply {
-                                        result: ModificationResult::Accepted,
-                                        slot: None,
-                                    })),
+                                    response: Some(LookupReply::Decoded(Reply::Modified(
+                                        ModificationReply {
+                                            result: ModificationResult::Accepted,
+                                            slot: None,
+                                        },
+                                    ))),
                                     selected: true,
                                     queries: queries.clone(),
+                                    ready: None,
                                 }),
                             },
                             commands,
@@ -422,11 +416,9 @@ fn proficiency_receipt_reconnect(
                             }
                         })
                         .await?;
-                        assert_eq!(
-                            queries.lock().map_err(|_| "receipt queries lock")?.len(),
-                            usize::from(reply.is_some()),
-                        );
-                        assert!(link.weapon_proficiency_panel().result.is_none());
+                        assert_eq!(queries.lock().map_err(|_| "receipt queries lock")?.len(), 1,);
+                        let panel = link.weapon_proficiency_panel();
+                        assert_eq!(panel.result.is_some(), reply.is_none());
                         drop(link);
                         task.await?;
                     }
@@ -435,4 +427,242 @@ fn proficiency_receipt_reconnect(
         })?
         .join()
         .map_err(|_| "proficiency receipt session thread panicked")?
+}
+
+async fn retain_paid_submission(character: &str, world: &str) -> TestResult {
+    let paid = Arc::new(Mutex::new(None));
+    let (link, commands, outbox) = play_channel();
+    link.world_channels(character, "", &[]);
+    link.house_world(world);
+    let task = tokio::spawn(run_session(
+        Peer {
+            paid: paid.clone(),
+            receipt: Some(ReceiptPeer {
+                session: 1,
+                next_command_id: 31,
+                response: None,
+                selected: true,
+                queries: Arc::default(),
+                ready: None,
+            }),
+        },
+        commands,
+        outbox,
+    ));
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !link.weapon_proficiency_panel().state_selected {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    link.weapon_proficiency_request(Intent::Catalogue);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while link.weapon_proficiency_panel().catalogue.is_none() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    link.weapon_proficiency_select_weapon(0);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while link.weapon_proficiency_panel().shaping.is_none() {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await?;
+    link.weapon_proficiency_request(Intent::Modify);
+    tokio::time::timeout(Duration::from_secs(2), task).await??;
+    assert!(paid.lock().map_err(|_| "paid command lock")?.is_some());
+    drop(link);
+    Ok(())
+}
+
+fn proficiency_recovery_thread(test: impl FnOnce() -> TestResult + Send + 'static) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(test)?
+        .join()
+        .map_err(|_| "proficiency recovery test thread panicked")?
+}
+
+async fn proficiency_readmit(
+    character: &str,
+    world: &str,
+    session: u8,
+    response: LookupReply,
+) -> Result<
+    (
+        Vec<Request>,
+        oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel,
+    ),
+    Box<dyn std::error::Error + Send + Sync>,
+> {
+    let handoff = matches!(response, LookupReply::Handoff);
+    let queries = Arc::new(Mutex::new(Vec::new()));
+    let (link, commands, outbox) = play_channel();
+    link.world_channels(character, "", &[]);
+    link.house_world(world);
+    let (ready, settled) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(run_session(
+        Peer {
+            paid: Arc::default(),
+            receipt: Some(ReceiptPeer {
+                session,
+                next_command_id: 60,
+                response: Some(response),
+                selected: true,
+                queries: queries.clone(),
+                ready: Some(ready),
+            }),
+        },
+        commands,
+        outbox.clone(),
+    ));
+    tokio::time::timeout(Duration::from_secs(2), settled).await??;
+    if handoff {
+        assert!(outbox.scope_waiting());
+        link.scope_presented(receipt_session(9));
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while outbox.scope_waiting() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+        link.weapon_proficiency_request(Intent::Catalogue);
+        tokio::time::timeout(Duration::from_secs(2), async {
+            while link.weapon_proficiency_panel().catalogue.is_none() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await?;
+    }
+    let panel = link.weapon_proficiency_panel();
+    drop(link);
+    tokio::time::timeout(Duration::from_secs(2), task).await??;
+    let queries = queries.lock().map_err(|_| "receipt queries lock")?.clone();
+    Ok((queries, panel))
+}
+
+#[test]
+fn proficiency_nondefinitive_receipts_retry_and_stop_after_three_admissions() -> TestResult {
+    use oteryn_client_runtime::weapon_proficiency::{SelectPerkReply, SelectPerkResult};
+    proficiency_recovery_thread(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let character = "bounded-receipt-recovery";
+                retain_paid_submission(character, WORLD_A).await?;
+                let wrong_tag = Reply::Selected(SelectPerkReply {
+                    result: SelectPerkResult::Accepted,
+                    selections: vec![Some(0)],
+                });
+                let mut original = None;
+                for (session, reply) in [
+                    (2, LookupReply::Rejected),
+                    (3, LookupReply::Decoded(wrong_tag)),
+                    (4, LookupReply::Malformed),
+                ] {
+                    let (sent, panel) =
+                        proficiency_readmit(character, WORLD_A, session, reply).await?;
+                    assert_eq!(sent.len(), 1);
+                    let key = original.get_or_insert(sent[0]);
+                    assert_eq!(&sent, std::slice::from_ref(key));
+                    assert!(panel.result.is_none());
+                    assert_eq!(
+                        panel.feedback,
+                        (session == 4).then_some("The server refused the proficiency action")
+                    );
+                }
+                let (sent, panel) = proficiency_readmit(
+                    character,
+                    WORLD_A,
+                    5,
+                    LookupReply::Decoded(Reply::NotFound),
+                )
+                .await?;
+                assert!(sent.is_empty());
+                assert!(panel.feedback.is_none());
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn proficiency_handoff_during_receipt_lookup_does_not_resend_until_readmission() -> TestResult {
+    proficiency_recovery_thread(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let character = "handoff-receipt-recovery";
+                retain_paid_submission(character, WORLD_A).await?;
+                let (sent, panel) =
+                    proficiency_readmit(character, WORLD_A, 2, LookupReply::Handoff).await?;
+                assert_eq!(sent.len(), 1);
+                assert!(panel.result.is_none());
+                let (retry, _) = proficiency_readmit(
+                    character,
+                    WORLD_A,
+                    3,
+                    LookupReply::Decoded(Reply::NotFound),
+                )
+                .await?;
+                assert_eq!(retry, sent);
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn proficiency_receipt_is_bound_to_the_world() -> TestResult {
+    proficiency_recovery_thread(|| {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let character = "world-bound-receipt";
+                retain_paid_submission(character, WORLD_A).await?;
+                let (different, _) = proficiency_readmit(
+                    character,
+                    WORLD_B,
+                    2,
+                    LookupReply::Decoded(Reply::NotFound),
+                )
+                .await?;
+                assert!(different.is_empty());
+                let (same, _) = proficiency_readmit(
+                    character,
+                    WORLD_A,
+                    3,
+                    LookupReply::Decoded(Reply::NotFound),
+                )
+                .await?;
+                assert_eq!(same.len(), 1);
+                Ok(())
+            })
+    })
+}
+
+#[cfg(bevy_shell)]
+impl crate::play::Outbox {
+    pub(crate) fn test_proficiency_receipt_after_device_sign_out(
+        sign_out: impl FnOnce() -> TestResult + Send + 'static,
+    ) -> TestResult {
+        proficiency_recovery_thread(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            let character = "device-sign-out-receipt";
+            runtime.block_on(retain_paid_submission(character, WORLD_A))?;
+            sign_out()?;
+            let (sent, _) = runtime.block_on(proficiency_readmit(
+                character,
+                WORLD_A,
+                2,
+                LookupReply::Decoded(Reply::NotFound),
+            ))?;
+            assert!(sent.is_empty());
+            Ok(())
+        })
+    }
 }

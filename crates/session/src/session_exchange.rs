@@ -46,6 +46,10 @@ impl GatedCommandResult {
         )
     }
 
+    pub fn proficiency_receipt_not_found(&self) -> bool {
+        Reply::decode(&self.payload) == Some(Reply::NotFound)
+    }
+
     /// Reconstructs the original result for the panel's normal reducer.
     pub fn into_proficiency_submission_result(mut self, key: &[u8; 41]) -> Self {
         let original = Request::decode(key);

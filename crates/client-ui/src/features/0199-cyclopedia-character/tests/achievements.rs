@@ -200,7 +200,7 @@ fn achievement_filter_ignores_stale_completion() -> Result<(), &'static str> {
     let old = PreparedRequest::character(&panel, Intent::Achievements)
         .ok_or("old achievement request")?;
     old.mark_pending(&mut panel);
-    panel.achievement_completion = Some(Completion::All);
+    panel.achievement_requested_completion = Some(Completion::All);
     old.apply_reply(
         &mut panel,
         None,
@@ -208,7 +208,7 @@ fn achievement_filter_ignores_stale_completion() -> Result<(), &'static str> {
         false,
     );
     assert!(panel.achievements.page.is_none());
-    assert_eq!(panel.achievement_completion, Some(Completion::All));
+    assert_eq!(panel.achievement_completion, Some(Completion::Completed));
     Ok(())
 }
 
@@ -253,5 +253,42 @@ fn achievement_filter_refusal_preserves_rows_filter_and_page() -> Result<(), &'s
         panel.feedback,
         Some("You cannot view this character's achievements.")
     );
+    Ok(())
+}
+
+#[test]
+fn achievement_failed_filter_change_keeps_confirmed_indicator_and_next_page()
+-> Result<(), &'static str> {
+    let intent = |completion, page| Intent::AchievementPage { completion, page };
+    for failure in [
+        GatedCommandResult {
+            status: CommandStatus::Rejected,
+            payload: Vec::new(),
+            command_id: 2,
+            server_sequence: 2,
+        },
+        reply([3; 16], 0, vec![row(99)], false),
+    ] {
+        let mut panel = filter_panel();
+        let request = PreparedRequest::character(&panel, intent(Completion::Completed, 1))
+            .ok_or("Completed page 2")?;
+        request.mark_pending(&mut panel);
+        request.apply_reply(
+            &mut panel,
+            None,
+            &reply([2; 16], 1, (0..64).map(row).collect(), true),
+            false,
+        );
+        let shown = panel.achievements.page.clone().ok_or("confirmed page")?;
+        let request = PreparedRequest::character(&panel, intent(Completion::All, 0))
+            .ok_or("All filter request")?;
+        assert_eq!(request.command().payload, [2, 0]);
+        request.mark_pending(&mut panel);
+        request.apply_reply(&mut panel, None, &failure, false);
+        assert_eq!(panel.achievement_completion, Some(Completion::Completed));
+        assert_eq!(panel.achievements.page.as_ref(), Some(&shown));
+        let next = PreparedRequest::character(&panel, Intent::Next).ok_or("Completed page 3")?;
+        assert_eq!(next.command().payload, [0, 2]);
+    }
     Ok(())
 }

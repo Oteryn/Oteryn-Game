@@ -14,24 +14,33 @@ use std::{
     sync::{LazyLock, Mutex, MutexGuard, PoisonError},
 };
 
+const MAX_LOOKUP_ADMISSIONS: u8 = 3;
+type Character = ([u8; 16], String);
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Outstanding {
     key: [u8; 41],
     kind: u32,
     weapon: u32,
+    attempts: u8,
 }
 
-// A fresh admission creates a new mailbox, even when it admits the same character.
-static OUTSTANDING: LazyLock<Mutex<BTreeMap<String, Outstanding>>> =
-    LazyLock::new(|| Mutex::new(BTreeMap::new()));
+#[derive(Default)]
+struct Retained {
+    device_generation: u64,
+    keys: BTreeMap<Character, Outstanding>,
+}
 
-fn pending() -> MutexGuard<'static, BTreeMap<String, Outstanding>> {
+// New admissions create fresh mailboxes. Retain receipts only for this device login.
+static OUTSTANDING: LazyLock<Mutex<Retained>> = LazyLock::new(|| Mutex::new(Retained::default()));
+
+fn pending() -> MutexGuard<'static, Retained> {
     OUTSTANDING.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn clear_outstanding(character: &str, outstanding: Outstanding) -> bool {
+fn clear_outstanding(character: &Character, outstanding: Outstanding) -> bool {
     let mut pending = pending();
-    let Entry::Occupied(entry) = pending.entry(character.to_owned()) else {
+    let Entry::Occupied(entry) = pending.keys.entry(character.clone()) else {
         return false;
     };
     if *entry.get() != outstanding {
@@ -41,8 +50,37 @@ fn clear_outstanding(character: &str, outstanding: Outstanding) -> bool {
     true
 }
 
-pub(in crate::play) fn character(outbox: &Outbox) -> String {
-    lock(&outbox.0).connection.channel_character.clone()
+#[cfg(bevy_shell)]
+pub(crate) fn clear_for_device_sign_out() {
+    let mut retained = pending();
+    retained.keys.clear();
+    // A former play task can still be unwinding a pending placement probe.
+    retained.device_generation = retained.device_generation.wrapping_add(1);
+}
+
+pub(in crate::play) struct Admission {
+    character: Option<Character>,
+    device_generation: u64,
+    lookup_sent: bool,
+    deferred_refusal: bool,
+}
+
+impl Admission {
+    pub(in crate::play) fn new(outbox: &Outbox) -> Self {
+        let character = {
+            let mailbox = lock(&outbox.0);
+            // start_play seeds this field with the admitted World, independently of Channel.
+            oteryn_platform_client::native_login::parse_uuid_v7(&mailbox.properties.house.fields[0])
+                .filter(|_| !mailbox.connection.channel_character.is_empty())
+                .map(|world| (world, mailbox.connection.channel_character.clone()))
+        };
+        Self {
+            character,
+            device_generation: pending().device_generation,
+            lookup_sent: false,
+            deferred_refusal: false,
+        }
+    }
 }
 
 fn is_mutation(command: &FeatureCommand) -> bool {
@@ -65,7 +103,7 @@ pub(in crate::play) fn handles<T: Stepper>(session: &T, command: &FeatureCommand
 
 pub(in crate::play) async fn exchange<T: Stepper>(
     session: &mut T,
-    character: &str,
+    admission: &Admission,
     command: &FeatureCommand,
 ) -> Result<GatedCommandResult, SessionError> {
     if !is_mutation(command) {
@@ -101,9 +139,7 @@ pub(in crate::play) async fn exchange<T: Stepper>(
         })
         .await?;
     let key = (|| {
-        if character.is_empty() {
-            return None;
-        }
+        let character = admission.character.as_ref()?;
         let actor_placement = if accepted(&probe) {
             let (definition, placement) = probe.proficiency_state_placement()?;
             (definition == weapon).then_some(placement)?
@@ -116,25 +152,34 @@ pub(in crate::play) async fn exchange<T: Stepper>(
         } else {
             return None;
         };
-        probe.next_proficiency_receipt_key(
+        let key = probe.next_proficiency_receipt_key(
             actor_placement,
             session.game_session_id()?,
             command.kind,
-        )
+        )?;
+        let outstanding = Outstanding {
+            key,
+            kind: command.kind,
+            weapon,
+            attempts: 0,
+        };
+        let mut retained = pending();
+        if admission.device_generation != retained.device_generation {
+            return None;
+        }
+        // Preserve an unresolved submission even if the destination panel was reset.
+        let Entry::Vacant(entry) = retained.keys.entry(character.clone()) else {
+            return None;
+        };
+        entry.insert(outstanding);
+        Some((character, outstanding))
     })();
-    let Some(key) = key else {
+    let Some((character, outstanding)) = key else {
         probe.status = CommandStatus::Rejected;
         probe.payload.clear();
         return Ok(probe);
     };
 
-    let outstanding = Outstanding {
-        key,
-        kind: command.kind,
-        weapon,
-    };
-    // The shell can abort the play task on disconnect while this exchange is suspended.
-    pending().insert(character.to_owned(), outstanding);
     let result = session.feature(command).await;
     if result.is_ok()
         || matches!(
@@ -152,30 +197,46 @@ pub(in crate::play) async fn exchange<T: Stepper>(
 pub(in crate::play) async fn recover<T: Stepper>(
     session: &mut T,
     outbox: &Outbox,
-    character: &str,
+    admission: &mut Admission,
 ) -> Result<bool, SessionError> {
-    let outstanding = {
-        let mut outstanding = pending();
-        if !session.feature_selected(GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY) {
-            outstanding.remove(character);
-            return Ok(true);
-        }
-        outstanding.get(character).copied()
-    };
-    let Some(outstanding) = outstanding else {
+    if std::mem::take(&mut admission.deferred_refusal) {
+        refusal(outbox);
+    }
+    let Some(character) = admission.character.as_ref() else {
         return Ok(true);
     };
-
+    if admission.lookup_sent
+        || !session.feature_selected(GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY)
     {
+        return Ok(true);
+    }
+
+    let outstanding = {
+        let mut retained = pending();
+        if admission.device_generation != retained.device_generation {
+            return Ok(true);
+        }
+        let Entry::Occupied(mut entry) = retained.keys.entry(character.clone()) else {
+            return Ok(true);
+        };
+        if entry.get().attempts >= MAX_LOOKUP_ADMISSIONS {
+            // The preceding admission may have ended before its final reply arrived.
+            entry.remove();
+            refusal(outbox);
+            return Ok(true);
+        }
         let mut mailbox = lock(&outbox.0);
         let panel = &mut mailbox.weapon_proficiency;
         if panel.pending {
             return Ok(false);
         }
         panel.pending = true;
-        panel.command_kind = outstanding.kind;
-        panel.weapon = outstanding.weapon;
-    }
+        panel.command_kind = entry.get().kind;
+        panel.weapon = entry.get().weapon;
+        entry.get_mut().attempts += 1;
+        admission.lookup_sent = true;
+        *entry.get()
+    };
 
     let result = session
         .feature(&FeatureCommand {
@@ -183,78 +244,137 @@ pub(in crate::play) async fn recover<T: Stepper>(
             kind: GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_COMMAND,
             payload: outstanding.key.to_vec(),
         })
-        .await?;
-    if !complete(outbox, character, outstanding, result) {
-        lock(&outbox.0).weapon_proficiency.pending = false;
+        .await;
+    let result = match result {
+        Ok(result) if complete(outbox, character, outstanding, &result) => return Ok(true),
+        Ok(_) => Ok(true),
+        Err(error) => Err(error),
+    };
+
+    lock(&outbox.0).weapon_proficiency.pending = false;
+    if outstanding.attempts == MAX_LOOKUP_ADMISSIONS && clear_outstanding(character, outstanding) {
+        if matches!(
+            result,
+            Err(SessionError::ScopeChanged | SessionError::ActivityScopeChanged)
+        ) {
+            admission.deferred_refusal = true;
+        } else {
+            refusal(outbox);
+        }
     }
-    Ok(true)
+    result
+}
+
+fn refusal(outbox: &Outbox) {
+    let mut mailbox = lock(&outbox.0);
+    let panel = &mut mailbox.weapon_proficiency;
+    panel.pending = false;
+    panel.mutation_uncertain = false;
+    panel.invalidate_observation();
+    panel.feedback = Some(oteryn_client_ui::tr!(
+        "The server refused the proficiency action"
+    ));
 }
 
 fn complete(
     outbox: &Outbox,
-    character: &str,
+    character: &Character,
     outstanding: Outstanding,
-    result: GatedCommandResult,
+    result: &GatedCommandResult,
 ) -> bool {
-    if !clear_outstanding(character, outstanding) {
+    if !accepted(result) {
         return false;
     }
-
+    let mut retained = pending();
+    let Entry::Occupied(entry) = retained.keys.entry(character.clone()) else {
+        return false;
+    };
+    if entry.get().key != outstanding.key {
+        return false;
+    }
+    if result.proficiency_receipt_not_found() {
+        entry.remove();
+        refusal(outbox);
+        return true;
+    }
+    let submission = result
+        .clone()
+        .into_proficiency_submission_result(&outstanding.key);
+    if !accepted(&submission) || !outbox.apply_weapon_proficiency_result(&submission) {
+        return false;
+    }
+    entry.remove();
     lock(&outbox.0).weapon_proficiency.mutation_uncertain = false;
-    outbox.weapon_proficiency_result(&result.into_proficiency_submission_result(&outstanding.key));
     true
 }
 
 #[cfg(test)]
 #[test]
-fn proficiency_duplicate_receipt_completion_cannot_apply_again()
+fn proficiency_matching_receipt_completes_once_for_each_submission_kind()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_protocol_oteryn::{
         GameSessionId,
-        weapon_proficiency::{ModificationReply, ModificationResult},
+        weapon_proficiency::{
+            ModificationReply, ModificationResult, SelectPerkReply, SelectPerkResult,
+        },
         weapon_proficiency_receipt::{Reply, Request, Submission},
     };
     use std::num::NonZeroU64;
 
-    let (link, _, outbox) = crate::play::play_channel();
     let mut session = [0; 16];
     session[6] = 0x70;
     session[8] = 0x80;
-    let outstanding = Outstanding {
-        key: Request {
-            actor_placement: [42; 16],
-            original_session: GameSessionId::decode(&session)?,
-            original_command_id: NonZeroU64::MIN,
-            submission: Submission::Modify,
+    let character = (session, "duplicate-receipt-completion".into());
+    for (submission, kind, reply) in [
+        (
+            Submission::Select,
+            378,
+            Reply::Selected(SelectPerkReply {
+                result: SelectPerkResult::Accepted,
+                selections: vec![Some(0)],
+            }),
+        ),
+        (
+            Submission::Modify,
+            379,
+            Reply::Modified(ModificationReply {
+                result: ModificationResult::Accepted,
+                slot: None,
+            }),
+        ),
+    ] {
+        let (link, _, outbox) = crate::play::play_channel();
+        let outstanding = Outstanding {
+            key: Request {
+                actor_placement: [42; 16],
+                original_session: GameSessionId::decode(&session)?,
+                original_command_id: NonZeroU64::MIN,
+                submission,
+            }
+            .encode(),
+            kind,
+            weapon: 258,
+            attempts: 1,
+        };
+        pending().keys.insert(character.clone(), outstanding);
+        {
+            let mut mailbox = lock(&outbox.0);
+            mailbox.weapon_proficiency.pending = true;
+            mailbox.weapon_proficiency.command_kind = outstanding.kind;
+            mailbox.weapon_proficiency.weapon = outstanding.weapon;
         }
-        .encode(),
-        kind: 379,
-        weapon: 258,
-    };
-    let character = "duplicate-receipt-completion";
-    pending().insert(character.to_owned(), outstanding);
-    {
-        let mut mailbox = lock(&outbox.0);
-        mailbox.weapon_proficiency.pending = true;
-        mailbox.weapon_proficiency.command_kind = outstanding.kind;
-        mailbox.weapon_proficiency.weapon = outstanding.weapon;
+        let result = GatedCommandResult {
+            command_id: 8,
+            status: CommandStatus::Accepted,
+            server_sequence: 43,
+            payload: reply.encode().ok_or("receipt encoding")?,
+        };
+        assert!(complete(&outbox, &character, outstanding, &result));
+        assert!(link.weapon_proficiency_panel().result.is_some());
+        assert!(!pending().keys.contains_key(&character));
+        lock(&outbox.0).weapon_proficiency.result = None;
+        assert!(!complete(&outbox, &character, outstanding, &result));
+        assert!(link.weapon_proficiency_panel().result.is_none());
     }
-    let result = GatedCommandResult {
-        command_id: 8,
-        status: CommandStatus::Accepted,
-        server_sequence: 43,
-        payload: Reply::Modified(ModificationReply {
-            result: ModificationResult::Accepted,
-            slot: None,
-        })
-        .encode()
-        .ok_or("modification receipt encoding")?,
-    };
-
-    assert!(complete(&outbox, character, outstanding, result.clone()));
-    assert!(link.weapon_proficiency_panel().result.is_some());
-    lock(&outbox.0).weapon_proficiency.result = None;
-    assert!(!complete(&outbox, character, outstanding, result));
-    assert!(link.weapon_proficiency_panel().result.is_none());
     Ok(())
 }

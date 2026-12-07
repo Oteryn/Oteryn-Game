@@ -67,15 +67,17 @@ pub(super) fn apply(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         return false;
     };
     if p.command_kind == FILTER_COMMAND {
-        return p.achievement_completion.is_some_and(|completion| {
-            achievement_filter::apply_reply(
-                p,
-                completion,
-                wanted,
-                p.target.or(p.achievement_character),
-                r,
-            )
-        });
+        return p
+            .achievement_requested_completion
+            .is_some_and(|completion| {
+                achievement_filter::apply_reply(
+                    p,
+                    completion,
+                    wanted,
+                    p.target.or(p.achievement_character),
+                    r,
+                )
+            });
     }
     apply_reply(p, wanted, p.target, r)
 }

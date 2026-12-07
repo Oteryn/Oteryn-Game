@@ -25,6 +25,8 @@ pub struct CyclopediaCharacterPanel {
     pub achievements: crate::account_achievements::AchievementsPanel,
     pub achievement_completion:
         Option<oteryn_client_runtime::cyclopedia_character::achievements::Completion>,
+    pub achievement_requested_completion:
+        Option<oteryn_client_runtime::cyclopedia_character::achievements::Completion>,
     pub achievement_character: Option<[u8; 16]>,
     pub achievement_profile: Option<([u8; 16], String)>,
     pub achievement_pending: bool,
@@ -93,6 +95,7 @@ impl Default for CyclopediaCharacterPanel {
             misc_general: None,
             achievements: Default::default(),
             achievement_completion: None,
+            achievement_requested_completion: None,
             achievement_character: None,
             achievement_profile: None,
             achievement_pending: false,
@@ -261,6 +264,7 @@ impl CyclopediaCharacterPanel {
             self.augments = Default::default();
             self.profile_pending = false;
             self.achievement_pending = false;
+            self.achievement_requested_completion = None;
             self.result = None;
             self.general = None;
             self.movement_speed = None;
