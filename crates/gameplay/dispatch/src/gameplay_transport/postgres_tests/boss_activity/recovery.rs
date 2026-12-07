@@ -568,16 +568,18 @@ async fn first_command_with_scope_snapshot(
             saw_scope,
             "resumed Instance initial snapshot carries its exact scope"
         );
-        let body = wire::encode_boss_key(BOSS).map_err(debug)?;
+        let (command_type, payload) = if stall_marker {
+            // This command leaves the holder deadline with the guard, so the
+            // unknown marker COMMIT can reach the serve loop after the retry.
+            (oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY, Vec::new())
+        } else {
+            (wire::COMMAND_TYPE_BOSS_TIMEOUT, wire::encode_boss_key(BOSS).map_err(debug)?)
+        };
         write_frame(
             &mut client,
             &oteryn_protocol_oteryn::encode_client_command(
                 admitted.continuity.connection_generation,
-                &oteryn_protocol_oteryn::ClientCommandValue {
-                    command_id: 1,
-                    command_type: wire::COMMAND_TYPE_BOSS_TIMEOUT,
-                    payload: &body,
-                },
+                &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
             )
             .map_err(debug)?,
         )
