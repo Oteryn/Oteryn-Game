@@ -108,7 +108,7 @@ Game holds the authoritative mapping operation → minimum class; Platform canno
 Player operations use the owner that holds the data:
 
 - Platform-owned (account email, MFA reset, account lock, premium time, payments, bazaar, tickets) are executed by Platform directly, as today.
-- Game-owned (characters, sessions, positions, inventories, depots, items, currency, skills, houses, guilds, market offers, sanctions in game) are `ADM-01` commands executed by the agent through the GameNode admin port when the character's world is live, or through offline typed procedures when it is not.
+- Game-owned (characters, sessions, positions, inventories, depots, items, currency, skills, houses, guilds, market offers, sanctions in game) are `ADM-01` commands executed by the agent through the GameNode admin port when the character's world is live. When it is not, planned `oteryn-game-ops` emergency subcommands are used (owner decision 2026-12-07, ADM-02 §10; there are no offline typed procedures).
 - Sanctions reuse the accepted **Game Enforcement Command contract** semantics (operation id, sanction stream, decision revision, restrictive fencing); `ADM-01` is its transport.
 - Every value-changing operation (items, currency, experience, skills) produces durable audit with source `ADMIN`, the admin operation id and the reason, and is visible in item provenance and economy integrity dashboards.
 

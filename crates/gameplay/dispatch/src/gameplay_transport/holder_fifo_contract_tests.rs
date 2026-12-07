@@ -68,7 +68,7 @@ fn house_move_probe_parks_and_conflicts_keep_the_original_owner_evidence() {
     assert!(recovery.contains("ItemMutationReceipt::UnissuedMove =>"));
     assert!(recovery.contains("ReceiptOutcome::NotIssued => return absent()"));
     let (_, house_receipt) = recovery
-        .split_once("ItemMutationReceipt::HouseMove(house) =>")
+        .split_once("ItemMutationReceipt::HouseMove(original) =>")
         .unwrap_or_default();
     let (before_house_read, _) = house_receipt
         .split_once(".read_house_item_loop_move_receipt(")

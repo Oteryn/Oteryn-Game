@@ -43,11 +43,33 @@ pub(crate) use wake_exit::{discarded_guard_refusal, reject_parked_command};
 mod cooldowns;
 mod effects;
 mod native_cues;
-mod outbound;
+pub(crate) mod outbound;
 use outbound::write_frame;
 mod result;
 mod route;
 mod use_effects;
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+pub(in crate::gameplay_transport) fn run_connection_test<F>(
+    make: impl FnOnce() -> F + Send + 'static,
+) -> Result<(), Box<dyn std::error::Error>>
+where
+    F: Future<Output = Result<(), Box<dyn std::error::Error>>>,
+{
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|error| error.to_string())?
+                .block_on(make())
+                .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "connection test thread panicked")?
+        .map_err(Into::into)
+}
 
 /// State established on the first admission of one network frame.
 #[derive(Clone, Copy)]
@@ -270,7 +292,7 @@ impl Drop for ServeState {
     }
 }
 
-enum ServeEnd {
+pub(crate) enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
     CommandRecovery(&'static str),

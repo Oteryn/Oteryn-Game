@@ -4,6 +4,15 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::fmt;
 
+/// The immutable identity fields that can be attributed before payload validation.
+pub struct CharacterCommandIntentBinding {
+    pub account_id: Option<String>,
+    pub command: String,
+    pub operation_id: String,
+    pub source_revision: String,
+    pub variant: String,
+}
+
 #[derive(Clone)]
 struct Object(Vec<(String, Value)>);
 impl<'de> Deserialize<'de> for Object {
@@ -103,6 +112,60 @@ pub const RECEIPT_PATH: &str = "/internal/v2/game-auth/character-commands/receip
 pub const STATE_PATH: &str = "/internal/v2/game-auth/character-services/state";
 pub const WATERMARK_PATH: &str = "/internal/v2/game-auth/character-services/watermark";
 impl CharacterCommandIntentV2 {
+    /// Decode canonical JSON and its unique identity fields without requiring a valid payload.
+    pub fn binding(bytes: &[u8]) -> Result<CharacterCommandIntentBinding, SourceError> {
+        if bytes.is_empty() || bytes.len() > Kind::Intent.bound() || bytes.contains(&b'\\') {
+            return Err(SourceError::InvalidInput);
+        }
+        let object: Object =
+            serde_json::from_slice(bytes).map_err(|_| SourceError::InvalidInput)?;
+        if serde_json::to_vec(&object).map_err(|_| SourceError::InvalidInput)? != bytes {
+            return Err(SourceError::InvalidInput);
+        }
+        let unique = |name| {
+            let mut values = object.0.iter().filter(|(key, _)| key == name);
+            let value = values.next().and_then(|(_, value)| value.as_str());
+            if value.is_some() && values.next().is_none() {
+                value
+            } else {
+                None
+            }
+        };
+        let command = unique("command").ok_or(SourceError::InvalidInput)?;
+        let variant = unique("variant").ok_or(SourceError::InvalidInput)?;
+        let expected_variant = COMMANDS
+            .iter()
+            .find_map(|(candidate, variant)| (*candidate == command).then_some(*variant))
+            .ok_or(SourceError::InvalidInput)?;
+        let command_index = COMMANDS
+            .iter()
+            .position(|(candidate, _)| *candidate == command)
+            .ok_or(SourceError::InvalidInput)?;
+        if variant != expected_variant
+            || !keys(
+                &object,
+                &format!("{PREFIX} {} {SUFFIX}", extra(command_index)),
+            )
+            || !literal(&object, "issuer_authority", ISSUER)
+        {
+            return Err(SourceError::InvalidInput);
+        }
+        let account_id = unique("account_id")
+            .filter(|account| super::character_commands::uuid_v7(account))
+            .map(str::to_owned);
+        Ok(CharacterCommandIntentBinding {
+            account_id,
+            command: command.to_owned(),
+            operation_id: unique("operation_id")
+                .ok_or(SourceError::InvalidInput)?
+                .to_owned(),
+            source_revision: unique("source_revision")
+                .ok_or(SourceError::InvalidInput)?
+                .to_owned(),
+            variant: variant.to_owned(),
+        })
+    }
+
     /// A missing trusted clock never authorizes execution; expiry is exclusive.
     pub fn valid_at(&self, now: Option<u64>) -> bool {
         now.is_some_and(|now| {
@@ -403,6 +466,7 @@ fn valid(kind: Kind, o: &Object) -> bool {
                 return false;
             };
             let mut previous = None;
+            let mut ordinals = std::collections::BTreeSet::new();
             for entry in entries {
                 let Some(map) = entry.as_object() else {
                     return false;
@@ -430,6 +494,7 @@ fn valid(kind: Kind, o: &Object) -> bool {
                     return false;
                 };
                 if !COMMANDS.iter().any(|(name, _)| *name == c)
+                    || !ordinals.insert((c, rev))
                     || previous.is_some_and(|old| old >= (rev, id))
                 {
                     return false;

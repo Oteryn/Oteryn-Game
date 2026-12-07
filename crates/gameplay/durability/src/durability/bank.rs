@@ -588,7 +588,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
     ) -> Result<Option<BankNpcCompletion>> {
-        self.resume_npc_bank_inner(authority, node, fence, command, None).await
+        self.resume_npc_bank_inner(authority, node, fence, command, None, None).await
     }
 
     pub async fn resume_house_npc_bank(
@@ -599,7 +599,20 @@ impl DurabilityRoot {
         command: CommandRef,
         epoch: crate::foundation::ControlLossEpochRefV1,
     ) -> Result<Option<BankNpcCompletion>> {
-        self.resume_npc_bank_inner(authority, node, fence, command, Some(epoch)).await
+        self.resume_npc_bank_inner(authority, node, fence, command, Some(epoch), None).await
+    }
+
+    /// Recover the frozen request of an original talk reservation. Check the
+    /// original NPC identity before attempting to settle the Bank operation.
+    pub async fn resume_bound_npc_bank(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        original_npc: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> Result<Option<BankNpcCompletion>> {
+        self.resume_npc_bank_inner(authority, node, fence, command, None, original_npc).await
     }
 
     async fn resume_npc_bank_inner(
@@ -609,6 +622,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
         loss_epoch: Option<crate::foundation::ControlLossEpochRefV1>,
+        original_npc: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     ) -> Result<Option<BankNpcCompletion>> {
         if command.game_session_id() != fence.game_session_id {
             return Err(BankError::AuthorityRejected);
@@ -628,6 +642,9 @@ impl DurabilityRoot {
                 return Ok(Err(BankError::AuthorityRejected));
             }
             let Some(stored) = read_npc_bank_command(&mut tx, &fence, command).await? else { return Ok(Ok(None)); };
+            if original_npc.is_some_and(|npc| npc.identity != stored.npc_identity || npc.generation != stored.npc_generation) {
+                return Ok(Err(BankError::ConflictingOccurrence));
+            }
             let suspended_confirmation = || BankError::SuspendedConfirmation {
                 npc_key: stored.npc_key.clone(),
                 npc_identity: stored.npc_identity,

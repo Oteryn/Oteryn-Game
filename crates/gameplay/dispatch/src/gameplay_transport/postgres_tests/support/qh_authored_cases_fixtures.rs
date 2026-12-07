@@ -643,8 +643,8 @@ pub(super) async fn framed_talk(
                 }
             }
             if npc_actor.is_none() && found_line {
-                assert!(owner.states.npc_conversations.recovered_quest_lines(before.game_session_id)
-                    .is_none_or(|(original, _)| original != command_id),
+                assert!(owner.states.npc_conversations.recovered_reply_lines(before.game_session_id)
+                    .is_none_or(|(original, _, _)| original != command_id),
                     "local greeting must not replay as NPC dialogue");
             }
         }

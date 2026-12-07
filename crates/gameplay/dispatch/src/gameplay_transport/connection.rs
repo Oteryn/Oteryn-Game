@@ -16,19 +16,6 @@ mod moved_step;
 mod routing;
 pub(super) use routing::receipt::original_wire;
 #[cfg(test)]
-pub(super) async fn route_npc_trade_fixture<A: FreshAdmissionAuthority>(
-    authority: &A,
-    admitted: &mut AdmittedSession,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Option<NpcIntentDisposition> {
-    let actor = admitted.runtime_actor?;
-    match routing::npc_trade::route(authority, actor, admitted, command, &mut None).await? {
-        Dispatch::NpcTrade(disposition, _, _) => Some(disposition),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,

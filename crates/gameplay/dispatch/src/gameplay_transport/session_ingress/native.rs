@@ -57,6 +57,7 @@ impl SessionIngress {
             TerminalSemanticOutcome::new("command-result", &digest, pending.sequence).ok()?;
         self.ingress.terminalize(command, outcome, || {}).ok()?;
         self.retained = Some(frame);
+        self.retained_command = Some(pending.binding);
         self.result_sequence_floor = pending.sequence;
         self.pending_delivery = None;
         self.pending_owner_receipt = None;

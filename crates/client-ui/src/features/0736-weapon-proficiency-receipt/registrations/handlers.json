@@ -1,0 +1,18 @@
+{
+  "mechanic": "0736-weapon-proficiency-receipt",
+  "kind": "handlers",
+  "id": "0736-weapon-proficiency-receipt-query",
+  "status": "unsupported",
+  "commands": [
+    6476
+  ],
+  "direction": "client_to_server",
+  "reason": "Native proficiency submission recovery belongs to the client lane.",
+  "not_applicable": {
+    "state": "The server retains the original submission outcome.",
+    "protocol": "The native client has no sender for command 6476.",
+    "view": "The existing proficiency window presents submission outcomes.",
+    "input": "The lookup uses the original submission key.",
+    "settings": "Receipt recovery has no client setting."
+  }
+}
