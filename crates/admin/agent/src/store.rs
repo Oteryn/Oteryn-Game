@@ -3,6 +3,10 @@ use sqlx::{PgConnection, PgPool, Postgres, Row, Transaction};
 use std::{future::Future, time::Duration};
 use tokio::time::Instant;
 
+mod reconcile;
+mod sanctions;
+pub use reconcile::PendingResult;
+
 pub(crate) const DATABASE_REPLY_BUDGET: Duration = Duration::from_secs(5);
 
 pub trait NonceStore {
@@ -13,7 +17,7 @@ pub trait NonceStore {
         now: i64,
     ) -> impl Future<Output = Result<bool, E>> + Send;
 }
-pub struct AlertAckCommit<'a> {
+pub struct CommandCommit<'a> {
     pub request: &'a Request,
     pub replay_digest: &'a str,
     pub response: &'a Response,
@@ -28,8 +32,12 @@ pub struct AlertAckCommit<'a> {
 pub enum FinishError {
     /// Finalization stopped before submitting COMMIT.
     Rejected(E),
-    /// COMMIT was attempted and the durable outcome needs confirmation.
+    /// COMMIT was attempted by the store and the durable outcome needs confirmation.
     CommitUnknown,
+    /// The node could have issued the command and has no confirmed reply.
+    IssuedUnknown,
+    /// The node could not read the durable outcome.
+    ReadFailed,
 }
 
 impl From<E> for FinishError {
@@ -42,12 +50,43 @@ pub trait IdempotencyStore {
     /// A store without transactional alert ownership cannot acknowledge an alert.
     fn finish_ack(
         &mut self,
-        _commit: AlertAckCommit<'_>,
+        _commit: CommandCommit<'_>,
     ) -> impl Future<Output = Result<Response, FinishError>> + Send {
         std::future::ready(Err(E::AdmTargetUnavailable.into()))
     }
 
-    /// Rejections have no retained idempotent result, but remain audit evidence.
+    fn finish_sanction(
+        &mut self,
+        _commit: CommandCommit<'_>,
+    ) -> impl Future<Output = Result<Response, FinishError>> + Send {
+        std::future::ready(Err(E::AdmTargetUnavailable.into()))
+    }
+
+    fn journal(
+        &mut self,
+        agent: &str,
+        request: &Request,
+        binding: &str,
+    ) -> impl Future<Output = Result<(), E>> + Send;
+    fn due(&mut self, agent: &str) -> impl Future<Output = Result<Vec<PendingResult>, E>> + Send;
+    fn save_delivery(
+        &mut self,
+        agent: &str,
+        request_id: &str,
+        body: &serde_json::Value,
+    ) -> impl Future<Output = Result<serde_json::Value, E>> + Send;
+    fn acknowledge(
+        &mut self,
+        agent: &str,
+        request_id: &str,
+    ) -> impl Future<Output = Result<(), E>> + Send;
+    fn node_receipt(
+        &mut self,
+        request: &Request,
+        binding: &str,
+    ) -> impl Future<Output = Result<Option<oteryn_admin_contracts::NodeReceipt>, E>> + Send;
+
+    /// Audit refusals that happen outside a command transaction.
     fn audit(
         &mut self,
         request: &Request,
@@ -59,6 +98,20 @@ pub trait IdempotencyStore {
         &mut self,
         operation_id: &str,
     ) -> impl Future<Output = Result<Option<(String, Response)>, E>> + Send;
+    /// Check the shared operation claim and return any retained agent result.
+    fn lookup_claim(
+        &mut self,
+        operation_id: &str,
+        binding: &str,
+        node_command: bool,
+    ) -> impl Future<Output = Result<Option<Response>, E>> + Send;
+    /// Fetch the original signed wire body for outbound delivery.
+    fn retained_wire(
+        &self,
+        _response: &Response,
+    ) -> impl Future<Output = Result<Option<serde_json::Value>, E>> + Send {
+        std::future::ready(Ok(None))
+    }
     /// Atomically retains the result and ledger; concurrent callers receive the winner.
     fn finish(
         &mut self,
@@ -81,8 +134,44 @@ impl NonceStore for PostgresStore {
     }
 }
 impl IdempotencyStore for PostgresStore {
-    async fn finish_ack(&mut self, commit: AlertAckCommit<'_>) -> Result<Response, FinishError> {
+    async fn finish_ack(&mut self, commit: CommandCommit<'_>) -> Result<Response, FinishError> {
         finish_prepared(commit.deadline, self.prepare_ack(&commit)).await
+    }
+
+    async fn finish_sanction(
+        &mut self,
+        commit: CommandCommit<'_>,
+    ) -> Result<Response, FinishError> {
+        finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
+    }
+
+    async fn journal(&mut self, agent: &str, request: &Request, binding: &str) -> Result<(), E> {
+        Self::journal(self, agent, request, binding).await
+    }
+
+    async fn due(&mut self, agent: &str) -> Result<Vec<PendingResult>, E> {
+        Self::due(self, agent).await
+    }
+
+    async fn save_delivery(
+        &mut self,
+        agent: &str,
+        request_id: &str,
+        body: &serde_json::Value,
+    ) -> Result<serde_json::Value, E> {
+        Self::save_delivery(self, agent, request_id, body).await
+    }
+
+    async fn acknowledge(&mut self, agent: &str, request_id: &str) -> Result<(), E> {
+        Self::acknowledge(self, agent, request_id).await
+    }
+
+    async fn node_receipt(
+        &mut self,
+        request: &Request,
+        binding: &str,
+    ) -> Result<Option<oteryn_admin_contracts::NodeReceipt>, E> {
+        Self::node_receipt(self, request, binding).await
     }
 
     async fn audit(
@@ -126,6 +215,45 @@ impl IdempotencyStore for PostgresStore {
         })
         .transpose()
     }
+    async fn lookup_claim(
+        &mut self,
+        operation_id: &str,
+        binding: &str,
+        node_command: bool,
+    ) -> Result<Option<Response>, E> {
+        let row: Option<(String, Option<serde_json::Value>)> = sqlx::query_as(
+            "SELECT COALESCE(c.binding, i.params_digest), i.result
+             FROM (SELECT $1::uuid AS operation_id) requested
+             LEFT JOIN admin_command_claims c USING (operation_id)
+             LEFT JOIN admin_idempotency i ON i.admin_operation_id = requested.operation_id
+             WHERE c.operation_id IS NOT NULL OR i.admin_operation_id IS NOT NULL",
+        )
+        .bind(operation_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)?;
+        let Some((prior, result)) = row else {
+            return Ok(None);
+        };
+        if prior != binding || node_command != result.is_none() {
+            return Err(E::AdmIdempotencyConflict);
+        }
+        result
+            .map(|body| serde_json::from_value(body).map_err(|_| E::AdmInternal))
+            .transpose()
+    }
+    async fn retained_wire(&self, response: &Response) -> Result<Option<serde_json::Value>, E> {
+        sqlx::query_scalar(
+            "SELECT result FROM admin_idempotency
+             WHERE admin_operation_id=$1::uuid AND result->>'signature'=$2",
+        )
+        .bind(&response.admin_operation_id)
+        .bind(&response.signature)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)
+    }
+
     async fn finish(
         &mut self,
         request: &Request,
@@ -181,7 +309,7 @@ impl PostgresStore {
             .map_err(|_| E::AdmTargetUnavailable)?;
         let result = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
         let inserted = sqlx::query("INSERT INTO admin_idempotency(admin_operation_id,params_digest,result) VALUES($1::uuid,$2,$3) ON CONFLICT DO NOTHING RETURNING admin_operation_id")
-            .bind(&request.admin_operation_id).bind(replay_digest).bind(result).fetch_optional(&mut *tx).await.map_err(|_| E::AdmInternal)?;
+            .bind(&request.admin_operation_id).bind(replay_digest).bind(result).fetch_optional(&mut *tx).await.map_err(|error| match ack_error(error) { E::AdmIdempotencyConflict => E::AdmIdempotencyConflict, _ => E::AdmInternal })?;
         if inserted.is_none() {
             let row = sqlx::query("SELECT params_digest,result FROM admin_idempotency WHERE admin_operation_id=$1::uuid").bind(&request.admin_operation_id).fetch_one(&mut *tx).await.map_err(|_| E::AdmInternal)?;
             let prior: String = row.try_get("params_digest").map_err(|_| E::AdmInternal)?;
@@ -209,7 +337,7 @@ impl PostgresStore {
     }
     async fn prepare_ack(
         &self,
-        commit: &AlertAckCommit<'_>,
+        commit: &CommandCommit<'_>,
     ) -> Result<(Option<Transaction<'static, Postgres>>, Response), E> {
         use oteryn_admin_contracts::{AlertAckParams, AlertAckResult, OperationResult, sign};
         let r = commit.request;
@@ -354,6 +482,9 @@ enum LedgerEffect<'a> {
         alert_id: &'a str,
         acknowledged_at: &'a str,
     },
+    SanctionDecision {
+        result: &'a oteryn_admin_contracts::OperationResult,
+    },
 }
 
 /// Caller-owned transaction: DB effects use this same connection.
@@ -386,6 +517,15 @@ async fn append_ledger(
 
 fn ack_error(error: sqlx::Error) -> E {
     match error {
+        sqlx::Error::Database(ref db)
+            if db.code().as_deref() == Some("23505")
+                && matches!(
+                    db.constraint(),
+                    Some("admin_command_claims_pkey" | "admin_command_claims_request_id_key")
+                ) =>
+        {
+            E::AdmIdempotencyConflict
+        }
         sqlx::Error::Database(ref db)
             if matches!(db.code().as_deref(), Some("55P03" | "57014")) =>
         {

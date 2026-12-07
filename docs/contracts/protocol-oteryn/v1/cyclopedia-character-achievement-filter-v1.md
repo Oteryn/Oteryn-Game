@@ -32,6 +32,6 @@ a rejected command with an empty payload.
 
 Before replaying a retained page, the server verifies the original command's
 capability selection, actor, durable generation and the selected Character's
-current visibility. Revoked consent produces a sequenced rejected result with
-an empty payload. A new negotiated request that reaches a stale durable transfer
-guard also receives a sequenced rejection.
+current visibility. Revoked consent produces a sequenced duplicate replay with an
+empty payload. A stale durable transfer guard ends superseded control before
+dispatch.

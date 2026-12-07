@@ -199,6 +199,48 @@ async fn result(agent: &mut ReadAgent, request: &Request) -> Result<Value, WireE
 }
 
 #[test]
+fn postgres_online_read_keeps_closed_v1_body_and_world_revision() -> Result<(), WireError> {
+    regression(async |pool, mut agent| {
+        start_session(pool).await?;
+        sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=2,
+                     current_transport_ref=decode(repeat('09',16),'hex') WHERE game_session_id=$1::uuid")
+            .bind(SESSION).execute(pool).await?;
+        sqlx::query("INSERT INTO game_durability_admission_account_guards
+                     VALUES($1::uuid,$2::uuid,$3::uuid,1,'test',1,'account-current',1,0,'{}')")
+            .bind(ACCOUNT).bind(CHARACTER).bind(SESSION).execute(pool).await?;
+        sqlx::query("INSERT INTO game_durability_admission_character_guards
+                     VALUES($1::uuid,$2::uuid,$3::uuid,true,2,$4::uuid,1,'test',1,'character-current',1,0,'{}')")
+            .bind(CHARACTER).bind(ACCOUNT).bind(WORLD).bind(SESSION).execute(pool).await?;
+        let search = read_request(Operation::PlayerSearch, json!({}), json!({"limit":1,"character_id":CHARACTER}))?;
+        let players = result(&mut agent, &search).await?;
+        assert_eq!(players["players"][0], json!({
+            "character_id":CHARACTER,"world_id":WORLD,"name":"Oteryn Reader","level":1,"online":true
+        }));
+
+        for expected in ["0", ITEM] {
+            let get = read_request(Operation::WorldGet, json!({"world_id":WORLD}), json!({}))?;
+            let response = agent.process(&get).await.map_err(code)?;
+            assert_eq!(response.effective_revision.as_deref(), Some(expected));
+            let body = serde_json::to_value(&response)?;
+            assert!(body["result"].get("admission_revision").is_none());
+            verify_signature(&body, &response.signature, &agent.signing_key.verifying_key())?;
+            if expected == "0" {
+                sqlx::query("INSERT INTO admin_world_admission (world_id,state,revision)
+                             VALUES ($1::uuid,'closed',$2::uuid)")
+                    .bind(WORLD).bind(ITEM).execute(pool).await?;
+            }
+        }
+        for (op, params) in [(Operation::WorldList, json!({"limit":1})), (Operation::OpsOverviewGet, json!({}))] {
+            let r = read_request(op, json!({}), params)?;
+            let wire = result(&mut agent, &r).await?;
+            assert_eq!(wire["worlds"][0]["state"], "closed");
+            assert!(wire["worlds"][0].get("admission_revision").is_none());
+        }
+        Ok(())
+    })
+}
+
+#[test]
 fn postgres_sanctions_hide_quarantined_character_bindings() -> Result<(), WireError> {
     regression(async |pool, mut agent| {
         let mut prior = read_request(

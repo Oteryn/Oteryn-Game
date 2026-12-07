@@ -19,6 +19,7 @@ pub(super) async fn world_page(
             content_revision: String::new(),
             map_revision: String::new(),
             policy_revision: String::new(),
+            admission_revision: None,
         })
         .collect();
     let (mut worlds, next_cursor) = page(rows, params.limit, |row| row.world_id.clone());
@@ -27,27 +28,33 @@ pub(super) async fn world_page(
             .iter()
             .filter_map(|row| Uuid::parse_str(&row.world_id).ok())
             .collect();
-        let channels: std::collections::BTreeMap<_, _> = sqlx::query_as::<_, (Uuid, Vec<String>)>(
+        let states = sqlx::query(
             "SELECT id, ARRAY(SELECT channel_id::text FROM admin_read.runtime_scope_assignments
                               WHERE world_id=id AND scope_kind=1 AND state=1
-                              ORDER BY scope_key LIMIT 101)
-             FROM unnest($1::uuid[]) AS id",
+                              ORDER BY scope_key LIMIT 101) AS channels,
+                    COALESCE(a.state,'open') AS state,COALESCE(a.revision::text,'0') AS revision
+             FROM unnest($1::uuid[]) AS id
+             LEFT JOIN admin_read.world_admission a ON a.world_id=id",
         )
         .bind(ids)
         .fetch_all(conn)
         .await
         .map_err(db_error)?
         .into_iter()
-        .collect();
+        .map(|row| Ok((row.try_get::<Uuid, _>("id").map_err(db_error)?, row)))
+        .collect::<Result<std::collections::BTreeMap<_, _>, E>>()?;
         for world in &mut worlds {
-            if let Some(ids) = Uuid::parse_str(&world.world_id)
+            if let Some(row) = Uuid::parse_str(&world.world_id)
                 .ok()
-                .and_then(|id| channels.get(&id))
+                .and_then(|id| states.get(&id))
             {
-                if ids.len() > 100 {
+                let channels: Vec<String> = row.try_get("channels").map_err(db_error)?;
+                if channels.len() > 100 {
                     return Err(E::AdmLimitExceeded);
                 }
-                world.channels.clone_from(ids);
+                world.channels = channels;
+                world.state = row.try_get("state").map_err(db_error)?;
+                world.admission_revision = row.try_get("revision").map_err(db_error)?;
             }
         }
     }

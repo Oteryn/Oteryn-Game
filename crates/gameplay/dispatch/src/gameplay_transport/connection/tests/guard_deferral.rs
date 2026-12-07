@@ -324,10 +324,6 @@ fn guard_case(
                         ][..if selected { 3 } else { 4 }],
                     )
                     .await?;
-                    assert!(
-                        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-                        "{end:?}"
-                    );
                     let results: Vec<_> = frames
                         .iter()
                         .map(|frame| decode_wire_envelope(frame))
@@ -336,6 +332,10 @@ fn guard_case(
                         .filter(|envelope| envelope.message_type() == MessageType::CommandResult)
                         .collect();
                     if training_unavailable && !house {
+                        assert!(
+                            matches!(end, ConnectionEnd::AdmittedThenControlLost(_)),
+                            "{end:?}"
+                        );
                         assert_eq!(results.len(), if selected { 0 } else { 2 });
                         assert!(authority.movement.steps.borrow().is_empty());
                         assert!(!authority.training_unavailable.get());
@@ -346,6 +346,10 @@ fn guard_case(
                         assert!(authority.commands.pending_reconciliation(reference));
                         continue;
                     }
+                    assert!(
+                        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+                        "{end:?}"
+                    );
                     if forge && transient {
                         let sequences: Vec<_> = results.iter().map(|envelope| envelope.server_sequence()).collect();
                         assert!(sequences.windows(2).all(|pair| pair[1] == pair[0] + 1));

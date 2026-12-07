@@ -180,7 +180,7 @@ Required success evidence (not observed here):
 (ticket) and `:593` (Gateway protocol 2); World availability precedes credentials at
 `G:crates/platform-client/src/gameplay_entry.rs:43`. ACCEPTED testing/preproduction
 native gateway contract is locked at
-`G:docs/contracts/CROSS_REPOSITORY_CONTRACT_LOCK.json:158`, `:177`, canonical Platform
+`G:docs/contracts/CROSS_REPOSITORY_CONTRACT_LOCK.json` entry `coordination_id=OTV2-20260929-N4P-NATIVE-GATEWAY-LOGIN`, canonical Platform
 `f880cd744f8846f3efb8e7c1edadf1ea048656ce`. Its copy still says CANDIDATE at
 `M:docs/contracts/OTERYN_V2_NATIVE_GATEWAY_LOGIN_CONTRACT.md:5`; the lock records the
 accepted scope. Production issuance amendment #1817 is only a proposal, not a
@@ -565,7 +565,7 @@ Budget 120–240 s. Do not reuse the retained environment database for this exer
 **Game / contracts.** Separate **PROPOSED/CANDIDATE** finalization and Bazaar contracts:
 `G:docs/contracts/OTERYN_GAME_ACCOUNT_DELETION_FINALIZATION_V1.md:3`,
 `G:docs/contracts/OTERYN_GAME_BAZAAR_AUTHORITY_V1.md:3`; lock confirms nonacceptance
-at `G:docs/contracts/CROSS_REPOSITORY_CONTRACT_LOCK.json:333`, `:363`.
+in `G:docs/contracts/CROSS_REPOSITORY_CONTRACT_LOCK.json` entries `coordination_id=PLAT3-CONTRACTS-BAZAAR-AUTHORITY` and `coordination_id=PLAT3-CONTRACTS-ACCOUNT-DELETION-FINALIZATION`.
 Actual Game integration surfaces are closure publication alongside command consumption
 (`G:apps/game-server/src/node/serve.rs:1509`) and Bazaar transport
 (`G:crates/gameplay/native-admission-source/src/bazaar/mod.rs:1`,
@@ -731,7 +731,7 @@ same mount, 90–180 s after acceptance and the admission dependency are resolve
 
 **Game / contract.** **PROPOSED/CANDIDATE** at
 `G:docs/contracts/OTERYN_GAME_WORLD_EVENT_OUTCOMES_AND_GUILD_SEASON_V1.md:3`,
-lock `G:docs/contracts/CROSS_REPOSITORY_CONTRACT_LOCK.json:393`.
+lock `G:docs/contracts/CROSS_REPOSITORY_CONTRACT_LOCK.json` entry `coordination_id=PLAT3-CONTRACTS-WORLD-EVENT-OUTCOMES-AND-GUILD-SEASON`.
 Real publisher/transport abstraction:
 `G:crates/gameplay/native-admission-source/src/world_event_outcomes/publisher.rs:73`,
 `:120`; records explicitly are not source authority at

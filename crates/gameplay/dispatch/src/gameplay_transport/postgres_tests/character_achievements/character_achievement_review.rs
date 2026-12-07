@@ -326,7 +326,8 @@ fn stale_activity_generation_ends_superseded_control_without_a_result() -> TestR
             let ConnectionEnd::AdmittedThenControlLost(ended) = end else {
                 return Err(format!("expected loss of superseded control, got {end:?}").into());
             };
-            assert_eq!(ended.continuity.next_command_id, 1);
+            // Staging reserves the ordinal before checking the transfer guard.
+            assert_eq!(ended.continuity.next_command_id, 2);
             assert_eq!(probe.guard_calls.get(), 1);
             eprintln!("POSTGRES_EXECUTED stale_activity_generation_ends_superseded_control_without_a_result");
             drop(owner);

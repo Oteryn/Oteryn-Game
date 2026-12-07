@@ -18,7 +18,7 @@ closed!(ReadParams { preview_digest: Option<String> });
 closed!(Page { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String> });
 closed!(PlayerSearch { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String>, name_prefix: Option<String>, character_id: Option<String>, account_ref: Option<String>, ip_hash: Option<String> });
 closed!(LedgerQuery { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String>, admin_id: Option<String>, operation: Option<String>, world_id: Option<String>, character_id: Option<String>, from: String, to: String });
-closed!(World { world_id: String, name: String, state: String, channels: Vec<String>, ruleset_revision: String, content_revision: String, map_revision: String, policy_revision: String });
+closed!(World { world_id: String, name: String, state: String, channels: Vec<String>, ruleset_revision: String, content_revision: String, map_revision: String, policy_revision: String, #[serde(default, skip_serializing)] #[schemars(skip)] admission_revision: Option<String> });
 closed!(Node { node_id: String, host: String, build: String, uptime_seconds: u32, worlds: Vec<String>, ready: bool, cpu_percent: f64, memory_bytes: String });
 closed!(Agent {
     agent_id: String,
@@ -47,12 +47,20 @@ closed!(Migration {
     checksum_drift: bool
 });
 closed!(MigrationPage { migrations: Vec<Migration>, next_cursor: Option<String> });
+closed!(OnlineSession {
+    game_session_id: EnforcementId,
+    session_generation: SessionGeneration,
+    node_id: String
+});
 closed!(PlayerSummary {
     character_id: String,
     name: String,
     world_id: String,
     level: u32,
-    online: bool
+    online: bool,
+    #[serde(default, skip_serializing)]
+    #[schemars(skip)]
+    live_session: Option<OnlineSession>
 });
 closed!(PlayerPage { players: Vec<PlayerSummary>, next_cursor: Option<String> });
 closed!(Skill {
@@ -199,6 +207,18 @@ impl Operation {
         )
     }
 
+    pub fn is_sanction_write(self) -> bool {
+        matches!(
+            self,
+            Self::SanctionBanAccount
+                | Self::SanctionBanCharacter
+                | Self::SanctionMute
+                | Self::SanctionNotationAdd
+                | Self::SanctionRevoke
+                | Self::SanctionUnmute
+        )
+    }
+
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
@@ -227,6 +247,7 @@ impl Operation {
             return Err("required operation target missing".into());
         }
         let incompatible = match self {
+            op if op.is_sanction_write() => target.node_id.is_some(),
             Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
                 target.world_id.is_some()
                     || target.node_id.is_some()
@@ -253,6 +274,20 @@ impl Operation {
             return Err("incompatible operation target".into());
         }
         Ok(())
+    }
+
+    pub fn supports_version(self, version: u32) -> bool {
+        version == 1 || (self == Self::PlayerKick && version == 2)
+    }
+
+    pub fn validate_versioned_params(self, version: u32, value: &Value) -> Result<(), WireError> {
+        if !self.supports_version(version) {
+            return Err("unknown operation version".into());
+        }
+        if self == Self::PlayerKick && version == 2 {
+            return decode::<KickV2Params>(value);
+        }
+        self.validate_params(value)
     }
 
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {

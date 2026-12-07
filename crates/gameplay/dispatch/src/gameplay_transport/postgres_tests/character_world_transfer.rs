@@ -19,23 +19,24 @@ use serde_json::{Value, json};
 const COMMAND: &str = "TransferCharacterWorld";
 
 #[test]
-fn standard_world_transfer_commits_replays_and_fences_stale_source() -> TestResult {
-    run("move", "CHAR_CMD_OK")
+fn standard_world_transfer_is_unsupported_without_mutating_character() -> TestResult {
+    run("move", "CHAR_CMD_UNSUPPORTED")
 }
 
 #[test]
-fn standard_world_transfer_refuses_each_obligation_without_mutating_character() -> TestResult {
-    for (case, code) in [
-        ("ban", "CHAR_CMD_ACCOUNT_NOT_ELIGIBLE"),
-        ("bid", "CHAR_CMD_HOUSING_NOT_PREPARED"),
-        ("coin_market", "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE"),
-        ("guild_leader", "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE"),
-        ("guild_member", "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE"),
-        ("house", "CHAR_CMD_HOUSING_NOT_PREPARED"),
-        ("market", "CHAR_CMD_CHARACTER_NOT_TRANSFERABLE"),
-        ("session", "CHAR_CMD_CHARACTER_IN_SESSION"),
+fn standard_world_transfer_gate_precedes_each_obligation_without_mutating_character() -> TestResult
+{
+    for case in [
+        "ban",
+        "bid",
+        "coin_market",
+        "guild_leader",
+        "guild_member",
+        "house",
+        "market",
+        "session",
     ] {
-        run(case, code)?;
+        run(case, "CHAR_CMD_UNSUPPORTED")?;
     }
     Ok(())
 }
@@ -320,7 +321,7 @@ impl Transfer<'_, '_, '_> {
                 self.authority,
                 &self.h.node,
                 "oteryn:character-authority:primary",
-                (COMMAND, &operation(n)),
+                (COMMAND, &operation(n), u64::from(n)),
                 Input::Intent(intent.as_bytes()),
             )
             .await)
