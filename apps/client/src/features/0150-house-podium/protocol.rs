@@ -1,6 +1,6 @@
 use crate::play::feature_0115_mail::protocol::{accepted, uuid};
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
-use oteryn_client_ui::house_podium::{Intent, Panel};
+use oteryn_client_ui::house_podium::{Intent, Panel, direction_label, display_kind_label};
 use oteryn_session::property_services::house_podium as wire;
 
 pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
@@ -119,8 +119,8 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
-    // The approach route refuses a query with no payload. A replay can carry that same reply.
-    let approach_refused = command.kind == wire::COMMAND_QUERY
+    // A replay can carry the same empty payload as the original rejection.
+    let empty_refusal = matches!(command.kind, wire::COMMAND_QUERY | wire::COMMAND_SET)
         && result.payload.is_empty()
         && matches!(
             result.status,
@@ -135,7 +135,7 @@ pub(in crate::play) fn apply(
         panel.feedback = refusal_feedback(reason).into();
         return;
     }
-    if approach_refused || !accepted(result) {
+    if empty_refusal || !accepted(result) {
         panel.artwork = None;
         panel.revision = None;
         if matches!(command.kind, wire::COMMAND_QUERY | wire::COMMAND_PROJECTION) {
@@ -146,8 +146,10 @@ pub(in crate::play) fn apply(
             panel.appearance.fill(String::new());
             panel.flags = wire::DisplayFlags::default();
         }
-        panel.feedback = if approach_refused {
+        panel.feedback = if empty_refusal && command.kind == wire::COMMAND_QUERY {
             tr!("No path to that tile")
+        } else if empty_refusal && command.kind == wire::COMMAND_SET {
+            tr!("The server refused the podium edit")
         } else if result.status == oteryn_session::CommandStatus::DuplicateOutcomeExpired {
             tr!("The podium result expired. Refresh the projection to check what changed")
         } else {
@@ -226,8 +228,8 @@ pub(in crate::play) fn apply(
                     lfmt!(
                         "Display: {} | kind {} | facing {} | revision {}",
                         p.key,
-                        p.display_kind,
-                        p.direction,
+                        display_kind_label(&panel.fields[1]).unwrap_or(tr!("unknown")),
+                        direction_label(&panel.fields[2]).unwrap_or(tr!("unknown")),
                         p.revision
                     )
                 },
