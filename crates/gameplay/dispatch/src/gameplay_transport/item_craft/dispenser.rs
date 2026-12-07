@@ -11,12 +11,21 @@ use oteryn_gameplay_items::item_ref_admission::generation_ground_item_facts;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static DISPENSER_LOST_ACK: ();
     pub(in crate::gameplay_transport) static DISPENSER_COLLISION_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static DISPENSER_ACK_BARRIER: std::sync::Arc<tokio::sync::Notify>;
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) async fn with_dispenser_lost_ack<F: std::future::Future>(
+        &self,
+        future: F,
+    ) -> F::Output {
+        DISPENSER_LOST_ACK.scope((), future).await
+    }
+
     pub(in crate::gameplay_transport) async fn use_dispenser(
         &self,
         actor: ExactActorRef,
@@ -367,6 +376,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         if receipt.disposition == UseDisposition::Committed {
+            #[cfg(test)]
+            if receipt.fresh && DISPENSER_LOST_ACK.try_with(|()| ()).is_ok() {
+                return Err(());
+            }
             let dispenser = &receipt.effects["dispenser"];
             let remaining = dispenser["after"].as_u64();
             #[cfg(test)]
