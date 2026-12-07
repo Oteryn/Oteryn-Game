@@ -968,8 +968,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 *p,
                                 *invisible,
                                 *protected
-                                    || runtime.is_tibiadrome(*actor)
-                                        != runtime.is_tibiadrome(*target),
+                                    || !runtime.tibiadrome_combat_compatible(*actor, *target),
                             )
                         }),
                     ) else {

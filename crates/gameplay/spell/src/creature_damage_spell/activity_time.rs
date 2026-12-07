@@ -20,4 +20,20 @@ impl DamageSpellOwner {
             })
             .map(|memo| memo.at)
     }
+
+    #[cfg(feature = "test-support")]
+    pub fn retained_attack_outcome_for_test(
+        &self,
+        issuer: ExactActorRef,
+        entry: usize,
+    ) -> Option<&super::SpellOutcome> {
+        self.casts
+            .iter()
+            .find(|memo| {
+                memo.issuer == issuer && memo.list == ScheduleList::Attack && memo.entry == entry
+            })?
+            .result
+            .as_ref()
+            .ok()
+    }
 }

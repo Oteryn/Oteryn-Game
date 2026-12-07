@@ -68,6 +68,15 @@ impl ChannelRuntimeV1 {
             })
     }
 
+    pub fn tibiadrome_combat_compatible(
+        &self,
+        source: ExactActorRef,
+        target: ExactActorRef,
+    ) -> bool {
+        (!self.is_tibiadrome(source) && !self.is_tibiadrome(target))
+            || self.same_tibiadrome_run(source, target)
+    }
+
     pub fn tibiadrome_field_tile(
         &self,
         source: ExactActorRef,

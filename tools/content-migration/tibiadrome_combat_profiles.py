@@ -157,6 +157,7 @@ def bind_drome_creature(species, creature):
     }})
     schedule.append({'ability': clear, 'interval_ms': 4000, 'chance_ppm': 1_000_000})
     body['abilities'].append(clear)
+    body['abilities'].sort(key=lambda ability: ability['key'])
     records.append({'identity': clear, 'kind': 'Ability', 'effects': []})
     profiles.append(clear_profile)
     creature['source_item_abilities'] = [clear_profile]

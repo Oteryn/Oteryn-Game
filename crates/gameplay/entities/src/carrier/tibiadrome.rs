@@ -103,6 +103,31 @@ impl ChannelRuntimeV1 {
         spell_combat.tibiadrome_wave = level;
         Ok(())
     }
+
+    pub(super) fn matches_scaled_tibiadrome_policy(
+        &self,
+        current: &runtime_actor_companion::CompanionSnapshot,
+    ) -> Result<bool, CarrierError> {
+        if current.state.master.is_some() {
+            return Ok(false);
+        }
+        let index = self
+            .carrier
+            .validate_ref(&self.continuity, current.actor.0)?;
+        let Slot::CreatureOccupied { spell_combat, .. } = &self.carrier.slots[index] else {
+            return Ok(false);
+        };
+        if !spell_combat.tibiadrome {
+            return Ok(false);
+        }
+        let base = self.companion_policy(&current.state.policy.definition_key)?;
+        let mut expected = base.as_ref().clone();
+        expected.maximum_health =
+            scaled_tibiadrome_health(base.maximum_health, spell_combat.tibiadrome_wave)?;
+        Ok(expected.maximum_health == spell_combat.maximum_health
+            && &expected == current.state.policy.as_ref())
+    }
+
     pub(super) fn tibiadrome_damage(
         &self,
         actor: ExactActorRef,

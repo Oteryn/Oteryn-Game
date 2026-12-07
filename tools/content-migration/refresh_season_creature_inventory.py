@@ -50,12 +50,13 @@ def ctgap_inventory(root, rows, native):
         if species in KITS:
             expected = deepcopy(creature)
             expected["profile"]["data"] = deepcopy(native_profile)
+            expected["profile"]["data"]["profile"]["details"].setdefault("reference_level", None)
             expected["behavior"] = deepcopy(behavior)
             bind_drome_creature(species, expected)
             if (expected["attack_definitions"] != creature["attack_definitions"]
                 or expected["source_item_abilities"] != creature["source_item_abilities"]):
                 raise ValueError(f"Drome native attack closure drift: {key}")
-            native_profile = expected["profile"]["data"]
+            native_profile = cake.source_profile(expected["profile"])["data"]
             behavior = expected["behavior"]
             attack_profiles = {
                 cake.identity(row["target"]): row
