@@ -32,7 +32,6 @@ pub(super) fn empty_test_rooms() -> super::SeamRooms<'static> {
 impl<'a, 'f, 's> ComposedTestOwner<'a, 'f, 's> {
     pub fn build(self) -> ComposedFreshAdmission<'a, 'f, 's> {
         ComposedFreshAdmission {
-            #[cfg(unix)]
             analytics_spool: None,
             proficiency_catalogue: None,
             server_motd: "",

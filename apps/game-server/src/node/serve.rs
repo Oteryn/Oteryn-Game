@@ -4334,6 +4334,7 @@ async fn boot_and_serve(
         config.store_purchases.as_str()
     );
     let owners = GameplaySeamOwners {
+        analytics_spool: None,
         platform_enforcement_enabled: enforcement_clients.is_some(),
         premium_client,
         cast,
