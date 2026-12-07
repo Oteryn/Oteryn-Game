@@ -2747,13 +2747,14 @@
     "key": "oteryn:service.travel.kendra_thais/nostalgia",
     "keyword": "nostalgia",
     "price": 180,
-    "premium": true,
+    "premium": false,
     "x": 33494,
     "y": 31059,
     "floor": 7,
     "postman": true,
-    "held": true,
-    "carpet": false
+    "held": false,
+    "carpet": false,
+    "world_changes": ["tibia_anniversary"]
   },
   {
     "key": "oteryn:service.travel.lorek/banuta",

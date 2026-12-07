@@ -50,6 +50,50 @@ fn check_captain_sinbeard_passages() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 #[test]
+fn kendra_offers_nostalgia_only_during_the_anniversary() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| check_kendra_anniversary_passage().map_err(|error| error.to_string()))
+        .map_err(|error| error.to_string())?
+        .join()
+        .unwrap_or_else(|failure| std::panic::resume_unwind(failure))
+}
+
+fn check_kendra_anniversary_passage() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+    use oteryn_gameplay_durability::durability::world_event::TIBIA_ANNIVERSARY_WINDOW;
+
+    let content = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+    let catalogue = NpcDataCatalogue::load(
+        content,
+        std::ffi::OsStr::new("world"),
+        npc_catalogue_preproduction_limits(),
+    )?;
+    let bound = LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+        .map_err(|error| error.to_string())?;
+    let entry = bound
+        .talk
+        .get("oteryn:npc.kendra_thais")
+        .ok_or("Kendra in Thais")?;
+    let route = entry
+        .travel_routes
+        .iter()
+        .find(|route| route.matches_keyword("nostalgia"))
+        .ok_or("Kendra's Nostalgia passage")?;
+    assert!(
+        !route.held,
+        "Kendra must offer Nostalgia during the anniversary"
+    );
+    assert_eq!(route.world_changes, ["tibia_anniversary"]);
+    assert!(!route.route.premium);
+    assert_eq!(route.route.price, 180);
+    for (day, available) in [(6, false), (7, true), (9, true), (10, false)] {
+        assert_eq!(TIBIA_ANNIVERSARY_WINDOW.contains(1, day), available);
+    }
+    Ok(())
+}
+
+#[test]
 fn captain_max_offers_yalahar_after_the_way_to_yalahar_starts() -> Result<(), String> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -268,10 +312,13 @@ fn check_reference_travel_origins() -> Result<(), Box<dyn std::error::Error>> {
             (33091, 32883, 6),
             &["darashia", "edron", "liberty_bay", "port_hope", "venore"],
         ),
+        ("kendra_thais", (32261, 32262, 7), &["nostalgia"]),
     ];
+    let arrivals = [(32659, 31957, 15), (33494, 31059, 7), (33902, 31462, 6)];
     let regions: BTreeSet<_> = origins
         .iter()
         .map(|(_, (x, y, _), _)| (x / 256, y / 256))
+        .chain(arrivals.map(|(x, y, _)| (x / 256, y / 256)))
         .collect();
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     let project = source::project_regions(root, &regions.into_iter().collect::<Vec<_>>())?;
@@ -326,7 +373,7 @@ fn check_reference_travel_origins() -> Result<(), Box<dyn std::error::Error>> {
             .filter(|hold| absent.contains(&hold.npc.trim_start_matches("oteryn:npc.")))
             .collect::<Vec<_>>()
     );
-    for arrival in [(32659, 31957, 15), (33902, 31462, 6)] {
+    for arrival in arrivals {
         assert!(
             !bundle
                 .npcs

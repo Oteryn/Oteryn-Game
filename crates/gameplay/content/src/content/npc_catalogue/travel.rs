@@ -816,7 +816,11 @@ mod tests {
                 source["selected_fare"].clone()
             };
             assert_eq!(serde_json::json!(row.price), price);
-            assert_eq!(serde_json::json!(row.premium), source["selected_premium"]);
+            if row.key == "oteryn:service.travel.kendra_thais/nostalgia" {
+                assert!(!row.premium, "Tibia Anniversary admits Free accounts");
+            } else {
+                assert_eq!(serde_json::json!(row.premium), source["selected_premium"]);
+            }
             match row.key.as_str() {
                 // The native Marapur landing is one tile north of the donor destination.
                 "oteryn:service.travel.melian/marapur"
@@ -863,9 +867,11 @@ mod tests {
                 };
                 assert_eq!(gate.track, "oteryn:quest-progress/storage/2500");
                 assert_eq!((gate.minimum, gate.maximum), (20, None));
+            } else if row.key == "oteryn:service.travel.kendra_thais/nostalgia" {
+                assert!(!row.held);
+                assert_eq!(row.world_changes, ["tibia_anniversary"]);
             } else if facts["quest_requirements"]["value"] != serde_json::json!([])
                 || !facts["travel_guard_conditions"]["value"].is_null()
-                || row.key == "oteryn:service.travel.kendra_thais/nostalgia"
             {
                 assert!(row.held, "{}", row.key);
             }
