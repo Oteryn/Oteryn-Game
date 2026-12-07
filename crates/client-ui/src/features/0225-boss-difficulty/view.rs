@@ -1,5 +1,5 @@
 use super::BossDifficultyPanel;
-use oteryn_client_runtime::boss_difficulty::Reply;
+use oteryn_client_runtime::boss_difficulty::{Refusal, Reply};
 #[must_use]
 pub fn panel_text(p: &BossDifficultyPanel) -> String {
     let state = match &p.reply {
@@ -33,7 +33,23 @@ pub fn panel_text(p: &BossDifficultyPanel) -> String {
             maximum_difficulty = maximum_difficulty
         ),
         Some(Reply::Closed { .. }) => tr!("Difficulty window closed by server").into(),
-        Some(Reply::Refused { reason, .. }) => lfmt!("Server refusal: {reason:?}", reason = reason),
+        Some(Reply::Refused { reason, .. }) => match reason {
+            Refusal::NoAcceptedProfile => {
+                tr!("Your character has no accepted boss difficulty profile")
+            }
+            Refusal::ContextClosed => tr!("This boss difficulty window is already closed"),
+            Refusal::ContextMissing => tr!("Open a new boss difficulty window first"),
+            Refusal::ContentChanged => {
+                tr!("Boss content changed. Open the difficulty window again")
+            }
+            Refusal::BossUnavailable => tr!("This boss is unavailable for difficulty selection"),
+            Refusal::ReplayConflict => {
+                tr!("This action conflicts with an earlier difficulty request")
+            }
+            Refusal::DifficultyLocked => tr!("You have not unlocked this difficulty"),
+            Refusal::AdmissionRefused => tr!("You could not enter the boss encounter"),
+        }
+        .into(),
         None => tr!("Enter a boss id and open its server window").into(),
     };
     let state = match &p.pity {

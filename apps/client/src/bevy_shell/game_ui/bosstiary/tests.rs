@@ -663,11 +663,29 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
         unlocked_max: 5,
         maximum_difficulty: difficulty::boss_maximum(boss).ok_or("boss difficulty maximum")?,
     };
-    let selected = [1, 117, 225, 492];
+    let expected_selection = [117, 225, 492];
+    let mut advertised =
+        crate::play::feature_0179_hotkey_equip::view::supported_capabilities(HANDOFF, None);
+    advertised.sort_unstable();
     let deadline = Duration::from_secs(5);
     let (client, mut peer) = tokio::io::duplex(4096);
     let server = async {
-        read_frame(&mut peer).await?;
+        let bootstrap = read_frame(&mut peer).await?;
+        let bootstrap = wire::decode_wire_envelope(&bootstrap)?;
+        let offered = bootstrap.client_bootstrap()?.supported_capabilities;
+        let mut selected = Vec::new();
+        for &(id, requires) in wire::capability_tables::BUNDLE_WORLD_OFFERS_V1 {
+            if expected_selection.contains(&id)
+                && offered.contains(&id)
+                && requires.iter().all(|required| selected.contains(required))
+            {
+                selected.push(id);
+            }
+        }
+        assert_eq!(
+            selected, expected_selection,
+            "fresh admission must select 225 and 492 together"
+        );
         let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
             game_session_id: wire::GameSessionId::decode(&HANDOFF)?,
             world_id: wire::WorldId::decode(&HANDOFF)?,
@@ -795,11 +813,12 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
                 character_id: wire::CharacterId::decode(&HANDOFF)?,
                 admission_material: b"bosstiary-pity-test",
                 client_build_id: "bosstiary-pity-test",
-                supported_capabilities: &selected,
+                supported_capabilities: &advertised,
                 deadline,
             },
         )
         .await?;
+        assert!(session.is_selected(225) && session.is_selected(492));
         let mut owner = HostOwner::new(None).map_err(|e| e.to_string())?;
         let (link, commands, outbox) = crate::play::play_channel();
         link.use_shared_frontend();
@@ -874,20 +893,13 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
             fields[2] = "3".into();
             link.feature_form_submit(form, 1, fields);
         };
-        let open_form =
-            |link: &crate::play::PlayLink| -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-                use oteryn_input_actions::{
-                    ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
-                };
-                assert!(link.boss_difficulty_input(&[NormalizedInputEvent::Key {
-                    code: KeyCode::new(28)?,
-                    state: ButtonState::Pressed,
-                    modifiers: Modifiers::one(Modifier::Control),
-                    repeat: false,
-                }]));
-                Ok(())
-            };
-        open_form(active_link(&app).ok_or("play link")?)?;
+        click(&mut app, Kind::Difficulty).map_err(|e| e.to_string())?;
+        assert!(
+            active_link(&app)
+                .ok_or("play link")?
+                .feature_form_view(form)
+                .open
+        );
         preview(active_link(&app).ok_or("play link")?);
         tokio::time::timeout(deadline, async {
             loop {
@@ -913,8 +925,8 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
         assert_eq!(panel.context, Some(HANDOFF));
         assert_eq!(panel.difficulty, 3);
         assert!(!panel.open && !panel.pending);
-        open_form(link)?;
-        preview(link);
+        click(&mut app, Kind::Difficulty).map_err(|e| e.to_string())?;
+        preview(active_link(&app).ok_or("play link")?);
         loop {
             advance(session.as_mut());
             tokio::task::yield_now().await;

@@ -56,18 +56,22 @@ pub fn request(panel: &mut BossDifficultyPanel, intent: Intent) -> Option<Featur
 }
 pub fn apply_result(panel: &mut BossDifficultyPanel, result: &GatedCommandResult) -> bool {
     panel.pending = false;
-    if !matches!(
-        result.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        panel.feedback = Some(tr!("The server refused the difficulty action"));
-        return false;
-    }
-    let Some((reply, pity)) =
-        crate::boss_difficulty_pity::decode(panel.pity_selected, &result.payload)
-    else {
-        panel.feedback = Some(tr!("The server returned an invalid difficulty reply"));
-        return false;
+    let decoded = crate::boss_difficulty_pity::decode(panel.pity_selected, &result.payload);
+    let (reply, pity) = match (result.status, decoded) {
+        (_, Some(decoded @ (Reply::Refused { .. }, _)))
+        | (CommandStatus::Accepted | CommandStatus::DuplicateReplay, Some(decoded)) => decoded,
+        (status, _) => {
+            panel.feedback = Some(match status {
+                CommandStatus::DuplicateOutcomeExpired => {
+                    tr!("The previous difficulty result expired. Open the window again")
+                }
+                CommandStatus::Rejected => tr!("The server refused the difficulty action"),
+                CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+                    tr!("The server returned an invalid difficulty reply")
+                }
+            });
+            return false;
+        }
     };
     panel.context = match &reply {
         Reply::Window {
@@ -83,11 +87,7 @@ pub fn apply_result(panel: &mut BossDifficultyPanel, result: &GatedCommandResult
         Reply::Closed { .. } => None,
         Reply::Refused { .. } => None,
     };
-    panel.feedback = if matches!(reply, Reply::Refused { .. }) {
-        Some(tr!("The server refused the difficulty choice"))
-    } else {
-        None
-    };
+    panel.feedback = None;
     panel.pity = pity;
     panel.reply = Some(reply);
     true
