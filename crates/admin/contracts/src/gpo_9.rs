@@ -1,0 +1,87 @@
+use crate::{ErrorCode, Preview};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+pub const CONFISCATE_OPERATION: &str = "character.item.confiscate";
+pub const CONFISCATE_PERMISSION: &str = "game.player.item.confiscate";
+pub const CONFISCATE_VERSION: u32 = 1;
+pub const CONFISCATE_MAX_QUANTITY: u32 = 100;
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfiscationSource {
+    CharacterBackpack,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfiscationParams {
+    pub expected_inventory_revision: String,
+    pub item_definition_key: String,
+    pub definition_revision: String,
+    #[schemars(range(min = 1, max = 100))]
+    pub quantity: u32,
+    pub provenance_ref: String,
+    pub line_id: String,
+    pub item_instance_id: String,
+    pub custody_location: ConfiscationSource,
+    pub expected_custody_revision: String,
+}
+
+impl ConfiscationParams {
+    pub fn decode(value: &serde_json::Value) -> Result<Self, ErrorCode> {
+        let params: Self =
+            serde_json::from_value(value.clone()).map_err(|_| ErrorCode::AdmInvalidParams)?;
+        if !(1..=CONFISCATE_MAX_QUANTITY).contains(&params.quantity) {
+            return Err(ErrorCode::AdmLimitExceeded);
+        }
+        let valid_definition =
+            |value: &str| !value.is_empty() && value.len() <= 512 && value.trim() == value;
+        let valid_digest = |value: &str| {
+            value.len() == 43
+                && URL_SAFE_NO_PAD
+                    .decode(value)
+                    .is_ok_and(|hash| hash.len() == 32)
+        };
+        let valid_revision = |value: &str| {
+            value
+                .parse::<u64>()
+                .is_ok_and(|number| number > 0 && number.to_string() == value)
+        };
+        if !valid_definition(&params.item_definition_key)
+            || !valid_definition(&params.definition_revision)
+            || !valid_digest(&params.expected_inventory_revision)
+            || !valid_revision(&params.expected_custody_revision)
+        {
+            return Err(ErrorCode::AdmInvalidParams);
+        }
+        Ok(params)
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfiscationPreview {
+    pub item_instance_id: String,
+    pub item_definition_key: String,
+    pub definition_revision: String,
+    pub quantity: u32,
+    pub provenance_ref: String,
+    pub line_id: String,
+    pub custody_location: ConfiscationSource,
+    pub parent_item_instance_id: String,
+    pub placement_ordinal: String,
+    pub inventory_revision: String,
+    pub custody_revision: String,
+    pub preview: Preview,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ConfiscationRefusal {
+    InvalidItemDefinition,
+    ProvenanceUnverified,
+    ItemCustodyMismatch,
+    ItemHeldInEscrow,
+}
