@@ -499,17 +499,16 @@ pub(super) async fn stow_asset_command(
                     page: 0,
                     action: StashAction::Stow(std::num::NonZeroU64::new(1).ok_or("stash handle")?),
                 },
+                wire: None,
                 source: Some(id(input)),
                 row_open: true,
                 access_refusal: None,
             },
             native,
             &NativeItemWeights(native),
-            false,
         )
         .await
-        .map_err(debug)?
-        .ok_or("stash receipt")?;
+        .map_err(debug)?;
     assert_eq!(receipt.outcome, StashOutcome::Committed);
     assert_eq!(u64::from(receipt.stowed_quantity), u64::from(quantity));
     Ok(())

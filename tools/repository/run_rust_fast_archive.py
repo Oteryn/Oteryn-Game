@@ -115,7 +115,7 @@ def run(directory, artifact, extract):
     junit.unlink(missing_ok=True)
     (directory / "junit.xml").unlink(missing_ok=True)
     code = subprocess.run([
-        "cargo", "+1.100.0", "nextest", "run", "--archive-file", str(artifact / "unit-tests.tar.zst"),
+        "cargo", "+1.100.1", "nextest", "run", "--archive-file", str(artifact / "unit-tests.tar.zst"),
         "--workspace-remap", ".", "--extract-to", str(extract),
         "--config-file", str(configuration), "--profile", "rust-fast", "-E", expression,
         "--partition", f'hash:{result["shard"]}', "--no-tests=pass", "--no-fail-fast",

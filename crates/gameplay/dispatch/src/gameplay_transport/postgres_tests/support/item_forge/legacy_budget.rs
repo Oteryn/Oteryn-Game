@@ -44,10 +44,7 @@ pub(super) async fn exercise(
     fail_legacy(owner, *admitted, &frozen).await?;
     assert_eq!(legacy_work(h, second).await?, 1);
     let wire_failure = exchange(owner, admitted, second).await;
-    assert!(
-        wire_failure.is_err(),
-        "the guarded effects failure disconnects after its second reservation charge"
-    );
+    assert_eq!(wire_failure?, (CommandStatus::Rejected, Value::Null));
     assert_eq!(both_work(h, second).await?, (2, 2));
     fail_legacy(owner, *admitted, &frozen).await?;
     assert_eq!(
@@ -56,8 +53,7 @@ pub(super) async fn exercise(
         "alternating APIs share the same third attempt"
     );
     resume_receipts(h).await?;
-    // The interrupted command cannot reopen on its original session. A genuine
-    // fresh login keeps the Character's exhausted native occurrence unchanged.
+    // A genuine fresh login keeps the Character's exhausted native occurrence unchanged.
     super::recovery::fresh_login(h, owner, deps, admitted).await?;
     assert_eq!(
         exchange(owner, admitted, second).await?,

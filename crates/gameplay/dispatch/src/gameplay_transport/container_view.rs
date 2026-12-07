@@ -219,6 +219,28 @@ impl ContainerViewState {
         self.views.get(&id).map(|view| view.container)
     }
 
+    /// The parent in the published container view. Two open views can disagree
+    /// after another resident moves the item. Such an observation is ambiguous.
+    pub(super) fn observed_item_parent(&self, item: ItemKey) -> Result<Option<[u8; 16]>, ()> {
+        let mut parent = None;
+        for view in self.views.values() {
+            if let ItemKey::Instance(candidate) = view.container
+                && view.browse.is_none()
+                && view
+                    .page_entries()
+                    .iter()
+                    .chain(&view.scanned_rows)
+                    .any(|entry| entry.key == item)
+            {
+                if parent.is_some_and(|previous| previous != candidate) {
+                    return Err(());
+                }
+                parent = Some(candidate);
+            }
+        }
+        Ok(parent)
+    }
+
     #[cfg(test)]
     pub fn open_views(&self) -> usize {
         self.views.len()

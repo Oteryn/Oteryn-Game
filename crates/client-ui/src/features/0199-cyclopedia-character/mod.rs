@@ -24,6 +24,8 @@ mod augments;
 mod input;
 pub use augment_view::{AugmentRow, augment_heading, augment_rows};
 pub use augments::{AugmentIntent, AugmentPanel, request as augment_request};
+#[path = "protocol/prepared.rs"]
+mod prepared;
 #[path = "view/profile.rs"]
 mod profile;
 mod protocol;
@@ -31,11 +33,16 @@ mod state;
 mod view;
 pub use achievements::{next_request as achievement_next_request, request as achievement_request};
 pub use input::{blessings_key, open_key, set_target};
+pub use prepared::PreparedRequest;
 pub use profile::{ProfileRow, profile_heading, profile_rows};
 pub use protocol::{
-    BlessingsPanel, Intent, apply_blessing_holdings, apply_result, request, request_blessings,
+    BlessingsPanel, Intent, apply_blessing_holdings, apply_result, decode_statistics_reply,
+    request, request_blessings,
 };
-pub use state::{BadgeFilter, BadgeRow, CyclopediaCharacterPanel, HistoryRow, TabExtensions};
+pub use state::{
+    BadgeFilter, BadgeRow, CyclopediaCharacterPanel, FeedbackTab, HistoryRow, OwnStatistics,
+    OwnStatisticsRefusal, OwnStatisticsStatus, TabExtensions,
+};
 pub use view::{
     CombatRow, badge_rows, badge_text, blessings_text, combat_detail, combat_rows, history_rows,
     misc_bars, misc_cards, overview_bars, overview_cards, panel_text, store_blessings, store_cards,

@@ -83,6 +83,67 @@ fn refusal_suffix_requires_selection_and_rejects_unknown_or_success_detail() -> 
 }
 
 #[test]
+fn house_detail_requires_a_canonical_command_nine_suffix() -> Result<(), BoxError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                const SELECTED: &[u32] = &[4, 6, 12, 14, 66, 740];
+                for (payload, allowed) in [
+                    (&[8, 9, 120, 9][..], true),
+                    (&[8, 9, 120, 137, 128, 128, 0][..], false),
+                ] {
+                    let (client, mut server) = tokio::io::duplex(65536);
+                    let peer = tokio::spawn(async move {
+                        join_peer_with(
+                            &mut server,
+                            SELECTED,
+                            SELECTED,
+                            &[],
+                            item_snapshot(vec![])?,
+                            &[
+                                inventory_domain(1, &CharacterInventory::default())?,
+                                (14, 1, 1, vec![]),
+                            ],
+                        )
+                        .await?;
+                        let frame = read_frame(&mut server).await?;
+                        let envelope = decode_wire_envelope(&frame)?;
+                        let command = envelope.client_command(1)?;
+                        assert_eq!(command.command_type, COMMAND_TYPE_ITEM_MOVE_INTENT);
+                        write_frame(
+                            &mut server,
+                            &encode_command_result(
+                                1, 41, command.command_id, CommandStatus::Accepted, payload,
+                            )?,
+                        )
+                        .await?;
+                        Ok::<(), BoxError>(())
+                    });
+                    let mut session = Session::admit(client, admission_with(SELECTED)?).await?;
+                    let response = session.move_item_counted(item_movement::MoveRequest {
+                        source: handle(2),
+                        destination: ItemMoveDestination::MainBackpack,
+                        count: None,
+                    }).await;
+                    if allowed {
+                        assert_eq!(
+                            response?.detail,
+                            Some(refusal_detail::RefusalDetail::HouseItemMoveDenied)
+                        );
+                    } else {
+                        assert!(matches!(response, Err(SessionError::ItemView(_))));
+                    }
+                    peer.await??;
+                }
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "House move suffix test panicked")??
+}
+
+#[test]
 fn hotkey_refusal_detail_preserves_session() -> Result<(), BoxError> {
     std::thread::Builder::new().stack_size(64 << 20).spawn(|| block_on(async {
         let selected: &[u32] = &[4, 6, 12, 14, 66, 179];

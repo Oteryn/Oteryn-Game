@@ -6,6 +6,8 @@ use oteryn_protocol_oteryn::house_podium::{COMMAND_PROJECTION, COMMAND_QUERY, de
 use oteryn_protocol_oteryn::house_transfer::{
     COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
 };
+use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
+use oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1;
 use oteryn_protocol_oteryn::zones_nologout::{
     CAPABILITY_ZONES_NOLOGOUT_V1, SERVER_MESSAGES_EMPTY_SNAPSHOT, STATE_DOMAIN_SERVER_MESSAGES,
 };
@@ -102,6 +104,36 @@ pub(super) struct Join<'a> {
     pub(super) require_session_binding: bool,
     pub(super) deadline: Option<tokio::time::Instant>,
     pub(super) repaired_io: Option<spell_repair::RepairedIo>,
+}
+
+/// A routed House move can return a result or request a pre-write retry.
+/// An interrupted route may have found or written a receipt. Keep its
+/// reservation for the owner to settle on reconnect.
+enum HouseMoveExit {
+    NotIssued,
+    IssuedUnknown,
+    Routed(Dispatch),
+}
+
+impl HouseMoveExit {
+    fn from_route(dispatch: Option<Dispatch>) -> Self {
+        match dispatch {
+            Some(dispatch) => Self::Routed(dispatch),
+            None => Self::IssuedUnknown,
+        }
+    }
+
+    fn resolve(self) -> Result<Dispatch, ServeEnd> {
+        match self {
+            Self::NotIssued => Ok(Dispatch::ItemMove(
+                ItemMoveOutcome::Rejected,
+                Vec::new(),
+                None,
+            )),
+            Self::IssuedUnknown => Err(ServeEnd::Disconnected),
+            Self::Routed(dispatch) => Ok(dispatch),
+        }
+    }
 }
 
 /// House custody uses the same command ingress and framing, with no Channel
@@ -460,10 +492,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
             }
+            let is_item_move = command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT;
+            let negotiated_house_move = is_item_move
+                && selected.command_selected(command.command_type)
+                && selected.contains(CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1);
+            let is_forge = crate::gameplay_transport::item_forge::is_command(command.command_type);
             let packed_trade = routing::npc_trade::packed_command(&selected, command);
-            let mut guard_deferred = false;
-            let mut permit = if limited || receipt_result {
-                None
+            use super::command::GuardOutcome;
+            let (mut permit, mut guard) = if limited || receipt_result {
+                (None, GuardOutcome::Ready)
             } else {
                 match crate::gameplay_transport::within_operation(
                     deadline,
@@ -471,29 +508,32 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 )
                 .await
                 {
-                    Ok(permit) => permit,
-                    Err(_) if packed_trade => {
-                        guard_deferred = true;
-                        None
-                    }
+                    Ok(permit) => (permit, GuardOutcome::Ready),
+                    Err(_) if packed_trade => (None, GuardOutcome::Deadline),
+                    Err(_) if negotiated_house_move || is_forge => (None, GuardOutcome::Ready),
                     Err(_) => return Err(ServeEnd::Disconnected),
                 }
             };
             if permit.is_some() {
                 let guards = Box::pin(super::command::guards(authority, &mut admitted, command));
-                let guarded = if packed_trade {
-                    // The admission read budget bounds holder acquisition. Let the
-                    // guard's idempotent journal write report its own outcome.
+                let guarded = if packed_trade || is_forge {
+                    // Bound the holder wait but let issued SQL classify its own COMMIT.
                     crate::durability::with_holder_deadline(deadline, guards).await
                 } else {
-                    crate::gameplay_transport::within_operation(deadline, guards)
-                        .await
-                        .map_err(|_| ServeEnd::Disconnected)?
+                    match crate::gameplay_transport::within_operation(deadline, guards).await {
+                        Ok(guarded) => guarded,
+                        Err(_) if negotiated_house_move => Ok(GuardOutcome::Deadline),
+                        Err(_) => return Err(ServeEnd::Disconnected),
+                    }
                 };
-                guard_deferred = !guarded.map_err(|end| {
+                guard = guarded.map_err(|end| {
                     super::command::retain_guard_refusal(&mut commands, &admitted, command, end)
                 })?;
             }
+            let guard_deferred = !matches!(guard, GuardOutcome::Ready);
+            let move_guard_busy = is_item_move
+                && selected.command_selected(command.command_type)
+                && matches!(guard, GuardOutcome::HolderBusy);
             if guard_deferred {
                 drop(permit.take());
                 if command.command_type == COMMAND_PROJECTION
@@ -522,10 +562,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 )
                 && super::super::gameplay_idle::meaningful(command, selected.as_slice());
             let mut effects = None;
+            let mut replayed_stash = None;
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
             let (next, payload, status) = if let Some(dispatch) = replayed {
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
+                if let Dispatch::Stash(reply) = dispatch {
+                    replayed_stash = Some(reply);
+                }
                 (None, payload, status)
             } else if permit.is_some()
                 && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
@@ -559,8 +603,25 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     Some(Dispatch::Reply(status, payload)) => (None, payload, status),
                     _ => return Err(ServeEnd::Disconnected),
                 }
-            } else if permit.is_some() || (guard_deferred && podium_query) {
-                let dispatch = if command.command_type == COMMAND_TYPE_LOGOUT_INTENT
+            } else if permit.is_some()
+                || (guard_deferred && podium_query)
+                || negotiated_house_move
+                || move_guard_busy
+            {
+                let dispatch = if is_item_move {
+                    if permit.is_some() {
+                        // Item moves report a pre-write busy explicitly. The generic
+                        // park flag can also be set by post-commit projection.
+                        HouseMoveExit::from_route(
+                            services.route(authority, &mut admitted, command).await,
+                        )
+                        .resolve()?
+                    } else if move_guard_busy {
+                        Dispatch::Retry(crate::gameplay_transport::HolderBusy)
+                    } else {
+                        HouseMoveExit::NotIssued.resolve()?
+                    }
+                } else if command.command_type == COMMAND_TYPE_LOGOUT_INTENT
                     && selected.command_selected(command.command_type)
                 {
                     if decode_logout_intent(command.payload).is_err() {
@@ -658,12 +719,37 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         route.await.ok_or(ServeEnd::Disconnected)?
                     } else {
                         match crate::gameplay_transport::detect_parked_command(route).await {
+                            Ok(None) if super::stash_recovery::covers(command.command_type) => {
+                                super::stash_recovery::finish(
+                                    authority, None, &admitted, &commands, command,
+                                )
+                                .await?
+                            }
                             Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
                             Err(busy) => Dispatch::Retry(busy),
                         }
                     }
                 };
                 if let Dispatch::Retry(crate::gameplay_transport::HolderBusy) = dispatch {
+                    if is_item_move && let Some(ledger) = authority.session_commands() {
+                        use crate::foundation::{CommandId, CommandRef};
+                        use crate::gameplay_transport::session_ingress::{
+                            ItemMutationReceipt, UseReceipt,
+                        };
+
+                        let id = CommandId::new(command.command_id)
+                            .map_err(|_| ServeEnd::Disconnected)?;
+                        let reference = CommandRef::new(admitted.game_session_id, id);
+                        ledger
+                            .remember_use_wire(reference, command.payload)
+                            .ok_or(ServeEnd::Disconnected)?;
+                        ledger.set_use_receipt(
+                            reference,
+                            Some(UseReceipt::ItemMutation(std::sync::Arc::new(
+                                ItemMutationReceipt::UnissuedMove,
+                            ))),
+                        );
+                    }
                     let now = tokio::time::Instant::now();
                     queue.buffer(
                         frame,
@@ -683,6 +769,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
                 let (status, payload) =
                     house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;
+                (None, payload, status)
+            } else if crate::gameplay_transport::item_forge::is_command(command.command_type) {
+                let (status, payload) = house_hireling::result(
+                    selected,
+                    &super::integrity::refusal(&selected, command.command_type),
+                )?;
                 (None, payload, status)
             } else {
                 (None, Vec::new(), CommandStatus::Rejected)
@@ -766,6 +858,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 return Err(ServeEnd::LoggedOut);
             }
             super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
+            if let Some(reply) = replayed_stash {
+                services
+                    .replayed_stash(stream, &mut admitted, &reply)
+                    .await?;
+            }
             if second_logout {
                 return Err(close(
                     stream,

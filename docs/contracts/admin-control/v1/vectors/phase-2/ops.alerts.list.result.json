@@ -1,0 +1,11 @@
+{
+  "alerts": [
+    {
+      "alert_id": "alert-1",
+      "kind": "lag",
+      "node_id": "node-1",
+      "opened_at": "2026-11-05T11:00:00Z"
+    }
+  ],
+  "next_cursor": null
+}

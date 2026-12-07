@@ -20,6 +20,9 @@
 pub(crate) mod live;
 
 pub(crate) use live::audit::OneItemForgeV1;
+pub use live::{ForgeRecovery, ForgeReply};
+#[cfg(feature = "test-support")]
+pub use live::ForgeCommitPhase;
 pub use live::preview::{
     ForgePreviewItem, ForgePreviewQuote, ForgePreviewSelection, ForgePreviewSnapshot,
 };

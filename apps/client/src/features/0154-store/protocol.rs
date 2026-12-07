@@ -1,4 +1,7 @@
-use crate::play::{Outbox, mailbox::lock};
+use crate::play::{
+    Outbox, feature_0199_cyclopedia_character::input::refresh_inbox_summary_after_claim,
+    mailbox::lock,
+};
 impl Outbox {
     pub(in crate::play) fn store_modal_answered(
         &self,
@@ -14,7 +17,12 @@ impl Outbox {
     pub(in crate::play) fn store_initialize(&self, selected: bool, hireling_modal_selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.store.selected = selected;
-        mailbox.store_inbox_query_queued = false;
+        mailbox.store_inbox_query_queued &= selected;
+        mailbox.store_inbox_request_opening = None;
+        #[cfg(bevy_shell)]
+        {
+            mailbox.store_inbox_list_revision = mailbox.store_inbox_list_revision.wrapping_add(1);
+        }
         mailbox.store.inbox = Default::default();
         mailbox.store.inbox_page_cursor = None;
         mailbox.store.inbox_query_pending = None;
@@ -61,14 +69,17 @@ impl Outbox {
         use oteryn_client_runtime::world_interaction::world_object as wire;
         let mut mailbox = lock(&self.0);
         mailbox.store.pending = false;
+        let current_opening = inbox_opening_is_current(&mut mailbox);
         use oteryn_client_runtime::server_mechanic::CommandStatus;
         if matches!(response.status, CommandStatus::Accepted | CommandStatus::DuplicateReplay)
             && matches!(wire::decode_use_result(&response.payload), Ok(wire::UseDisposition::Committed))
         {
-            mailbox.store.inbox.lamp_definition = None;
+            if current_opening {
+                mailbox.store.inbox.lamp_definition = None;
+            }
             mailbox.queue_hireling_management_refresh();
-            mailbox.store_inbox_query_queued = mailbox.cyclopedia_character.items.open;
-        } else {
+            mailbox.store_inbox_query_queued = mailbox.cyclopedia_character.inbox_items.open;
+        } else if current_opening {
             mailbox.store.feedback = Some("The Hireling could not be placed here. Stand on an interior tile in your House.".into());
         }
     }
@@ -77,18 +88,44 @@ impl Outbox {
         &self,
         response: &oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
     ) {
+        use oteryn_client_runtime::cui3::store::{COMMAND_TYPE_STORE_INBOX_CLAIM, StoreClaimCode};
         let mut mailbox = lock(&self.0);
         let action = mailbox.store.pending_action;
-        let inbox_query = mailbox.store.inbox_query_pending.is_some();
-        oteryn_client_ui::store::apply_result(&mut mailbox.store, response);
-        let text = if let Some(feedback) = &mailbox.store.feedback {
+        let inbox_claim = action == COMMAND_TYPE_STORE_INBOX_CLAIM
+            && mailbox.store.inbox_query_pending.is_none();
+        let mut retired_claim;
+        let panel = if inbox_opening_is_current(&mut mailbox) {
+            #[cfg(bevy_shell)]
+            if action == COMMAND_TYPE_STORE_INBOX_CLAIM {
+                mailbox.store_inbox_list_revision = mailbox.store_inbox_list_revision.wrapping_add(1);
+            }
+            &mut mailbox.store
+        } else {
+            mailbox.store.pending = false;
+            mailbox.store.inbox_query_pending = None;
+            if !inbox_claim {
+                return;
+            }
+            // Keep the retired receipt separate from the current Inbox projection.
+            retired_claim = oteryn_client_ui::store::StorePanel {
+                pending_action: action,
+                ..Default::default()
+            };
+            &mut retired_claim
+        };
+        oteryn_client_ui::store::apply_result(panel, response);
+        let quantity_changed = inbox_claim
+            && panel.feedback.is_none()
+            && panel.claim.as_ref().is_some_and(|claim| {
+                matches!(claim.result, StoreClaimCode::Committed | StoreClaimCode::Revoked)
+            });
+        let text = if let Some(feedback) = &panel.feedback {
             feedback.clone()
         } else if matches!(action, 185 | 6188)
-            && let Some(purchase) = &mailbox.store.purchase
+            && let Some(purchase) = &panel.purchase
         {
             format!("Purchase: {:?}", purchase.code)
-        } else if action == 186 && !inbox_query
-            && let Some(claim) = &mailbox.store.claim
+        } else if inbox_claim && let Some(claim) = &panel.claim
         {
             format!("Inbox claim: {:?}", claim.result)
         } else if action == 183 {
@@ -98,6 +135,9 @@ impl Outbox {
         } else {
             return;
         };
+        if quantity_changed {
+            refresh_inbox_summary_after_claim(&mut mailbox);
+        }
         let received = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap_or_default()
@@ -110,6 +150,13 @@ impl Outbox {
             received,
         );
     }
+}
+
+fn inbox_opening_is_current(mailbox: &mut crate::play::mailbox::Mailbox) -> bool {
+    mailbox
+        .store_inbox_request_opening
+        .take()
+        .is_none_or(|opening| opening.is_current(mailbox))
 }
 
 impl Outbox {

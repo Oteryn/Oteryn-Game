@@ -9,7 +9,7 @@ pub(super) async fn apply(
     command: CommandRef,
     request: Request,
     reserved: &storage::Reservation,
-) -> NativeResult<Value> {
+) -> NativeResult<ForgeReply> {
     let row = lock_limit_balance(tx, fence.character_id).await?;
     let before = row.map_or(ForgeDustBalance::default(), |(balance, _)| balance);
     let legacy = load_dust_limit_reservation(tx, fence.character_id, request.occurrence).await?;
@@ -26,12 +26,12 @@ pub(super) async fn apply(
         Ok(plan) => plan,
         Err(error) => {
             let reason = match error {
-                ForgeDustLimitError::InsufficientDust => "INSUFFICIENT_DUST",
-                ForgeDustLimitError::MaximumLimitReached => "MAXIMUM_LIMIT",
-                ForgeDustLimitError::StageChanged => "STAGE_CHANGED",
-                _ => "INVALID_INPUT",
+                ForgeDustLimitError::InsufficientDust => (RefusalReason::InsufficientDust, "INSUFFICIENT_DUST"),
+                ForgeDustLimitError::MaximumLimitReached => (RefusalReason::MaximumDustLimit, "MAXIMUM_LIMIT"),
+                ForgeDustLimitError::StageChanged => (RefusalReason::DustLimitChanged, "STAGE_CHANGED"),
+                _ => (RefusalReason::InvalidRequest, "INVALID_INPUT"),
             };
-            let reply = actions::refusal(request, reason);
+            let reply = actions::refused(request, reason);
             actions::record(tx, fence, command, request, reserved, &reply, None).await?;
             return Ok(reply);
         }
@@ -113,13 +113,13 @@ pub(super) async fn apply(
     let receipt = load_dust_limit_receipt(tx, &frozen)
         .await?
         .ok_or(DurabilityError::InvalidStoredState)?;
-    let result = reply(&receipt);
+    let result = ForgeReply::from(reply(&receipt));
     actions::record(tx, fence, command, request, reserved, &result, None).await?;
     // The common receipt is a terminal alias of the native limit receipt; the
     // legacy-history trigger also covers direct users of the established API.
     sqlx::query("UPDATE game_forge_operations SET applied=true,envelope_sha256=$3 WHERE character_id=encode($1,'hex')::uuid AND occurrence_id=encode($2,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).bind(request.occurrence.as_slice()).bind(receipt.envelope_sha256.map(|hash|hash.to_vec()))
         .execute(&mut ***tx).await?;
-    storage::append_history(tx, reserved, &result).await?;
+    storage::append_history(tx, reserved, &result.payload).await?;
     Ok(result)
 }

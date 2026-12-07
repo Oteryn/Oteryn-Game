@@ -28,7 +28,7 @@ pub(in super::super) async fn exercise(
     let bank_before = bank(h).await?;
     let mut action = request(Operation::Fusion, 146);
     action.occurrence = occurrence_for(h, 146, |rolls| rolls[0] < 50 && rolls[2] < 7400).await?;
-    let (action, (status, reply)) = exchange_pair(
+    let charge = exchange_pair(
         owner,
         admitted,
         action,
@@ -36,8 +36,14 @@ pub(in super::super) async fn exercise(
             indices: Some((4, 3)), // three newer coin stacks, donor, receiver
             ..PairSelection::default()
         },
-    )
-    .await?;
+    );
+    let (result, lost) =
+        crate::durability::DurabilityRoot::with_lost_forge_commit_ack(charge).await;
+    assert!(
+        lost,
+        "the native item and fee transaction committed before the lost ack"
+    );
+    let (action, (status, reply)) = result?;
     assert_eq!(status, CommandStatus::Accepted);
     assert_eq!(reply["applied"], true, "{reply}");
     assert_eq!(reply["succeeded"], true);

@@ -92,7 +92,7 @@ def scan(root: Path) -> list[Entry]:
 
 
 def workspace_packages(workspace: Path, target: Path) -> set[str]:
-    command = ["cargo", "+1.100.0", "metadata", "--offline", "--locked", "--no-deps", "--format-version", "1"]
+    command = ["cargo", "+1.100.1", "metadata", "--offline", "--locked", "--no-deps", "--format-version", "1"]
     result = subprocess.run(command, cwd=workspace, capture_output=True, text=True, timeout=60)
     if result.returncode:
         raise ValueError("cannot read locked offline Cargo workspace metadata")

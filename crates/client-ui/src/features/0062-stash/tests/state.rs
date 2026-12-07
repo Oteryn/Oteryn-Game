@@ -16,6 +16,7 @@ fn reply(outcome: stash::StashOutcome) -> StashResponse {
                 definition_revision: "r1".into(),
                 quantity: 7,
                 migration_required: false,
+                stack_maximum: None,
             }],
         },
     }
@@ -140,6 +141,7 @@ fn filtered_sorted_stash_withdraws_the_displayed_server_handle() -> Result<(), &
             definition_revision: "r1".into(),
             quantity,
             migration_required: false,
+            stack_maximum: None,
         });
     }
     assert_eq!(visible_rows(&panel), vec![2, 0]);

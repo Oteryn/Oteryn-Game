@@ -43,11 +43,20 @@ struct SessionIngress {
     active: bool,
     activity_recovery: bool,
     pending_delivery: Option<PendingDelivery>,
+    pending_owner_receipt: Option<PendingOwnerReceipt>,
     pending_use: Option<pending_use::PendingUseReceipt>,
     // The terminal USE can precede restoration of the controller needed by its quest.
     recovered_terrain_quests: BTreeSet<CommandId>,
     terrain_quest_controller: Option<pending_use::TerrainQuestController>,
     reconciled_sequence: Option<u64>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct PendingOwnerReceipt {
+    pub(super) command: CommandId,
+    pub(super) command_type: u32,
+    pub(super) payload: Vec<u8>,
+    pub(super) fence: crate::durability::item_transfer::CurrentCharacterItemFence,
 }
 
 #[derive(Clone, Copy)]
@@ -465,7 +474,7 @@ impl SessionCommands {
         state.complete_native_if_disconnected()
     }
 
-    fn complete_reconciled(
+    pub(super) fn complete_reconciled(
         &self,
         command: crate::foundation::CommandRef,
         rejected: bool,
@@ -475,6 +484,29 @@ impl SessionCommands {
         let state = commands.get(&command.game_session_id())?;
         let mut state = state.lock().ok()?;
         state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
+    pub(super) fn pending_owner_receipt(
+        &self,
+        session: GameSessionId,
+    ) -> Option<PendingOwnerReceipt> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&session)?.lock().ok()?;
+        state.pending_owner_receipt.clone()
+    }
+
+    pub(super) fn complete_owner_receipt(
+        &self,
+        pending: &PendingOwnerReceipt,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&pending.fence.game_session_id)?.lock().ok()?;
+        if state.active || state.pending_owner_receipt.as_ref() != Some(pending) {
+            return None;
+        }
+        state.complete_reconciled(pending.command, rejected, payload)
     }
 
     /// Carry the one now-known terminal result into the resumed snapshot barrier.
@@ -591,6 +623,27 @@ impl SessionCommandStream {
 
     pub(super) const fn next_command_id(&self) -> u64 {
         self.next
+    }
+
+    pub(super) fn retain_owner_receipt(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Option<()> {
+        let mut state = self.state.as_ref()?.lock().ok()?;
+        let pending = state.pending_delivery?;
+        if pending.command != command.command_id
+            || pending.generation != fence.connection_generation.get()
+        {
+            return None;
+        }
+        state.pending_owner_receipt = Some(PendingOwnerReceipt {
+            command: CommandId::new(command.command_id).ok()?,
+            command_type: command.command_type,
+            payload: command.payload.to_vec(),
+            fence,
+        });
+        Some(())
     }
 
     /// Quest dialogue started by local speech must replay the original chat result format.
@@ -792,6 +845,7 @@ impl SessionCommandStream {
                 })
                 .ok()?;
             state.pending_delivery = None;
+            state.pending_owner_receipt = None;
             state.pending_use = None;
             state.reconciled_sequence = None;
         } else {

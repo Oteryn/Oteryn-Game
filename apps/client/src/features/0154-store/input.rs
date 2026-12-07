@@ -139,6 +139,40 @@ impl PlayLink {
         }
     }
 
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_browse_page(&self, displayed: &oteryn_client_ui::store::StorePanel, step: i8) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands {
+            return false;
+        }
+        let store = &mut mailbox.store;
+        let shown = &displayed.browser;
+        let live = &store.browser;
+        if !store.open || !store.selected || store.pending || store.gift.pending.is_some()
+            || live.category != shown.category || live.search != shown.search || live.sort != shown.sort
+            || live.recent != shown.recent || live.cursors.last() != shown.cursors.last()
+            || if step > 0 {
+                live.page.as_ref().map(|page| &page.next) != shown.page.as_ref().map(|page| &page.next)
+            } else {
+                live.cursors.iter().rev().nth(1) != shown.cursors.iter().rev().nth(1)
+            }
+        {
+            return false;
+        }
+        let command = if shown.recent {
+            oteryn_client_ui::store::browse_recent(store, &shown.search, shown.sort, step)
+        } else {
+            oteryn_client_ui::store::browse(store, &shown.category, &shown.search, shown.sort, step)
+        };
+        let Some(command) = command else { return false; };
+        if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
+            store.pending = false;
+            store.feedback = Some(tr!("The session has ended").into());
+            return false;
+        }
+        true
+    }
+
     pub fn store_category(&self, key: &str) -> bool {
         let mut mailbox = lock(&self.mailbox);
         let Some(command) = oteryn_client_ui::store::select_category(&mut mailbox.store, key)
@@ -177,14 +211,24 @@ impl PlayLink {
         if requested.is_some() && command_type == 6187 {
             mailbox.store.token_balance_refresh = false;
         }
-        if let Some(command) = requested
-            && self
+        if let Some(command) = requested {
+            let opening = (command.command_type
+                == oteryn_client_runtime::cui3::store::COMMAND_TYPE_STORE_INBOX_CLAIM)
+                .then(|| {
+                    crate::play::feature_0199_cyclopedia_character::input::Window::Inbox
+                        .opening(&mailbox)
+                })
+                .flatten();
+            if self
                 .commands
                 .send(PlayCommand::ServerMechanic(command))
-                .is_err()
-        {
-            mailbox.store.pending = false;
-            mailbox.store.feedback = Some(tr!("The session has ended").into());
+                .is_ok()
+            {
+                mailbox.store_inbox_request_opening = opening;
+            } else {
+                mailbox.store.pending = false;
+                mailbox.store.feedback = Some(tr!("The session has ended").into());
+            }
         }
     }
 
@@ -197,15 +241,42 @@ impl PlayLink {
         &self,
         mailbox: &mut crate::play::mailbox::Mailbox,
     ) {
-        if !mailbox.store.selected {
-            return;
-        }
-        if mailbox.store.pending {
+        if !mailbox.store.selected
+            || mailbox.store.pending
+            || mailbox.scope_pending
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
+        {
             mailbox.store_inbox_query_queued = true;
             return;
         }
         mailbox.store_inbox_query_queued = false;
         self.store_inbox_query_locked(mailbox, None);
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_inbox_claim(&self, revision: u64, index: usize) {
+        use oteryn_client_runtime::cui3::store as wire;
+
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.store_inbox_list_revision != revision
+            || !mailbox.cyclopedia_character.inbox_items.open
+            || mailbox.cyclopedia_character.target.is_some()
+            || mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
+            || mailbox.store.inbox.claims_require_channel
+        {
+            return;
+        }
+        if let Some(entry) = mailbox.store.inbox.entries.get(index)
+            && let Ok(payload) = wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
+                fulfilment_unit_id: entry.claim_key(),
+            })
+            && let Some(command) = oteryn_client_ui::store::command(wire::COMMAND_TYPE_STORE_INBOX_CLAIM, payload)
+        {
+            self.send_inbox_request(&mut mailbox, command);
+        }
     }
 
     #[cfg(bevy_shell)]
@@ -258,9 +329,18 @@ impl PlayLink {
         mailbox: &mut crate::play::mailbox::Mailbox,
         command: oteryn_client_runtime::server_mechanic::ServerMechanicCommand,
     ) {
-        if let Some(command) = oteryn_client_ui::store::request(&mut mailbox.store, command)
-            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
+        let Some(command) = oteryn_client_ui::store::request(&mut mailbox.store, command) else {
+            return;
+        };
+        if self
+            .commands
+            .send(PlayCommand::ServerMechanic(command))
+            .is_ok()
         {
+            mailbox.store_inbox_request_opening =
+                crate::play::feature_0199_cyclopedia_character::input::Window::Inbox
+                    .opening(mailbox);
+        } else {
             mailbox.store.pending = false;
             mailbox.store.feedback = Some(tr!("The session has ended").into());
         }

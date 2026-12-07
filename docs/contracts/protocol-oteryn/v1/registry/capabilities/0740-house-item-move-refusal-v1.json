@@ -1,0 +1,14 @@
+{
+  "id": 740,
+  "name": "HOUSE_ITEM_MOVE_REFUSAL_V1",
+  "owner_decision": "S4 House tile item move refusal",
+  "owner": "Item Move result encoder. Admits refusal detail 9 for a House ACL denial.",
+  "requires": [
+    4,
+    66
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES offers this extension of capability 66."
+}

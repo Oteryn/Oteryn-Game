@@ -235,6 +235,7 @@ impl PlayLink {
 pub fn play_channel() -> (PlayLink, UnboundedReceiver<PlayCommand>, Outbox) {
     let (commands, command_rx) = tokio::sync::mpsc::unbounded_channel();
     let mailbox = SharedMailbox::default();
+    lock(&mailbox).cyclopedia_commands = Some(commands.downgrade());
     let link = PlayLink {
         owns_session: true,
         commands,

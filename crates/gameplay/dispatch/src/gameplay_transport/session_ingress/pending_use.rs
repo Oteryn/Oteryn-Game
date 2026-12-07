@@ -7,9 +7,11 @@ use crate::foundation::{CommandRef, GameSessionId};
 #[derive(Clone)]
 pub(in crate::gameplay_transport) enum UseReceipt {
     Drome,
+    Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
     Craft,
+    Forge(CurrentCharacterItemFence),
     RewardBag([u8; 16]),
     Harvest,
     House,
@@ -30,6 +32,8 @@ pub(in crate::gameplay_transport) enum RotationReply {
 
 pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     Move,
+    /// The original House move parked before its writer ran.
+    UnissuedMove,
     HouseMove(crate::durability::house_scope_handoff::HouseId),
     MailboxPost {
         item: [u8; 16],
@@ -199,7 +203,15 @@ impl SessionCommands {
                 .is_some_and(|entry| {
                     entry.lock().is_ok_and(|state| {
                         state.pending_use.as_ref().is_some_and(|pending| {
-                            pending.command == command && pending.awaiting_receipt
+                            if pending.command != command {
+                                return false;
+                            }
+                            match &pending.receipt {
+                                Some(UseReceipt::Consumable(_)) => state
+                                    .pending_delivery
+                                    .is_some_and(|delivery| delivery.proven_native.is_none()),
+                                _ => pending.awaiting_receipt,
+                            }
                         })
                     })
                 })

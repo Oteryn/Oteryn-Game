@@ -1,0 +1,13 @@
+{
+  "id": 735,
+  "name": "STASH_STACK_MAXIMUM_V1",
+  "owner_decision": "s6ns2",
+  "owner": "Game Supply Stash owner",
+  "requires": [
+    62
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES only; extends the negotiated Stash reply and page delta."
+}

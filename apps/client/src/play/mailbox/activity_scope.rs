@@ -56,14 +56,28 @@ impl Mailbox {
         self.containers.pending = Default::default();
         self.depot.pending = Default::default();
         self.cyclopedia_character.pending = Default::default();
-        self.cyclopedia_character.own_vocation_pending = false;
+        crate::play::feature_0199_cyclopedia_character::input::retire_scope(self);
+        self.cyclopedia_character.inbox_items.cancel_request();
+        self.cyclopedia_character.items.cancel_request();
+        self.cyclopedia_character.gallery.cancel_request();
+        self.cyclopedia_character.protection.awaiting = false;
+        self.cyclopedia_character.profile_pending = false;
+        self.cyclopedia_character.achievement_pending = false;
+        self.cyclopedia_character.achievements.pending = None;
+        self.cyclopedia_character.requested_tab = None;
+        self.cyclopedia_character.auxiliary_pending = false;
+        self.cyclopedia_character.misc_resources_due = false;
+        self.cyclopedia_character.own_statistics.cancel_pending();
+        self.hud_resource.cancel_statistics_request();
         self.cyclopedia_character.kill_credits.clear_page();
         self.cyclopedia_character.movement_speed = None;
         self.cyclopedia_character.own_vocation_id = None;
         self.cyclopedia_character.augments = Default::default();
+        let blessings_open = self.cyclopedia_character.blessings.open;
         let blessing_details = self.cyclopedia_character.blessings.details_selected;
         let blessing_holdings = self.cyclopedia_character.blessings.holdings_selected;
         self.cyclopedia_character.blessings = Default::default();
+        self.cyclopedia_character.blessings.open = blessings_open;
         self.cyclopedia_character.blessings.details_selected = blessing_details;
         self.cyclopedia_character.blessings.holdings_selected = blessing_holdings;
         self.properties.cyclopedia_map.atlas = None;
@@ -222,6 +236,20 @@ impl Mailbox {
         self.target_walk.pending = false;
         self.target_walk.response = None;
         oteryn_client_ui::target_move::cancel(&mut self.target_walk);
+        // The bound reset already carried these actor reads across the handoff.
+        // Domain 99 also arrives in the destination event batch.
+        let carried_actor_reads = (self.scope_pending
+            && self
+                .activity_scope
+                .as_ref()
+                .is_some_and(|scope| scope.session == receipt.session))
+        .then(|| {
+            (
+                std::mem::take(&mut self.hud_resource),
+                self.cyclopedia_character.own_vocation_id,
+                self.cyclopedia_character.own_statistics,
+            )
+        });
         self.cancel_activity_requests();
         // Destination ChatLog sequences and notices start over at the handoff.
         self.chat.console.reset_extensions();
@@ -233,8 +261,14 @@ impl Mailbox {
             }
             ActivityScope::Channel { .. } => tr!("Returned to the channel."),
         }));
-        self.hud_resource =
-            crate::play::resource_hud::MailboxState::new(self.cyclopedia_character.selected);
+        if let Some((hud, vocation, statistics)) = carried_actor_reads {
+            self.hud_resource = hud;
+            self.cyclopedia_character.own_vocation_id = vocation;
+            self.cyclopedia_character.own_statistics = statistics;
+        } else {
+            self.hud_resource =
+                crate::play::resource_hud::MailboxState::new(self.cyclopedia_character.selected);
+        }
     }
 }
 
@@ -317,7 +351,9 @@ fn handoff_releases_hud_stamina_query_without_deselecting_it()
     let mut view = crate::play::tests::view()?;
     view.enable_resource_hud(true);
     view.sync_resource_hud(&link);
-    assert_eq!(commands.try_recv()?, PlayCommand::HudStamina);
+    let PlayCommand::HudStamina(source_request) = commands.try_recv()? else {
+        return Err("expected source HUD stamina request".into());
+    };
     let mut id = [1; 16];
     id[6] = 0x70;
     id[8] = 0x80;
@@ -355,7 +391,10 @@ fn handoff_releases_hud_stamina_query_without_deselecting_it()
     let mut destination = crate::play::tests::view()?;
     destination.enable_resource_hud(true);
     destination.sync_resource_hud(&link);
-    assert_eq!(commands.try_recv()?, PlayCommand::HudStamina);
+    let PlayCommand::HudStamina(destination_request) = commands.try_recv()? else {
+        return Err("expected destination HUD stamina request".into());
+    };
+    assert_ne!(source_request, destination_request);
     Ok(())
 }
 

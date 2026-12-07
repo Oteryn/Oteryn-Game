@@ -296,9 +296,14 @@ where
             })
             .ok_or(ServeEnd::Disconnected)?;
         session.admitted.continuity.next_command_id = session.commands.next_command_id();
-        return outbound::write_frame(stream, &result)
+        outbound::write_frame(stream, &result)
             .await
-            .map_err(|_| ServeEnd::Disconnected);
+            .map_err(|_| ServeEnd::Disconnected)?;
+        if let Dispatch::Stash(reply) = dispatch {
+            session.stash_rows = None;
+            outbound::stash_delta(stream, session, &reply).await?;
+        }
+        return Ok(());
     }
     if limited && early_bank.is_none() && !session.reconcile_original_bank {
         if selected_hotkey {
@@ -354,15 +359,18 @@ where
     };
     let guard_deferred = early_bank.is_none()
         && input_permit.is_some()
-        && !guards(authority, &mut session.admitted, command)
-            .await
-            .map_err(|end| {
-                if session.reconcile_original_bank {
-                    end
-                } else {
-                    retain_guard_refusal(&mut session.commands, &session.admitted, command, end)
-                }
-            })?;
+        && !matches!(
+            guards(authority, &mut session.admitted, command)
+                .await
+                .map_err(|end| {
+                    if session.reconcile_original_bank {
+                        end
+                    } else {
+                        retain_guard_refusal(&mut session.commands, &session.admitted, command, end)
+                    }
+                })?,
+            GuardOutcome::Ready
+        );
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -487,6 +495,10 @@ where
         )
     } else if forge_world_open && input_permit.is_none() {
         routing::forge_world_open::refusal(session.admitted, command.payload)
+    } else if input_permit.is_none()
+        && crate::gameplay_transport::item_forge::is_command(command.command_type)
+    {
+        integrity::refusal(&session.selected_capabilities, command.command_type)
     } else if input_permit.is_none()
         || !session
             .admitted
@@ -822,6 +834,12 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
     Ok(())
 }
 
+pub(super) enum GuardOutcome {
+    Ready,
+    HolderBusy,
+    Deadline,
+}
+
 /// Make a known unissued packed buy replayable on the replacement stream.
 pub(super) fn retain_guard_refusal(
     commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
@@ -848,7 +866,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-) -> Result<bool, ServeEnd> {
+) -> Result<GuardOutcome, ServeEnd> {
     use crate::gameplay_transport::charm_progression::observe_guard;
 
     let house_input = match admitted.continuity.house_input_pending {
@@ -878,15 +896,27 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         .map(|error| ("activity_transfer_input", error)),
     };
     let Some((guard, error)) = failure else {
-        return Ok(true);
+        return Ok(GuardOutcome::Ready);
     };
-    let kind = match error {
-        crate::durability::DurabilityError::RootUnavailable => "holder_busy",
-        crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
+    let (kind, outcome) = match error {
+        crate::durability::DurabilityError::RootUnavailable => {
+            ("holder_busy", GuardOutcome::HolderBusy)
+        }
+        crate::durability::DurabilityError::RootPassDeadlineExceeded => {
+            ("deadline", GuardOutcome::Deadline)
+        }
         crate::durability::DurabilityError::SessionUseAuthorization(
             GameSessionUseAuthorizationErrorV1::StaleAuthority,
         ) => {
             return Err(ServeEnd::ControlLost(guard));
+        }
+        crate::durability::DurabilityError::Unavailable
+        | crate::durability::DurabilityError::Database(_)
+        | crate::durability::DurabilityError::CommitRejected
+        | crate::durability::DurabilityError::CommitTransactionTimeout
+            if crate::gameplay_transport::item_forge::is_command(command.command_type) =>
+        {
+            ("unavailable", GuardOutcome::Deadline)
         }
         _ if routing::npc_trade::packed_command(
             &admitted.continuity.selected_capabilities,
@@ -894,7 +924,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         ) =>
         {
             // These are input guard failures. The purchase writer has not run.
-            "storage_read_failed"
+            ("storage_read_failed", GuardOutcome::Deadline)
         }
         _ => {
             operator_event(&format!(
@@ -908,5 +938,63 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
         "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
-    Ok(false)
+    Ok(outcome)
+}
+
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
+mod consumable_recovery_tests {
+    #[test]
+    fn kooldown_receipt_is_ordered_and_keeps_the_spell_lane_until_reset() {
+        let durability = include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../durability/src/durability/item_use/concoction/kooldown_aid.rs"
+        ));
+        let (_, current) = durability
+            .split_once("async fn find_kooldown_aid_receipt")
+            .unwrap_or_default();
+        let (current, _) = current
+            .split_once("pub async fn commit_kooldown_aid")
+            .unwrap_or_default();
+        let (_, locked) = current
+            .split_once("match assert_item_only_fence(")
+            .unwrap_or_default();
+        assert!(locked.contains("let result = read_receipt("));
+        assert!(
+            !current
+                .split_once("match assert_item_only_fence(")
+                .is_some_and(|(before, _)| before.contains("read_receipt("))
+        );
+
+        let owner = include_str!("../../drome_cube_use/kooldown_aid.rs");
+        let (_, recovery) = owner
+            .split_once("Err(error) if item_use_commit_unknown(&error)")
+            .unwrap_or_default();
+        let (recovery, _) = recovery
+            .split_once("Err(ItemUseError::Unavailable(_))")
+            .unwrap_or_default();
+        assert!(recovery.contains("current_kooldown_aid_receipt("));
+        assert!(!recovery.contains("drop(permit"));
+    }
+
+    #[test]
+    fn issued_consumables_preserve_the_use_ordinal_for_receipt_recovery() {
+        let item_use = include_str!("../../item_use.rs");
+        let (wealth, fluid) = item_use
+            .split_once("async fn commit_fluid_at")
+            .unwrap_or_default();
+        let aid = include_str!("../../drome_cube_use/kooldown_aid.rs");
+        for owner in [wealth, fluid, aid] {
+            assert!(
+                owner.contains("ConsumableSettlement::IssuedUnknown"),
+                "issued consumables must leave the ordinal pending when receipt reads fail"
+            );
+        }
+        let channel = include_str!("command.rs");
+        let (_, channel) = channel
+            .split_once("fn check_pending_use_receipt")
+            .unwrap_or_default();
+        let (guard, _) = channel.split_once("fn guards").unwrap_or_default();
+        assert!(guard.contains("ledger.awaiting_use_receipt("));
+        assert!(include_str!("house_transfer.rs").contains("check_pending_use_receipt("));
+    }
 }

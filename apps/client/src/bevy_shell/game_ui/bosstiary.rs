@@ -409,6 +409,7 @@ fn activate(
     event: On<Activate>,
     controls: Query<&Action>,
     search: Query<&bevy::text::EditableText, With<BossSearch>>,
+    snapshot: Res<Snapshot>,
     owner: NonSend<HostOwner>,
     guard: WindowAccess,
 ) {
@@ -422,6 +423,13 @@ fn activate(
         && let Some(play) = &owner.play
     {
         match action.kind {
+            Kind::Request(intent @ (Intent::CatalogueNext | Intent::CataloguePrevious)) => {
+                if let Some((generation, displayed, _)) = &snapshot.0
+                    && *generation == action.generation
+                {
+                    play.link.boss_encounter_page(displayed, intent);
+                }
+            }
             Kind::Request(intent) => play.link.boss_encounter_request(intent),
             Kind::Stage(i) => play.link.boss_visibility_toggle(false, i),
             Kind::Rarity(i) => play.link.boss_visibility_toggle(true, i),

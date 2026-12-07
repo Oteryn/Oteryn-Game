@@ -1,7 +1,7 @@
 use crate::{
     config::Config,
     policy::Policy,
-    store::{IdempotencyStore, NonceStore},
+    store::{DATABASE_REPLY_BUDGET, FinishError, IdempotencyStore, NonceStore},
     verifier::{self, Decision, Evidence},
 };
 use ed25519_dalek::SigningKey;
@@ -171,11 +171,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
         Ok(response)
     }
-    async fn process_inner(&mut self, r: &Request) -> Result<Response, E> {
+    async fn process_inner(&mut self, r: &Request) -> Result<Response, FinishError> {
         let now = self.clock.now();
         let op = verifier::authenticate(r, &self.policy, &advertised(), now)?;
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
-        let nonce_seen = !self.store.claim_nonce(&r.nonce, now).await?;
+        let nonce_seen =
+            !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
+                .await
+                .map_err(|_| E::AdmTargetUnavailable)??;
         let evidence = Evidence {
             nonce_seen,
             ..Evidence::default()
@@ -203,12 +206,27 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ))
             .map_err(|_| E::AdmInternal)?
         };
+        let replay_digest = match op {
+            Operation::OpsAlertsAck => {
+                digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
+            }
+            Operation::AnalyticsQuery if r.params["query_id"] == "top_wealth" => {
+                // Pre-release retained results used publicly derived identifiers.
+                // Bind the privacy scheme before any retained response can be read back.
+                digest(&(
+                    replay_digest,
+                    crate::read::analytics::WEALTH_METRIC_REVISION,
+                ))
+                .map_err(|_| E::AdmInternal)?
+            }
+            _ => replay_digest,
+        };
         if r.target
             .world_id
             .as_ref()
             .is_some_and(|world| !self.config.worlds.contains(world))
         {
-            return Err(E::AdmTargetNotFound);
+            return Err(E::AdmTargetNotFound.into());
         }
 
         let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
@@ -234,14 +252,26 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         )
                         .await?;
                     }
-                    Ok((*response, None))
+                    Ok::<_, E>((*response, None))
                 }
                 Decision::Execute { params_digest } => {
+                    if op == Operation::OpsAlertsAck {
+                        let provisional = self.response(
+                            r,
+                            Ok(OperationResult::OpsAlertsAck(AlertAckResult {
+                                alert_id: r.params["alert_id"]
+                                    .as_str()
+                                    .ok_or(E::AdmInvalidParams)?
+                                    .to_string(),
+                                acknowledged_at: self.clock_text()?,
+                            })),
+                        )?;
+                        return Ok((provisional, Some(params_digest)));
+                    }
                     let result = crate::read::execute(
                         op,
                         r,
-                        &self.config,
-                        &self.policy,
+                        (&self.config, &self.policy, &self.signing_key),
                         self.read_pool.as_ref(),
                         snapshot,
                         deadline,
@@ -254,26 +284,64 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         .await;
         crate::read::check_deadline(deadline)?;
         let (response, retain) = execution.map_err(|_| E::AdmExpired)??;
-        if let Some(params_digest) = retain {
-            return self.store.finish(r, &params_digest, &response, now).await;
+        let Some(params_digest) = retain else {
+            return Ok(response);
+        };
+        let finished = if op == Operation::OpsAlertsAck {
+            let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
+            self.store
+                .finish_ack(crate::store::AlertAckCommit {
+                    request: r,
+                    replay_digest: &params_digest,
+                    response: &response,
+                    worlds: &worlds,
+                    nodes: &self.config.nodes,
+                    signing_key: &self.signing_key,
+                    now,
+                    deadline,
+                })
+                .await
+        } else {
+            self.store
+                .finish(r, &params_digest, &response, now, deadline)
+                .await
+        };
+        if matches!(finished, Err(FinishError::CommitUnknown)) {
+            // Recovery gets its own budget. The request was valid before COMMIT,
+            // and an absent row can still belong to a transaction in flight.
+            let retained = tokio::time::timeout(
+                DATABASE_REPLY_BUDGET,
+                self.store.lookup(&r.admin_operation_id),
+            )
+            .await;
+            if let Ok(Ok(Some((binding, retained)))) = retained
+                && binding == params_digest
+            {
+                return Ok(retained);
+            }
         }
-        Ok(response)
+        finished
     }
     pub async fn process(&mut self, request: &Request) -> Result<Response, E> {
         match self.process_inner(request).await {
             Ok(response) => Ok(response),
-            Err(error) => {
+            // Leave delivery unresolved unless durable evidence establishes the outcome.
+            Err(FinishError::CommitUnknown) => Err(E::AdmTargetUnavailable),
+            Err(FinishError::Rejected(error)) => {
                 let mut response = self.response(request, Err(error))?;
                 // A failure is audited without retaining an idempotent result.
                 // If the DB itself is unavailable, report no ledger id rather than
                 // claiming an audit row that could not be persisted.
                 let params_digest = digest(&request.params).unwrap_or_default();
-                if self
-                    .store
-                    .audit(request, &params_digest, &response, self.clock.now())
-                    .await
-                    .is_err()
-                {
+                if !matches!(
+                    tokio::time::timeout(
+                        DATABASE_REPLY_BUDGET,
+                        self.store
+                            .audit(request, &params_digest, &response, self.clock.now()),
+                    )
+                    .await,
+                    Ok(Ok(()))
+                ) {
                     response.game_ledger_id = None;
                 }
                 response.signature =

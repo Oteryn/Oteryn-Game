@@ -18,6 +18,9 @@ enum RefusalDetailV1 {
   FIRST_GO_UPSTAIRS = 6; // RETURNVALUE_FIRSTGOUPSTAIRS "First go upstairs."
   FIRST_GO_DOWNSTAIRS = 7; // RETURNVALUE_FIRSTGODOWNSTAIRS "First go downstairs."
   DOOR_LOCKED = 8; // key_door.lua "It is locked."
+  // Item Move only, when the session also selected 740 HOUSE_ITEM_MOVE_REFUSAL_V1.
+  // Capability 66 alone keeps NOT_POSSIBLE for the same denial.
+  HOUSE_ITEM_MOVE_DENIED = 9;
 }
 // Appended to a refused result: tag 0x78, one value byte.
 message RefusalDetailFieldV1 {

@@ -1,0 +1,26 @@
+{
+  "completeness": "PROVEN_COMPLETE_FOR_DECLARED_DURABLE_SCOPE",
+  "context": {
+    "active_characters": "50",
+    "content_revision": "content-8",
+    "ruleset_revision": "ruleset-3",
+    "world_age_days": 90,
+    "world_id": "w-antica"
+  },
+  "filters": {
+    "from": "2026-11-05T11:00:00Z",
+    "grain": "hour",
+    "params": {},
+    "query_id": "gold_supply",
+    "to": "2026-11-05T12:00:00Z"
+  },
+  "metric_revision": "1",
+  "query_id": "gold_supply",
+  "rows": [
+    {
+      "bucket_start": "2026-11-05T11:00:00Z",
+      "gold": "9007199254740992"
+    }
+  ],
+  "watermark": "2026-11-05T12:00:00Z"
+}

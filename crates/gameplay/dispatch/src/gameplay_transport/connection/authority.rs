@@ -3,6 +3,8 @@
 use super::*;
 
 mod composed;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use composed::HOUSE_MOVE_PROBE_BUSY;
 
 /// One bounded read of the account's immutable achievement facts and its watermark.
 /// Production supplies all keys, with names and points resolved by the active catalogue.
@@ -252,8 +254,8 @@ pub trait FreshAdmissionAuthority {
     ) -> impl Future<Output = Option<UseOutcome>> {
         async { None }
     }
-    /// Holder unavailability/deadline refuses this command; every other error
-    /// means the admitted authority was lost and still closes the connection.
+    /// A busy holder can defer dispatch. The serve loop distinguishes holder
+    /// contention and deadlines from loss of the admitted authority.
     fn activity_transfer_input(
         &self,
         _admitted: AdmittedSession,
@@ -1090,6 +1092,15 @@ pub trait FreshAdmissionAuthority {
         async { Some(EquipmentMoveReplay::Absent) }
     }
 
+    fn probe_equipment_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<Output = Result<Option<EquipmentMoveReplay>, crate::gameplay_transport::HolderBusy>>
+    {
+        async move { Ok(self.committed_equipment_move(actor, command).await) }
+    }
+
     /// EQUIP-WIRE-1 (ITEM-MOVE-WIRE-1 §4): one equip or unequip through the equipment owner,
     /// keyed by this command 9's CommandRef. The connection has checked that the source is shown
     /// where the move needs it and that the destination slot is shown free; the owner decides the
@@ -1123,12 +1134,19 @@ pub trait FreshAdmissionAuthority {
         filter: Option<oteryn_protocol_oteryn::stash::StashFilter>,
         item: Option<ItemKey>,
         row_open: bool,
-    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::stash::StashReply>> {
+    ) -> impl Future<
+        Output = Result<
+            oteryn_protocol_oteryn::stash::StashReply,
+            crate::durability::DurabilityError,
+        >,
+    > {
         async move {
             if filter.is_some() {
-                return None;
+                return Err(crate::durability::DurabilityError::Unavailable);
             }
-            self.stash(actor, command, intent, item, row_open).await
+            self.stash(actor, command, intent, item, row_open)
+                .await
+                .ok_or(crate::durability::DurabilityError::Unavailable)
         }
     }
 
@@ -1200,6 +1218,27 @@ pub trait FreshAdmissionAuthority {
         async { Some(LoopMoveReplay::Absent) }
     }
 
+    fn probe_loop_move_receipt(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> impl Future<Output = Result<Option<LoopMoveReplay>, crate::gameplay_transport::HolderBusy>>
+    {
+        async move { Ok(self.committed_loop_move(actor, command).await) }
+    }
+
+    /// The exact receipt probe for a named-House command. An authority outside
+    /// a named House has no House receipt to qualify.
+    fn committed_house_loop_move(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _wire: &[u8],
+    ) -> impl Future<Output = Result<Option<LoopMoveReplay>, crate::durability::DurabilityError>>
+    {
+        async { Ok(None) }
+    }
+
     /// ITEM-LOOP-1 (CP D1438): one move, merge, drop or pickup of the carried tree through the
     /// item loop owner, keyed by this command 9's CommandRef. The connection has resolved the
     /// handles; the owner checks reach and decides the rest in one transaction.
@@ -1221,6 +1260,17 @@ pub trait FreshAdmissionAuthority {
         _house_capacity_v2: bool,
     ) -> impl Future<Output = LoopMoveResult> {
         self.move_loop_item(actor, command, request)
+    }
+
+    fn move_loop_item_from_wire(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        request: LoopMove,
+        house_capacity_v2: bool,
+        _binding: crate::durability::item_loop_move::HouseMoveBinding<'_>,
+    ) -> impl Future<Output = LoopMoveResult> {
+        self.move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
     }
 
     /// ITEM-VIEW-1b: the Channel owner's view of the item a `USE` handle resolved to, with the

@@ -41,7 +41,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // the distinction between a transient holder failure and a lost fence.
         let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
         budget
-            .retry_command_guard(async || {
+            .retry_input_guard(async || {
                 ActivityHandoffOwner::new(self.root.clone())
                     .note_transfer_input(self.holder, fence, controller.transport)
                     .await
