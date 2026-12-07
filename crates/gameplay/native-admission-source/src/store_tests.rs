@@ -971,3 +971,23 @@ fn gpo13_fixture_manifest_pins_native_version_one_evidence() {
     }
     assert_eq!(digest(entries.as_bytes()), manifest["fixture_set_sha256"]);
 }
+
+#[test]
+fn gpo13_publication_conflict_never_retries_with_a_new_generation() {
+    block_on(async {
+        let pending = gpo13_fixture("state.pending.json");
+        let receipt = gpo13_fixture("receipt.deliver-premium-time.committed.json");
+        let (mut store, calls) = client(vec![Ok(pending), Err(TransportFailure::Conflict)]);
+        let page = store.reconcile(&OperationCursor::default()).await.unwrap();
+        assert_eq!(
+            store
+                .reconcile_retained_receipt(&page.operations[0], &receipt)
+                .await,
+            Err(ProtocolError::Conflict)
+        );
+        let history = calls.lock().unwrap();
+        assert_eq!(history.len(), 2);
+        assert_eq!(history[1].0, Operation::PublishStoreDeliveryReceiptV1);
+        assert_eq!(history[1].1.as_bytes(), receipt);
+    });
+}

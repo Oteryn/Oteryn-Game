@@ -11,6 +11,9 @@ pub(super) use character_services::recover_at_login;
 mod claim;
 #[path = "store/coin_history.rs"]
 mod coin_history;
+#[path = "store/delivery_status.rs"]
+pub(super) mod delivery_status;
+pub use delivery_status::run_store_delivery_status_reconciliation;
 use crate::durability::store::PreyStoreProduct;
 use super::connection::AdmittedSession;
 use super::item_ref_admission::{generation_item_facts,generation_inbox_item_facts};

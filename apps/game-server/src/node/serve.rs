@@ -4445,11 +4445,32 @@ async fn boot_and_serve(
             material.store.source_authority().to_owned(),
         ),
     );
+    let delivery_status = async {
+        if config.store_delivery_status_reconciliation {
+            crate::gameplay_transport::run_store_delivery_status_reconciliation(
+                root,
+                crate::native_admission_source::store::StoreClient::new(
+                    Box::new(
+                        crate::native_admission_source::store::MtlsStoreTransport::new(
+                            material.store.clone(),
+                        ),
+                    ),
+                    material.store.source_authority().to_owned(),
+                ),
+            )
+            .await;
+        }
+        std::future::pending::<()>().await;
+    };
     first(
-        first(first(serving, enforcement_owner), catalogue),
-        Box::pin(receipts),
+        first(
+            first(first(serving, enforcement_owner), catalogue),
+            Box::pin(receipts),
+        ),
+        Box::pin(delivery_status),
     )
     .await
+    .flatten()
     .flatten()
     .flatten()
     .unwrap_or(Err(BootError::Serve))
