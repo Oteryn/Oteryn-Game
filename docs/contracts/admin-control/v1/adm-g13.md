@@ -1,6 +1,6 @@
 # ADM-G13 raid and creature controls
 
-Candidate command bodies under [ADM-01](../../../architecture/ADM-01_ADMIN_CONTROL_PLANE_CONTRACT.md).
+Command bodies under [ADM-01](../../../architecture/ADM-01_ADMIN_CONTROL_PLANE_CONTRACT.md).
 The versions below are for Platform negotiation. The Game agent advertises
 them only after the effect path and its conformance checks are available in
 the configured environment. An absent grant or allowlist keeps them disabled.
@@ -154,7 +154,7 @@ after resolution under the shared Platform rules.
 
 [Fixtures](fixtures/adm-g13/) contain deterministic test-only signatures for
 the execution examples, refusal alternatives and raid previews, with their
-closed candidate body schemas. Raid preview examples pin the proposed impact
+closed body schemas. Raid preview examples pin the impact
 variants in the shared GPO-0 artifact format. Schema, mode and signature tests
 cover structure. Live authority, timing, stale previews, durable effects and
 replay require the production-caller suite.
@@ -178,12 +178,10 @@ in separate fields. Roll back the staged writes on refusal. GPO-0 checks
 current requester and approver grants against each target and fences
 revocation and expiry through commit. [GPO-0 commit-time authority]
 
-Activation requires integrating the published GPO-0 approval, typed preview,
-effect ledger, and delivery-attempt APIs. GPO-0 currently supports preview
-impacts for kick and world state. Add the raid impact variants before
-exposing the raid profiles. Raid execution also needs bounded deferred-stage
-authorization with separate deadlines and receipts. The draft types and
-examples sit outside the advertised operation catalog and frozen envelope
-schemas pending those capabilities and Platform version negotiation.
+The trigger uses GPO-0 approval, typed previews, the effect ledger and
+delivery attempts. Enable it per environment with a signed trust operation
+grant and the Game Server `[admin].raid_allowlist`. The empty allowlist
+disables trigger effects. Schedule and spawn remain candidate types until
+their scheduler and placement paths are integrated.
 
-[GPO-0 commit-time authority]: https://github.com/Oteryn/Oteryn-Game/blob/30c36bfd9f0740c61d6abbc753fbf697d6fff9d3/docs/contracts/admin-control/v1/gpo-0.md#commit-time-authority
+[GPO-0 commit-time authority]: https://github.com/Oteryn/Oteryn-Game/blob/b5dbc6542c741751d1e86e6172def94f598a41cb/docs/contracts/admin-control/v1/gpo-0.md#commit-time-authority

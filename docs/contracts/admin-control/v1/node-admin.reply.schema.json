@@ -149,6 +149,10 @@
         "id"
       ]
     },
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -360,6 +364,23 @@
           "properties": {
             "operation": {
               "type": "string",
+              "const": "world.raid.trigger"
+            },
+            "result": {
+              "$ref": "#/$defs/RaidTriggerResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
               "const": "world.restart"
             },
             "result": {
@@ -448,6 +469,18 @@
       "required": [
         "effects",
         "digest"
+      ]
+    },
+    "RaidTriggerResult": {
+      "type": "object",
+      "properties": {
+        "firing_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "firing_id"
       ]
     },
     "RestartResult": {

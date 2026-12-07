@@ -386,6 +386,8 @@ pub struct JournalConfig {
 pub struct AdminConfig {
     pub socket_path: PathBuf,
     pub agent_uid: u32,
+    #[serde(default)]
+    pub raid_allowlist: Vec<String>,
 }
 
 /// `oteryn-game-server serve --config <path>`.

@@ -109,6 +109,23 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "world.raid.trigger"
+        },
+        "params": {
+          "$ref": "#/$defs/RaidTriggerParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "world.restart"
         },
         "params": {
@@ -184,6 +201,10 @@
       "format": "uint16",
       "maximum": 3600,
       "minimum": 1
+    },
+    "Digest32": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\\s\\S])"
     },
     "EnforcementId": {
       "type": "string",
@@ -284,6 +305,45 @@
         "x",
         "y",
         "z"
+      ]
+    },
+    "RaidKey": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^raid:[a-z0-9_.-]+(?![\\s\\S])"
+    },
+    "RaidTriggerParams": {
+      "type": "object",
+      "properties": {
+        "expected_bundle_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "expected_channel_set_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "expected_raid_state_digest": {
+          "$ref": "#/$defs/Digest32"
+        },
+        "preview_digest": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Digest32"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "raid_key": {
+          "$ref": "#/$defs/RaidKey"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "raid_key",
+        "expected_bundle_digest",
+        "expected_raid_state_digest",
+        "expected_channel_set_digest"
       ]
     },
     "ReadParams": {

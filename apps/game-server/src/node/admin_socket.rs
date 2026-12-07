@@ -1,5 +1,7 @@
 //! Private ADM-01 endpoint. Database-backed handlers commit their receipts and
 //! append-only ledger in the same transaction as the authoritative change.
+pub(in crate::node) mod raid;
+
 use super::{
     config::AdminConfig,
     secure_file::{effective_uid, open_read_directory},
@@ -35,7 +37,8 @@ use tokio::{
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
-pub(super) struct Scope {
+pub(super) struct Scope<'a, 'f, 's> {
+    pub raid: Option<raid::Context<'a, 'f, 's>>,
     pub world: String,
     pub channel: String,
     pub registration: NodeRegistrationFact,
@@ -113,7 +116,7 @@ fn peer_allowed(node_uid: u32, agent_uid: u32, peer: u32) -> bool {
 pub(super) async fn serve(
     config: Option<&AdminConfig>,
     root: &DurabilityRoot,
-    scope: Scope,
+    scope: Scope<'_, '_, '_>,
     stop: &CancellationToken,
 ) -> io::Result<()> {
     let Some(config) = config else {
@@ -186,7 +189,7 @@ struct Validated {
 }
 
 impl Validated {
-    fn new(scope: &Scope, envelope: NodeAdminRequest) -> Result<Self, E> {
+    fn new(scope: &Scope<'_, '_, '_>, envelope: NodeAdminRequest) -> Result<Self, E> {
         let request = &envelope.request;
         let command = NodeCommand::decode(request)?;
         let node = uuid_text(scope.registration.node_id().as_bytes());
@@ -223,7 +226,11 @@ impl Validated {
     }
 }
 
-async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminRequest) -> Reply {
+async fn execute(
+    root: &DurabilityRoot,
+    scope: &Scope<'_, '_, '_>,
+    envelope: NodeAdminRequest,
+) -> Reply {
     let input = match Validated::new(scope, envelope) {
         Ok(input) => input,
         Err(code) => return Reply::NotIssued { code },
@@ -256,7 +263,7 @@ enum Prepared<'a> {
 
 async fn prepare<'a>(
     holder: &'a mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_, '_, '_>,
     input: Validated,
 ) -> Result<Prepared<'a>, Reply> {
     let request = &input.envelope.request;
@@ -336,13 +343,15 @@ async fn prepare<'a>(
         target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
         target["channel_id"] = json!(scope.channel);
     }
-    authorize_legacy_effect(&mut tx, &request_json, &[target])
-        .await
-        .map_err(|error| match error {
-            AuthorityError::Forbidden => refused(E::AdmForbidden),
-            AuthorityError::Expired => refused(E::AdmExpired),
-            AuthorityError::Database(error) => read_error(error),
-        })?;
+    if !matches!(input.command, NodeCommand::WorldRaidTrigger(_)) {
+        authorize_legacy_effect(&mut tx, &request_json, &[target])
+            .await
+            .map_err(|error| match error {
+                AuthorityError::Forbidden => refused(E::AdmForbidden),
+                AuthorityError::Expired => refused(E::AdmExpired),
+                AuthorityError::Database(error) => read_error(error),
+            })?;
+    }
     let canonical_preview = attempt != Attempt::Legacy;
     let (result, preview) = match input.command {
         NodeCommand::PlayerKick(mut params) => {
@@ -379,6 +388,9 @@ async fn prepare<'a>(
                 fence_kick(&mut tx, &session, &result).await?;
             }
             (NodeResult::PlayerKick(result), preview)
+        }
+        NodeCommand::WorldRaidTrigger(params) => {
+            raid::trigger(&mut tx, scope, request, &request_json, params, attempt).await?
         }
         NodeCommand::WorldStateSet(params) => {
             set_world_state(&mut tx, scope, request, params, canonical_preview).await?
@@ -418,7 +430,7 @@ async fn prepare<'a>(
     Ok(Prepared::Commit(tx, Box::new(receipt)))
 }
 
-async fn check_custody(tx: &mut PgConnection, scope: &Scope) -> Result<(), Reply> {
+async fn check_custody(tx: &mut PgConnection, scope: &Scope<'_, '_, '_>) -> Result<(), Reply> {
     let owned: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM game_runtime_scope_assignments a
          JOIN game_durability_admission_runtime_guards g USING (scope_key, ownership_generation)
@@ -481,7 +493,7 @@ const CURRENT_KICK_SESSIONS: &str =
 
 async fn resolve_kick(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_, '_, '_>,
     character: Option<&str>,
     params: KickParams,
     dry_run: bool,
@@ -595,7 +607,7 @@ async fn bind_effect_preview(
 
 async fn set_world_state(
     tx: &mut PgConnection,
-    scope: &Scope,
+    scope: &Scope<'_, '_, '_>,
     request: &Request,
     params: WorldStateParams,
     canonical_preview: bool,
@@ -898,6 +910,7 @@ mod tests {
     ) -> Result<(), WireError> {
         use crate::bestiary_postgres_harness::{CHANNEL, CHARACTER, SESSION, WORLD, id};
         let scope = Scope {
+            raid: None,
             world: uuid_text(&id(WORLD)),
             channel: uuid_text(&id(CHANNEL)),
             registration: harness.node.fact(),

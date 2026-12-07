@@ -1904,6 +1904,9 @@
           "$ref": "#/$defs/MotdResult"
         },
         {
+          "$ref": "#/$defs/RaidTriggerResult"
+        },
+        {
           "$ref": "#/$defs/RestartResult"
         },
         {
@@ -2141,6 +2144,18 @@
         "step",
         "of",
         "text"
+      ]
+    },
+    "RaidTriggerResult": {
+      "type": "object",
+      "properties": {
+        "firing_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "firing_id"
       ]
     },
     "RestartResult": {

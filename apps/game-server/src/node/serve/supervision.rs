@@ -117,10 +117,13 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         shutdown,
     )));
     use super::super::admin_socket;
+    let admin_raid = admin_socket::raid::Context::from_config(&raids, config.admin.as_ref())
+        .map_err(|_| BootError::ContentActivation("admin_raid_allowlist"))?;
     let mut admin = holder_family(Box::pin(admin_socket::serve(
         config.admin.as_ref(),
         root,
         admin_socket::Scope {
+            raid: admin_raid,
             world: config.scope.world_id.clone(),
             channel: config.scope.channel_id.clone(),
             registration: proof.fact(),

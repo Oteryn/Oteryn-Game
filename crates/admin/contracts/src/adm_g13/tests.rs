@@ -267,20 +267,26 @@ fn raid_and_spawn_refusal_examples_keep_the_frozen_response_shape() -> Result<()
 }
 
 #[test]
-fn adm_g13_schema_goldens_stay_outside_negotiated_v1_schema_set() -> Result<(), WireError> {
+fn adm_g13_schema_goldens_match_exported_bodies() -> Result<(), WireError> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../docs/contracts/admin-control/v1/fixtures/adm-g13");
     let negotiated = crate::schemas()?;
-    for profile in Profile::ALL {
-        assert!(crate::Operation::parse(profile.operation()).is_none());
-    }
     for (name, expected) in schemas()? {
-        assert!(!negotiated.contains_key(&name));
+        if let Some(published) = negotiated.get(&name) {
+            assert_eq!(published, &expected);
+        }
         let path = root.join(name);
         if std::env::var_os("UPDATE_ADM_G13_GOLDENS").is_some() {
             fs::write(&path, &expected)?;
         }
         assert_eq!(fs::read_to_string(&path)?, expected, "{}", path.display());
     }
+    Ok(())
+}
+
+#[test]
+fn raid_trigger_is_decoded_by_the_production_node_registry() -> Result<(), WireError> {
+    let (request, _) = fixture(TRIGGER)?;
+    assert!(crate::NodeCommand::decode(&request).is_ok());
     Ok(())
 }

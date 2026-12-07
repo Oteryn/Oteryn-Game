@@ -68,6 +68,11 @@ impl PreparedOperatorRaid<'_, '_> {
         self.transition.before()
     }
 
+    /// Apply the operator authorization on the same connection as the fenced plan.
+    pub fn connection(&mut self) -> &mut sqlx::PgConnection {
+        self.tx
+    }
+
     pub fn targets(&self) -> &[OperatorRaidTarget] {
         &self.targets
     }
