@@ -150,14 +150,13 @@ receipt through the GPO-0 ledger.
 ## guild.member.remove v1
 
 The minimum tier is R3 and the permission is `game.player.manage`. The
-World-only envelope target and shared reason and step-up controls also apply
-here. The Game grant binds the exact World, Guild and Character from the
-request.
+target carries canonical lowercase UUIDv7 values in `world_id` and
+`character_id`. The shared reason and step-up controls apply. The Game
+grant binds the exact World, Guild and Character.
 
 | Member | Type | Required |
 |---|---|---|
 | `guild_id` | Canonical lowercase Guild UUIDv7 | Yes |
-| `character_id` | Canonical lowercase Character UUIDv7 | Yes |
 | `expected_revision` | Positive decimal Guild revision encoded as a string | Yes |
 | `preview_digest` | Unpadded base64url SHA-256 digest or null | No. Required for R4 execution |
 
@@ -179,6 +178,41 @@ current membership and affected leadership slot. Guild rows, the immutable
 staff receipt, the native outbox and the ADM ledger commit together. A
 historical replay returns the committed transition.
 
+## Planning reads
+
+`guild.get` v1 and `house.get` v1 are R1 queries. The envelope target names
+a single World. The closed Guild request contains `guild_id`. The closed
+House request contains `house_key` and an optional `offer_id` for an accepted,
+due transfer. The Guild read uses `game.player.manage` and the House read
+uses `game.player.read`.
+
+The Guild result contains `guild_id`, `previous_revision`,
+`pending_revision`, `members`, `invitations` and `guild_gold`. The House
+result contains `world_id`, `house_key`, `owner_character_id`, `revision`,
+`ownership_generation`, `acl_revision`, `item_count`, `bound_to_other`,
+`contents_digest`, `drain_batches` and `sale`. `sale` is null or an object
+with `offer_id`, `recipient`, `price`, `rent` and `due_at_unix_ms`.
+Revisions are decimal strings. Counts, gold and Unix milliseconds are
+integers. These inputs let the caller compute the signed job plan before
+requesting the mutation's Game preview.
+
+The Agent audits the reads and enforces the current policy's World scope.
+An absent target returns `ADM_TARGET_NOT_FOUND`. Ineligible owner state
+returns `ADM_PRECONDITION_FAILED`. An oversized House census returns
+`ADM_LIMIT_EXCEEDED`. These refusals are terminal. `ADM_TARGET_UNAVAILABLE`
+is retryable. A later mutation still rechecks the owner data under lock.
+
+## Deferred job identity
+
+For Guild disband and House moderation, the apply envelope's
+`admin_operation_id` is the plan job ID. Its UUIDv7 timestamp is the first
+stage ID's timestamp. Hash the canonical JSON array
+`["oteryn.adm-g12-job.v1", stage_ids]` with SHA-256. Take the first eight
+bytes in big-endian order for the UUID's low 62 random bits and the next two
+bytes for its 12 `rand_a` bits. Set the UUID version and variant bits as
+specified for UUIDv7. The dry run uses its own operation ID and keeps the
+same plan inputs. The signed apply envelope supplies the identity once.
+
 ## guild.disband v1
 
 The minimum tier is R3. The permission is `game.player.manage`, scoped to
@@ -188,9 +222,8 @@ one World and the exact Guild. The shared reasons and controls apply.
 |---|---|---|
 | `guild_id` | Canonical lowercase Guild UUIDv7 | Yes |
 | `expected_revision` | Positive decimal Guild revision as a string | Yes |
-| `job_id` | Canonical lowercase UUIDv7 reserved for the apply operation ID | Yes |
 | `plan_expires_at` | UTC RFC 3339 timestamp to the second, at most 30 minutes ahead | Yes |
-| `stage_ids` | Ordered 2–27 distinct canonical UUIDv7 identifiers, each distinct from `job_id` | Yes |
+| `stage_ids` | Ordered 2–27 distinct canonical UUIDv7 identifiers, distinct from the derived job ID | Yes |
 | `plan_digest` | Unpadded base64url SHA-256 of the canonical GPO-0 job plan | Yes |
 | `preview_digest` | Unpadded base64url SHA-256 digest or null | No. Required for R4 execution |
 
@@ -199,7 +232,7 @@ and integer `stages`. The result acknowledges a durable transition to
 pending disband. The GPO-0 stage receipts identify the terminal outcome.
 The dry run returns `result: null`. Its typed impact binds the revisions,
 roster size, invitation count and Guild Bank balance. The dry-run operation
-ID differs from the reserved apply ID. The signed parameters stay the same
+ID differs from the derived apply ID. The signed parameters stay the same
 except for `preview_digest` on apply.
 
 The plan binds the exact World and Guild, with all stages using the plan
@@ -237,9 +270,8 @@ grant also names the current recipient of the accepted native offer.
 |---|---|---|
 | `house_key` | Canonical named-House key, at most 512 bytes | Yes |
 | `expected_revision` | Positive decimal property revision encoded as a string | Yes |
-| `job_id` | Canonical lowercase UUIDv7 reserved for the apply operation ID | Yes |
 | `plan_expires_at` | UTC RFC 3339 timestamp to the second, at most 30 minutes ahead | Yes |
-| `stage_ids` | Two ordered distinct canonical lowercase UUIDv7s, each distinct from `job_id` | Yes |
+| `stage_ids` | 2–21 ordered distinct canonical UUIDv7s, distinct from the derived job ID | Yes |
 | `plan_digest` | Unpadded base64url SHA-256 of the canonical Game job plan | Yes |
 | `offer_id` | Canonical lowercase native House offer UUIDv7 | Required for transfer only |
 | `preview_digest` | Unpadded base64url SHA-256 digest or null | No. Required for R4 execution |
@@ -254,31 +286,32 @@ explicit binding determine who receives it. None of these commands needs a
 staff actor to take over a player's session.
 
 The apply result has `house_key`, `job_id` and the starting
-`ownership_generation`. It records admission of the job. The two Game stage
-receipts identify the committed freeze and drain outcome. The dry run has
+`ownership_generation`. It records admission of the job. The Game stage
+receipts identify the committed freeze, custody batches and final outcome. The dry run has
 `result: null` and binds the exact property revision, ownership and access
-revisions, owner and recipient, count, custody fingerprint and sale terms
-where applicable. The dry run uses a different operation ID from `job_id`.
+revisions, owner and recipient, count, ordered drain batch count, custody
+fingerprint and sale terms where applicable. The dry run has its own operation
+ID.
 
-The signed plan first names `house.disposition.freeze`, then
-`house.disposition.drain`. Both stage deadlines are `plan_expires_at`.
-Each target is the resolved House grant. Each stage has the closed
-`expected_revision` and `contents_digest` string parameters. Its revision
-digest hashes the canonical JSON array
-`[world_id, house_key, expected_revision, contents_digest, operation]`.
+The signed plan first names `house.disposition.freeze` and then one
+`house.disposition.drain` per native custody batch, including one terminal
+batch for an empty House. All stage deadlines use `plan_expires_at`. Each
+stage has the resolved House target and the closed `expected_revision`,
+`contents_digest` and integer `step` parameters. Step zero freezes. The
+revision digest hashes the canonical JSON array
+`[world_id, house_key, expected_revision, contents_digest, operation, step_as_decimal_string]`.
 Game control provisions each stage separately. The current native worker
-checks both decisions, applies the bounded native custody pass and release
-under the ordinary House locks, and commits the entire House moderation
-transaction with both stage receipts. A failed or expired drain rolls back
-its new freeze. Established native transfer can continue once a pending
-staff attachment expires.
+rechecks the decision and locked revisions and commits each native effect
+with its receipt. A refused drain retains the frozen inventory and all
+prior receipts. Native transfer can continue under its existing consent
+once the staff plan expires.
 
 | Code | Retryable | Condition |
 |---|---|---|
 | `ADM_TARGET_NOT_FOUND` | No | The House or selected offer is absent in the signed World |
 | `ADM_PREVIEW_STALE` | No | The locked revision, current custody or plan differs from the preview |
 | `ADM_PRECONDITION_FAILED` | No | A live competing disposition, a non-personal property, or a sale with missing consent or escrow prevents the action |
-| `ADM_LIMIT_EXCEEDED` | No | The House census exceeds the single atomic moderation drain of 100 items |
+| `ADM_LIMIT_EXCEEDED` | No | The House exceeds the native census or ordered batch limit |
 | `ADM_EXPIRED` | No | The request, plan or bound stage window has elapsed |
 
 The shared refusals, retryability and original-operation reconciliation

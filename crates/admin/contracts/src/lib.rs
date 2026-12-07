@@ -8,6 +8,7 @@ mod host_lifecycle;
 mod house_moderation;
 mod json;
 mod market_moderation;
+mod moderation_plan;
 mod node_admin;
 mod schema;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};

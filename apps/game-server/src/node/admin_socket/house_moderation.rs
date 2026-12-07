@@ -27,6 +27,14 @@ pub(super) async fn handle(
     let plan = params
         .plan(&impact)
         .map_err(|_| refused(E::AdmInvalidParams))?;
+    if request.dry_run == (request.admin_operation_id == plan.job_id) {
+        return Err(refused(E::AdmInvalidParams));
+    }
+    let job_id = plan
+        .job_id
+        .clone()
+        .try_into()
+        .map_err(|_| refused(E::AdmInternal))?;
     let plan_digest = plan.digest().map_err(|_| refused(E::AdmInvalidParams))?;
     if plan_digest != params.plan_digest {
         return Err(refused(E::AdmPreviewStale));
@@ -39,7 +47,7 @@ pub(super) async fn handle(
     };
     let result = HouseModerationResult {
         house_key: impact.house_key.clone(),
-        job_id: params.job_id,
+        job_id,
         ownership_generation: impact.ownership_generation.clone(),
     };
     let (result, impact) = match operation {

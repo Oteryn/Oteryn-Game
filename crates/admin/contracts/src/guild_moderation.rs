@@ -6,7 +6,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 #[serde(deny_unknown_fields)]
 pub struct GuildMemberRemoveParams {
     pub guild_id: EnforcementId,
-    pub character_id: EnforcementId,
     pub expected_revision: SessionGeneration,
     #[serde(
         default,
@@ -72,4 +71,11 @@ fn decode_removed_rank<'de, D: Deserializer<'de>>(deserializer: D) -> Result<u8,
         return Err(serde::de::Error::custom("invalid removed Guild rank"));
     }
     Ok(rank)
+}
+
+pub(crate) fn valid_member_target(target: &crate::Target) -> bool {
+    let mut world = target.clone();
+    let character = world.character_id.take();
+    crate::market_moderation::valid_target(&world)
+        && character.is_some_and(|id| EnforcementId::try_from(id).is_ok())
 }

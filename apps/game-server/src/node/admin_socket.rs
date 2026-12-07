@@ -216,7 +216,8 @@ impl Validated {
             return Err(E::AdmPreconditionFailed);
         }
         if request.target.account_ref.is_some()
-            || (op != Operation::PlayerKick && request.target.character_id.is_some())
+            || (!matches!(op, Operation::GuildMemberRemove | Operation::PlayerKick)
+                && request.target.character_id.is_some())
         {
             return Err(E::AdmInvalidParams);
         }

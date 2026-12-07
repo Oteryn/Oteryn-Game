@@ -957,6 +957,44 @@
         "day"
       ]
     },
+    "GuildDisbandImpact": {
+      "type": "object",
+      "properties": {
+        "guild_gold": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "invitations": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "members": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "pending_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "previous_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "previous_revision",
+        "pending_revision",
+        "members",
+        "invitations",
+        "guild_gold"
+      ]
+    },
     "GuildDisbandResult": {
       "type": "object",
       "properties": {
@@ -1043,6 +1081,71 @@
         "revision"
       ]
     },
+    "HouseModerationImpact": {
+      "type": "object",
+      "properties": {
+        "acl_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "bound_to_other": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "contents_digest": {
+          "type": "string"
+        },
+        "drain_batches": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "house_key": {
+          "type": "string"
+        },
+        "item_count": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "owner_character_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "ownership_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "sale": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HouseSaleImpact"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "world_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "world_id",
+        "house_key",
+        "owner_character_id",
+        "revision",
+        "ownership_generation",
+        "acl_revision",
+        "item_count",
+        "bound_to_other",
+        "contents_digest",
+        "drain_batches"
+      ]
+    },
     "HouseModerationResult": {
       "type": "object",
       "properties": {
@@ -1061,6 +1164,39 @@
         "house_key",
         "job_id",
         "ownership_generation"
+      ]
+    },
+    "HouseSaleImpact": {
+      "type": "object",
+      "properties": {
+        "due_at_unix_ms": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "offer_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "price": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        },
+        "recipient": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "rent": {
+          "type": "integer",
+          "format": "uint64",
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "offer_id",
+        "recipient",
+        "price",
+        "rent",
+        "due_at_unix_ms"
       ]
     },
     "Inventory": {
@@ -2098,6 +2234,9 @@
           "$ref": "#/$defs/GuildDisbandResult"
         },
         {
+          "$ref": "#/$defs/GuildDisbandImpact"
+        },
+        {
           "$ref": "#/$defs/GuildMemberRemoveResult"
         },
         {
@@ -2105,6 +2244,9 @@
         },
         {
           "$ref": "#/$defs/HouseModerationResult"
+        },
+        {
+          "$ref": "#/$defs/HouseModerationImpact"
         },
         {
           "$ref": "#/$defs/HouseModerationResult"

@@ -8,7 +8,6 @@ use serde_json::json;
 pub struct GuildDisbandParams {
     pub guild_id: EnforcementId,
     pub expected_revision: SessionGeneration,
-    pub job_id: EnforcementId,
     #[schemars(regex(pattern = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))]
     pub plan_expires_at: String,
     #[schemars(length(min = 2, max = 27))]
@@ -32,7 +31,13 @@ pub struct GuildDisbandResult {
     pub stages: u8,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct GuildGetParams {
+    pub guild_id: EnforcementId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GuildDisbandImpact {
     pub guild_id: EnforcementId,
@@ -71,10 +76,6 @@ impl GuildDisbandParams {
             || self
                 .stage_ids
                 .iter()
-                .any(|id| id.as_str() == self.job_id.as_str())
-            || self
-                .stage_ids
-                .iter()
                 .map(EnforcementId::as_str)
                 .collect::<std::collections::BTreeSet<_>>()
                 .len()
@@ -110,7 +111,9 @@ impl GuildDisbandParams {
             .collect::<Result<_, WireError>>()?;
         Ok(EffectJobPlan {
             contract: "oteryn.admin-effect-job.v1".into(),
-            job_id: self.job_id.as_str().into(),
+            job_id: crate::moderation_plan::job_id(&self.stage_ids)?
+                .as_str()
+                .into(),
             expires_at: self.plan_expires_at.clone(),
             stages,
         })

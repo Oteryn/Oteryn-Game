@@ -3,8 +3,9 @@
     "acl_revision": "1",
     "bound_to_other": 0,
     "contents_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "drain_batches": 2,
     "house_key": "oteryn:content.house.rent_test",
-    "item_count": 0,
+    "item_count": 101,
     "owner_character_id": "01909b22-2b1a-78e1-8409-09538a52e151",
     "ownership_generation": "1",
     "revision": "1",
@@ -14,15 +15,16 @@
   "plan": {
     "contract": "oteryn.admin-effect-job.v1",
     "expires_at": "2026-11-05T12:20:00Z",
-    "job_id": "019a5620-0000-7000-8001-000000000358",
+    "job_id": "019a5620-0000-7a12-b414-e29a997dd800",
     "stages": [
       {
         "deadline": "2026-11-05T12:20:00Z",
-        "expected_revision_digest": "uxq8YbfmKod7MtryeJf4snt4QKqiZAPbrWjZoGskzF0",
+        "expected_revision_digest": "6ncL8heqfrBLHfxJ7R7OpqIcciNFG-2hfdmyTMWXO3o",
         "operation": "house.disposition.freeze",
         "params": {
           "contents_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "expected_revision": "1"
+          "expected_revision": "1",
+          "step": 0
         },
         "stage_id": "019a5620-0000-7000-8002-000000000358",
         "targets": [
@@ -34,13 +36,31 @@
       },
       {
         "deadline": "2026-11-05T12:20:00Z",
-        "expected_revision_digest": "57jZJYQeBTjLkhJYO31iTKKXOI7MDsg4MlAznfwX99E",
+        "expected_revision_digest": "uktmM1cgb-8caRfoDyJVoo0wck2AsfKs4bS5xFwOB8o",
         "operation": "house.disposition.drain",
         "params": {
           "contents_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-          "expected_revision": "1"
+          "expected_revision": "1",
+          "step": 1
         },
         "stage_id": "019a5620-0000-7000-8003-000000000358",
+        "targets": [
+          {
+            "house_key": "oteryn:content.house.rent_test",
+            "world_id": "01909b22-2b1a-78e1-8409-09538a52e146"
+          }
+        ]
+      },
+      {
+        "deadline": "2026-11-05T12:20:00Z",
+        "expected_revision_digest": "fpafGyRywUITKvhmBywSnu8Ot_spazJIh6Pl5Q3J72g",
+        "operation": "house.disposition.drain",
+        "params": {
+          "contents_digest": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "expected_revision": "1",
+          "step": 2
+        },
+        "stage_id": "019a5620-0000-7000-8004-000000000358",
         "targets": [
           {
             "house_key": "oteryn:content.house.rent_test",

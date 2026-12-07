@@ -3,9 +3,6 @@
   "title": "GuildMemberRemoveParams",
   "type": "object",
   "properties": {
-    "character_id": {
-      "$ref": "#/$defs/EnforcementId"
-    },
     "expected_revision": {
       "$ref": "#/$defs/SessionGeneration"
     },
@@ -24,7 +21,6 @@
   "additionalProperties": false,
   "required": [
     "guild_id",
-    "character_id",
     "expected_revision"
   ],
   "$defs": {

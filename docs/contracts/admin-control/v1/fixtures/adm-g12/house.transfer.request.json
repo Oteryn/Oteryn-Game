@@ -1,5 +1,5 @@
 {
-  "canonical_signed_utf8": "{\"actor\":{\"admin_id\":\"a-17\",\"ip_hash\":\"test-hash\",\"mfa_at\":\"2026-11-05T11:59:00Z\",\"permission\":\"game.player.manage\",\"roles\":[\"fixture\"],\"session_ref\":\"test-session\",\"step_up_at\":\"2026-11-05T11:59:00Z\"},\"admin_operation_id\":\"019a5620-0000-7000-8001-000000000359\",\"approvals\":[],\"contract\":\"oteryn.admin-control.v1\",\"dry_run\":false,\"expires_at\":\"2026-11-05T12:01:00Z\",\"issued_at\":\"2026-11-05T12:00:00Z\",\"kind\":\"command\",\"nonce\":\"EhISEhISEhISEhISEhISEg\",\"operation\":\"house.transfer\",\"operation_version\":1,\"params\":{\"expected_revision\":\"1\",\"house_key\":\"oteryn:content.house.rent_test\",\"job_id\":\"019a5620-0000-7000-8001-000000000359\",\"offer_id\":\"019a5620-0000-7000-8004-000000000359\",\"plan_digest\":\"DIbiENqFMLlYjZLvsvJHHCcOpIBLwR681-sbKrMukyU\",\"plan_expires_at\":\"2026-11-05T12:20:00Z\",\"stage_ids\":[\"019a5620-0000-7000-8002-000000000359\",\"019a5620-0000-7000-8003-000000000359\"]},\"reason\":{\"code\":\"HOUSE_MODERATION\",\"text\":\"Apply the specified House decision following case review.\",\"ticket_ref\":\"CASE-359\"},\"request_id\":\"019a5620-0000-7000-8000-000000000359\",\"risk_class\":\"R3\",\"signer_key_id\":\"platform-admin-signer-1\",\"target\":{\"account_ref\":null,\"character_id\":null,\"node_id\":null,\"world_id\":\"01909b22-2b1a-78e1-8409-09538a52e146\"}}",
+  "canonical_signed_utf8": "{\"actor\":{\"admin_id\":\"a-17\",\"ip_hash\":\"test-hash\",\"mfa_at\":\"2026-11-05T11:59:00Z\",\"permission\":\"game.player.manage\",\"roles\":[\"fixture\"],\"session_ref\":\"test-session\",\"step_up_at\":\"2026-11-05T11:59:00Z\"},\"admin_operation_id\":\"019a5620-0000-7001-81ea-8e304b9dd50a\",\"approvals\":[],\"contract\":\"oteryn.admin-control.v1\",\"dry_run\":false,\"expires_at\":\"2026-11-05T12:01:00Z\",\"issued_at\":\"2026-11-05T12:00:00Z\",\"kind\":\"command\",\"nonce\":\"EhISEhISEhISEhISEhISEg\",\"operation\":\"house.transfer\",\"operation_version\":1,\"params\":{\"expected_revision\":\"1\",\"house_key\":\"oteryn:content.house.rent_test\",\"offer_id\":\"019a5620-0000-7000-8004-000000000359\",\"plan_digest\":\"b4gljhMn59I6LQiiWQ2-bB0FLEn63Cp78c9dN7gJcHY\",\"plan_expires_at\":\"2026-11-05T12:20:00Z\",\"stage_ids\":[\"019a5620-0000-7000-8002-000000000359\",\"019a5620-0000-7000-8003-000000000359\"]},\"reason\":{\"code\":\"HOUSE_MODERATION\",\"text\":\"Apply the specified House decision following case review.\",\"ticket_ref\":\"CASE-359\"},\"request_id\":\"019a5620-0000-7000-8000-000000000359\",\"risk_class\":\"R3\",\"signer_key_id\":\"platform-admin-signer-1\",\"target\":{\"account_ref\":null,\"character_id\":null,\"node_id\":null,\"world_id\":\"01909b22-2b1a-78e1-8409-09538a52e146\"}}",
   "clock": 1793880000,
   "request": {
     "actor": {
@@ -13,7 +13,7 @@
       "session_ref": "test-session",
       "step_up_at": "2026-11-05T11:59:00Z"
     },
-    "admin_operation_id": "019a5620-0000-7000-8001-000000000359",
+    "admin_operation_id": "019a5620-0000-7001-81ea-8e304b9dd50a",
     "approvals": [],
     "contract": "oteryn.admin-control.v1",
     "dry_run": false,
@@ -26,9 +26,8 @@
     "params": {
       "expected_revision": "1",
       "house_key": "oteryn:content.house.rent_test",
-      "job_id": "019a5620-0000-7000-8001-000000000359",
       "offer_id": "019a5620-0000-7000-8004-000000000359",
-      "plan_digest": "DIbiENqFMLlYjZLvsvJHHCcOpIBLwR681-sbKrMukyU",
+      "plan_digest": "b4gljhMn59I6LQiiWQ2-bB0FLEn63Cp78c9dN7gJcHY",
       "plan_expires_at": "2026-11-05T12:20:00Z",
       "stage_ids": [
         "019a5620-0000-7000-8002-000000000359",
@@ -42,7 +41,7 @@
     },
     "request_id": "019a5620-0000-7000-8000-000000000359",
     "risk_class": "R3",
-    "signature": "IbLKepjm2OcwBZAbxHv8B8FmQEggShUYrY9LwFk7T618V8YcCYcdLaohtV5t2VC6zHeVwM8GaZi53DhExH9QAg",
+    "signature": "z1JEW1_sS9AQkXrNGc_cJec3LyChVwy0QCBILbRmoGXnn74D5Dd4gxp9izjvbtcBfafppHY6Lt4qRUetnGSrBA",
     "signer_key_id": "platform-admin-signer-1",
     "target": {
       "account_ref": null,

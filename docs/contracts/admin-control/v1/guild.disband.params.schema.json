@@ -9,9 +9,6 @@
     "guild_id": {
       "$ref": "#/$defs/EnforcementId"
     },
-    "job_id": {
-      "$ref": "#/$defs/EnforcementId"
-    },
     "plan_digest": {
       "type": "string",
       "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
@@ -41,7 +38,6 @@
   "required": [
     "guild_id",
     "expected_revision",
-    "job_id",
     "plan_expires_at",
     "stage_ids",
     "plan_digest"

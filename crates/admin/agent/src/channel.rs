@@ -163,6 +163,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        operations.extend(crate::read::adm_g12::available(
+            &self.config,
+            &self.policy,
+            self.read_pool.is_some(),
+        ));
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS

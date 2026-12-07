@@ -81,3 +81,44 @@ fn house_moderation_v1_pins_all_signed_intents_plans_and_closed_results() -> Res
     }
     Ok(())
 }
+
+#[test]
+fn moderation_planning_reads_pin_current_owner_and_plan_inputs() -> Result<(), WireError> {
+    for (op, signed, result) in [
+        (
+            Operation::GuildGet,
+            vector!("guild.get", "request"),
+            vector!("guild.get", "result"),
+        ),
+        (
+            Operation::HouseGet,
+            vector!("house.get", "request"),
+            vector!("house.get", "result"),
+        ),
+    ] {
+        let vector = parse_json(signed)?;
+        let request: Request = serde_json::from_value(vector["request"].clone())?;
+        let key: [u8; 32] = URL_SAFE_NO_PAD
+            .decode(
+                vector["trusted_signers"][0]["public_key"]
+                    .as_str()
+                    .ok_or("missing plan signer")?,
+            )?
+            .try_into()
+            .map_err(|_| "invalid plan signer length")?;
+        verify_signature(
+            &request,
+            &request.signature,
+            &VerifyingKey::from_bytes(&key)?,
+        )?;
+        assert_eq!(op.name(), request.operation);
+        assert_eq!(op.minimum(), RiskClass::R1);
+        op.validate_target(&request.target)?;
+        op.validate_versioned_params(1, &request.params)?;
+        let mut value = parse_json(result)?;
+        op.validate_result(&value)?;
+        value["extra"] = json!(true);
+        assert!(op.validate_result(&value).is_err());
+    }
+    Ok(())
+}

@@ -13,10 +13,10 @@ pub struct HouseModerationParams {
     )]
     pub house_key: String,
     pub expected_revision: SessionGeneration,
-    pub job_id: EnforcementId,
     #[schemars(regex(pattern = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))]
     pub plan_expires_at: String,
-    pub stage_ids: [EnforcementId; 2],
+    #[schemars(length(min = 2, max = 21))]
+    pub stage_ids: Vec<EnforcementId>,
     #[schemars(regex(pattern = "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"))]
     pub plan_digest: String,
     #[serde(
@@ -38,10 +38,10 @@ pub struct HouseTransferParams {
     pub house_key: String,
     pub offer_id: EnforcementId,
     pub expected_revision: SessionGeneration,
-    pub job_id: EnforcementId,
     #[schemars(regex(pattern = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))]
     pub plan_expires_at: String,
-    pub stage_ids: [EnforcementId; 2],
+    #[schemars(length(min = 2, max = 21))]
+    pub stage_ids: Vec<EnforcementId>,
     #[schemars(regex(pattern = "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"))]
     pub plan_digest: String,
     #[serde(
@@ -57,7 +57,6 @@ impl From<HouseTransferParams> for HouseModerationParams {
         Self {
             house_key: params.house_key,
             expected_revision: params.expected_revision,
-            job_id: params.job_id,
             plan_expires_at: params.plan_expires_at,
             stage_ids: params.stage_ids,
             plan_digest: params.plan_digest,
@@ -74,7 +73,19 @@ pub struct HouseModerationResult {
     pub ownership_generation: SessionGeneration,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct HouseGetParams {
+    #[serde(deserialize_with = "decode_house_key")]
+    #[schemars(
+        length(max = 512),
+        regex(pattern = r"^oteryn:content\.house\.[a-z0-9_]+$")
+    )]
+    pub house_key: String,
+    pub offer_id: Option<EnforcementId>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HouseModerationImpact {
     pub world_id: EnforcementId,
@@ -86,10 +97,11 @@ pub struct HouseModerationImpact {
     pub item_count: u32,
     pub bound_to_other: u32,
     pub contents_digest: String,
+    pub drain_batches: u8,
     pub sale: Option<HouseSaleImpact>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct HouseSaleImpact {
     pub offer_id: EnforcementId,
@@ -103,11 +115,15 @@ impl HouseModerationParams {
     pub fn plan(&self, impact: &HouseModerationImpact) -> Result<EffectJobPlan, WireError> {
         if impact.house_key != self.house_key
             || impact.revision.as_str() != self.expected_revision.as_str()
-            || self.stage_ids[0].as_str() == self.stage_ids[1].as_str()
+            || !(1..=20).contains(&impact.drain_batches)
+            || self.stage_ids.len() != usize::from(impact.drain_batches) + 1
             || self
                 .stage_ids
                 .iter()
-                .any(|id| id.as_str() == self.job_id.as_str())
+                .map(EnforcementId::as_str)
+                .collect::<std::collections::BTreeSet<_>>()
+                .len()
+                != self.stage_ids.len()
         {
             return Err("invalid House moderation stage identities or revision".into());
         }
@@ -119,23 +135,22 @@ impl HouseModerationParams {
         if let Some(sale) = &impact.sale {
             target["character_id"] = json!(sale.recipient.as_str());
         }
-        let stages = ["house.disposition.freeze", "house.disposition.drain"]
-            .into_iter()
-            .zip(&self.stage_ids)
-            .map(|(phase, id)| {
-                Ok(EffectJobStage {
-                    stage_id: id.as_str().into(),
-                    operation: phase.into(),
-                    deadline: self.plan_expires_at.clone(),
-                    targets: vec![target.clone()],
-                    expected_revision_digest: digest(&[world, house, revision, contents, phase])?,
-                    params: json!({"expected_revision":revision,"contents_digest":contents}),
-                })
+        let stages = self.stage_ids.iter().enumerate().map(|(step,id)| {
+            let phase = if step == 0 { "house.disposition.freeze" } else { "house.disposition.drain" };
+            Ok(EffectJobStage {
+                stage_id: id.as_str().into(),
+                operation: phase.into(),
+                deadline: self.plan_expires_at.clone(),
+                targets: vec![target.clone()],
+                expected_revision_digest: digest(&[world,house,revision,contents,phase,&step.to_string()])?,
+                params: json!({"expected_revision":revision,"contents_digest":contents,"step":step}),
             })
-            .collect::<Result<_, WireError>>()?;
+        }).collect::<Result<_,WireError>>()?;
         Ok(EffectJobPlan {
             contract: "oteryn.admin-effect-job.v1".into(),
-            job_id: self.job_id.as_str().into(),
+            job_id: crate::moderation_plan::job_id(&self.stage_ids)?
+                .as_str()
+                .into(),
             expires_at: self.plan_expires_at.clone(),
             stages,
         })

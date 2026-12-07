@@ -576,11 +576,45 @@ $$;
 REVOKE ALL ON FUNCTION game_guild_staff_remove_member(uuid,uuid,uuid,uuid,bytea,numeric,timestamptz,boolean)
 FROM PUBLIC, oteryn_game_runtime, oteryn_game_control, oteryn_game_admin_agent, oteryn_game_admin_read;
 
+-- Match the native tree census and ordered batch packing. A tree is grouped
+-- only across the same reclaim subject, and a batch cannot split a tree.
+CREATE FUNCTION game_house_admin_batch_count(w uuid,h text) RETURNS integer
+LANGUAGE sql STABLE SET search_path=pg_catalog,public,pg_temp AS $$
+    WITH RECURSIVE source AS MATERIALIZED (
+        SELECT s.item_instance_id AS item,s.reclaim_subject_character_id AS subject,
+            (s.source_location->>'parent_item_instance_id')::uuid AS parent,
+            (SELECT depth FROM game_house_container_root(s.item_instance_id)) AS original_depth
+        FROM game_house_disposition_container_sources(w,h) s
+    ), walk(item,node,parent,subject,hops) AS (
+        SELECT item,item,parent,subject,0 FROM source
+        UNION ALL
+        SELECT walk.item,s.item,s.parent,walk.subject,walk.hops+1
+        FROM walk JOIN source s ON s.item=walk.parent AND s.subject=walk.subject WHERE walk.hops<8
+    ), roots AS (
+        SELECT DISTINCT ON (item) item,node FROM walk ORDER BY item,hops DESC
+    ), trees AS (
+        SELECT r.node,count(*)::integer AS size FROM roots r GROUP BY r.node
+    ), ordered AS (
+        SELECT row_number() OVER (ORDER BY s.original_depth DESC,t.node) AS row_index,t.size
+        FROM trees t JOIN source s ON s.item=t.node
+    ), packs(row_index,batch,root_count,member_count) AS (
+        SELECT 0::bigint,1,0,0
+        UNION ALL
+        SELECT o.row_index,p.batch+out_of_room.value::integer,
+            CASE WHEN out_of_room.value THEN 1 ELSE p.root_count+1 END,
+            CASE WHEN out_of_room.value THEN o.size ELSE p.member_count+o.size END
+        FROM packs p JOIN ordered o ON o.row_index=p.row_index+1
+        CROSS JOIN LATERAL (SELECT p.root_count=100 OR p.member_count+o.size>500 AS value) out_of_room
+    ) SELECT max(batch) FROM packs
+$$;
+REVOKE ALL ON FUNCTION game_house_admin_batch_count(uuid,text) FROM PUBLIC,oteryn_game_runtime,
+    oteryn_game_control,oteryn_game_admin_agent,oteryn_game_admin_read;
+
 -- One compact House impact snapshot reuses the native disposition census and
 -- bound-item recipient rules. The possession and content locks are the ones
 -- required by disposition, so the consumer can re-read the same view before
 -- admitting an effect. It does not start a disposition job.
-CREATE FUNCTION game_house_staff_disposition_snapshot(w uuid,h text,expected_revision numeric, accepted_sale uuid DEFAULT NULL)
+CREATE FUNCTION game_house_staff_disposition_snapshot(w uuid,h text,expected_revision numeric, accepted_sale uuid DEFAULT NULL, lock_rows boolean DEFAULT true)
 RETURNS jsonb
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
@@ -593,19 +627,24 @@ DECLARE
     contents_digest text;
 BEGIN
     IF w IS NULL OR NOT game_character_is_uuid_v7(w) OR NOT game_house_scope_key_valid(h)
-        OR expected_revision IS NULL OR expected_revision NOT BETWEEN 1 AND 18446744073709551615
-        OR trunc(expected_revision)<>expected_revision THEN
+        OR lock_rows IS NULL OR (lock_rows AND (expected_revision IS NULL
+            OR expected_revision NOT BETWEEN 1 AND 18446744073709551615
+            OR trunc(expected_revision)<>expected_revision)) THEN
         RAISE EXCEPTION 'invalid staff House selection' USING ERRCODE='22023';
     END IF;
     -- Native content writers pin the anchor FOR SHARE. Keep it pinned during
     -- census selection; do not wait behind a release that locked property first.
-    SELECT * INTO anchor FROM game_house_ownership
-    WHERE world_id=w AND house_key=h FOR NO KEY UPDATE;
-    IF NOT FOUND THEN RAISE EXCEPTION 'House unavailable in World' USING ERRCODE='OH901'; END IF;
-    SELECT * INTO property FROM game_house_properties
-    WHERE world_id=w AND house_key=h FOR SHARE NOWAIT;
-    IF NOT FOUND THEN RAISE EXCEPTION 'House unavailable in World' USING ERRCODE='OH901'; END IF;
-    IF property.revision<>expected_revision THEN
+    IF lock_rows THEN
+        SELECT * INTO anchor FROM game_house_ownership WHERE world_id=w AND house_key=h FOR NO KEY UPDATE;
+        SELECT * INTO property FROM game_house_properties WHERE world_id=w AND house_key=h FOR SHARE NOWAIT;
+    ELSE
+        SELECT * INTO anchor FROM game_house_ownership WHERE world_id=w AND house_key=h;
+        SELECT * INTO property FROM game_house_properties WHERE world_id=w AND house_key=h;
+    END IF;
+    IF anchor.world_id IS NULL OR property.world_id IS NULL THEN
+        RAISE EXCEPTION 'House unavailable in World' USING ERRCODE='OH901';
+    END IF;
+    IF lock_rows AND property.revision IS DISTINCT FROM expected_revision THEN
         RAISE EXCEPTION 'staff House revision changed' USING ERRCODE='OH905';
     END IF;
     IF property.kind NOT IN ('private_house','shop') OR property.state<>3
@@ -618,11 +657,13 @@ BEGIN
         RAISE EXCEPTION 'staff House disposition precondition failed' USING ERRCODE='OH904';
     END IF;
     IF accepted_sale IS NOT NULL THEN
+        IF lock_rows THEN
+            PERFORM 1 FROM game_house_sale_offers WHERE offer_id=accepted_sale FOR SHARE NOWAIT;
+        END IF;
         SELECT * INTO transfer FROM game_house_sale_offers
             WHERE offer_id=accepted_sale AND world_id=w AND house_key=h AND state=2
               AND seller=property.owner_character_id AND ownership_revision=property.ownership_generation
-              AND due_at<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint
-            FOR SHARE NOWAIT;
+              AND due_at<=floor(extract(epoch FROM clock_timestamp())*1000)::bigint;
         IF NOT FOUND OR NOT EXISTS (SELECT 1 FROM game_house_sale_holds hold WHERE hold.offer_id=accepted_sale
             AND hold.refund=transfer.price+transfer.rent AND hold.incoming=transfer.price)
             OR NOT EXISTS (SELECT 1 FROM game_house_dispositions d WHERE d.operation_id=transfer.disposition
@@ -659,11 +700,12 @@ BEGIN
         'revision',property.revision::text,'ownership_generation',property.ownership_generation::text,
         'acl_revision',property.acl_revision::text,'item_count',item_count,
         'bound_to_other',bound_to_other,'contents_digest',contents_digest,
+        'drain_batches',game_house_admin_batch_count(w,h),
         'sale',CASE WHEN accepted_sale IS NOT NULL THEN jsonb_build_object('offer_id',accepted_sale,
             'recipient',transfer.recipient,'price',transfer.price,'rent',transfer.rent,'due_at_unix_ms',transfer.due_at) END);
 END
 $$;
-REVOKE ALL ON FUNCTION game_house_staff_disposition_snapshot(uuid,text,numeric,uuid)
+REVOKE ALL ON FUNCTION game_house_staff_disposition_snapshot(uuid,text,numeric,uuid,boolean)
 FROM PUBLIC, oteryn_game_runtime, oteryn_game_control, oteryn_game_admin_agent, oteryn_game_admin_read;
 
 -- Resolve a stored preview from the original committed planning attempt.
@@ -748,14 +790,14 @@ DECLARE
     observed_impact jsonb;
     w uuid := (r #>> '{target,world_id}')::uuid;
     g uuid := (r #>> '{params,guild_id}')::uuid;
-    c uuid := (r #>> '{params,character_id}')::uuid;
+    c uuid := (r #>> '{target,character_id}')::uuid;
 BEGIN
     IF r->>'operation' IS DISTINCT FROM 'guild.member.remove' OR r->'operation_version' IS DISTINCT FROM '1'::jsonb
         OR (r #>> '{actor,permission}') IS DISTINCT FROM 'game.player.manage'
         OR r->>'risk_class' IS NULL OR r->>'risk_class' NOT IN ('R3','R4')
         OR jsonb_typeof(r->'dry_run') IS DISTINCT FROM 'boolean'
         OR plan_only IS NULL OR (r->>'dry_run'='true' AND NOT plan_only)
-        OR jsonb_strip_nulls(r->'target') IS DISTINCT FROM jsonb_build_object('world_id',w)
+        OR jsonb_strip_nulls(r->'target') IS DISTINCT FROM jsonb_build_object('world_id',w,'character_id',c)
         OR w IS NULL OR g IS NULL OR c IS NULL THEN
         RAISE EXCEPTION 'invalid staff Guild command' USING ERRCODE='22023';
     END IF;
@@ -840,7 +882,7 @@ ALTER TABLE game_guild_job_checkpoints
     ADD COLUMN staff_operation_id uuid UNIQUE REFERENCES admin_effect_jobs(job_id),
     ADD CONSTRAINT game_guild_job_staff_origin CHECK ((reason=4)=(staff_operation_id IS NOT NULL));
 
-CREATE FUNCTION game_guild_admin_disband_snapshot(w uuid,g uuid,revision numeric) RETURNS jsonb
+CREATE FUNCTION game_guild_admin_disband_snapshot(w uuid,g uuid,revision numeric, lock_rows boolean DEFAULT true) RETURNS jsonb
 LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE
     guild game_guilds%ROWTYPE;
@@ -848,9 +890,13 @@ DECLARE
     invitations bigint;
     balance bigint;
 BEGIN
-    SELECT * INTO guild FROM game_guilds WHERE guild_id=g AND world_id=w FOR UPDATE;
+    IF lock_rows THEN
+        SELECT * INTO guild FROM game_guilds WHERE guild_id=g AND world_id=w FOR UPDATE;
+    ELSE
+        SELECT * INTO guild FROM game_guilds WHERE guild_id=g AND world_id=w;
+    END IF;
     IF NOT FOUND THEN RAISE EXCEPTION 'Guild unavailable in World' USING ERRCODE='OG901'; END IF;
-    IF guild.revision IS DISTINCT FROM revision THEN RAISE EXCEPTION 'Guild revision changed' USING ERRCODE='OG905'; END IF;
+    IF lock_rows AND guild.revision IS DISTINCT FROM revision THEN RAISE EXCEPTION 'Guild revision changed' USING ERRCODE='OG905'; END IF;
     IF guild.state NOT IN (1,2) OR guild.revision=18446744073709551615
         OR EXISTS (SELECT 1 FROM game_house_bids b WHERE b.guild_id=g AND b.state=1)
         OR EXISTS (SELECT 1 FROM game_house_properties p WHERE p.owner_guild_id=g)
@@ -865,7 +911,11 @@ BEGIN
         OR NOT EXISTS (SELECT 1 FROM game_guild_members WHERE guild_id=g AND rank_level=1) THEN
         RAISE EXCEPTION 'Guild disband roster is invalid' USING ERRCODE='23514';
     END IF;
-    SELECT b.balance INTO balance FROM game_guild_bank_balances b WHERE b.guild_id=g FOR SHARE;
+    IF lock_rows THEN
+        SELECT b.balance INTO balance FROM game_guild_bank_balances b WHERE b.guild_id=g FOR SHARE;
+    ELSE
+        SELECT b.balance INTO balance FROM game_guild_bank_balances b WHERE b.guild_id=g;
+    END IF;
     RETURN jsonb_build_object('guild_id',g,'previous_revision',guild.revision::text,
         'pending_revision',(guild.revision+1)::text,'members',members,'invitations',invitations,
         'guild_gold',coalesce(balance,0));
@@ -885,8 +935,7 @@ BEGIN
         OR coalesce(r->>'risk_class','') NOT IN ('R3','R4') OR w IS NULL OR g IS NULL
         OR jsonb_typeof(r->'dry_run') IS DISTINCT FROM 'boolean'
         OR jsonb_strip_nulls(r->'target') IS DISTINCT FROM jsonb_build_object('world_id',w)
-        OR coalesce(r #>> '{params,plan_expires_at}','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
-        OR (r->>'dry_run'='false' AND r #>> '{params,job_id}' IS DISTINCT FROM r->>'admin_operation_id') THEN
+        OR coalesce(r #>> '{params,plan_expires_at}','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' THEN
         RAISE EXCEPTION 'invalid Guild disband request' USING ERRCODE='22023';
     END IF;
     plan_ends := (r #>> '{params,plan_expires_at}')::timestamptz;
@@ -996,7 +1045,7 @@ ALTER FUNCTION game_guild_job_start_allowed() SET search_path=pg_catalog,public,
 ALTER FUNCTION game_guild_job_proven() SECURITY DEFINER;
 ALTER FUNCTION game_guild_job_proven() SET search_path=pg_catalog,public,pg_temp;
 
-REVOKE ALL ON FUNCTION game_guild_admin_disband_snapshot(uuid,uuid,numeric),
+REVOKE ALL ON FUNCTION game_guild_admin_disband_snapshot(uuid,uuid,numeric,boolean),
     game_guild_admin_disband_event(game_guild_job_checkpoints),game_guild_admin_disband_inspect(jsonb,text),
     game_guild_admin_disband_start(jsonb,text) FROM PUBLIC,oteryn_game_runtime,oteryn_game_control,
     oteryn_game_admin_agent,oteryn_game_admin_read;
@@ -1116,8 +1165,7 @@ BEGIN
         OR (r->>'operation'='house.transfer') IS DISTINCT FROM (sale IS NOT NULL)
         OR jsonb_typeof(r->'dry_run') IS DISTINCT FROM 'boolean'
         OR jsonb_strip_nulls(r->'target') IS DISTINCT FROM jsonb_build_object('world_id',w)
-        OR coalesce(r #>> '{params,plan_expires_at}','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$'
-        OR (r->>'dry_run'='false' AND r #>> '{params,job_id}' IS DISTINCT FROM r->>'admin_operation_id') THEN
+        OR coalesce(r #>> '{params,plan_expires_at}','') !~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$' THEN
         RAISE EXCEPTION 'invalid House moderation request' USING ERRCODE='22023';
     END IF;
     plan_ends := (r #>> '{params,plan_expires_at}')::timestamptz;
@@ -1140,8 +1188,8 @@ BEGIN
     IF disposition='expired' THEN RAISE EXCEPTION 'staff House window ended' USING ERRCODE='OH902'; END IF;
     IF disposition<>'authorized' THEN RAISE EXCEPTION 'staff House authority missing' USING ERRCODE='OH907'; END IF;
     impact := game_house_staff_disposition_snapshot(w,h,(r #>> '{params,expected_revision}')::numeric,sale);
-    IF (impact->>'item_count')::integer>100 THEN
-        RAISE EXCEPTION 'House requires more than one bounded moderation drain' USING ERRCODE='54000';
+    IF (impact->>'drain_batches')::integer NOT BETWEEN 1 AND 20 THEN
+        RAISE EXCEPTION 'House exceeds the native bounded disposition plan' USING ERRCODE='54000';
     END IF;
     RETURN impact;
 END
@@ -1176,7 +1224,7 @@ BEGIN
         AND game_adm_g12_preview_impact(r) IS DISTINCT FROM jsonb_build_object('kind',replace(r->>'operation','.','_'),'plan',impact) THEN
         RAISE EXCEPTION 'House moderation preview changed' USING ERRCODE='OH905';
     END IF;
-    IF (impact->>'item_count')::integer>100 OR EXISTS (
+    IF (impact->>'drain_batches')::integer NOT BETWEEN 1 AND 20 OR EXISTS (
         SELECT 1 FROM game_house_admin_jobs other JOIN admin_effect_jobs j USING(job_id)
         WHERE other.world_id=w AND other.house_key=h AND j.expires_at>clock_timestamp()
           AND NOT EXISTS (SELECT 1 FROM game_house_dispositions prior
@@ -1201,57 +1249,57 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp A
        AND NOT EXISTS (SELECT 1 FROM game_house_dispositions disposition
             WHERE disposition.operation_id=h.disposition_id AND disposition.released_at IS NOT NULL)
        AND EXISTS (SELECT 1 FROM admin_effect_job_stages stage JOIN admin_effect_stage_decisions decision USING(stage_id)
-            WHERE stage.job_id=j.job_id AND stage.position=1 AND decision.state='pending')
+            WHERE stage.job_id=j.job_id AND decision.state='pending')
     ORDER BY h.disposition_id LIMIT 100
 $$;
 
-CREATE FUNCTION game_house_admin_stage(w uuid, op uuid, step integer) RETURNS jsonb
+CREATE FUNCTION game_house_admin_stage(w uuid, op uuid) RETURNS jsonb
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 DECLARE
     link game_house_admin_jobs%ROWTYPE;
     next_stage admin_effect_job_stages%ROWTYPE;
     decision admin_effect_stage_decisions%ROWTYPE;
     original game_house_dispositions%ROWTYPE;
+    property game_house_properties%ROWTYPE;
     current_impact jsonb;
     observed text;
     phase text;
     status jsonb;
     now_ms bigint;
+    final_position integer;
 BEGIN
     SELECT * INTO link FROM game_house_admin_jobs h WHERE h.world_id=w AND h.disposition_id=op;
     IF NOT FOUND THEN RETURN jsonb_build_object('status','native'); END IF;
-    IF step NOT IN (1,2) OR step IS NULL THEN RAISE EXCEPTION 'invalid House moderation phase' USING ERRCODE='22023'; END IF;
-    SELECT s.* INTO STRICT next_stage FROM admin_effect_job_stages s WHERE s.job_id=link.job_id AND s.position=step;
+    SELECT s.* INTO next_stage FROM admin_effect_job_stages s WHERE s.job_id=link.job_id
+        AND NOT EXISTS (SELECT 1 FROM admin_effect_stage_decisions committed
+            WHERE committed.stage_id=s.stage_id AND committed.state='committed') ORDER BY s.position LIMIT 1;
+    IF NOT FOUND THEN RETURN jsonb_build_object('status','waiting'); END IF;
     SELECT d.* INTO decision FROM admin_effect_stage_decisions d
-      WHERE d.stage_id=next_stage.stage_id AND d.state='pending' ORDER BY d.revision DESC LIMIT 1;
+        WHERE d.stage_id=next_stage.stage_id AND d.state='pending' ORDER BY d.revision DESC LIMIT 1;
     IF NOT FOUND THEN
-        IF step=1 AND link.operation='house.transfer' AND EXISTS (
+        IF link.operation='house.transfer' AND EXISTS (
           SELECT 1 FROM admin_effect_jobs j WHERE j.job_id=link.job_id AND j.expires_at<=clock_timestamp()) THEN
             RETURN jsonb_build_object('status','native');
         END IF;
         RETURN jsonb_build_object('status','waiting');
     END IF;
-    -- Use the same handoff, party and ownership lock order as native custody.
-    IF step=1 THEN
-        IF NOT EXISTS (SELECT 1 FROM admin_effect_job_stages s JOIN admin_effect_stage_decisions d USING(stage_id)
-            WHERE s.job_id=link.job_id AND s.position=2 AND d.state='pending') AND decision.expires_at>clock_timestamp() THEN
-            RETURN jsonb_build_object('status','waiting');
-        END IF;
-        PERFORM game_house_sale_prelock(op);
-        LOCK TABLE game_house_scope_handoffs IN SHARE ROW EXCLUSIVE MODE;
-        PERFORM 1 FROM game_character_roots r WHERE r.character_id IN (
-            SELECT (link.impact->>'owner_character_id')::uuid
-            UNION SELECT source.reclaim_subject_character_id
-            FROM game_house_disposition_container_sources(w,link.house_key) source ORDER BY 1 LIMIT 2001
-        ) ORDER BY r.character_id FOR UPDATE;
-        PERFORM 1 FROM game_house_ownership a WHERE a.world_id=w AND a.house_key=link.house_key FOR UPDATE;
-        PERFORM 1 FROM game_house_properties p WHERE p.world_id=w AND p.house_key=link.house_key FOR UPDATE;
-        IF EXISTS (SELECT 1 FROM game_durability_reconnect_sessions session WHERE session.world_id=w
-            AND session.runtime_scope_kind=2 AND session.runtime_scope_house_key=link.house_key AND session.session_state IN(1,2))
-            OR EXISTS (SELECT 1 FROM game_house_scope_handoffs handoff WHERE handoff.world_id=w
-                AND handoff.house_key=link.house_key AND handoff.state IN(1,2)) THEN
-            RETURN jsonb_build_object('status','waiting');
-        END IF;
+    -- Keep the existing sale advisory/participant and native handoff order.
+    PERFORM game_house_sale_prelock(op);
+    LOCK TABLE game_house_scope_handoffs IN SHARE ROW EXCLUSIVE MODE;
+    PERFORM 1 FROM game_character_roots r WHERE r.character_id IN (
+        SELECT (link.impact->>'owner_character_id')::uuid
+        UNION SELECT source.reclaim_subject_character_id
+        FROM game_house_disposition_container_sources(w,link.house_key) source ORDER BY 1 LIMIT 2001
+    ) ORDER BY r.character_id FOR UPDATE;
+    PERFORM 1 FROM game_house_ownership a WHERE a.world_id=w AND a.house_key=link.house_key FOR UPDATE;
+    SELECT * INTO property FROM game_house_properties p WHERE p.world_id=w AND p.house_key=link.house_key FOR UPDATE;
+    IF EXISTS (SELECT 1 FROM game_durability_reconnect_sessions session WHERE session.world_id=w
+        AND session.runtime_scope_kind=2 AND session.runtime_scope_house_key=link.house_key AND session.session_state IN(1,2))
+        OR EXISTS (SELECT 1 FROM game_house_scope_handoffs handoff WHERE handoff.world_id=w
+            AND handoff.house_key=link.house_key AND handoff.state IN(1,2)) THEN
+        RETURN jsonb_build_object('status','waiting');
+    END IF;
+    IF next_stage.position=1 THEN
         BEGIN
             current_impact := game_house_staff_disposition_snapshot(w,link.house_key,
                 (link.impact->>'revision')::numeric,(link.impact #>> '{sale,offer_id}')::uuid);
@@ -1261,28 +1309,34 @@ BEGIN
         phase := 'house.disposition.freeze';
     ELSE
         SELECT * INTO original FROM game_house_dispositions WHERE operation_id=op FOR UPDATE;
-        IF FOUND AND original.state=2 AND original.written_xact_id=pg_current_xact_id() THEN
+        IF FOUND AND original.state=2 AND original.released_at IS NULL
+            AND (property.owner_character_id::text,property.ownership_generation::text,property.revision::text,
+                 property.acl_revision::text)=(link.impact->>'owner_character_id',link.impact->>'ownership_generation',
+                 link.impact->>'revision',link.impact->>'acl_revision')
+            AND next_stage.position-2=(SELECT coalesce(max(step_number),0) FROM game_house_disposition_steps
+                WHERE operation_id=op) THEN
             current_impact := link.impact;
         END IF;
         phase := 'house.disposition.drain';
     END IF;
     observed := CASE WHEN current_impact=link.impact THEN
-        translate(rtrim(encode(sha256(convert_to(format('["%s","%s","%s","%s","%s"]', w,link.house_key,
-            link.impact->>'revision',link.impact->>'contents_digest',phase),'UTF8')),'base64'),'='),'+/','-_') END;
+        translate(rtrim(encode(sha256(convert_to(format('["%s","%s","%s","%s","%s","%s"]', w,link.house_key,
+            link.impact->>'revision',link.impact->>'contents_digest',phase,next_stage.position-1),'UTF8')),'base64'),'='),'+/','-_') END;
     status := game_admin_begin_effect_stage(next_stage.stage_id,decision.revision,decision.agent_id,
         decision.owner_epoch,phase,observed);
     IF status->>'status' IS DISTINCT FROM 'authorized' THEN
         RETURN jsonb_build_object('status','waiting');
     END IF;
-    IF step=1 AND link.operation<>'house.transfer' THEN
+    IF next_stage.position=1 AND link.operation<>'house.transfer' THEN
         now_ms := floor(extract(epoch FROM clock_timestamp())*1000)::bigint;
         INSERT INTO game_house_dispositions(operation_id,world_id,house_key,owner_character_id,ownership_revision,
             state,noticed_at,due_at,cause)
         VALUES(op,w,link.house_key,(link.impact->>'owner_character_id')::uuid,
             (link.impact->>'ownership_generation')::numeric,1,now_ms,now_ms,'EVICTION');
     END IF;
-    RETURN jsonb_build_object('status','authorized','stage_id',next_stage.stage_id,
-        'decision',decision.revision,'reset',link.operation='house.reset');
+    SELECT max(s.position) INTO final_position FROM admin_effect_job_stages s WHERE s.job_id=link.job_id;
+    RETURN jsonb_build_object('status','authorized','stage_id',next_stage.stage_id,'decision',decision.revision,
+        'release',next_stage.position=final_position,'reset',link.operation='house.reset');
 END
 $$;
 
@@ -1315,6 +1369,33 @@ END
 $$;
 CREATE TRIGGER game_house_admin_disposition_write BEFORE INSERT OR UPDATE ON game_house_dispositions
     FOR EACH ROW EXECUTE FUNCTION game_house_admin_disposition_write();
+
+-- A native batch can move items without updating the disposition header.
+-- Check the signed stage ordinal at the step insert as well as at release.
+CREATE FUNCTION game_house_admin_disposition_step_write() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+DECLARE
+    link game_house_admin_jobs%ROWTYPE;
+BEGIN
+    SELECT * INTO link FROM game_house_admin_jobs h WHERE h.disposition_id=NEW.operation_id;
+    IF NOT FOUND OR (link.operation='house.transfer' AND EXISTS (SELECT 1 FROM admin_effect_jobs j
+        WHERE j.job_id=link.job_id AND j.expires_at<=clock_timestamp())) THEN
+        RETURN NEW;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM admin_effect_job_stages stage
+        JOIN admin_effect_stage_decisions decision USING(stage_id)
+        WHERE stage.job_id=link.job_id AND stage.position=NEW.step_number+1
+          AND stage.stage->>'operation'='house.disposition.drain'
+          AND stage.stage #>> '{params,step}'=NEW.step_number::text
+          AND decision.authorized_xact=pg_current_xact_id() AND decision.state='pending'
+          AND decision.expires_at>clock_timestamp()) THEN
+        RAISE EXCEPTION 'staff House custody requires the exact current drain stage' USING ERRCODE='23514';
+    END IF;
+    RETURN NEW;
+END
+$$;
+CREATE TRIGGER game_house_admin_disposition_step_write BEFORE INSERT ON game_house_disposition_steps
+    FOR EACH ROW EXECUTE FUNCTION game_house_admin_disposition_step_write();
 
 CREATE FUNCTION game_house_admin_reset_release(op uuid) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
@@ -1359,19 +1440,24 @@ BEGIN
     SELECT * INTO STRICT native FROM game_house_dispositions d WHERE d.operation_id=op;
     SELECT stage.position INTO STRICT position FROM admin_effect_job_stages stage
         WHERE stage.stage_id=game_house_admin_complete_stage.stage_id AND stage.job_id=link.job_id;
-    IF native.written_xact_id<>pg_current_xact_id() OR NOT EXISTS (
-        SELECT 1 FROM game_house_disposition_audit_outbox a WHERE a.operation_id=op AND a.written_xact_id=pg_current_xact_id()) THEN
+    IF NOT EXISTS (SELECT 1 FROM game_house_disposition_audit_outbox a
+        WHERE a.operation_id=op AND a.written_xact_id=pg_current_xact_id()) THEN
         RETURN false;
     END IF;
-    IF position=1 AND native.state=2 THEN
+    IF position=1 AND native.state=2 AND native.written_xact_id=pg_current_xact_id() THEN
         outcome := 'frozen';
-    ELSIF position=2 AND native.state=3 AND native.released_at IS NOT NULL THEN
+    ELSIF position=(link.impact->>'drain_batches')::integer+1 AND native.state=3
+        AND native.released_at IS NOT NULL AND native.written_xact_id=pg_current_xact_id() THEN
         outcome := CASE link.operation WHEN 'house.evict' THEN 'evicted' WHEN 'house.reset' THEN 'reset' ELSE 'transferred' END;
+    ELSIF position BETWEEN 2 AND (link.impact->>'drain_batches')::integer AND native.state=2
+        AND EXISTS (SELECT 1 FROM game_house_disposition_steps s WHERE s.operation_id=op
+            AND s.step_number=position-1 AND s.written_xact_id=pg_current_xact_id()) THEN
+        outcome := 'drained_batch';
     ELSE
         RETURN false;
     END IF;
     RETURN game_admin_commit_effect_stage(stage_id,revision,jsonb_build_object('source','ADMIN',
-        'operation_id',link.job_id,'house_key',link.house_key,'outcome',outcome,'disposition_id',op)) IS NOT NULL;
+        'operation_id',link.job_id,'house_key',link.house_key,'outcome',outcome,'disposition_id',op,'step',position-1)) IS NOT NULL;
 END
 $$;
 
@@ -1389,7 +1475,7 @@ BEGIN
    JOIN game_house_properties p ON p.world_id=h.world_id AND p.house_key=h.house_key
    WHERE h.world_id=OLD.world_id AND h.house_key=OLD.house_key AND h.operation IN ('house.evict','house.reset')
      AND d.state=3 AND d.released_at IS NOT NULL AND d.written_xact_id=pg_current_xact_id()
-     AND stage.position=2 AND decision.state='committed' AND decision.authorized_xact=pg_current_xact_id()
+     AND stage.position=(h.impact->>'drain_batches')::integer+1 AND decision.state='committed' AND decision.authorized_xact=pg_current_xact_id()
      AND (p.state,p.ownership_generation)=(CASE h.operation WHEN 'house.reset' THEN 3 ELSE 1 END,
          d.ownership_revision+CASE h.operation WHEN 'house.reset' THEN 0 ELSE 1 END)
  ) THEN RETURN NULL; END IF;
@@ -1400,9 +1486,25 @@ ALTER FUNCTION game_house_management_acl_proven() SECURITY DEFINER;
 ALTER FUNCTION game_house_management_acl_proven() SET search_path=pg_catalog,public,pg_temp;
 
 REVOKE ALL ON FUNCTION game_house_admin_inspect(jsonb,text),game_house_admin_start(jsonb,text),
-    game_house_admin_candidates(uuid),game_house_admin_stage(uuid,uuid,integer),game_house_admin_stage_allowed(uuid,text),
-    game_house_admin_disposition_write(),game_house_admin_reset_release(uuid),game_house_admin_complete_stage(uuid,uuid,bigint)
+    game_house_admin_candidates(uuid),game_house_admin_stage(uuid,uuid),game_house_admin_stage_allowed(uuid,text),
+    game_house_admin_disposition_write(),game_house_admin_disposition_step_write(),
+    game_house_admin_reset_release(uuid),game_house_admin_complete_stage(uuid,uuid,bigint)
     FROM PUBLIC,oteryn_game_runtime,oteryn_game_control,oteryn_game_admin_agent,oteryn_game_admin_read;
 GRANT EXECUTE ON FUNCTION game_house_admin_inspect(jsonb,text),game_house_admin_start(jsonb,text),
-    game_house_admin_candidates(uuid),game_house_admin_stage(uuid,uuid,integer),
+    game_house_admin_candidates(uuid),game_house_admin_stage(uuid,uuid),
     game_house_admin_reset_release(uuid),game_house_admin_complete_stage(uuid,uuid,bigint) TO oteryn_game_runtime;
+
+-- ADM planning reads execute in the Agent's read-only transaction. Mutations
+-- must reread the same native projections with owner locks before admission.
+CREATE FUNCTION game_guild_admin_plan_read(w uuid,g uuid) RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+    SELECT game_guild_admin_disband_snapshot(w,g,NULL,false)
+$$;
+CREATE FUNCTION game_house_admin_plan_read(w uuid,h text,sale uuid) RETURNS jsonb
+LANGUAGE sql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+    SELECT game_house_staff_disposition_snapshot(w,h,NULL,sale,false)
+$$;
+REVOKE ALL ON FUNCTION game_guild_admin_plan_read(uuid,uuid),game_house_admin_plan_read(uuid,text,uuid)
+    FROM PUBLIC,oteryn_game_runtime,oteryn_game_control,oteryn_game_admin_agent,oteryn_game_admin_read;
+GRANT EXECUTE ON FUNCTION game_guild_admin_plan_read(uuid,uuid),game_house_admin_plan_read(uuid,text,uuid)
+    TO oteryn_game_admin_read;

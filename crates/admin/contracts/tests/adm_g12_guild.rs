@@ -77,7 +77,7 @@ fn guild_member_remove_v1_pins_the_signed_request_and_closed_result() -> Result<
         NodeCommand::decode(&request),
         Ok(NodeCommand::GuildMemberRemove(_))
     ));
-    request.params["character_id"] = json!("not-a-character");
+    request.target.character_id = Some("not-a-character".into());
     assert!(NodeCommand::decode(&request).is_err());
     let mut result = parse_json(include_bytes!(
         "../../../../docs/contracts/admin-control/v1/fixtures/adm-g12/guild.member.remove.result.json"

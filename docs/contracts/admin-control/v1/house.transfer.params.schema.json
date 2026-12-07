@@ -11,9 +11,6 @@
       "maxLength": 512,
       "pattern": "^oteryn:content\\.house\\.[a-z0-9_]+$"
     },
-    "job_id": {
-      "$ref": "#/$defs/EnforcementId"
-    },
     "offer_id": {
       "$ref": "#/$defs/EnforcementId"
     },
@@ -38,7 +35,7 @@
       "items": {
         "$ref": "#/$defs/EnforcementId"
       },
-      "maxItems": 2,
+      "maxItems": 21,
       "minItems": 2
     }
   },
@@ -47,7 +44,6 @@
     "house_key",
     "offer_id",
     "expected_revision",
-    "job_id",
     "plan_expires_at",
     "stage_ids",
     "plan_digest"

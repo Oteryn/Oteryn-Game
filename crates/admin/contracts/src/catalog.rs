@@ -181,9 +181,11 @@ operations! {
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
     WorldStateSet => ("world.state.set", 2, Command, R3, "game.world.config", WorldStateParams, WorldStateResult),
     GuildDisband => ("guild.disband", 3, Command, R3, "game.player.manage", crate::GuildDisbandParams, crate::GuildDisbandResult),
+    GuildGet => ("guild.get", 3, Query, R1, "game.player.manage", crate::GuildGetParams, crate::GuildDisbandImpact),
     GuildMemberRemove => ("guild.member.remove", 3, Command, R3, "game.player.manage", crate::GuildMemberRemoveParams, crate::GuildMemberRemoveResult),
     GuildRename => ("guild.rename", 3, Command, R3, "game.player.manage", crate::GuildRenameParams, crate::GuildRenameResult),
     HouseEvict => ("house.evict", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
+    HouseGet => ("house.get", 3, Query, R1, "game.player.read", crate::HouseGetParams, crate::HouseModerationImpact),
     HouseReset => ("house.reset", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
     HouseTransfer => ("house.transfer", 3, Command, R3, "game.player.manage", crate::HouseTransferParams, crate::HouseModerationResult),
     MarketOfferCancel => ("market.offer.cancel", 3, Command, R2, "game.economy.moderate", crate::MarketCancelParams, crate::MarketCancelResult),
@@ -235,10 +237,12 @@ impl Operation {
             | Self::WorldRestart
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
+            Self::GuildMemberRemove => crate::guild_moderation::valid_member_target(target),
             Self::GuildDisband
-            | Self::GuildMemberRemove
+            | Self::GuildGet
             | Self::GuildRename
             | Self::HouseEvict
+            | Self::HouseGet
             | Self::HouseReset
             | Self::HouseTransfer
             | Self::MarketOfferCancel => crate::market_moderation::valid_target(target),

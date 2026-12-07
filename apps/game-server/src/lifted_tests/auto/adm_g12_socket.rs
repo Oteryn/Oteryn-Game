@@ -99,7 +99,8 @@ async fn exercise(h: &Harness) -> TestResult {
             }
             Operation::MarketOfferCancel => json!({"offer_id":uuid_text(&id(OFFER))}),
             Operation::GuildMemberRemove => {
-                json!({"guild_id":uuid_text(&id(GUILD)),"character_id":uuid_text(&id(VICE)),"expected_revision":"2"})
+                base.target.character_id = Some(uuid_text(&id(VICE)));
+                json!({"guild_id":uuid_text(&id(GUILD)),"expected_revision":"2"})
             }
             _ => return Err("unexpected ADM-G12 operation".into()),
         };
@@ -107,7 +108,7 @@ async fn exercise(h: &Harness) -> TestResult {
         let start_id = 100 + 20 * u8::try_from(slot)?;
         if operation == Operation::GuildMemberRemove {
             let mut leader = base.clone();
-            leader.params["character_id"] = json!(uuid_text(&id(CHARACTER)));
+            leader.target.character_id = Some(uuid_text(&id(CHARACTER)));
             let leader = signed(leader, start_id + 8, &key)?;
             register(h, &leader).await?;
             assert_refused(call(h, &leader).await?, ErrorCode::AdmPreconditionFailed)?;
@@ -217,6 +218,18 @@ fn signed(
 ) -> TestResult<Request> {
     request.request_id = uuid_text(&id(identity));
     request.admin_operation_id = uuid_text(&id(identity + 1));
+    request.signature = sign(&request, key).map_err(fixture::debug)?;
+    Ok(request)
+}
+
+fn signed_job(
+    mut request: Request,
+    delivery: u8,
+    job_id: &str,
+    key: &ed25519_dalek::SigningKey,
+) -> TestResult<Request> {
+    request.request_id = uuid_text(&id(delivery));
+    request.admin_operation_id = job_id.into();
     request.signature = sign(&request, key).map_err(fixture::debug)?;
     Ok(request)
 }
@@ -365,12 +378,23 @@ async fn exercise_disband(h: &Harness) -> TestResult {
     request.expires_at = end;
     let stage_ids = [190, 191, 192].map(|n| uuid_text(&id(n)));
     request.params["guild_id"] = json!(guild);
-    request.params["job_id"] = json!(uuid_text(&id(181)));
     request.params["plan_expires_at"] = json!(plan_deadline);
     request.params["stage_ids"] = json!(stage_ids);
-    let impact: GuildDisbandImpact = serde_json::from_value(json!({
-        "guild_id":guild,"previous_revision":"1","pending_revision":"2","members":2,"invitations":0,"guild_gold":0
-    }))?;
+    let mut reader = h.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *reader)
+        .await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_admin_read")
+        .execute(&mut *reader)
+        .await?;
+    let sqlx::types::Json(impact): sqlx::types::Json<GuildDisbandImpact> =
+        sqlx::query_scalar("SELECT game_guild_admin_plan_read($1::text::uuid,$2::text::uuid)")
+            .bind(&world)
+            .bind(&guild)
+            .fetch_one(&mut *reader)
+            .await?;
+    reader.commit().await?;
+    assert_eq!(impact.members, 2);
     let params: GuildDisbandParams = serde_json::from_value(request.params.clone())?;
     let plan = params.plan(&world, &impact).map_err(fixture::debug)?;
     let plan_digest = plan.digest().map_err(fixture::debug)?;
@@ -409,7 +433,7 @@ async fn exercise_disband(h: &Harness) -> TestResult {
     register(h, &stale).await?;
     assert_refused(call(h, &stale).await?, ErrorCode::AdmPreviewStale)?;
     request.params["preview_digest"] = json!(preview_digest);
-    let start = signed(request, 180, &key)?;
+    let start = signed_job(request, 180, &plan.job_id, &key)?;
     register(h, &start).await?;
     let reply = call(h, &start).await?;
     assert!(

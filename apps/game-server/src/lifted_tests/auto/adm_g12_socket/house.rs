@@ -49,7 +49,7 @@ async fn exercise(h: &Harness, operation: Operation) -> TestResult {
     let transfer = operation == Operation::HouseTransfer;
     let world = uuid_text(&id(WORLD));
     let recipient = uuid_text(&id(VICE));
-    seed_house(h, transfer).await?;
+    seed_house(h, operation).await?;
     let mut target = json!({"world_id":world,"house_key":HOUSE});
     if transfer {
         target["character_id"] = json!(recipient);
@@ -74,32 +74,44 @@ async fn exercise(h: &Harness, operation: Operation) -> TestResult {
     base.actor.step_up_at = Some(issued);
     base.expires_at = expires;
     base.target.world_id = Some(world.clone());
-    let stage_ids = [210, 211].map(|n| uuid_text(&id(n)));
+    let stage_count = if operation == Operation::HouseReset {
+        3
+    } else {
+        2
+    };
+    let stage_ids: Vec<_> = (210..210 + stage_count)
+        .map(|n| uuid_text(&id(n)))
+        .collect();
     base.params["house_key"] = json!(HOUSE);
-    base.params["job_id"] = json!(uuid_text(&id(201)));
     base.params["stage_ids"] = json!(stage_ids);
     base.params["plan_expires_at"] = json!(plan_deadline);
     let sale = transfer.then(|| uuid_text(&id(SALE)));
     if let Some(offer) = &sale {
         base.params["offer_id"] = json!(offer);
     }
-    let sqlx::types::Json(impact): sqlx::types::Json<HouseModerationImpact> = sqlx::query_scalar(
-        "SELECT game_house_staff_disposition_snapshot($1::text::uuid,$2,1,$3::text::uuid)",
-    )
-    .bind(&world)
-    .bind(HOUSE)
-    .bind(sale)
-    .fetch_one(&h.pool)
-    .await?;
+    let mut reader = h.pool.begin().await?;
+    sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        .execute(&mut *reader)
+        .await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_admin_read")
+        .execute(&mut *reader)
+        .await?;
+    let sqlx::types::Json(impact): sqlx::types::Json<HouseModerationImpact> =
+        sqlx::query_scalar("SELECT game_house_admin_plan_read($1::text::uuid,$2,$3::text::uuid)")
+            .bind(&world)
+            .bind(HOUSE)
+            .bind(sale)
+            .fetch_one(&mut *reader)
+            .await?;
+    reader.commit().await?;
+    assert_eq!(impact.drain_batches, stage_count - 1);
     let params: HouseModerationParams = if transfer {
         serde_json::from_value::<HouseTransferParams>(base.params.clone())?.into()
     } else {
         serde_json::from_value(base.params.clone())?
     };
-    let plan_digest = params
-        .plan(&impact)
-        .and_then(|plan| plan.digest())
-        .map_err(fixture::debug)?;
+    let plan = params.plan(&impact).map_err(fixture::debug)?;
+    let plan_digest = plan.digest().map_err(fixture::debug)?;
     base.params["plan_digest"] = json!(plan_digest);
     let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
 
@@ -136,7 +148,7 @@ async fn exercise(h: &Harness, operation: Operation) -> TestResult {
     register(h, &refused).await?;
     assert_refused(call(h, &refused).await?, ErrorCode::AdmForbidden)?;
     install_grants(h, 3, &grants).await?;
-    let apply = signed(base, 200, &key)?;
+    let apply = signed_job(base, 200, &plan.job_id, &key)?;
     register(h, &apply).await?;
     let reply = call(h, &apply).await?;
     assert!(
@@ -161,18 +173,43 @@ async fn exercise(h: &Harness, operation: Operation) -> TestResult {
     let permit = SpellLanePermit::of_fresh_scope(scope)
         .await
         .map_err(fixture::debug)?;
-    provision_disband_stage(h, &stage_ids[0], 1, &plan_digest, &plan_deadline).await?;
     h.root
         .drain_house_dispositions(&permit, &authority, &h.node, scope, 1)
         .await
         .map_err(fixture::debug)?;
     assert_eq!(admin_stages(h).await?, 0);
-    provision_disband_stage(h, &stage_ids[1], 1, &plan_digest, &plan_deadline).await?;
+    provision_disband_stage(h, &stage_ids[0], 1, &plan_digest, &plan_deadline).await?;
     h.root
         .drain_house_dispositions(&permit, &authority, &h.node, scope, 1)
         .await
         .map_err(fixture::debug)?;
-    assert_eq!(admin_stages(h).await?, 2);
+    assert_eq!(admin_stages(h).await?, 1);
+    provision_disband_stage(h, &stage_ids[1], 1, &plan_digest, &plan_deadline).await?;
+    install_grants(h, 4, &json!([])).await?;
+    h.root
+        .drain_house_dispositions(&permit, &authority, &h.node, scope, 1)
+        .await
+        .map_err(fixture::debug)?;
+    assert_eq!(admin_stages(h).await?, 1);
+    let refusal: String = sqlx::query_scalar("SELECT receipt->>'code' FROM admin_effect_stage_decisions WHERE stage_id=$1::text::uuid AND revision=1")
+        .bind(&stage_ids[1]).fetch_one(&h.pool).await?;
+    assert_eq!(refusal, "ADM_FORBIDDEN");
+    install_grants(h, 5, &grants).await?;
+    for (index, stage) in stage_ids.iter().enumerate().skip(1) {
+        provision_disband_stage(
+            h,
+            stage,
+            if index == 1 { 2 } else { 1 },
+            &plan_digest,
+            &plan_deadline,
+        )
+        .await?;
+        h.root
+            .drain_house_dispositions(&permit, &authority, &h.node, scope, 1)
+            .await
+            .map_err(fixture::debug)?;
+        assert_eq!(admin_stages(h).await?, i64::try_from(index + 1)?);
+    }
     let owner: Option<String> = sqlx::query_scalar(
         "SELECT owner_character_id::text FROM game_house_properties WHERE house_key=$1",
     )
@@ -222,7 +259,7 @@ async fn admin_stages(h: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-async fn seed_house(h: &Harness, transfer: bool) -> TestResult {
+async fn seed_house(h: &Harness, operation: Operation) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
@@ -267,7 +304,20 @@ async fn seed_house(h: &Harness, transfer: bool) -> TestResult {
             placement_transaction_id,provenance_revision)
         SELECT item_instance_id,world_id,house_key,$4::text::uuid,placed_transaction_id,1 FROM placement")
         .bind(uuid_text(&id(ITEM))).bind(&world).bind(HOUSE).bind(&owner).execute(&mut *tx).await?;
-    if transfer {
+    if operation == Operation::HouseReset {
+        sqlx::query("WITH item AS (
+            INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,
+                definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+            SELECT uuidv7(),$1::text::uuid,'Item','fixture:rent.item','r1',1,1,uuidv7() FROM generate_series(1,100)
+            RETURNING item_instance_id,world_id), placement AS (
+            INSERT INTO game_item_house_interior_locations SELECT item_instance_id,world_id,$2,decode('01','hex'),row_number() OVER(ORDER BY item_instance_id)+1,uuidv7()
+            FROM item RETURNING *)
+            INSERT INTO game_item_house_reclaim_provenance(item_instance_id,world_id,house_key,reclaim_subject_character_id,
+                placement_transaction_id,provenance_revision)
+            SELECT item_instance_id,world_id,house_key,$3::text::uuid,placed_transaction_id,1 FROM placement")
+            .bind(&world).bind(HOUSE).bind(&owner).execute(&mut *tx).await?;
+    }
+    if operation == Operation::HouseTransfer {
         sqlx::query("WITH times AS (SELECT floor(extract(epoch FROM clock_timestamp())*1000)::bigint-1000 due),
           disposition AS (INSERT INTO game_house_dispositions(operation_id,world_id,house_key,owner_character_id,
             ownership_revision,state,noticed_at,due_at)

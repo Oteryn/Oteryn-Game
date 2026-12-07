@@ -317,9 +317,6 @@
         "guild_id": {
           "$ref": "#/$defs/EnforcementId"
         },
-        "job_id": {
-          "$ref": "#/$defs/EnforcementId"
-        },
         "plan_digest": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
@@ -349,7 +346,6 @@
       "required": [
         "guild_id",
         "expected_revision",
-        "job_id",
         "plan_expires_at",
         "stage_ids",
         "plan_digest"
@@ -358,9 +354,6 @@
     "GuildMemberRemoveParams": {
       "type": "object",
       "properties": {
-        "character_id": {
-          "$ref": "#/$defs/EnforcementId"
-        },
         "expected_revision": {
           "$ref": "#/$defs/SessionGeneration"
         },
@@ -379,7 +372,6 @@
       "additionalProperties": false,
       "required": [
         "guild_id",
-        "character_id",
         "expected_revision"
       ]
     },
@@ -425,9 +417,6 @@
           "maxLength": 512,
           "pattern": "^oteryn:content\\.house\\.[a-z0-9_]+$"
         },
-        "job_id": {
-          "$ref": "#/$defs/EnforcementId"
-        },
         "plan_digest": {
           "type": "string",
           "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
@@ -449,7 +438,7 @@
           "items": {
             "$ref": "#/$defs/EnforcementId"
           },
-          "maxItems": 2,
+          "maxItems": 21,
           "minItems": 2
         }
       },
@@ -457,7 +446,6 @@
       "required": [
         "house_key",
         "expected_revision",
-        "job_id",
         "plan_expires_at",
         "stage_ids",
         "plan_digest"
@@ -473,9 +461,6 @@
           "type": "string",
           "maxLength": 512,
           "pattern": "^oteryn:content\\.house\\.[a-z0-9_]+$"
-        },
-        "job_id": {
-          "$ref": "#/$defs/EnforcementId"
         },
         "offer_id": {
           "$ref": "#/$defs/EnforcementId"
@@ -501,7 +486,7 @@
           "items": {
             "$ref": "#/$defs/EnforcementId"
           },
-          "maxItems": 2,
+          "maxItems": 21,
           "minItems": 2
         }
       },
@@ -510,7 +495,6 @@
         "house_key",
         "offer_id",
         "expected_revision",
-        "job_id",
         "plan_expires_at",
         "stage_ids",
         "plan_digest"
