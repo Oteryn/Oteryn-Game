@@ -1,0 +1,20 @@
+{
+  "evidence": {
+    "contract": "oteryn.admin-effect-ledger.v1",
+    "issuer": "platform/staging",
+    "admin_operation_id": "019a5620-0000-7000-8000-000000000022",
+    "intent_digest": "Dkg3vYUgnpIDROhAFhB1-_7BGB8RpSaOMigD8FWwRtk",
+    "request_id": "019a5620-0000-7000-8000-000000000021",
+    "original_agent_id": "game-agent-a",
+    "original_owner_epoch": 10,
+    "current_agent_id": "game-agent-b",
+    "current_owner_epoch": 11,
+    "status": "no_effect",
+    "receipt": {
+      "ledger_id": "019a5620-0000-7000-8000-000000000023",
+      "reason": "ADM_AGENT_SUPERSEDED",
+      "closed_at": "2026-11-05T12:00:00Z"
+    }
+  },
+  "signature": "bIvn9NP_yk4K6nS0muHBqAQEHIcSrfsFZqUWjk1mhpbi-hqXbZxA8xgxSFHHPYpwgC5q2rmRzaqBk2dfDOuhCg"
+}

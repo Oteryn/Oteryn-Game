@@ -37,6 +37,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
+| `gpo-0.md` | `c4fb34baba56bd9ca2918d8bf8282f311a988e07be13a8e10f1d005cec1c27f1` |
 | `fixtures/adm-g13/world.raid.schedule.json` | `9cf13df9b01f191aac7e64686dbf98565fcefa85d1638e409dc229b74ef9f122` |
 | `fixtures/adm-g13/world.raid.schedule.params.schema.json` | `7f8b4a972d785fcbc0849a3097e1593fe236dda549cf317df245284717ba74cd` |
 | `fixtures/adm-g13/world.raid.schedule.result.schema.json` | `9ca8640084740aacb3296350cdef3ac9b9fca1df6b0fc888ec1b4a617ca90fc4` |
