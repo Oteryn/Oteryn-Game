@@ -768,9 +768,12 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         };
         let lights = before_key == "oteryn:item.tibia.i23734";
         if lights {
-            use crate::gameplay_transport::house_item_use::LANTERN_COMMITTED;
-            LANTERN_COMMITTED.scope(std::sync::Arc::new(tokio::sync::Notify::new()), async {
-                let committed = LANTERN_COMMITTED.with(|signal| signal.clone().notified_owned());
+            use crate::gameplay_transport::house_item_use::{
+                LANTERN_WRITER_FAULT, LanternWriterFault,
+            };
+            let signal = std::sync::Arc::new(tokio::sync::Notify::new());
+            let committed = signal.clone().notified_owned();
+            LANTERN_WRITER_FAULT.scope(LanternWriterFault::PauseAfterCommit(signal), async {
                 tokio::select! {
                     _ = committed => {},
                     result = use_lantern() => panic!("USE ended before its commit signal: {result:?}"),
@@ -1139,7 +1142,9 @@ async fn lantern_lost_ack(
     lantern: std::num::NonZeroU32,
 ) -> TestResult {
     use crate::foundation::{CommandId, CommandRef};
-    use crate::gameplay_transport::house_item_use::LANTERN_LOST_ACK;
+    use crate::gameplay_transport::house_item_use::{
+        LANTERN_WRITER_FAULT, LanternWriterFault,
+    };
     use crate::gameplay_transport::session_ingress::UseReceipt;
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
     use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
@@ -1158,7 +1163,12 @@ async fn lantern_lost_ack(
     }).map_err(debug)?;
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let serving = async move {
-        LANTERN_LOST_ACK.scope((), serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)).await
+        LANTERN_WRITER_FAULT
+            .scope(
+                LanternWriterFault::LostAcknowledgement,
+                serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+            )
+            .await
     };
     let reading = async {
         loop {

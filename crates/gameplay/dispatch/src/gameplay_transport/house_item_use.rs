@@ -17,9 +17,14 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget}
 mod presentation;
 
 #[cfg(test)]
+pub(super) enum LanternWriterFault {
+    LostAcknowledgement,
+    PauseAfterCommit(std::sync::Arc<tokio::sync::Notify>),
+}
+
+#[cfg(test)]
 tokio::task_local! {
-    pub(super) static LANTERN_LOST_ACK: ();
-    pub(super) static LANTERN_COMMITTED: std::sync::Arc<tokio::sync::Notify>;
+    pub(super) static LANTERN_WRITER_FAULT: LanternWriterFault;
 }
 
 #[derive(Debug)]
@@ -358,11 +363,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         self.mark_use_receipt(command, Some(super::session_ingress::UseReceipt::House));
-        let result = match self
+        let mut writer_result = self
             .root
             .consume_transform_in_house(self.holder, context, request.clone(), native)
-            .await
+            .await;
+        #[cfg(test)]
+        if let Ok(result) = &writer_result
+            && result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
         {
+            let fault = LANTERN_WRITER_FAULT
+                .try_with(|fault| match fault {
+                    LanternWriterFault::LostAcknowledgement => Some(None),
+                    LanternWriterFault::PauseAfterCommit(signal) => Some(Some(signal.clone())),
+                })
+                .ok()
+                .flatten();
+            match fault {
+                Some(None) if result.fresh => {
+                    // `fresh` is emitted only by the writer that durably committed this receipt.
+                    // Lose its acknowledgement before production classifies the raw result.
+                    writer_result = Err(crate::durability::DurabilityError::CommitOutcomeUnknown);
+                }
+                Some(Some(signal)) if result.fresh => {
+                    signal.notify_one();
+                    std::future::pending::<()>().await;
+                }
+                _ => {}
+            }
+        }
+        let result = match writer_result {
             Ok(result) => result,
             Err(
                 crate::durability::DurabilityError::CommitOutcomeUnknown
@@ -372,20 +401,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return Err(read_failed),
         };
-        #[cfg(test)]
-        if result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
-            && LANTERN_COMMITTED
-                .try_with(|signal| signal.notify_one())
-                .is_ok()
-        {
-            std::future::pending::<()>().await;
-        }
-        #[cfg(test)]
-        if result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
-            && LANTERN_LOST_ACK.try_with(|_| ()).is_ok()
-        {
-            return Err(issued_unknown);
-        }
         if result.fresh
             && result
                 .effects

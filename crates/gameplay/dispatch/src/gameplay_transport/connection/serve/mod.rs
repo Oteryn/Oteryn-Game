@@ -37,7 +37,7 @@ mod spell_repair;
 pub(in crate::gameplay_transport) mod stash_recovery;
 mod target_move;
 mod wake_exit;
-#[cfg(test)]
+#[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 mod wake_exit_matrix;
 use command::CommandOutcome;
 pub(crate) use wake_exit::{discarded_guard_refusal, reject_parked_command};

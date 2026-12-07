@@ -487,6 +487,72 @@ async fn read_result(
     }
 }
 
+async fn receipt_writer(commit: bool) -> Result<(), crate::durability::DurabilityError> {
+    if commit {
+        Ok(())
+    } else {
+        Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+    }
+}
+
+async fn converted_writer_state(
+    identity: PendingCommand,
+    commit: bool,
+) -> (Result<(), crate::durability::DurabilityError>, WriteState) {
+    crate::gameplay_transport::with_command_identity(
+        identity,
+        crate::gameplay_transport::with_command_write(WriteState::not_issued(), async move {
+            let result = receipt_writer(commit).await;
+            match &result {
+                Ok(()) => crate::gameplay_transport::record_committed(),
+                Err(_) => crate::gameplay_transport::record_unresolved(),
+            }
+            result
+        }),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn real_writer_results_convert_to_reported_wake_exit_class() -> TestResult {
+    let admitted = admitted_for_matrix(SelectedCapabilities::NONE)?;
+    let payload = [0x31, 0x41, 0x59];
+    let command = ClientCommandView {
+        command_id: 1,
+        command_type: u32::MAX,
+        payload: &payload,
+    };
+    let identity = PendingCommand::from_wire(admitted.game_session_id, command)
+        .ok_or("bind the command's writer identity")?;
+
+    let (failed, unresolved) = converted_writer_state(identity, false).await;
+    assert!(matches!(
+        failed,
+        Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+    ));
+    assert!(matches!(unresolved, WriteState::IssuedUnknown(bound) if bound == identity));
+    assert!(matches!(
+        reject_parked_command(&admitted, command, unresolved, false)?,
+        super::wake_exit::ParkedCommandExit::RecoverReceipt
+    ));
+
+    let (committed, committed_state) = converted_writer_state(identity, true).await;
+    committed?;
+    assert_eq!(committed_state, WriteState::Committed(()));
+    assert!(matches!(
+        reject_parked_command(&admitted, command, committed_state, false)?,
+        super::wake_exit::ParkedCommandExit::RecoverReceipt
+    ));
+
+    let absent = reject_parked_command(&admitted, command, WriteState::not_issued(), false)?;
+    assert!(matches!(
+        absent,
+        super::wake_exit::ParkedCommandExit::Reply(CommandStatus::Rejected, payload)
+            if payload.is_empty()
+    ));
+    Ok(())
+}
+
 #[test]
 fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
     oteryn_task_supervisor::spawn_thread_supervised(
