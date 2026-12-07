@@ -21,7 +21,8 @@ use crate::durability::db::commit_semantic_read;
 use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
 use oteryn_gameplay_content::content::ProductionKey;
 use oteryn_gameplay_encounter_rules::raid::{
-    MAX_CANDIDATES, RaidDefinition, RaidRunAction, RaidRunCursor,
+    CHECK_INTERVAL_MS, MAX_CANDIDATES, RaidDefinition, RaidRunAction, RaidRunCursor,
+    claim_deadline_ms,
 };
 use sqlx::Row;
 
@@ -98,8 +99,19 @@ pub(super) async fn reconcile_deadlines(
     world: crate::foundation::WorldId,
     now_ms: i64,
 ) -> Result<(), DurabilityError> {
-    let firings = sqlx::query("SELECT uuid_send(firing_id) FROM game_world_raid_firings WHERE world_id=encode($1,'hex')::uuid AND state=1 AND deadline_ms<=$2 ORDER BY fired_at_ms,firing_id LIMIT 32 FOR UPDATE")
-        .bind(world.as_bytes().as_slice()).bind(now_ms).fetch_all(&mut **tx).await?;
+    // Equal timestamps are retained immediate firings from before the planner
+    // stored their claim cutoff. Match claim_deadline_ms before paging.
+    let firings = sqlx::query(
+        "SELECT uuid_send(firing_id) FROM game_world_raid_firings
+         WHERE world_id=encode($1,'hex')::uuid AND state=1 AND deadline_ms<=$2
+           AND (deadline_ms<>fired_at_ms OR fired_at_ms<=$2::bigint-$3::bigint)
+         ORDER BY fired_at_ms,firing_id LIMIT 32 FOR UPDATE",
+    )
+    .bind(world.as_bytes().as_slice())
+    .bind(now_ms)
+    .bind(CHECK_INTERVAL_MS)
+    .fetch_all(&mut **tx)
+    .await?;
     for firing in firings {
         let firing: [u8; 16] = firing
             .try_get::<Vec<u8>, _>(0)?
@@ -291,8 +303,10 @@ impl DurabilityRoot {
             let identity = RaidStepIdentity { firing_id, channel, generation, ordinal: steps };
             // A missing run can be claimed only before the same cutoff used by
             // reconciliation. The firing lock serializes claim and expiry.
+            let fired_at_ms = firing.try_get("fired_at_ms")?;
             let missed_claim = claim.rows_affected() != 0
-                && now_ms >= firing.try_get::<i64, _>("deadline_ms")?;
+                && now_ms >= claim_deadline_ms(fired_at_ms, firing.try_get("deadline_ms")?)
+                    .map_err(|_| DurabilityError::InvalidStoredState)?;
             if missed_claim || !world_current || owner != generation.get().to_string() || firing.try_get::<i16, _>("state")? == 3 || state == 3 {
                 let effect = effects::lose(&mut tx, identity, state, &owner, now_ms).await?;
                 commit_semantic_transaction(tx, deadline).await?;
@@ -314,7 +328,7 @@ impl DurabilityRoot {
                 return Ok(None);
             }
             let cursor = RaidRunCursor { committed_steps: steps };
-            let Some(step) = cursor.next_due(&definition, firing.try_get("fired_at_ms")?, now_ms)
+            let Some(step) = cursor.next_due(&definition, fired_at_ms, now_ms)
                 .map_err(|_| DurabilityError::InvalidStoredState)? else {
                 commit_semantic_transaction(tx, deadline).await?;
                 return Ok(None);

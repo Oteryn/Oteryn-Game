@@ -95,21 +95,17 @@ impl RaidTransition {
     pub fn after(&self) -> &RaidSchedule {
         &self.after
     }
+}
 
-    /// Allow one scheduler interval for a newly fired, immediate PostSave raid
-    /// to be claimed. Its actual announcement and wave remain due at firing time.
-    pub fn with_immediate_post_save_claim_window(mut self) -> Result<Self, RaidError> {
-        if self.before.next_firing_ordinal != self.after.next_firing_ordinal
-            && let Some(firing) = &mut self.after.latest_firing
-            && firing.deadline_ms == firing.fired_at_ms
-        {
-            firing.deadline_ms = firing
-                .fired_at_ms
-                .checked_add(CHECK_INTERVAL_MS)
-                .ok_or(RaidError::Exhausted)?;
-        }
-        Ok(self)
+/// Immediate raids have one scheduler interval for the first claim. This also
+/// interprets equal timestamps already stored by older schedulers.
+pub fn claim_deadline_ms(fired_at_ms: i64, deadline_ms: i64) -> Result<i64, RaidError> {
+    if deadline_ms == fired_at_ms {
+        return fired_at_ms
+            .checked_add(CHECK_INTERVAL_MS)
+            .ok_or(RaidError::Exhausted);
     }
+    Ok(deadline_ms)
 }
 
 impl RaidSchedule {
@@ -284,7 +280,7 @@ impl RaidSchedule {
                             firing_id,
                             reset_epoch: self.reset_epoch,
                             fired_at_ms: now_ms,
-                            deadline_ms: definition.deadline(now_ms)?,
+                            deadline_ms: claim_deadline_ms(now_ms, definition.deadline(now_ms)?)?,
                             bundle_digest,
                             state: FiringState::Running,
                         });
@@ -331,7 +327,7 @@ impl RaidSchedule {
                             firing_id,
                             reset_epoch: self.reset_epoch,
                             fired_at_ms: now_ms,
-                            deadline_ms: definition.deadline(now_ms)?,
+                            deadline_ms: claim_deadline_ms(now_ms, definition.deadline(now_ms)?)?,
                             bundle_digest,
                             state: FiringState::Running,
                         });
@@ -344,7 +340,7 @@ impl RaidSchedule {
                 }
                 if let Some(firing) = &mut after.latest_firing
                     && firing.state == FiringState::Running
-                    && now_ms >= firing.deadline_ms
+                    && now_ms >= claim_deadline_ms(firing.fired_at_ms, firing.deadline_ms)?
                 {
                     firing.state = FiringState::Done;
                 }
@@ -410,7 +406,8 @@ impl RaidSchedule {
                 .fired_at_ms
                 .checked_add(lead)
                 .ok_or(RaidError::Exhausted)?;
-            firing.deadline_ms = definition.deadline(firing.fired_at_ms)?;
+            firing.deadline_ms =
+                claim_deadline_ms(firing.fired_at_ms, definition.deadline(firing.fired_at_ms)?)?;
             transition.after.validate()?;
         }
         Ok(transition)
