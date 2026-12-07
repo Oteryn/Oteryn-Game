@@ -122,11 +122,13 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
     let world = uuid_text(&id(WORLD));
     let character = uuid_text(&id(CHARACTER));
     let session = uuid_text(&id(SESSION));
-    let error = sqlx::query("SELECT game_admin_offline_release_cleanup($1::text::uuid)")
+    let Err(error) = sqlx::query("SELECT game_admin_offline_release_cleanup($1::text::uuid)")
         .bind(&session)
         .execute(&mut connection)
         .await
-        .expect_err("the offline login must use the checked terminal operation");
+    else {
+        return Err("the offline login must use the checked terminal operation".into());
+    };
     assert_eq!(
         error
             .as_database_error()
@@ -183,6 +185,8 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
         .revoke_node_registration(h.node.fact())
         .await
         .map_err(debug)?;
+    refuses_repeatable_read(&mut connection, &logout).await?;
+    refuses_repeatable_read(&mut connection, &apply).await?;
 
     if kick {
         assert!(matches!(
@@ -237,6 +241,7 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
                 },
             },
         );
+        refuses_repeatable_read(&mut connection, &revoke).await?;
         for _ in 0..2 {
             assert!(
                 matches!(submit_on(&mut connection, &revoke).await.map_err(debug)?,
@@ -272,6 +277,7 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
             (86, unmute, StreamState::Revoked),
         ] {
             let request = make(seed, WorldAction::Sanction { decision });
+            refuses_repeatable_read(&mut connection, &request).await?;
             assert!(
                 matches!(submit_on(&mut connection, &request).await.map_err(debug)?,
                 Committed::Sanction(receipt) if receipt.stream_state == expected && receipt.result_code == Code::Ok)
@@ -289,6 +295,29 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(reason, logout.reason);
+    Ok(())
+}
+
+async fn refuses_repeatable_read(connection: &mut PgConnection, request: &WorldRequest) -> TestResult {
+    let statement = match request.action {
+        WorldAction::Logout { .. } => "SELECT game_admin_offline_terminal($1,0,'')",
+        WorldAction::Sanction { .. } => "SELECT game_admin_offline_sanction($1,NULL)",
+        _ => return Err("expected a release or sanction".into()),
+    };
+    let mut tx = connection.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ").await?;
+    let result = sqlx::query(sqlx::AssertSqlSafe(statement))
+        .bind(oteryn_admin_contracts::canonical(request).map_err(debug)?)
+        .execute(&mut *tx).await;
+    tx.rollback().await?;
+    assert_offline_sqlstate(result, "25001")
+}
+
+fn assert_offline_sqlstate(
+    result: Result<sqlx::postgres::PgQueryResult, sqlx::Error>,
+    expected: &str,
+) -> TestResult {
+    let error = result.err().ok_or("offline SQL unexpectedly succeeded")?;
+    assert_eq!(error.as_database_error().and_then(|error| error.code()).as_deref(), Some(expected));
     Ok(())
 }
 
@@ -495,9 +524,41 @@ async fn relocate(
         "SELECT tile_x,tile_y,tile_floor,health,mana,write_sequence::text
          FROM game_character_last_positions WHERE character_id=$1::text::uuid",
     )
-    .bind(character)
+    .bind(&character)
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(stored, (cell.x, cell.y, cell.floor, 42, 17, "2".into()));
+
+    // Retain the previous event in a real old snapshot while the recovery
+    // owner commits its successor on a different connection.
+    let mut retry = reset;
+    retry.operation_id = uuid_text(&id(94));
+    let WorldAction::Relocate { request: target } = &mut retry.action else {
+        return Err("expected relocation".into());
+    };
+    target.write_sequence = 2;
+    let mut old = connection.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ").await?;
+    sqlx::query("SELECT pg_current_snapshot()").execute(&mut *old).await?;
+    let issued_at = seal.record().issued_at.checked_add(1).ok_or("recovery clock")?;
+    drop(seal);
+    let successor = h.recovery.begin_recovery(1, id(93), issued_at).map_err(debug)?;
+    h.root.reconcile_character_recovery(&successor).await.map_err(debug)?;
+    drop(successor);
+    let WorldAction::Relocate { request: target } = &retry.action else {
+        return Err("expected relocation".into());
+    };
+    let request = oteryn_admin_contracts::canonical(&retry).map_err(debug)?;
+    let relocate = || sqlx::query(
+        "SELECT * FROM game_admin_offline_relocate(
+            $1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::numeric,$5::text::numeric,
+            2,decode($6,'hex'),$7::text::uuid,1,$8)",
+    ).bind(world).bind(&channel).bind(&character).bind(target.character_revision.to_string())
+        .bind(&lease_generation).bind(&target.bundle_digest).bind(&target.recovery_event).bind(&request);
+    let counts = h.count("admin_command_ledger").await?;
+    let result = relocate().execute(&mut *old).await;
+    old.rollback().await?;
+    assert_offline_sqlstate(result, "25001")?;
+    assert_offline_sqlstate(relocate().execute(connection).await, "OA005")?;
+    assert_eq!(h.count("admin_command_ledger").await?, counts);
     Ok(())
 }

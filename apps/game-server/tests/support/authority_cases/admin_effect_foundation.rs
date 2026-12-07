@@ -12,12 +12,14 @@ fn adm4_authority_snapshot_install_is_absent() -> fixture::TestResult {
         .fetch_one(pool)
         .await?;
         assert_eq!((revision, inert, install_absent), (0, true, true));
-        let error = sqlx::query(
+        let Err(error) = sqlx::query(
             "UPDATE admin_effect_authority SET revision=1, environment='staging' WHERE singleton",
         )
         .execute(pool)
         .await
-        .expect_err("revision zero must be enforced by the schema");
+        else {
+            return Err("revision zero must be enforced by the schema".into());
+        };
         assert_eq!(
             error.as_database_error().and_then(|error| error.code()).as_deref(),
             Some("23514")
