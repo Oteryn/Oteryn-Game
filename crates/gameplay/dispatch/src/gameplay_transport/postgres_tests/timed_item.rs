@@ -366,7 +366,7 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
             assert_eq!(result_value(&replay)?.disposition, TimedDisposition::Ok);
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_timed_state_writes WHERE item_instance_id=encode($1,'hex')::uuid")
-                    .bind(id(90).as_slice()).fetch_one(&h.pool).await?,
+                    .bind(id(100).as_slice()).fetch_one(&h.pool).await?,
                 1
             );
             eprintln!("TIMED_ITEM_LOST_ACK_OK");

@@ -59,7 +59,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(result)) => return Some(outcome(result)),
-            Ok(None) => {}
+            Ok(None) => self.mark_use_receipt(command, None),
             Err(_) => return None,
         }
         // A receipt outlives both input instances and their session view handles.
@@ -95,6 +95,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             return None;
         }
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::ConsumeTransform(
+                request.intent.clone(),
+            )),
+        );
         {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
@@ -114,7 +120,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(outcome(UseDisposition::Rejected));
         }
-        let result = self
+        let result = match self
             .root
             .consume_transform_detailed(
                 &permit,
@@ -127,7 +133,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false,
             )
             .await
-            .ok()??;
+        {
+            Ok(Some(result)) => result,
+            Ok(None) => {
+                self.mark_use_receipt(command, None);
+                return None;
+            }
+            Err(_) => return None,
+        };
         if result.fresh
             && result.disposition == UseDisposition::Committed
             && let Some(feedback) = result
@@ -207,7 +220,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             Ok(Some(result)) => return outcome(result),
-            Ok(None) if carried.is_none() => return None,
+            Ok(None) if carried.is_none() => {
+                self.mark_use_receipt(command, None);
+                return None;
+            }
             Ok(None) => {}
             Err(_) => return Some(None),
         }

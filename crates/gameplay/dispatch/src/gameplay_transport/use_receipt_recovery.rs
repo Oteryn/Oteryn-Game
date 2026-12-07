@@ -68,9 +68,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     pub(super) fn mark_use_receipt(&self, command: UseCommand, receipt: Option<UseReceipt>) {
         if let Ok(id) = CommandId::new(command.command_id) {
+            let reference = CommandRef::new(command.game_session_id, id);
+            if receipt.is_some()
+                && let Some(wire) = super::connection::routing::receipt::probed_wire(reference)
+            {
+                self.states
+                    .command_ingress
+                    .remember_use_wire(reference, &wire);
+            }
             self.states
                 .command_ingress
-                .set_use_receipt(CommandRef::new(command.game_session_id, id), receipt);
+                .set_use_receipt(reference, receipt);
         }
     }
 

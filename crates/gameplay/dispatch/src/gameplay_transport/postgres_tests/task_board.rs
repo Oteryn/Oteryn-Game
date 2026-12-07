@@ -205,10 +205,11 @@ async fn task_board_lost_ack(
         CommandId::new(command_id).map_err(debug)?,
     );
     let receipts: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_task_board_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2",
+        "SELECT count(*) FROM game_task_board_receipts WHERE character_id=encode($1,'hex')::uuid AND cause_kind='command' AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric",
     )
+    .bind(owner.character.as_bytes().as_slice())
     .bind(lost.game_session_id.as_bytes().as_slice())
-    .bind(i64::try_from(command_id)?)
+    .bind(command_id.to_string())
     .fetch_one(pool)
     .await?;
     assert_eq!(receipts, 1);
@@ -234,10 +235,11 @@ async fn task_board_lost_ack(
     assert!(!ingress.pending_reconciliation(reference));
     wire::decode_task_board_reply(&replay).map_err(debug)?;
     let receipts_after: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_task_board_receipts WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2",
+        "SELECT count(*) FROM game_task_board_receipts WHERE character_id=encode($1,'hex')::uuid AND cause_kind='command' AND cause_id=encode($2,'hex')::uuid AND cause_ordinal=$3::text::numeric",
     )
+    .bind(owner.character.as_bytes().as_slice())
     .bind(resumed.game_session_id.as_bytes().as_slice())
-    .bind(i64::try_from(command_id)?)
+    .bind(command_id.to_string())
     .fetch_one(pool)
     .await?;
     assert_eq!(receipts_after, 1, "the board command committed exactly once");

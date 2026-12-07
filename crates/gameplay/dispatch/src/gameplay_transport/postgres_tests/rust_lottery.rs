@@ -322,20 +322,14 @@ fn scenario(key: &str, rust: bool, success: bool, lost_ack: bool) -> TestResult 
                 .await?,
                 (0, 2)
             );
-            let issued_key = expected
-                .outputs
-                .first()
-                .ok_or("lottery lost-ack fixture must issue one item")?
-                .0
-                .production_key
-                .as_str();
+            assert!(expected.outputs.is_empty(), "the selected draw is the losing draw");
             let issued: i64 = sqlx::query_scalar(
-                "SELECT coalesce(sum(quantity),0)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1"
+                "SELECT count(*) FROM game_item_instances WHERE container_id=encode($1,'hex')::uuid AND lifecycle=1"
             )
-            .bind(issued_key)
+            .bind(harness.backpack.as_slice())
             .fetch_one(&harness.pool)
             .await?;
-            assert_eq!(issued, 1);
+            assert_eq!(issued, 0, "the losing draw issues no prize");
             eprintln!("CONSUME_TRANSFORM_LOST_ACK_OK");
             drop(owner);
             drop(authority);

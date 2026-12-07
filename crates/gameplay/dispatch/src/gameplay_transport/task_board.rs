@@ -319,7 +319,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let result = match self.commit_task_board(fence, request, Some(&permit)).await {
             Ok(result) => result,
             Err(CharacterProgressionError::TaskBoardReadFailed(_)) => {
-                return TaskBoardReply::Unavailable;
+                return TaskBoardReply::Rejected;
             }
             Err(CharacterProgressionError::Unavailable(error)) => {
                 super::flag_checkout(error);
