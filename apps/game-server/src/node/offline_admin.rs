@@ -71,6 +71,7 @@ pub struct WorldReport {
     pub world_id: String,
     pub state: WorldState,
     pub revision: Option<String>,
+    pub observed_at: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -182,7 +183,7 @@ async fn prepare<'a>(
         .execute(&mut *tx)
         .await
         .map_err(read_failed)?;
-    let (known, held): (bool, bool) = sqlx::query_as(
+    let (known, held, history_valid): (bool, bool, bool) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM game_runtime_scope_assignments WHERE world_id = $1::text::uuid),
                 EXISTS (
                     SELECT 1 FROM game_runtime_scope_assignments a
@@ -196,34 +197,39 @@ async fn prepare<'a>(
                             AND n.superseded_by IS NOT DISTINCT FROM e.superseded_by
                             AND e.ending_revision > n.registration_revision
                       )
-                )",
+                ), game_node_registration_history_valid()",
     )
     .bind(&world_id)
     .fetch_one(&mut *tx)
     .await
     .map_err(read_failed)?;
+    if !history_valid {
+        return Err(Failure::ReadFailed);
+    }
     require(known, Refusal::UnknownWorld)?;
     require(!held, Refusal::HeldWorld)?;
 
-    let previous: Option<(String, String)> = sqlx::query_as(
-        "SELECT state, revision::text FROM admin_world_admission WHERE world_id = $1::text::uuid",
-    )
-    .bind(&world_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(read_failed)?;
-    let (state, revision) = match previous {
-        Some((state, revision)) => (
-            serde_json::from_value(json!(state)).map_err(|_| Failure::ReadFailed)?,
-            Some(revision),
-        ),
-        None => (WorldState::Open, None),
+    let (state, revision, observed_at): (Option<String>, Option<String>, String) =
+        sqlx::query_as(
+            r#"SELECT a.state, a.revision::text,
+                      to_char(statement_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')
+               FROM (SELECT $1::text::uuid AS world_id) target
+               LEFT JOIN admin_world_admission a USING (world_id)"#,
+        )
+        .bind(&world_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(read_failed)?;
+    let state = match state {
+        Some(state) => serde_json::from_value(json!(state)).map_err(|_| Failure::ReadFailed)?,
+        None => WorldState::Open,
     };
     let report = WorldReport {
         operation_id: request.operation_id.clone(),
         world_id: world_id.clone(),
         state,
         revision,
+        observed_at,
     };
 
     let (operation, risk, effects, receipt) = match &request.action {

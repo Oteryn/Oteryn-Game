@@ -51,7 +51,7 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
     let database = options.get_database().ok_or("test database name")?;
     let password = format!("{login}_test");
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "CREATE ROLE {login} LOGIN PASSWORD '{password}' IN ROLE oteryn_game_control, oteryn_game_offline_admin"
+        "CREATE ROLE {login} LOGIN PASSWORD '{password}' IN ROLE oteryn_game_control"
     )))
     .execute(&h.pool)
     .await?;
@@ -85,6 +85,15 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
             expected_revision: absent_revision.into(),
         },
     );
+    assert!(matches!(
+        submit_on(&mut connection, &set).await,
+        Err(Failure::NotIssued(Refusal::Forbidden))
+    ));
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "GRANT oteryn_game_offline_admin TO {login}"
+    )))
+    .execute(&h.pool)
+    .await?;
     let mut wrong_actor = set.clone();
     wrong_actor.operator = "different-control-login".into();
     assert!(matches!(
@@ -129,6 +138,7 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
     };
     assert_eq!(report.state, WorldState::Open);
     assert!(report.revision.is_none());
+    assert!(report.observed_at.ends_with('Z'));
     assert_eq!(h.count("admin_world_admission").await?, 0);
     assert_eq!(h.count("admin_node_receipts").await?, 0);
 
@@ -182,7 +192,7 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
     };
     assert!(
         matches!(submit_on(&mut connection, &clear).await.map_err(debug)?,
-        Committed::Maintenance(receipt) if matches!(receipt.result, NodeResult::WorldStateSet(result)
+        Committed::Maintenance(receipt) if matches!(&receipt.result, NodeResult::WorldStateSet(result)
             if result.previous_state == WorldState::Maintenance && result.state == WorldState::Open))
     );
     assert_eq!(h.count("admin_command_ledger").await?, 3);

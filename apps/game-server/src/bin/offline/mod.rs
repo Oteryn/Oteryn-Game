@@ -6,6 +6,7 @@ use oteryn_game_server::node::offline_admin::{self, Committed, WorldAction, Worl
 use oteryn_game_server::node::operator_files::MAX_OPERATOR_FILE_BYTES;
 use oteryn_game_server::node::secure_file::{self, FileClass, FileError};
 use rustix::fd::OwnedFd;
+use std::path::Path;
 
 pub(super) async fn dispatch(
     config: &OpsConfig,
@@ -13,25 +14,31 @@ pub(super) async fn dispatch(
     arguments: Arguments,
     connect: impl AsyncFn(&DatabaseConfig) -> Result<DurabilityRoot, Failure>,
 ) -> Outcome {
-    let receipt = execute(config, invoking, arguments, async |request| {
-        // Connection failure cannot have issued the locally retained request.
-        let root = connect(&config.database).await.map_err(|_| {
-            Failure::Unavailable("ReadFailed: connecting to the durability owner".into())
-        })?;
-        offline_admin::submit(&root, request)
-            .await
-            .map_err(|failure| match failure {
-                offline_admin::Failure::NotIssued(reason) => {
-                    Failure::Rejected(format!("NotIssued: {reason:?}"))
-                }
-                offline_admin::Failure::ReadFailed => {
-                    Failure::Unavailable("ReadFailed: offline world state or receipt".into())
-                }
-                offline_admin::Failure::IssuedUnknown => Failure::Ambiguous(
-                    "IssuedUnknown: use the same retained request to reconcile".into(),
-                ),
-            })
-    })
+    let receipt = execute(
+        config,
+        invoking,
+        arguments,
+        secure_file::open_state_directory,
+        async |request| {
+            // Connection failure cannot have issued the locally retained request.
+            let root = connect(&config.database).await.map_err(|_| {
+                Failure::Unavailable("ReadFailed: connecting to the durability owner".into())
+            })?;
+            offline_admin::submit(&root, request)
+                .await
+                .map_err(|failure| match failure {
+                    offline_admin::Failure::NotIssued(reason) => {
+                        Failure::Rejected(format!("NotIssued: {reason:?}"))
+                    }
+                    offline_admin::Failure::ReadFailed => {
+                        Failure::Unavailable("ReadFailed: offline world state or receipt".into())
+                    }
+                    offline_admin::Failure::IssuedUnknown => Failure::Ambiguous(
+                        "IssuedUnknown: use the same retained request to reconcile".into(),
+                    ),
+                })
+        },
+    )
     .await?;
     let json = serde_json::to_string(&receipt)
         .map_err(|_| Failure::Unavailable("Committed: could not encode the receipt".into()))?;
@@ -43,6 +50,7 @@ async fn execute(
     config: &OpsConfig,
     invoking: u32,
     mut arguments: Arguments,
+    open_state: impl FnOnce(&Path, u32) -> Result<OwnedFd, FileError>,
     submit: impl AsyncFn(&WorldRequest) -> Result<Committed, Failure>,
 ) -> Result<Committed, Failure> {
     let action = match arguments.words.as_slice() {
@@ -75,7 +83,7 @@ async fn execute(
     if !request.is_valid() {
         return Err(Failure::Input("invalid offline world request".into()));
     }
-    let state = secure_file::open_state_directory(&config.operator.state_directory, invoking)
+    let state = open_state(&config.operator.state_directory, invoking)
         .map_err(|error| Failure::Input(format!("operator.state_directory: {error:?}")))?;
     let read = || {
         secure_file::read_in_owned_by_any(

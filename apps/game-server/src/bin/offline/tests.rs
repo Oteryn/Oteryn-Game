@@ -1,6 +1,5 @@
 use super::*;
-use offline_admin::WorldReport;
-use oteryn_admin_contracts::WorldState;
+use oteryn_admin_contracts::{NodeReceipt, NodeResult, WorldState, WorldStateResult};
 use std::cell::RefCell;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -13,6 +12,20 @@ impl StateDirectory {
         let path = std::env::temp_dir().join(format!("oteryn-offline-{suffix}"));
         std::fs::DirBuilder::new().mode(0o700).create(&path)?;
         Ok(Self(path))
+    }
+
+    fn open(&self, path: &Path, uid: u32) -> Result<OwnedFd, FileError> {
+        // A sandbox may remap ownership of /. These tests exercise publication
+        // using the fixture's held directory, after the production path check.
+        assert_eq!(path, self.0);
+        assert_eq!(uid, secure_file::effective_uid());
+        use rustix::fs::{Mode, OFlags, open};
+        open(
+            path,
+            OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::empty(),
+        )
+        .map_err(|_| FileError::Unavailable)
     }
 }
 
@@ -74,44 +87,67 @@ async fn offline_cli_retains_request_before_submit_and_reuses_its_identity()
         .map_err(|error| error.to_string())
     };
     let issued = RefCell::new(None);
-    let first = execute(&config, uid, args("recover world")?, async |request| {
-        let bytes = std::fs::read(&retained_file).map_err(|err| Failure::Input(err.to_string()))?;
-        let retained: WorldRequest =
-            serde_json::from_slice(&bytes).map_err(|err| Failure::Input(err.to_string()))?;
-        assert_eq!(&retained, request);
-        assert_eq!(retained.operator, "control_login");
-        assert_eq!(retained.reason, "recover world");
-        assert_eq!(retained.world_id, world);
-        assert_eq!(
-            retained.action,
-            WorldAction::Maintenance {
-                enabled: true,
-                expected_revision: "0".into()
-            }
-        );
-        issued.replace(Some(retained));
-        Err(Failure::Ambiguous("lost acknowledgement".into()))
-    })
+    let first = execute(
+        &config,
+        uid,
+        args("recover world")?,
+        |path, uid| directory.open(path, uid),
+        async |request| {
+            let bytes =
+                std::fs::read(&retained_file).map_err(|err| Failure::Input(err.to_string()))?;
+            let retained: WorldRequest =
+                serde_json::from_slice(&bytes).map_err(|err| Failure::Input(err.to_string()))?;
+            assert_eq!(&retained, request);
+            assert_eq!(retained.operator, "control_login");
+            assert_eq!(retained.reason, "recover world");
+            assert_eq!(retained.world_id, world);
+            assert_eq!(
+                retained.action,
+                WorldAction::Maintenance {
+                    enabled: true,
+                    expected_revision: "0".into()
+                }
+            );
+            issued.replace(Some(retained));
+            Err(Failure::Ambiguous("lost acknowledgement".into()))
+        },
+    )
     .await;
-    assert!(matches!(first, Err(Failure::Ambiguous(_))));
+    assert!(matches!(first, Err(Failure::Ambiguous(_))), "{first:?}");
 
-    let mismatched = execute(&config, uid, args("different reason")?, async |_| {
-        Err(Failure::Unavailable("unexpected submission".into()))
-    })
+    let mismatched = execute(
+        &config,
+        uid,
+        args("different reason")?,
+        |path, uid| directory.open(path, uid),
+        async |_| Err(Failure::Unavailable("unexpected submission".into())),
+    )
     .await;
     assert!(matches!(mismatched, Err(Failure::Input(_))));
 
-    let replay = execute(&config, uid, args("recover world")?, async |request| {
-        assert_eq!(issued.borrow().as_ref(), Some(request));
-        Ok(Committed::Status(WorldReport {
-            operation_id: request.operation_id.clone(),
-            world_id: request.world_id.clone(),
-            state: WorldState::Maintenance,
-            revision: None,
-        }))
-    })
+    let replay = execute(
+        &config,
+        uid,
+        args("recover world")?,
+        |path, uid| directory.open(path, uid),
+        async |request| {
+            assert_eq!(issued.borrow().as_ref(), Some(request));
+            Ok(Committed::Maintenance(NodeReceipt {
+                operation_id: request.operation_id.clone(),
+                request_id: request.operation_id.clone(),
+                ledger_id: request.operation_id.clone(),
+                completed_at: "2026-12-07T00:01:00Z".into(),
+                preview: None,
+                result: NodeResult::WorldStateSet(WorldStateResult {
+                    previous_state: WorldState::Open,
+                    state: WorldState::Maintenance,
+                    sessions_kicked: 0,
+                }),
+            }))
+        },
+    )
     .await;
-    assert!(matches!(replay, Ok(Committed::Status(_))));
+    assert!(matches!(replay, Ok(Committed::Maintenance(_))));
     Ok(())
 }
 
@@ -126,5 +162,106 @@ async fn offline_cli_reports_invalid_action_before_connecting()
     })
     .await;
     assert!(matches!(result, Err(Failure::Usage(_))), "{result:?}");
+    Ok(())
+}
+
+#[tokio::test]
+async fn offline_cli_clear_and_status_prepare_distinct_requests()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = StateDirectory::create()?;
+    let config = config(&directory.0)?;
+    let world = uuid_text(&uuid_v7().map_err(|_| "randomness")?);
+    let revision = uuid_text(&uuid_v7().map_err(|_| "randomness")?);
+    let uid = secure_file::effective_uid();
+    for (name, command, expected) in [
+        (
+            "clear",
+            vec![
+                "offline",
+                "world",
+                "maintenance-clear",
+                "--expected-revision",
+                &revision,
+            ],
+            WorldAction::Maintenance {
+                enabled: false,
+                expected_revision: revision.clone(),
+            },
+        ),
+        ("status", vec!["offline", "status"], WorldAction::Status),
+    ] {
+        let args = Arguments::parse(
+            command
+                .into_iter()
+                .chain([
+                    "--world",
+                    &world,
+                    "--reason",
+                    "emergency recovery",
+                    "--request",
+                    name,
+                ])
+                .map(str::to_owned)
+                .collect(),
+        )
+        .map_err(|error| error.to_string())?;
+        let retained = directory.0.join(name);
+        let outcome = execute(
+            &config,
+            uid,
+            args,
+            |path, uid| directory.open(path, uid),
+            async |request| {
+                assert_eq!(request.action, expected);
+                let bytes =
+                    std::fs::read(&retained).map_err(|error| Failure::Input(error.to_string()))?;
+                let persisted: WorldRequest = serde_json::from_slice(&bytes)
+                    .map_err(|error| Failure::Input(error.to_string()))?;
+                assert_eq!(&persisted, request);
+                Err(Failure::Unavailable("test owner unavailable".into()))
+            },
+        )
+        .await;
+        assert!(
+            matches!(&outcome, Err(Failure::Unavailable(detail)) if detail == "test owner unavailable"),
+            "{outcome:?}",
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn offline_cli_refuses_unvalidated_state_before_connecting()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = StateDirectory::create()?;
+    let config = config(&directory.0.join("missing"))?;
+    let world = uuid_text(&uuid_v7().map_err(|_| "randomness")?);
+    let args = Arguments::parse(
+        [
+            "offline",
+            "status",
+            "--world",
+            &world,
+            "--reason",
+            "incident status",
+            "--request",
+            "report",
+        ]
+        .map(str::to_owned)
+        .to_vec(),
+    )
+    .map_err(|error| error.to_string())?;
+    let outcome = super::super::dispatch(
+        config,
+        secure_file::effective_uid(),
+        args,
+        async |_: &DatabaseConfig| Err(Failure::Unavailable("unexpected connection".into())),
+    )
+    .await;
+    assert!(
+        matches!(&outcome, Err(Failure::Input(detail)) if detail.starts_with("operator.state_directory:")),
+        "{outcome:?}"
+    );
+    assert!(!directory.0.join("report").exists());
     Ok(())
 }
