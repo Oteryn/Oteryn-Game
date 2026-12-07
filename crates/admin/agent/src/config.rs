@@ -3,7 +3,7 @@ use oteryn_admin_contracts::WireError;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
     pub agent_id: String,

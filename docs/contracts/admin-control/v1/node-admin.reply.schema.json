@@ -235,6 +235,12 @@
             }
           ]
         },
+        "preview_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "request_id": {
           "type": "string"
         },
