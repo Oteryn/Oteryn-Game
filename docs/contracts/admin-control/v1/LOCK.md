@@ -43,7 +43,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-1/maintenance-scope-impact.v1.schema.json` | `5424c3d3729ebf82ebfe9b798e7e6e14e9273231ab0c4bbe92d0f130b9c678e1` |
 | `fixtures/gpo-1/world-maintenance-control.v1.json` | `87f28e723a7c06cbb38af3511a9791d1e13e9e61ce4b1391d92f71b4df55a4b0` |
 | `gpo-0.md` | `c4fb34baba56bd9ca2918d8bf8282f311a988e07be13a8e10f1d005cec1c27f1` |
-| `gpo-1.md` | `fd3318ef12da801211532aca7735d8c24c1fed0577d6579aa78108042c454e5a` |
+| `gpo-1.md` | `69e878d44910034364763cccfa252e08c8ac4d937ca67a9c877970261d804128` |
 | `node-admin.command.schema.json` | `594c0dbb8d03ad547873948a94cebe8ac068885fbc8d6e8fad2ebb2700c26202` |
 | `node-admin.reply.schema.json` | `21e563869a113fc2962709d0c061dd3c7dd3058bd05cf1f7fb3d46b8fd2e0908` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |

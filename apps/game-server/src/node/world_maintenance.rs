@@ -74,7 +74,12 @@ pub(super) async fn prepare(
     canonical_attempt: bool,
 ) -> Result<(NodeResult, Option<Preview>), Reply> {
     validate_request(request, &params, canonical_attempt)?;
-    let plan = resolve_plan(tx, scope, &params).await?;
+    let mismatch = if request.dry_run {
+        E::AdmPreconditionFailed
+    } else {
+        E::AdmPreviewStale
+    };
+    let plan = resolve_plan(tx, scope, &params, mismatch).await?;
     let authorization_targets = targets(request, &plan)?;
     if request.dry_run {
         authorize(tx, request_json, &authorization_targets).await?;
@@ -152,6 +157,7 @@ async fn resolve_plan(
     tx: &mut PgConnection,
     scope: &Scope,
     params: &MaintenanceParams,
+    mismatch: E,
 ) -> Result<MaintenancePlan, Reply> {
     let node = uuid_text(scope.registration.node_id().as_bytes());
     let owner_revision = scope.registration.registration_revision().to_string();
@@ -159,7 +165,7 @@ async fn resolve_plan(
     if params.expected_build_revision != build
         || params.expected_owner_epoch != scope.generation.to_string()
     {
-        return Err(refused(E::AdmPreconditionFailed));
+        return Err(refused(mismatch));
     }
 
     // Freeze topology across the cohort read and job admission. The shared
@@ -196,7 +202,7 @@ async fn resolve_plan(
             return Err(Reply::ReadFailed);
         }
         if binding.node_id != node || binding.registration_revision != owner_revision {
-            return Err(refused(E::AdmPreconditionFailed));
+            return Err(refused(mismatch));
         }
         let ready = channel.runtime.as_ref().is_some_and(|guard| guard.ready);
         channels.push(MaintenanceChannel {
@@ -218,12 +224,12 @@ async fn resolve_plan(
             && channel.runtime_revision.as_deref()
                 == Some(params.expected_runtime_revision.as_str())
     }) {
-        return Err(refused(E::AdmPreconditionFailed));
+        return Err(refused(mismatch));
     }
     if params.action == MaintenanceAction::ExitMaintenance
         && channels.iter().any(|channel| !channel.ready)
     {
-        return Err(refused(E::AdmPreconditionFailed));
+        return Err(refused(mismatch));
     }
     if let Some(expected_readiness) = &params.readiness_ref {
         let ref_matches: bool = sqlx::query_scalar(
@@ -237,7 +243,7 @@ async fn resolve_plan(
         .bind(expected_readiness)
         .fetch_one(tx).await.map_err(read_error)?;
         if !ref_matches {
-            return Err(refused(E::AdmPreconditionFailed));
+            return Err(refused(mismatch));
         }
     }
 

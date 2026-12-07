@@ -542,16 +542,22 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
     run_case("gpo_1_job_admission", |h| {
         Box::pin(async move {
             use oteryn_gameplay_durability::admin_effects::{
-                Attempt, authorize_effect, lock_effect_attempt, record_effect_attempt,
+                Attempt, AttemptError, authorize_effect, lock_effect_attempt, record_effect_attempt,
                 register_effect_attempt, store_effect_preview,
             };
+            let impact: Value = serde_json::from_str(FIXTURES)?;
+            let channel = &impact["snapshot"];
             let target = json!({"world_id": WORLD, "node_id": null, "character_id": null, "account_ref": null});
-            let grants = ["requester", "approver"].map(|admin_id| {
-                json!({
+            let mut channel_target = target.clone();
+            channel_target["node_id"] = channel["scope"]["node_id"].clone();
+            channel_target["channel_id"] = channel["scope"]["channel_id"].clone();
+            let targets = [target.clone(), channel_target];
+            let grants: Vec<_> = ["requester", "approver"].into_iter().flat_map(|admin_id| {
+                targets.iter().map(move |target| json!({
                     "admin_id":admin_id,"operation":"world.maintenance.control","version":1,
                     "permission":"game.world.maintenance.set","target":target
-                })
-            });
+                }))
+            }).collect();
             let active: bool =
                 sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',1,$1)")
                     .bind(sqlx::types::Json(grants))
@@ -584,8 +590,6 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
             .bind(WORLD)
             .fetch_one(&h.pool)
             .await?;
-            let impact: Value = serde_json::from_str(FIXTURES)?;
-            let channel = &impact["snapshot"];
             let plan: oteryn_admin_contracts::MaintenancePlan = serde_json::from_value(json!({
                 "action":"ENTER_MAINTENANCE","world_id":WORLD,"node_id":channel["scope"]["node_id"],
                 "build_revision":oteryn_error_codes::build_id(env!("CARGO_PKG_VERSION")),
@@ -635,7 +639,6 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
             let mut request = serde_json::to_value(typed)?;
             let plan = serde_json::to_value(plan)?;
             let artifact = serde_json::to_value(preview)?;
-            let targets = [target];
             let mut preview = h.pool.begin().await?;
             register_effect_attempt(&mut preview, &request, &intent, "agent", 1)
                 .await
@@ -683,6 +686,23 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
 
             let admission =
                 "SELECT status,job_id::text FROM public.game_admit_maintenance_job_v1($1,$2,$3,$4)";
+            let mut missing_receipt = h.pool.begin().await?;
+            register_effect_attempt(&mut missing_receipt, &request, &execution_intent, "agent", 1)
+                .await
+                .map_err(debug)?;
+            let unsealed: String = sqlx::query_scalar(
+                "SELECT status FROM public.game_admit_maintenance_job_v1($1,$2,$3,$4)",
+            )
+            .bind(sqlx::types::Json(&request))
+            .bind(sqlx::types::Json(&targets))
+            .bind(sqlx::types::Json(&plan))
+            .bind(&plan_digest)
+            .fetch_one(&mut *missing_receipt)
+            .await?;
+            assert_eq!(unsealed, "admitted");
+            let rejected = missing_receipt.commit().await.expect_err("job without its receipt must roll back");
+            assert_eq!(rejected.as_database_error().and_then(|error| error.code()).as_deref(), Some("23514"));
+
             let mut tx = h.pool.begin().await?;
             register_effect_attempt(&mut tx, &request, &execution_intent, "agent", 1)
                 .await
@@ -703,6 +723,14 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
                 .fetch_one(&mut *tx)
                 .await?;
             assert_eq!(stale, ("ADM_PREVIEW_STALE".to_owned(), None));
+            let narrowed: (String, Option<String>) = sqlx::query_as(admission)
+                .bind(sqlx::types::Json(&request))
+                .bind(sqlx::types::Json(&targets[..1]))
+                .bind(sqlx::types::Json(&plan))
+                .bind(&plan_digest)
+                .fetch_one(&mut *tx)
+                .await?;
+            assert_eq!(narrowed, ("ADM_FORBIDDEN".to_owned(), None));
             let (status, job): (String, Option<String>) = sqlx::query_as(admission)
                 .bind(sqlx::types::Json(&request))
                 .bind(sqlx::types::Json(&targets))
@@ -712,10 +740,21 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
                 .await?;
             assert_eq!(status, "admitted");
             let job = job.ok_or("admission receipt needs a Job ID")?;
-            record_effect_attempt(&mut tx,&request,"agent",&json!({
-                "request_id":request["request_id"],"admin_operation_id":request["admin_operation_id"],
-                "result":{"maintenance_job_id":job}
-            })).await.map_err(debug)?;
+            let receipt = json!({
+                "request_id":request["request_id"],"operation_id":request["admin_operation_id"],
+                "result":{"operation":"world.maintenance.control","result":{
+                    "kind":"admitted","maintenance_job_id":job,"plan_digest":plan_digest,
+                    "world_id":WORLD,"node_id":plan["node_id"],"window":plan["window"]
+                }}
+            });
+            sqlx::query("INSERT INTO public.admin_node_receipts VALUES ($1::text::uuid,$2::text::uuid,$3,$4)")
+                .bind(request["admin_operation_id"].as_str())
+                .bind(request["request_id"].as_str())
+                .bind(&execution_intent)
+                .bind(sqlx::types::Json(&receipt))
+                .execute(&mut *tx)
+                .await?;
+            record_effect_attempt(&mut tx, &request, "agent", &receipt).await.map_err(debug)?;
             tx.commit().await?;
 
             let mut replay = h.pool.begin().await?;
@@ -725,13 +764,165 @@ fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_rece
                     .map_err(debug)?,
                 Attempt::Recorded
             );
+            let stored: Value = sqlx::query_scalar(
+                "SELECT receipt FROM public.admin_node_receipts WHERE operation_id=$1::text::uuid",
+            )
+            .bind(request["admin_operation_id"].as_str())
+            .fetch_one(&mut *replay)
+            .await?;
+            assert_eq!(stored, receipt);
+            let mut conflict = request.clone();
+            conflict["params"]["expected_build_revision"] = json!("different-build");
+            let mut conflict: oteryn_admin_contracts::Request = serde_json::from_value(conflict)?;
+            conflict.signature = oteryn_admin_contracts::sign(
+                &conflict,
+                &ed25519_dalek::SigningKey::from_bytes(&[41; 32]),
+            ).map_err(debug)?;
+            let conflicting_intent = oteryn_admin_contracts::effect_command_digest(&conflict).map_err(debug)?;
+            assert!(matches!(
+                register_effect_attempt(&mut replay, &serde_json::to_value(conflict)?, &conflicting_intent, "agent", 1).await,
+                Err(AttemptError::Conflict)
+            ));
             replay.rollback().await?;
             let (count, durable_id): (i64, String) = sqlx::query_as(
                 "SELECT count(*),min(job_id::text) FROM public.admin_maintenance_jobs",
             )
             .fetch_one(&h.pool)
             .await?;
-            assert_eq!((count, durable_id), (1, job));
+            assert_eq!((count, durable_id.as_str()), (1, job.as_str()));
+            sqlx::query("GRANT EXECUTE ON FUNCTION public.game_read_maintenance_job_v1(uuid,uuid) TO oteryn_game_runtime")
+                .execute(&h.pool)
+                .await?;
+            let mut read_tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+                .execute(&mut *read_tx)
+                .await?;
+            let read = "SELECT plan_digest,plan,stage_receipts
+                          FROM public.game_read_maintenance_job_v1($1::text::uuid,$2::text::uuid)";
+            let admitted: (String, Value, Value) = sqlx::query_as(read)
+                .bind(WORLD)
+                .bind(&job)
+                .fetch_one(&mut *read_tx)
+                .await?;
+            assert_eq!(admitted, (plan_digest, plan, json!([])));
+            let out_of_scope: Option<(String, Value, Value)> = sqlx::query_as(read)
+                .bind(WINDOW)
+                .bind(&job)
+                .fetch_optional(&mut *read_tx)
+                .await?;
+            assert!(out_of_scope.is_none());
+            read_tx.rollback().await?;
+            Ok(())
+        })
+    })
+}
+
+#[test]
+fn gpo_1_drain_population_requires_a_current_closed_revision_and_excludes_only_terminal_sessions()
+-> TestResult {
+    run_case("gpo_1_drain_population", |h| {
+        Box::pin(async move {
+            use crate::bestiary_postgres_harness::{SESSION, id};
+
+            let functions = [
+                "public.game_lock_world_drain_population_v1(uuid,uuid)",
+                "public.game_read_maintenance_job_v1(uuid,uuid)",
+            ];
+            for function in functions {
+                let enabled: bool = sqlx::query_scalar(
+                    "SELECT has_function_privilege('oteryn_game_runtime',$1,'EXECUTE')",
+                )
+                .bind(function)
+                .fetch_one(&h.pool)
+                .await?;
+                assert!(!enabled, "{function}");
+            }
+            sqlx::query("GRANT EXECUTE ON FUNCTION public.game_lock_world_drain_population_v1(uuid,uuid) TO oteryn_game_runtime")
+                .execute(&h.pool)
+                .await?;
+            let fixtures: Value = serde_json::from_str(FIXTURES)?;
+            let world = fixtures["request"]["world_id"]
+                .as_str()
+                .ok_or("fixture needs its harness World ID")?;
+            let evidence = "SELECT public.game_lock_world_drain_population_v1(
+                $1::text::uuid,$2::text::uuid)";
+            let missing: String = sqlx::query_scalar(evidence)
+                .bind(world)
+                .bind(WINDOW)
+                .fetch_one(&h.pool)
+                .await?;
+            assert_eq!(missing, "admission_changed");
+
+            let revision: String = sqlx::query_scalar(
+                "INSERT INTO public.admin_world_admission VALUES
+                    ($1::text::uuid,'maintenance',uuidv7()) RETURNING revision::text",
+            )
+            .bind(world)
+            .fetch_one(&h.pool)
+            .await?;
+            let session = id(SESSION);
+            let revoked = sqlx::query(
+                "UPDATE public.game_durability_reconnect_sessions SET security_revoked=true
+                 WHERE game_session_id=encode($1,'hex')::uuid AND world_id=$2::text::uuid
+                   AND current_generation=1",
+            )
+            .bind(session.as_slice())
+            .bind(world)
+            .execute(&h.pool)
+            .await?;
+            assert_eq!(revoked.rows_affected(), 1);
+            let pending: String = sqlx::query_scalar(evidence)
+                .bind(world)
+                .bind(&revision)
+                .fetch_one(&h.pool)
+                .await?;
+            assert_eq!(pending, "sessions_pending");
+
+            let retired = sqlx::query(
+                "UPDATE public.game_durability_reconnect_sessions SET session_state=3
+                 WHERE game_session_id=encode($1,'hex')::uuid AND world_id=$2::text::uuid
+                   AND current_generation=1",
+            )
+            .bind(session.as_slice())
+            .bind(world)
+            .execute(&h.pool)
+            .await?;
+            assert_eq!(retired.rows_affected(), 1);
+            let mut commit_fence = h.pool.begin().await?;
+            sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+                .execute(&mut *commit_fence)
+                .await?;
+            let empty: String = sqlx::query_scalar(evidence)
+                .bind(world)
+                .bind(&revision)
+                .fetch_one(&mut *commit_fence)
+                .await?;
+            assert_eq!(empty, "empty");
+
+            let reopen = "UPDATE public.admin_world_admission SET state='open', revision=uuidv7()
+                          WHERE world_id=$1::text::uuid";
+            let mut competing = h.pool.begin().await?;
+            sqlx::query("SET LOCAL lock_timeout='100ms'")
+                .execute(&mut *competing)
+                .await?;
+            let blocked = sqlx::query(reopen)
+                .bind(world)
+                .execute(&mut *competing)
+                .await
+                .expect_err("reopening cannot replace the checked revision before commit");
+            assert_eq!(
+                blocked.as_database_error().and_then(|error| error.code()).as_deref(),
+                Some("55P03")
+            );
+            competing.rollback().await?;
+            commit_fence.commit().await?;
+            sqlx::query(reopen).bind(world).execute(&h.pool).await?;
+            let superseded: String = sqlx::query_scalar(evidence)
+                .bind(world)
+                .bind(&revision)
+                .fetch_one(&h.pool)
+                .await?;
+            assert_eq!(superseded, "admission_changed");
             Ok(())
         })
     })

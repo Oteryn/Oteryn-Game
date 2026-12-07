@@ -1242,6 +1242,185 @@ async fn generation_only_v1_kick_is_refused_before_socket_dispatch() -> Result<(
     Ok(())
 }
 
+fn gpo_1_fixture() -> Result<serde_json::Value, WireError> {
+    Ok(parse_json(include_bytes!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/gpo-1/world-maintenance-control.v1.json"
+    ))?)
+}
+
+fn gpo_1_signed_request(fixture: &serde_json::Value, name: &str) -> Result<Request, WireError> {
+    let mut request: Request = serde_json::from_value(fixture[name].clone())?;
+    request.signer_key_id = "platform-admin-signer-1".into();
+    request.issued_at = "2026-11-05T12:00:00Z".into();
+    request.expires_at = "2026-11-05T12:01:00Z".into();
+    request.actor.mfa_at.clone_from(&request.issued_at);
+    request.actor.step_up_at = Some(request.issued_at.clone());
+    for approval in &mut request.approvals {
+        approval.approved_at.clone_from(&request.issued_at);
+    }
+    resign(&mut request)?;
+    Ok(request)
+}
+
+fn gpo_1_agent_route(
+    agent: &mut Agent<FakeTransport, MemoryStore, FixedClock>,
+    request: &Request,
+    socket_path: &std::path::Path,
+    node_uid: u32,
+) -> Result<(), WireError> {
+    let world = request.target.world_id.clone().ok_or("fixture World ID")?;
+    let node = uuid::Uuid::now_v7().to_string();
+    agent.config.node_admin = Some(crate::config::NodeAdminConfig {
+        socket_path: socket_path.into(),
+        world_id: world.clone(),
+        node_id: node.clone(),
+        node_uid,
+    });
+    agent.config.worlds = vec![world.clone()];
+    agent.config.nodes = vec![node];
+    agent.policy.operations.insert(
+        request.operation.clone(),
+        crate::policy::OperationPolicy {
+            min_risk_class: RiskClass::R4,
+            allowed_permissions: [request.actor.permission.clone()].into(),
+            worlds: [world].into(),
+        },
+    );
+    Ok(())
+}
+
+#[tokio::test]
+async fn gpo_1_agent_requires_environment_opt_in_and_refuses_bad_input_expiry_and_stale_preview()
+-> Result<(), WireError> {
+    let mut agent = agent()?;
+    let fixture = gpo_1_fixture()?;
+    let request = gpo_1_signed_request(&fixture, "preview_request")?;
+    let node = uuid::Uuid::now_v7();
+    let path = std::env::temp_dir().join(format!("adm-gpo1-{node}.sock"));
+    gpo_1_agent_route(&mut agent, &request, &path, 1)?;
+    let result = agent
+        .process(&request)
+        .await
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        result
+            .error
+            .ok_or("operation needs environment trust")?
+            .code,
+        E::AdmUnknownOperation
+    );
+    assert!(agent.store.pending.is_empty());
+
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    enable_environment_trust(&mut agent, "staging", &result_key, NOW - 60, NOW + 60)?;
+    gpo_1_agent_route(&mut agent, &request, &path, 1)?;
+
+    let mut invalid = request.clone();
+    invalid.params["unrecognized"] = json!(true);
+    let mut expired = request.clone();
+    expired.expires_at.clone_from(&expired.issued_at);
+    let mut stale = request;
+    stale.dry_run = false;
+    stale.approvals = serde_json::from_value(json!([{
+        "admin_id":"independent-approver","approval_id":"approval-1","approved_at":stale.issued_at
+    }]))?;
+    stale.params["preview_digest"] =
+        fixture["preview_response"]["dry_run_preview"]["digest"].clone();
+    for (index, (mut request, expected)) in [
+        (invalid, E::AdmInvalidParams),
+        (expired, E::AdmExpired),
+        (stale, E::AdmPreviewStale),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        request.nonce = URL_SAFE_NO_PAD.encode([41 + u8::try_from(index)?; 16]);
+        resign(&mut request)?;
+        let result = agent
+            .process(&request)
+            .await
+            .map_err(|error| format!("{error:?}"))?;
+        let refusal = result
+            .error
+            .as_ref()
+            .ok_or("expected signed Game refusal")?;
+        assert_eq!(refusal.code, expected);
+        assert!(result.result.is_none());
+        verify_signature(&result, &result.signature, &result_key.verifying_key())?;
+    }
+    assert!(agent.store.pending.is_empty());
+    Ok(())
+}
+
+#[tokio::test]
+async fn gpo_1_agent_publishes_the_typed_node_preview_and_job_admission_receipt()
+-> Result<(), WireError> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{UnixListener, UnixStream};
+
+    struct SocketPath(std::path::PathBuf);
+    impl Drop for SocketPath {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    let fixture = gpo_1_fixture()?;
+    let path =
+        SocketPath(std::env::temp_dir().join(format!("adm-gpo1-{}.sock", uuid::Uuid::now_v7())));
+    let listener = UnixListener::bind(&path.0)?;
+    let (peer, _) = UnixStream::pair()?;
+    let mut agent = agent()?;
+    let result_key = ed25519_dalek::SigningKey::from_bytes(&[8; 32]);
+    enable_environment_trust(&mut agent, "staging", &result_key, NOW - 60, NOW + 60)?;
+    agent.store.trusted_preview =
+        Some(serde_json::from_value(fixture["preview_artifact"].clone())?);
+    for (request_name, response_name) in [
+        ("preview_request", "preview_response"),
+        ("execution_request", "admission_response"),
+    ] {
+        let request = gpo_1_signed_request(&fixture, request_name)?;
+        let expected = &fixture[response_name];
+        gpo_1_agent_route(&mut agent, &request, &path.0, peer.peer_cred()?.uid())?;
+        let reply: NodeAdminReply = serde_json::from_value(json!({
+            "outcome":"completed","receipt":{
+                "ledger_id":expected["game_ledger_id"],"request_id":request.request_id,
+                "operation_id":request.admin_operation_id,"completed_at":request.issued_at,
+                "preview":expected["dry_run_preview"],
+                "result":{"operation":request.operation,"result":expected["result"]}
+            }
+        }))?;
+        let serve = async {
+            let (mut stream, _) = listener.accept().await?;
+            let size = stream.read_u32().await?;
+            assert!(usize::try_from(size)? <= NODE_ADMIN_MAX_FRAME);
+            let mut frame = vec![0; usize::try_from(size)?];
+            stream.read_exact(&mut frame).await?;
+            let frame: NodeAdminRequest = serde_json::from_value(parse_json(&frame)?)?;
+            assert_eq!(frame.agent_id, "test-agent");
+            assert_eq!(canonical(&frame.request)?, canonical(&request)?);
+            let bytes = serde_json::to_vec(&reply)?;
+            stream.write_u32(u32::try_from(bytes.len())?).await?;
+            stream.write_all(&bytes).await?;
+            Ok::<_, WireError>(())
+        };
+        let (served, result) = tokio::time::timeout(std::time::Duration::from_secs(6), async {
+            tokio::join!(serve, agent.process(&request))
+        })
+        .await?;
+        served?;
+        let result = result.map_err(|error| format!("{error:?}"))?;
+        assert_eq!(result.status, Status::Succeeded);
+        assert_eq!(serde_json::to_value(&result.result)?, expected["result"]);
+        assert_eq!(
+            serde_json::to_value(&result.dry_run_preview)?,
+            expected["dry_run_preview"]
+        );
+        verify_signature(&result, &result.signature, &result_key.verifying_key())?;
+    }
+    Ok(())
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_rejected_result_post_keeps_polling_and_retries_the_same_signed_body()
 -> Result<(), WireError> {

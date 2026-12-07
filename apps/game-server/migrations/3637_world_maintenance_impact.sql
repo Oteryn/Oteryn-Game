@@ -286,23 +286,46 @@ BEGIN
 END;
 $$;
 
-CREATE FUNCTION public.game_maintenance_job_deadline_v1()
-RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+CREATE FUNCTION public.game_maintenance_job_commit_v1()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 BEGIN
     IF clock_timestamp() >= NEW.deadline THEN
         RAISE EXCEPTION USING ERRCODE = 'AD001', MESSAGE = 'Game maintenance window elapsed';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.admin_node_receipts n
+        JOIN public.admin_effect_attempts a USING (request_id, operation_id)
+        WHERE n.request_id = NEW.admission_request_id AND n.operation_id = NEW.operation_id
+          AND a.state = 'committed' AND a.receipt = n.receipt
+          AND n.receipt #>> '{result,operation}' = 'world.maintenance.control'
+          AND n.receipt #>> '{result,result,kind}' = 'admitted'
+          AND n.receipt #>> '{result,result,maintenance_job_id}' = NEW.job_id::text
+          AND n.receipt #>> '{result,result,plan_digest}' = NEW.plan_digest
+          AND n.receipt #>> '{result,result,world_id}' = NEW.world_id::text
+          AND n.receipt #>> '{result,result,node_id}' = NEW.plan->>'node_id'
+          AND n.receipt #> '{result,result,window}' = NEW.plan->'window'
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE = '23514', MESSAGE = 'Game maintenance job requires matching durable receipt';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM public.admin_effect_attempts a
+        CROSS JOIN public.admin_effect_authority snapshot
+        WHERE a.request_id = NEW.admission_request_id AND snapshot.singleton
+          AND public.game_admin_current_effect_approval(a.envelope, snapshot.revision) IS NOT NULL
+    ) THEN
+        RAISE EXCEPTION USING ERRCODE = 'AD001', MESSAGE = 'Game maintenance approval elapsed';
     END IF;
     RETURN NULL;
 END;
 $$;
 
-CREATE CONSTRAINT TRIGGER admin_maintenance_job_deadline
+CREATE CONSTRAINT TRIGGER admin_maintenance_job_commit
 AFTER INSERT ON public.admin_maintenance_jobs DEFERRABLE INITIALLY DEFERRED
-FOR EACH ROW EXECUTE FUNCTION public.game_maintenance_job_deadline_v1();
+FOR EACH ROW EXECUTE FUNCTION public.game_maintenance_job_commit_v1();
 
 REVOKE ALL ON public.admin_maintenance_jobs FROM PUBLIC;
 REVOKE ALL ON FUNCTION public.game_lock_maintenance_topology_v1(),
-    public.game_maintenance_job_deadline_v1() FROM PUBLIC;
+    public.game_maintenance_job_commit_v1() FROM PUBLIC;
 
 -- The node has already authenticated the envelope and reconstructed the
 -- preview under its topology and admission locks. This durable owner also
@@ -315,6 +338,7 @@ DECLARE
     v_deadline timestamptz;
     v_authority text;
     v_job_id uuid;
+    v_targets jsonb;
 BEGIN
     IF p_request->>'operation' IS DISTINCT FROM 'world.maintenance.control'
         OR p_request->>'risk_class' IS DISTINCT FROM 'R4'
@@ -324,10 +348,22 @@ BEGIN
             AND p_request #>> '{target,node_id}' IS DISTINCT FROM p_plan->>'node_id')
         OR p_request #>> '{params,action}' IS DISTINCT FROM p_plan->>'action'
         OR p_request #>> '{params,maintenance_window_id}' IS DISTINCT FROM p_plan #>> '{window,window_id}'
+        OR jsonb_typeof(p_plan->'channels') IS DISTINCT FROM 'array'
         OR jsonb_typeof(p_plan->'stages') IS DISTINCT FROM 'array'
         OR jsonb_array_length(p_plan->'stages') = 0
     THEN
         RETURN QUERY SELECT 'ADM_INVALID_PARAMS'::text, NULL::uuid;
+        RETURN;
+    END IF;
+
+    SELECT jsonb_build_array(p_request->'target') || coalesce(jsonb_agg(
+        (p_request->'target') || jsonb_build_object(
+            'node_id', c.channel->'node_id', 'channel_id', c.channel->'channel_id'
+        ) ORDER BY c.position
+    ), '[]'::jsonb) INTO v_targets
+    FROM jsonb_array_elements(p_plan->'channels') WITH ORDINALITY AS c(channel, position);
+    IF p_targets IS DISTINCT FROM v_targets THEN
+        RETURN QUERY SELECT 'ADM_FORBIDDEN'::text, NULL::uuid;
         RETURN;
     END IF;
 
@@ -357,8 +393,8 @@ BEGIN
         RETURN;
     END IF;
 
-    v_authority := public.game_admin_authorize_effect(p_request, p_targets, true);
-    IF v_authority <> 'authorized' THEN
+    v_authority := public.game_admin_authorize_effect(p_request, v_targets, true);
+    IF v_authority IS DISTINCT FROM 'authorized' THEN
         RETURN QUERY SELECT
             CASE WHEN v_authority = 'expired' THEN 'ADM_EXPIRED' ELSE 'ADM_FORBIDDEN' END,
             NULL::uuid;
@@ -378,3 +414,60 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.game_admit_maintenance_job_v1(jsonb, jsonb, jsonb, text) FROM PUBLIC;
+
+-- Hold the same session-admission fence used by the shared World admission
+-- effect. Only the expected closed revision can furnish population evidence.
+CREATE FUNCTION public.game_lock_world_drain_population_v1(
+    p_world_id uuid, p_admission_revision uuid
+) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    LOCK TABLE public.game_durability_admission_account_guards,
+        public.game_durability_admission_character_guards,
+        public.game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT;
+    PERFORM 1 FROM public.admin_world_admission a
+    WHERE a.world_id = p_world_id AND a.revision = p_admission_revision
+      AND a.state IN ('closed', 'maintenance')
+    FOR SHARE;
+    IF NOT FOUND THEN
+        RETURN 'admission_changed';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM public.game_durability_reconnect_sessions s
+        WHERE s.world_id = p_world_id AND s.session_state <> 3
+    ) THEN
+        RETURN 'sessions_pending';
+    END IF;
+    RETURN 'empty';
+END;
+$$;
+
+-- Admission and deferred receipts are separate committed evidence. Only
+-- include stage receipts attached to this exact parent admission request.
+CREATE FUNCTION public.game_read_maintenance_job_v1(p_world_id uuid, p_job_id uuid)
+RETURNS TABLE (
+    job_id uuid, admitted_at timestamptz, deadline timestamptz,
+    plan_digest text, plan jsonb, stage_receipts jsonb
+)
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+    SELECT j.job_id, j.admitted_at, j.deadline, j.plan_digest, j.plan,
+        coalesce((
+            SELECT jsonb_agg(jsonb_build_object(
+                'stage_id', stage.stage_id, 'position', stage.position,
+                'outcome', decision.state, 'receipt', decision.receipt
+            ) ORDER BY stage.position, decision.revision)
+            FROM public.admin_effect_jobs parent
+            JOIN public.admin_effect_job_stages stage ON stage.job_id = parent.job_id
+            JOIN LATERAL (
+                SELECT d.state, d.receipt, d.revision
+                FROM public.admin_effect_stage_decisions d
+                WHERE d.stage_id = stage.stage_id AND d.state IN ('committed', 'refused')
+                ORDER BY d.revision DESC LIMIT 1
+            ) decision ON true
+            WHERE parent.job_id = j.operation_id AND parent.request_id = j.admission_request_id
+        ), '[]'::jsonb)
+    FROM public.admin_maintenance_jobs j
+    WHERE j.world_id = p_world_id AND j.job_id = p_job_id
+$$;
+
+REVOKE ALL ON FUNCTION public.game_lock_world_drain_population_v1(uuid, uuid),
+    public.game_read_maintenance_job_v1(uuid, uuid) FROM PUBLIC;
