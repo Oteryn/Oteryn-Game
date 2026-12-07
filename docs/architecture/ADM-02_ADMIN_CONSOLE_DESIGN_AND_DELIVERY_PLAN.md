@@ -194,4 +194,3 @@ Gaps found on 2026-12-07, with the packet that closes each:
 Rules for these packets:
 - The legacy ADM operations and the new GPO operations for one game effect call one shared Game effect function.
 - Every runtime lever an operation changes, such as rates or raid triggers, must exist at runtime.
-
