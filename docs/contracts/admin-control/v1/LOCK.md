@@ -8,6 +8,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 |---|---|
 | `README.md` | `186bf588d6f54006c82cea56b29c60336c80f500e30eaafa5dad47190fd570a7` |
 | `adm-g14.md` | `010b680708ec27cd45f98f48865093050739b9ba3708eddeb3d698088831f796` |
+| `adm-g15.md` | `0b668ca30e9f7c1d0fc80d0a3767a4da40ee91d935458dd71ce65402bd3d633c` |
 | `adm-g7.md` | `2e2f3594992353519ee850dea0cb795c68bb5a6aa5b758b1d1edfee30108dfdd` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
@@ -42,6 +43,8 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.backup.list.result.schema.json` | `03054302ff5ca0826e9198d41b72bcdc77d8efe4f74f1927da7b284b0e4d4bcd` |
 | `db.migrations.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
+| `db.query.read.params.schema.json` | `9f0aef39d0a8e6c7ef82c60da90133d20be0c4d60db02c7062151876f27099fb` |
+| `db.query.read.result.schema.json` | `b6d6dc84ffd3451f87c632b801414282d72d265dd6f9e53f0cb78712cf380f5a` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
 | `fixtures/adm-g14/house_occupancy.params.json` | `d1ed25ccaf5425538b7e076df5d518a0ed72f95e353f29332310ec1545743a75` |
@@ -49,6 +52,9 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g14/kills_by_creature.invalid-params.json` | `a27b795a31d06f580448a4649b06ff779c9780a65a101bf8a1e47bff6a75c5b2` |
 | `fixtures/adm-g14/kills_by_creature.params.json` | `51f95a6a1d384b30dade190a45238f1b64a020ee8c8f5db92f7edf189737cfa8` |
 | `fixtures/adm-g14/kills_by_creature.result.json` | `dc711715d3586aee243c85ed33277de8e94abcf0dd745c6c4e8afa91789263e4` |
+| `fixtures/adm-g15/db.query.read.refusals.json` | `6e2919aabf49c83061e5a87ea8cca9b4c5b420b5786d849458d1e0ff58042f54` |
+| `fixtures/adm-g15/db.query.read.request.json` | `2ed09d484dba31b1c900a587ea3461775282de40226cdb0ec4c4c3148d3f4607` |
+| `fixtures/adm-g15/db.query.read.succeeded.json` | `471d5f6020ace36034cb5621e9fd0848da5957d6292af8b7f1c51463cd3eb90f` |
 | `fixtures/adm-g7/db.backup.list-invalid.json` | `8819c3dae8d927f243e2750ae79fb3824741a1f2f69a7cef685e24d563fa905c` |
 | `fixtures/adm-g7/db.backup.list-valid.json` | `f2ec8df16f17835d9f0f4eb2601e425035abae47f0c7a607b301bbc65d744fbb` |
 | `fixtures/adm-g7/db.backup.list.result.json` | `91c6540660dbbf4510ed4f7a8d81b1a827ecdaef9437774b509770f6d64de7fd` |
@@ -87,7 +93,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.teleport.result.schema.json` | `253fa30f73c8664b4c6af6ce26c1811885b5ab9fb36bba8061ae14c654925dc3` |
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
-| `result.schema.json` | `401500cb9bb5669711fa2778b2f1c8ff2c7fcde8da539e666da86ec7602b5250` |
+| `result.schema.json` | `19b027efff516937b529f41f442fb653c4879ea482ccb129802e4921a6afe326` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |

@@ -3,6 +3,7 @@ mod backup_list;
 mod channel;
 mod ops;
 mod postgres;
+mod sql_read;
 mod verifier;
 use crate::policy::Policy;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
