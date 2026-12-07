@@ -1826,8 +1826,8 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
-    /// Reconcile only the original pending CommandRef at connection entry. Replacement wire
-    /// bytes cannot cancel accepted Bank work. This is not dispatch of a new client command.
+    /// Reconcile an explicitly identified NPC command. Connection admission uses
+    /// the original pending receipt and wire from the inactive command stream.
     fn resume_npc_bank(
         &self,
         _actor: ExactActorRef,

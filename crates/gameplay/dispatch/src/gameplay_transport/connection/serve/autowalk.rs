@@ -134,6 +134,7 @@ where
         || command.command_type == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
         || matches!(&target, AutoWalkTarget::AdjacentCell(_));
     let command_id = command.command_id;
+    let mut deferred = false;
     let deadline = crate::gameplay_transport::operation_deadline(
         crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
     );
@@ -169,7 +170,7 @@ where
     while let Some(direction) = queue.steps.pop_front() {
         // A ready client action wins even if this step is already due. Liveness and owner
         // refreshes remain live while waiting; no second command reserves an ingress slot.
-        if !wait(stream, authority, session, command_id).await? {
+        if !wait(stream, authority, session, command_id, &mut deferred).await? {
             return Ok(WalkOutcome::Cancelled);
         }
         loop {
@@ -182,7 +183,7 @@ where
             .await
             .is_some()
             {
-                if !wait(stream, authority, session, command_id).await? {
+                if !wait(stream, authority, session, command_id, &mut deferred).await? {
                     return Ok(WalkOutcome::Cancelled);
                 }
             } else {
@@ -254,7 +255,7 @@ where
         };
         queue.expected = current;
     }
-    if !wait(stream, authority, session, command_id).await? {
+    if !wait(stream, authority, session, command_id, &mut deferred).await? {
         return Ok(WalkOutcome::Cancelled);
     }
     if delay_retry
@@ -264,6 +265,7 @@ where
             session,
             command_id,
             tokio::time::Instant::now() + WALK_USE_RETRY_DELAY,
+            &mut deferred,
         )
         .await?
     {
@@ -290,6 +292,7 @@ async fn wait<S, A>(
     authority: &A,
     session: &mut ServeState,
     command_id: u64,
+    deferred: &mut bool,
 ) -> Result<bool, ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -299,7 +302,7 @@ where
         .pacer
         .wait_until(tokio::time::Instant::now())
         .unwrap_or_else(tokio::time::Instant::now);
-    wait_until(stream, authority, session, command_id, due).await
+    wait_until(stream, authority, session, command_id, due, deferred).await
 }
 
 async fn wait_until<S, A>(
@@ -308,6 +311,7 @@ async fn wait_until<S, A>(
     session: &mut ServeState,
     command_id: u64,
     due: tokio::time::Instant,
+    deferred: &mut bool,
 ) -> Result<bool, ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -315,7 +319,9 @@ where
 {
     let mut deadline = WaitDeadline::new(due);
     loop {
-        let event = deadline.next(poll::next(stream, authority, session)).await;
+        let event = deadline
+            .next(poll::next_with_held(stream, authority, session, !*deferred))
+            .await;
         let reached_deadline = event.is_none();
         let event = match event {
             Some(event) => event,
@@ -327,7 +333,7 @@ where
                     stream,
                     &mut session.frames,
                     &mut session.held,
-                    session.buffered.is_some(),
+                    *deferred || session.buffered.is_some(),
                 )
                 .await
                 else {
@@ -359,22 +365,51 @@ where
                 }
                 continue;
             }
-            // FND-02: a retransmission remains the same pending operation, even when its
-            // replacement bytes differ. It neither cancels nor queues a second item action.
-            if let Ok(envelope) = decode_wire_envelope(&input.frame)
-                && envelope.connection_generation() == session.generation
-                && let Ok(command) = envelope.client_command(session.generation)
-                && command.command_id == command_id
+            let command = decode_wire_envelope(&input.frame)
+                .and_then(|envelope| envelope.client_command(session.generation));
+            // Retransmission bytes cannot replace the pending operation.
+            if command
+                .as_ref()
+                .is_ok_and(|command| command.command_id == command_id)
             {
                 if reached_deadline {
                     return Ok(true);
                 }
                 continue;
             }
-            session
-                .held
-                .push_front((input.frame, input.arrived_while_buffered, input.received_at));
-            return Ok(false);
+            if *deferred {
+                session.held.push_back((
+                    input.frame,
+                    input.arrived_while_buffered,
+                    input.received_at,
+                ));
+            } else {
+                let selected = match command {
+                    Ok(command) => {
+                        super::command::selected_for_controller(
+                            authority,
+                            session.admitted,
+                            command,
+                        )
+                        .await?
+                    }
+                    // Preserve ingress handling of malformed successor frames.
+                    Err(_) => true,
+                };
+                session.held.push_front((
+                    input.frame,
+                    input.arrived_while_buffered,
+                    input.received_at,
+                ));
+                if selected {
+                    return Ok(false);
+                }
+                // Keep refused input in wire order until the pending result is sent.
+                *deferred = true;
+            }
+            if reached_deadline {
+                return Ok(true);
+            }
         }
         // A combat tick may arm chase; item walks retain the single Movement clock.
         session.chase_due = None;

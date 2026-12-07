@@ -1000,27 +1000,6 @@ impl SessionCommandStream {
         state.complete_reconciled(id, rejected, payload)
     }
 
-    /// The receipt proves that this ID belongs to the original NPC command.
-    pub(super) fn bind_reconciled_bank(
-        &mut self,
-        command: u64,
-        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
-    ) -> Option<()> {
-        if let Some(state) = &self.state {
-            let mut state = state.lock().ok()?;
-            let pending = state
-                .pending_delivery
-                .as_mut()
-                .filter(|pending| pending.command == command)?;
-            pending.binding.command_type =
-                oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
-            pending.binding.target = None;
-            pending.write = WriteState::Committed;
-            pending.proven_native = Some(ProvenNativeReply::NpcDialogue(disposition));
-        }
-        Some(())
-    }
-
     pub(super) fn requires_receipt(&self, command: u64) -> bool {
         self.state.as_ref().is_some_and(|entry| {
             entry.lock().map_or(true, |state| {

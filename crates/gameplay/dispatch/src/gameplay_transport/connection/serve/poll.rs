@@ -48,11 +48,23 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     authority: &A,
     session: &mut ServeState,
 ) -> Next {
+    next_with_held(stream, authority, session, true).await
+}
+
+pub(super) async fn next_with_held<
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+    read_held: bool,
+) -> Next {
     // All futures are cancel-safe: the frame reader keeps partial bytes and a dropped
     // interval tick is not consumed. After periodic work, give ready input one turn
     // before timers: a slow refresh can otherwise remain due and starve even probe ACKs.
     // Only one input turn is granted, so flooding cannot starve the probe cadence.
-    let held_frame = if session.buffered.is_none() {
+    let held_frame = if read_held && session.buffered.is_none() {
         session.held.pop_front()
     } else {
         None
@@ -242,4 +254,4 @@ pub(super) async fn ready_receipt_input(
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
 #[path = "poll_tests.rs"]
-mod tests;
+pub(super) mod tests;

@@ -24,6 +24,7 @@ enum Blocked {
 struct GateAuthority {
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
     bank: Cell<usize>,
+    bank_holder_busy: bool,
     training: Cell<usize>,
     inputs: Cell<usize>,
     guards: Cell<usize>,
@@ -81,7 +82,13 @@ impl FreshAdmissionAuthority for GateAuthority {
 
     async fn resume_npc_bank(&self, _: ExactActorRef, _: UseCommand) -> Option<NpcTalkOutcome> {
         self.bank.set(self.bank.get() + 1);
-        None
+        self.bank_holder_busy.then_some(NpcTalkOutcome {
+            unknown: true,
+            disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+            conversation: None,
+            window: None,
+            inventory_changed: false,
+        })
     }
 
     async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
@@ -227,18 +234,32 @@ fn command_gate_replay_checks_original_capability_and_generation() -> Result<(),
 }
 
 #[test]
-fn command_gate_unselected_resumed_lookup_never_probes_bank() -> Result<(), Box<dyn Error>> {
+fn command_gate_unused_resumed_ordinal_skips_bank_even_if_holder_is_busy()
+-> Result<(), Box<dyn Error>> {
     on_thread(|| {
         run(async {
-            let authority = GateAuthority::default();
-            let resumed = resumed_positioned()?;
-            let (end, frames) = drive_session(&authority, resumed, &[lookup(resumed, 1)?]).await?;
-            assert_eq!(authority.bank.get(), 0);
-            assert!(results(&frames)?.is_empty());
-            assert!(
-                matches!(end, ConnectionEnd::AdmittedThenDisconnected(admitted)
-            if admitted.continuity.next_command_id == 1)
-            );
+            for (caps, status, payload) in [
+                (SelectedCapabilities::NONE, CommandStatus::Rejected, vec![]),
+                (selected()?, CommandStatus::Accepted, vec![0]),
+            ] {
+                let authority = GateAuthority {
+                    bank_holder_busy: true,
+                    ..Default::default()
+                };
+                let mut resumed = resumed_positioned()?;
+                resumed.continuity.selected_capabilities = caps;
+                let (_, frames) = drive_session(
+                    &authority,
+                    resumed,
+                    &[lookup(resumed, 1)?, lookup(resumed, 2)?],
+                )
+                .await?;
+                assert_eq!(authority.bank.get(), 0);
+                assert_eq!(
+                    results(&frames)?,
+                    [(1, status, payload.clone()), (2, status, payload),]
+                );
+            }
             Ok(())
         })
     })

@@ -17,8 +17,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    if session.reconcile_original_bank
-        || command.command_type != COMMAND_TYPE_HOTKEY_EQUIP
+    if command.command_type != COMMAND_TYPE_HOTKEY_EQUIP
         || !session
             .selected_capabilities
             .command_selected(command.command_type)
