@@ -529,7 +529,7 @@ DECLARE
     fenced text[];
 BEGIN
     IF request->'action'->>'action' IS DISTINCT FROM 'sanction'
-       OR request->'action'-ARRAY['action','decision'] <> '{}'::jsonb
+       OR (request->'action')-ARRAY['action','decision'] <> '{}'::jsonb
        OR jsonb_typeof(decision) IS DISTINCT FROM 'object'
        OR decision-ARRAY['profile','character','account','stream','revision','prior','start','end',
                          'mute_policy','mute_reason_code'] <> '{}'::jsonb

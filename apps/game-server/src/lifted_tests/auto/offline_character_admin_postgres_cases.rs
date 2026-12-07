@@ -126,13 +126,13 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
         .bind(&session)
         .execute(&mut connection)
         .await
-        .expect_err("cleanup requires this transaction to terminalize the session");
+        .expect_err("the offline login must use the checked terminal operation");
     assert_eq!(
         error
             .as_database_error()
             .and_then(|db| db.code())
             .as_deref(),
-        Some("OA005")
+        Some("42501")
     );
     let make = |seed, action| WorldRequest {
         version: 1,
