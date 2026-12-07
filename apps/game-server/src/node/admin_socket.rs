@@ -13,6 +13,9 @@ use oteryn_admin_contracts::{
     WorldStateParams, WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
 };
 use oteryn_foundation::CancellationToken;
+use oteryn_gameplay_durability::admin_effects::{
+    AuthorityError, authority_deadline_elapsed, authorize_legacy_effect,
+};
 use serde_json::{Value, json};
 use sqlx::{Acquire, PgConnection, PgTransaction};
 use std::{
@@ -237,6 +240,7 @@ async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminReques
         Ok(Prepared::Replied(reply)) => reply,
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
             Ok(()) => Reply::Completed { receipt },
+            Err(error) if authority_deadline_elapsed(&error) => refused(E::AdmExpired),
             Err(_) => Reply::IssuedUnknown,
         },
         Err(reply) => reply,
@@ -321,6 +325,22 @@ async fn prepare<'a>(
     .map_err(read_error)?;
     check_custody(&mut tx, scope).await?;
     check_expiry(&mut tx, &request.expires_at).await?;
+    let mut target = serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
+    if matches!(input.command, NodeCommand::PlayerKick(_)) {
+        target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
+        target["channel_id"] = json!(scope.channel);
+    }
+    authorize_legacy_effect(
+        &mut tx,
+        &serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?,
+        &[target],
+    )
+    .await
+    .map_err(|error| match error {
+        AuthorityError::Forbidden => refused(E::AdmForbidden),
+        AuthorityError::Expired => refused(E::AdmExpired),
+        AuthorityError::Database(error) => read_error(error),
+    })?;
     let (result, preview) = match input.command {
         NodeCommand::PlayerKick(params) => {
             let (session, result, preview) = resolve_kick(

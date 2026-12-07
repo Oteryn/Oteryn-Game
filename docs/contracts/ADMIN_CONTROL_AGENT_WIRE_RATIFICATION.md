@@ -88,14 +88,12 @@ revision. The fixture set SHA-256 is
 (`LC_ALL=C sha256sum *.json | sha256sum` in that directory). The public keys
 and signatures are deterministic test material. [JSON fixtures]
 
-The remaining GPO-0 mutation prerequisites are the shared commit-time
-authorization and revocation fence, R4 approval evidence, immutable commands
-and owner-epoch-fenced attempts, authenticated no-effect and owner-change
-ledger reads, typed canonical preview evidence, and authorized deferred stages
-with their own deadlines and receipts. This revision ratifies no new operation.
+Game-owned mutation controls and their integration APIs are ratified in the
+[GPO-0 mutation prerequisites].
 
 [Shared controls and wire conventions]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#shared-controls-and-wire-conventions
 [Platform wire ratification]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/docs/contracts/ADMIN_CONTROL_AGENT_WIRE_RATIFICATION.md
 [capability matrix]: https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/docs/architecture/PANELS_CAPABILITY_MATRIX.md
 [v1 schemas]: admin-control/v1/
 [JSON fixtures]: fixtures/adm-gpo-0-v1/
+[GPO-0 mutation prerequisites]: admin-control/v1/gpo-0.md
