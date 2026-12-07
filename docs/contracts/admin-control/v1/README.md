@@ -71,7 +71,7 @@ with location and parent ids. ADM-G3 implements the Phase-1 reads below.
 | `db.migrations.list` | SQLx migration history compared with the Game migrations embedded in the agent build. |
 | `db.status` | PostgreSQL catalog and statistics, including the largest 50 tables. Bloat is unavailable. Lag is replica replay age when available. Oldest transaction age covers activity visible to the read role. |
 | `node.list`, `node.get` | Current node registrations, scope assignments, and matching readiness generations. Uptime measures time since registration. Host, build, and resource telemetry are unavailable (empty strings and zero CPU). |
-| `ops.alerts.ack` | Scoped agent-local alert acknowledgement, signed retained result, idempotency binding and ledger append commit in one Game PostgreSQL transaction. Identical operation retries replay the recorded response; changed bindings conflict. Dry runs are rejected without effects. |
+| `ops.alerts.ack` | Scoped agent-local alert acknowledgement, signed retained result, idempotency binding and ledger append commit in one Game PostgreSQL transaction. Dry runs are rejected without effects. |
 | `ops.alerts.list` | Agent-local `admin_diagnostic_alerts` through a security-barrier view; World and configured Node scope, bounded keyset pagination. Alert creation is outside this slice. |
 | `ops.logs.tail` | Configured regular diagnostic file, last 1 MiB, at most 2,000 redacted closed Lines. Token allowlist and unconditional bearer/Authorization/seed rejection precede buffering. Signed Node, World, time, channel and level filters apply. No journald adapter. |
 | `ops.metrics.series` | Configured loopback `/metrics` using existing reqwest; exact unlabelled allowlisted names, 10-second collection after first query, 360 samples per series, missing data null. A signed configured Node and policy-scoped source World are required. Windows are at most one hour, steps multiples of 10 seconds. Restart loses history. |
@@ -133,10 +133,9 @@ ID. Its text stays in the restricted canonical ledger request.
 
 The signed result, enforcement receipt and outbox, session fence, and ledger
 entry commit together. ADM results are retained for the ADM channel to deliver.
-The Platform A3 worker skips ADM-originated receipts. Identical operation
-retries replay the retained ADM response. Changes to the operation binding
-conflict, and reusing a request ID cannot issue a second sanction. Revoking a
-sanction does not restore a session that the fence already closed.
+The Platform A3 worker skips ADM-originated receipts. Reusing a request ID
+cannot issue a second sanction. Revoking a sanction does not restore a session
+that the fence already closed.
 
 ## Operations
 
@@ -254,6 +253,11 @@ signer material. The outbound HTTP client enforces HTTPS, mTLS, no redirects,
 heartbeats run every 10 seconds during polling and request/result processing.
 Hello, channel and heartbeat failures terminate the process for supervision.
 Result delivery failures are handled per request. Request results and their ledger entry commit together.
+With environment trust enabled, retained alert acknowledgement and sanction
+responses remain bound to their original request IDs. A fresh delivery of the
+same logical operation receives a signed, nonretryable
+`ADM_IDEMPOTENCY_CONFLICT` under its own request ID with a null ledger ID.
+Changes to the operation binding also conflict.
 Rejected requests are audited without retaining an idempotent result. If the
 audit DB is unavailable or request identifiers are malformed, the signed
 failure carries no ledger id. Such failures never claim a persisted audit row.

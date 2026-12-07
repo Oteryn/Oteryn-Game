@@ -4,6 +4,8 @@
 
 mod admin_socket;
 mod boot_report;
+pub mod broadcast;
+mod character_relocation;
 pub mod config;
 pub mod descriptor_facts;
 mod log_file;
@@ -14,7 +16,11 @@ mod quest_log_content;
 mod runtime_status;
 mod scheduler_diagnostics;
 pub mod serve;
+pub(crate) mod world_admission;
 
+pub use admin_socket::gpo_3::execute_character_session_disconnect;
+pub use admin_socket::staff_rename::StaffRenameRoute;
+pub use admin_socket::{RescuePlacementMap, execute_character_rescue};
 #[cfg(test)]
 pub(crate) use admin_socket::conformance_socket;
 

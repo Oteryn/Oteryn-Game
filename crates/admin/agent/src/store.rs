@@ -40,6 +40,8 @@ pub struct CommandCommit<'a> {
 /// Whether finalization failed before COMMIT or lost proof of the outcome.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FinishError {
+    /// The disconnect fence committed and the native terminal receipt is pending.
+    CharacterDisconnectPending,
     /// Finalization stopped before submitting COMMIT.
     Rejected(E),
     /// This delivery was journaled, and its executor proved it did not issue an effect.
@@ -98,6 +100,10 @@ pub trait IdempotencyStore {
         _commit: CommandCommit<'_>,
     ) -> impl Future<Output = Result<Response, FinishError>> + Send {
         std::future::ready(Err(E::AdmTargetUnavailable.into()))
+    }
+
+    fn incident_pool(&self) -> Option<&PgPool> {
+        None
     }
 
     /// Returns true when the exact command envelope was journaled at authority revision zero.
@@ -223,6 +229,10 @@ impl IdempotencyStore for PostgresStore {
         commit: CommandCommit<'_>,
     ) -> Result<Response, FinishError> {
         finish_prepared(commit.deadline, self.prepare_sanction(&commit)).await
+    }
+
+    fn incident_pool(&self) -> Option<&PgPool> {
+        Some(&self.pool)
     }
 
     async fn journal(

@@ -1,0 +1,20 @@
+{
+  "request_id": "019a5620-0000-7000-8000-000000000007",
+  "admin_operation_id": "019a5620-0000-7000-8000-000000000008",
+  "status": "rejected",
+  "error": {
+    "code": "CHAR_CMD_OWNER_MISMATCH",
+    "message": "CharCmdOwnerMismatch",
+    "retryable": false
+  },
+  "result": null,
+  "dry_run_preview": null,
+  "game_ledger_id": "019a5620-0000-7000-8000-00000000000b",
+  "audit_event_ids": [],
+  "effective_revision": null,
+  "progress": null,
+  "completed_at": "2026-11-05T12:00:00Z",
+  "agent_id": "test-agent",
+  "agent_build": "test-build",
+  "signature": "XZnt-Q53CM16mQjtkTYIz2OpuUpscT1KTzCAGes10bpwcecnVTByCY8r9pTtSVSwSD0ZsOznBsyDatyOCHvXCg"
+}

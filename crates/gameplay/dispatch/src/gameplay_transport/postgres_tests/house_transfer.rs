@@ -1596,6 +1596,7 @@ enum SavedHouseJoinCase {
     RecoveryHolderBusy,
     TempleRelocation,
     Tracker,
+    WideSelectionRestore,
 }
 
 const BUNDLE_REQUIRED_CAPABILITIES: &[u32] = &[
@@ -1655,11 +1656,44 @@ fn saved_house_badge_retry_runs_on_cadence_without_hireling_postgres() -> TestRe
     run_saved_house_join_case("saved_house_badge_retry", SavedHouseJoinCase::BadgeRetry)
 }
 
+#[test]
+fn capability_handoff_225_saved_house_restore_postgres() -> TestResult {
+    run_saved_house_join_case("wide_house_restore", SavedHouseJoinCase::WideSelectionRestore)
+}
+
+async fn wide_house_support(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<Vec<u32>> {
+    use crate::gameplay_transport::connection::fresh_capability_selection;
+    use oteryn_protocol_oteryn::capability_tables::{BUNDLE_WORLD_OFFERS_V1, GATED};
+
+    let mut supported: Vec<_> = GATED.iter().map(|row| row.0)
+        .chain(BUNDLE_WORLD_OFFERS_V1.iter().map(|row| row.0)).collect();
+    supported.sort_unstable();
+    supported.dedup();
+    let selected = fresh_capability_selection(owner, &supported).await.ok_or("House offers")?;
+    let mut supported = selected.as_slice().to_vec();
+    for index in (0..supported.len()).rev() {
+        if supported.len() <= 225 {
+            break;
+        }
+        let id = supported.remove(index);
+        if id == wire::CAPABILITY_HOUSE_TRANSFER_V1
+            || owner.required_capabilities.authenticate_support(&supported).is_err()
+            || fresh_capability_selection(owner, &supported).await
+                .is_none_or(|selection| selection.as_slice() != supported)
+        {
+            supported.insert(index, id);
+        }
+    }
+    assert_eq!(supported.len(), 225, "the saved-House fixture must offer 225 selectable capabilities");
+    assert!(supported.contains(&wire::CAPABILITY_HOUSE_TRANSFER_V1));
+    Ok(supported)
+}
+
 fn run_saved_house_join_case(tag: &'static str, case: SavedHouseJoinCase) -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    let stack_size = if case == SavedHouseJoinCase::TempleRelocation {
+    let stack_size = if matches!(case, SavedHouseJoinCase::TempleRelocation | SavedHouseJoinCase::WideSelectionRestore) {
         256 << 20
     } else {
         64 << 20
@@ -2142,16 +2176,44 @@ async fn saved_house_join_handoff(h: &Harness, case: SavedHouseJoinCase) -> Test
             crate::foundation::AuthenticatedTransportRefV1::decode(&[93; 16]).ok()
         }
     }
+    let wide_restore = case == SavedHouseJoinCase::WideSelectionRestore;
+    let supported = if wide_restore {
+        owner.store = Some(super::store_fixtures::platform(source.world_id.as_bytes()));
+        wide_house_support(&owner).await?
+    } else {
+        inside.continuity.selected_capabilities.as_slice().to_vec()
+    };
     let frame = oteryn_protocol_oteryn::encode_client_bootstrap(
         &oteryn_protocol_oteryn::ClientBootstrapValue {
             schema_revision: 1,
             character_id: crate::foundation::CharacterId::decode(&id(41)).map_err(debug)?,
             admission_material: token.as_bytes(),
             client_build_id: "busy-holder-saved-house",
-            supported_capabilities: inside.continuity.selected_capabilities.as_slice(),
+            supported_capabilities: &supported,
         },
     )
     .map_err(debug)?;
+    if wide_restore {
+        let (mut server, _client) = tokio::io::duplex(1 << 20);
+        let admitted = Box::pin(admit_frame_by(
+            &mut server, &frame, &owner, &Candidate(source_session),
+            tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
+        )).await.map_err(|end| format!("saved House restore with 225 capabilities: {end:?}"))?;
+        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), supported);
+        let receipt = h.root.house_transfer_recovery(admitted.game_session_id)
+            .await?.ok_or("saved House receipt")?;
+        assert!(receipt.admission_restore);
+        assert_eq!(receipt.ack.selection, supported);
+        let persisted: Vec<i32> = sqlx::query_scalar(
+            "SELECT selection FROM game_house_transfer_receipts WHERE destination_game_session_id=encode($1,'hex')::uuid",
+        )
+        .bind(admitted.game_session_id.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert!(persisted.iter().copied().map(i64::from).eq(supported.iter().copied().map(i64::from)));
+        eprintln!("CAPABILITY_HANDOFF POSTGRES_CASE_COMPLETED saved_house_restore selected={}", persisted.len());
+        return Ok(());
+    }
     if case == SavedHouseJoinCase::BadgeRetry {
         sqlx::query("INSERT INTO game_account_loyalty_projections(account_id,loyalty_points,platform_revision) SELECT account_id,101,1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
             .bind(id(41).as_slice()).execute(&h.pool).await?;

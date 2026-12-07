@@ -21,21 +21,11 @@ fn last_result(agent: &TestAgent) -> Result<Value, WireError> {
 
 fn assert_no_commit(agent: &TestAgent, label: &str) -> Result<(), WireError> {
     assert!(
-        !agent
-            .store
-            .commit_attempted
-            .load(std::sync::atomic::Ordering::SeqCst),
+        !agent.store.commit_attempted.load(Ordering::SeqCst),
         "{label}: commit called"
     );
-    assert!(
-        agent
-            .store
-            .pending
-            .lock()
-            .map_err(|_| "poisoned journal")?
-            .is_empty(),
-        "{label}: effect journaled"
-    );
+    let pending = agent.store.pending.lock().map_err(|_| "poisoned pending")?;
+    assert!(pending.is_empty(), "{label}: effect journaled");
     Ok(())
 }
 
@@ -45,7 +35,8 @@ async fn rejected(
     code: E,
     label: &str,
 ) -> Result<Value, WireError> {
-    let retained = serde_json::to_value(&agent.store.results)?;
+    let retained =
+        serde_json::to_value(&*agent.store.results.lock().map_err(|_| "poisoned results")?)?;
     let audits = agent.store.rejected_audits;
     let body = json!([request]);
     assert_eq!(agent.deliver(body).await, Ok(()), "{label}");
@@ -78,7 +69,7 @@ async fn rejected(
     // The base records a refusal audit. No effect transaction or replay result may be written.
     assert_eq!(agent.store.rejected_audits, audits + 1, "{label}");
     assert_eq!(
-        serde_json::to_value(&agent.store.results)?,
+        serde_json::to_value(&*agent.store.results.lock().map_err(|_| "poisoned results")?)?,
         retained,
         "{label}"
     );
@@ -410,12 +401,7 @@ async fn rejects_nonce_replay_and_operation_id_conflict_without_a_second_commit(
     assert_eq!(agent.deliver(json!([first])).await, Ok(()));
     let committed = last_result(&agent)?;
     assert_eq!(committed["status"], json!(Status::Succeeded));
-    assert!(
-        agent
-            .store
-            .commit_attempted
-            .load(std::sync::atomic::Ordering::SeqCst)
-    );
+    assert!(agent.store.commit_attempted.load(Ordering::SeqCst));
     assert_eq!(
         agent
             .store
@@ -425,10 +411,7 @@ async fn rejects_nonce_replay_and_operation_id_conflict_without_a_second_commit(
             .len(),
         1
     );
-    agent
-        .store
-        .commit_attempted
-        .store(false, std::sync::atomic::Ordering::SeqCst);
+    agent.store.commit_attempted.store(false, Ordering::SeqCst);
     rejected(&mut agent, &first, E::AdmReplay, "captured envelope").await?;
 
     let mut older_nonce = first.clone();

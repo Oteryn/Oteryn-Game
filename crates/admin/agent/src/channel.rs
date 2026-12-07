@@ -17,6 +17,8 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 #[path = "tests/channel/http_fixture.rs"]
 pub(crate) mod http_fixture;
 
+mod incident;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 pub trait Transport {
     fn post(&self, endpoint: &str, body: Value) -> impl Future<Output = Result<Value, E>> + Send;
@@ -196,6 +198,21 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         operations
             .extend(crate::read::backup::advertised(&self.config, &self.policy).map(String::from));
+        if self
+            .policy
+            .operations
+            .get(incident::OP.name())
+            .is_some_and(|rule| {
+                rule.min_risk_class == RiskClass::R1
+                    && self
+                        .config
+                        .worlds
+                        .iter()
+                        .any(|world| rule.worlds.contains(world))
+            })
+        {
+            operations.insert(incident::OP.name().into());
+        }
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
@@ -214,7 +231,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
 
     pub async fn hello(&self) -> Result<(), E> {
         self.check_environment_trust()?;
-        let operations = self.operations();
+        let mut operations = self.operations();
+        // Remove this gate when the Game ships its rescue authorization adapter.
+        operations.remove(Operation::CharacterRescueTeleport.name());
         self.transport.post("hello", json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
             "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
@@ -251,6 +270,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ),
         };
         let effective_revision = match &result {
+            Some(OperationResult::CharacterRenameStaff(rename)) => {
+                Some(rename.character_revision.clone())
+            }
             Some(OperationResult::WorldGet(world)) => world.admission_revision.clone(),
             _ => None,
         };
@@ -310,6 +332,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         if op == Operation::PlayerKick && r.operation_version != 2 {
             return Err(E::AdmPreconditionFailed.into());
+        }
+        if op == incident::OP {
+            return self.incident_execute(r).await;
         }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
@@ -533,7 +558,18 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let receipt =
             match crate::node_admin::execute(route, &self.config.agent_id, request, deadline).await
             {
+                Outcome::CharacterDisconnectPending => {
+                    return Err(FinishError::CharacterDisconnectPending);
+                }
                 Outcome::Completed(receipt) => receipt,
+                Outcome::CharacterDisconnectPreview { preview } => {
+                    let mut response = self.response(request, Ok(None))?;
+                    response.game_ledger_id = None;
+                    response.dry_run_preview = Some(preview);
+                    response.signature =
+                        sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                    return Ok(response);
+                }
                 Outcome::KickPreview {
                     generation,
                     preview,
@@ -570,19 +606,25 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.game_ledger_id = Some(receipt.ledger_id);
         response.completed_at = Some(receipt.completed_at);
         if let Some(preview) = receipt.preview {
-            // Receipts retained before preview_revision carried the observation
-            // in the World admission effect.
-            let revision = receipt
-                .preview_revision
-                .or_else(|| {
-                    preview
-                        .effects
-                        .iter()
-                        .find(|effect| effect.aggregate == "world_admission")
-                        .map(|effect| effect.before_revision.clone().unwrap_or_else(|| "0".into()))
-                })
-                .ok_or(E::AdmInternal)?;
-            response.finish_preview(revision, preview)?;
+            if op == Operation::WorldStateSet {
+                // Receipts retained before preview_revision carried the observation
+                // in the World admission effect.
+                let revision = receipt
+                    .preview_revision
+                    .or_else(|| {
+                        preview
+                            .effects
+                            .iter()
+                            .find(|effect| effect.aggregate == "world_admission")
+                            .map(|effect| {
+                                effect.before_revision.clone().unwrap_or_else(|| "0".into())
+                            })
+                    })
+                    .ok_or(E::AdmInternal)?;
+                response.finish_preview(revision, preview)?;
+            } else {
+                response.dry_run_preview = Some(preview);
+            }
         } else if op == Operation::WorldStateSet {
             response.effective_revision = Some(receipt.operation_id);
         }
@@ -603,7 +645,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             Ok(response) => Ok((response, legacy_delivery)),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
             Err(
-                FinishError::CommitUnknown | FinishError::IssuedUnknown | FinishError::ReadFailed,
+                FinishError::CharacterDisconnectPending
+                | FinishError::CommitUnknown
+                | FinishError::IssuedUnknown
+                | FinishError::ReadFailed,
             ) => Err(E::AdmTargetUnavailable),
             Err(
                 FinishError::Rejected(E::AdmAgentSuperseded)
@@ -688,6 +733,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 Err(E::AdmTargetUnavailable) => continue,
                 Err(error) => return Err(error),
             };
+            if request.operation == incident::OP.name() {
+                let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
+                self.incident_publish(&request, body).await?;
+                continue;
+            }
             if let Ok(body) = self.wire(&request, response).await {
                 self.publish(&request, &body, publish_without_writer)
                     .await?;
@@ -855,6 +905,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 break;
             };
             if pending.owner_epoch != epoch {
+                continue;
+            }
+            if pending.request.operation == incident::OP.name() {
+                self.incident_reconcile(pending).await?;
                 continue;
             }
             let request = pending.request;
