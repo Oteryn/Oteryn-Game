@@ -4,7 +4,7 @@
     "ledger_id": "019a5620-0000-7000-8000-000000000023",
     "request_id": "019a5620-0000-7000-8000-000000000021",
     "operation_id": "019a5620-0000-7000-8000-000000000021",
-    "completed_at": "2026-11-05T12:00:00Z",
+    "completed_at": "2026-11-05T12:00:00.000000Z",
     "preview": null,
     "result": {
       "operation": "world.state.set",

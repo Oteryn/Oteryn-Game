@@ -7,16 +7,20 @@ import re
 import unittest
 from pathlib import Path
 
+from tools.agents.tests.test_gpo0_disposition_fixtures import _check_schema
+
 ROOT = Path(__file__).resolve().parents[3]
 CONTRACT = ROOT / "docs/contracts/admin-control/v1/delivery-dispositions.md"
+FIXTURES = CONTRACT.parent / "fixtures/delivery-dispositions"
 
 
 class Gpo0RecoveryContractTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.contract = CONTRACT.read_text(encoding="utf-8")
-        fixtures = CONTRACT.parent / "fixtures/delivery-dispositions"
-        cls.machine_vectors = json.loads((fixtures / "recovery.json").read_text(encoding="utf-8"))
+        cls.machine_vectors = json.loads((FIXTURES / "recovery.json").read_text(encoding="utf-8"))
+        cls.wire = json.loads((FIXTURES / "wire.json").read_text(encoding="utf-8"))
+        cls.schema = json.loads((FIXTURES / "contract.schema.json").read_text(encoding="utf-8"))["$defs"]
 
     def vector(self, name):
         _, heading, section = self.contract.partition("### Recovery sequence vectors\n")
@@ -89,8 +93,17 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertEqual(vector["post_states"], ["unsettled", "exact_frame_accepted"])
         self.assertEqual(vector["post_outcomes"], ["settle", "stored_ack"])
         self.check_lookup(vector)
-        self.check_frame(vector)
+        frame = self.check_frame(vector)
         self.check_disposition_posts(vector)
+        publications = self.wire[vector["dispatch_ref"]]["publication"]
+        matches = [entry["proof"] for entry in publications
+                   if (entry["proof"]["publisher_agent_id"], entry["proof"]["publishing_epoch"]) == ("agent-a", 10)]
+        self.assertEqual(len(matches), 1, "lost-ack retry requires the original agent-a/10 proof")
+        proof = matches[0]
+        self.assertEqual(proof["purpose"], "disposition")
+        self.assertEqual(proof["body_sha256"], vector["frame_sha256"])
+        for field in ("dispatch_ref", "route", "request_fingerprint"):
+            self.assertEqual(proof[field], frame[field])
 
     def test_rollover_between_ingress_and_staging(self):
         vector = self.vector("rollover_between_ingress_and_staging")
@@ -106,8 +119,28 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertEqual(vector["post_authorization"], "frame_recovery")
         self.assertEqual(vector["post_outcomes"], ["settle"])
         self.check_lookup(vector)
-        self.check_frame(vector)
+        frame = self.check_frame(vector)
         self.check_disposition_posts(vector)
+        self.assertIn("recover_disposition", vector)
+        exchange = vector["recover_disposition"]
+        self.assertTrue(_check_schema(exchange, self.schema["recover_disposition_exchange"], self.schema),
+                        "rollover recovery exchange must match the contract schema")
+        request = exchange["request"]
+        statement = request["recovery"]
+        self.assertEqual(statement["body_sha256"], vector["frame_sha256"])
+        for field in ("dispatch_ref", "route", "request_fingerprint", "disposition_id"):
+            self.assertEqual(statement[field], frame[field])
+        self.assertEqual(request["publishing_epoch"], vector["publisher_epoch"])
+        expected = {
+            "purpose": "disposition", "publisher_agent_id": request["publisher_agent_id"],
+            "publishing_epoch": request["publishing_epoch"], "body_sha256": statement["body_sha256"],
+            "dispatch_ref": frame["dispatch_ref"], "route": frame["route"],
+            "request_fingerprint": frame["request_fingerprint"],
+        }
+        self.assertTrue(any(
+            all(entry["proof"][field] == value for field, value in expected.items())
+            for entry in self.wire[vector["dispatch_ref"]]["publication"]
+        ), "rollover recovery requires a successor disposition proof for the staged frame")
 
     def test_install_failure_after_mapping_commit_then_fallback_retry_settles(self):
         vector = self.vector("install_failure_after_mapping_commit_then_fallback_retry_settles")
@@ -119,6 +152,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         self.assertEqual(vector["fence"], "prepared")
         self.assertEqual(vector["authority_revision"], 0)
         self.assertEqual(vector["dispatch_ref_before_retry"], vector["dispatch_ref_after_retry"])
+        prepared = self.vector("prepared_bare_post_requires_attested_receipt")
+        self.assertEqual(vector["post_body_sha256"], prepared["posts"]["matching_success"]["body_sha256"])
         outcomes = [
             self.rule("Bare mapping fence", (vector["fence"], state, "matches"))
             for state in vector["post_states"]
@@ -139,6 +174,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         evidence = frame["payload"]["evidence"]
         receipt_bytes = base64.urlsafe_b64decode(frame["payload"]["receipt_base64url"] + "===")
         receipt = json.loads(receipt_bytes)
+        self.assertRegex(receipt["completed_at"], r"\.[0-9]{6}Z\Z")
 
         def digest(body):
             return base64.urlsafe_b64encode(hashlib.sha256(body).digest()).decode().rstrip("=")
@@ -205,13 +241,34 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     self.assertEqual(case["v1_response"], case["response"])
         self.assertEqual(terminal_transitions, 1)
 
+    def test_706_negotiated_result_posts_carry_bound_publication_proofs(self):
+        vector = self.vector("prepared_bare_post_requires_attested_receipt")
+        frame = self.check_frame(vector["attested_history"])
+        evidence = frame["payload"]["evidence"]
+        for name, case in vector["posts"].items():
+            with self.subTest(post=name):
+                self.assertIn("publication", case.keys(), f"{name} requires a result publication proof")
+                publication = case["publication"]
+                proof = publication["proof"]
+                self.assertEqual(proof, {
+                    "contract": "oteryn.admin-publication.v1", "purpose": "result",
+                    "dispatch_ref": vector["dispatch_ref"],
+                    "request_fingerprint": evidence["original_request_fingerprint"],
+                    "route": frame["route"], "body_sha256": case["body_sha256"],
+                    "publisher_agent_id": evidence["original_agent_id"],
+                    "publishing_epoch": evidence["original_owner_epoch"],
+                    "signature": proof["signature"],
+                })
+                self.assertRegex(proof["signature"], r"\A[A-Za-z0-9_-]{86}\Z")
+                encoded = json.dumps(proof, sort_keys=True, separators=(",", ":")).encode()
+                self.assertEqual(publication["header_base64url"],
+                                 base64.urlsafe_b64encode(encoded).decode().rstrip("="))
+
     def test_bare_dispatch_706_uses_audited_phase_two_v1_issuance(self):
-        fixtures = CONTRACT.parent / "fixtures/delivery-dispositions"
-        wire = json.loads((fixtures / "wire.json").read_text(encoding="utf-8"))
-        exchanges = json.loads((fixtures / "control.json").read_text(encoding="utf-8"))
+        exchanges = json.loads((FIXTURES / "control.json").read_text(encoding="utf-8"))
         sequence = self.vector("prepared_bare_post_requires_attested_receipt")
         fallback = self.vector("install_failure_after_mapping_commit_then_fallback_retry_settles")
-        original = wire[sequence["attested_history"]["dispatch_ref"]]
+        original = self.wire[sequence["attested_history"]["dispatch_ref"]]
         request = original["historical_request"]
         lookup = exchanges["lookup_bare_issuance"]
         bridge = exchanges["bridge_bare_delivery"]["response"]

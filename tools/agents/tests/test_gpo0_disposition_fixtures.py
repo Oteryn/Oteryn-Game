@@ -5,7 +5,7 @@ import hashlib
 import json
 import re
 import unittest
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -170,6 +170,47 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual({p["body_sha256"] for p in proofs}, {_digest(_jcs(item["frame"]))})
         self.assertNotEqual(proofs[0]["signature"], proofs[1]["signature"])
 
+    def test_701_collision_is_a_preseeded_receiver_only_vector(self):
+        item = self.wire["701"]
+        self.assertEqual(item["scope"], "synthetic_receiver_only")
+        self.assertIn("Seed the receivers with the conflicting `policy_original` binding", self.contract)
+        poll = item["poll_item"]
+        self.assertEqual(poll["request"], item["request"])
+        request = item["request"]
+        self.assertEqual(request["request_id"], request["admin_operation_id"])
+        self.assertNotEqual(request["nonce"], _b64(UUID(request["request_id"]).bytes))
+        self.assertEqual(poll["assignment"]["request_fingerprint"], _digest(_jcs(request)))
+        self.assertEqual(item["frame"]["kind"], "binding_conflict")
+
+    def test_705_requests_have_pinned_issuer_shape(self):
+        item = self.wire["705"]
+        poll = item["poll_item"]
+        for name, request in (("fresh", item["request"]), ("poll", poll["request"]),
+                              ("original", item["historical_request"])):
+            with self.subTest(envelope=name):
+                actor = request["actor"]
+                self.assertRegex(actor["admin_id"], r"\A[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z")
+                self.assertEqual(request["nonce"], _b64(UUID(request["request_id"]).bytes))
+                for field in ("ip_hash", "session_ref"):
+                    self.assertRegex(actor[field], r"\A[0-9a-f]{64}\Z")
+                self.assertEqual((request["operation"], request["operation_version"]), ("ops.alerts.ack", 1))
+                target = request["target"]
+                for field in ("world_id", "node_id"):
+                    self.assertEqual(str(UUID(target[field])), target[field])
+                self.assertEqual(poll["assignment"]["route"], f"world/{target['world_id']}")
+        original = item["historical_request"]
+        self.assertEqual(original["admin_operation_id"], original["request_id"])
+        self.assertEqual(item["request"]["target"], original["target"])
+        self.assertEqual(item["frame"]["route"], poll["assignment"]["route"])
+
+    def test_705_historical_refusal_has_pinned_error(self):
+        payload = self.wire["705"]["frame"]["payload"]
+        result = json.loads(_unb64(payload["receipt_base64url"]))
+        self.assertEqual(result["status"], "rejected")
+        self.assertEqual(result["error"], {
+            "code": "ADM_TARGET_NOT_FOUND", "message": "AdmTargetNotFound", "retryable": False,
+        })
+
     def test_changed_bytes_keep_id_and_refuse_the_second_body(self):
         item = self.wire["701"]
         self.assertIn("changed_bytes", item)
@@ -211,6 +252,27 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             for expected, key in ((negotiated, "response"), (legacy, "v1_response")):
                 self.assertEqual(post[key], {"status": expected["status"], "body": json.loads(expected["body_utf8"])})
 
+    def test_disposition_ack_bytes_bind_each_accepted_frame(self):
+        control = _load(FIXTURES / "control.json")
+        for ref, item in (("701", self.wire["701"]), ("704", self.wire["704"]), ("705", self.wire["705"]),
+                          ("706", control["recover_bare_disposition"])):
+            with self.subTest(dispatch=ref):
+                frame = item["frame"]
+                ack = {
+                    "body_sha256": _digest(_jcs(frame)), "dispatch_ref": ref,
+                    "disposition_id": frame["disposition_id"], "status": "recorded",
+                }
+                self.assertEqual(frame["dispatch_ref"], ref)
+                self.assertTrue(self.check("disposition_ack", ack))
+                ack_key = "disposition_ack" if ref == "701" else f"disposition_ack_{ref}"
+                self.assertEqual(self.http.get(ack_key), {
+                    "status": 200, "body_utf8": _jcs(ack).decode(),
+                })
+
+    def test_node_receipt_timestamp_uses_six_fractional_digits(self):
+        receipt = _load(FIXTURES / "node-reply.json")["receipt"]
+        self.assertRegex(receipt["completed_at"], r"\A[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{6}Z\Z")
+
     def test_control_exchanges_and_copied_node_reply_schema(self):
         section = self.contract.split("## Agent-initiated control evidence exchange", 1)[1].split("## Retention", 1)[0]
         names = set(re.findall(r"^\| `([a-z_]+)` \|", section, re.MULTILINE))
@@ -221,6 +283,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             self.assertTrue(self.check(f"{name}_exchange", exchanges[name]), name)
         history = self.wire["704"]["frame"]["payload"]
         self.assertEqual(exchanges["attest_receipt"]["request"]["evidence"], history["evidence"])
+        self.assertEqual(exchanges["attest_receipt"]["request"]["receipt_base64url"], history["receipt_base64url"])
         self.assertEqual(exchanges["bridge_bare_delivery"]["request"]["receipt_base64url"], history["receipt_base64url"])
         self.assertEqual(exchanges["continue_ingress"]["request"]["ingress"]["history_ref"],
                          _digest(_jcs(history["evidence"])))
@@ -291,6 +354,13 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(receipt["request_id"], original["request_id"])
         self.assertEqual(receipt["operation_id"], original["admin_operation_id"])
 
+    def test_706_operator_action_and_authorization_rows_reference_a_staff_session_uuid(self):
+        recovery = _load(FIXTURES / "control.json")["recover_bare_disposition"]
+        for row in ("operator_action", "authorization", "authorization_after"):
+            with self.subTest(row=row):
+                self.assertRegex(recovery[row]["session_id"],
+                                 r"\A[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}\Z")
+
     def test_bare_recovery_consumes_exact_operator_authorization(self):
         exchanges = _load(FIXTURES / "control.json")
         recovery = exchanges["recover_bare_disposition"]
@@ -299,6 +369,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         action = recovery["operator_action"]
         authorization = recovery["authorization"]
         consumed = recovery["authorization_after"]
+        session = recovery.get("staff_session")
         request = recovery["request"]
         handler = recovery["handler_request"]
         frame = recovery["frame"]
@@ -314,6 +385,9 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         })
         self.assertTrue(self.check("bare_recovery_authorization", authorization))
         self.assertTrue(self.check("bare_recovery_authorization", consumed))
+        self.assertIsNotNone(session)
+        self.assertEqual(session["session_id"], authorization["session_id"])
+        self.assertEqual(session["account_id"], authorization["admin_id"])
         self.assertEqual(authorization["request_id"], original["request_id"])
         self.assertEqual(authorization["capability"], original["actor"]["permission"])
         self.assertNotEqual(authorization["admin_id"], original["actor"]["admin_id"])
@@ -321,11 +395,19 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             "oteryn.admin-bare-recovery-target.v1", original["operation"],
             original["operation_version"], original["params"], original["target"]["world_id"],
         ])))
-        time = {key: datetime.fromisoformat(authorization[key]) for key in ("created_at", "expires_at")}
+        created = datetime.fromisoformat(authorization["created_at"])
+        expires = datetime.fromisoformat(authorization["expires_at"])
         now = datetime.fromisoformat(recovery["db_now"])
-        self.assertLessEqual(time["created_at"], now)
-        self.assertLess(now, time["expires_at"])
-        self.assertEqual((time["expires_at"] - time["created_at"]).total_seconds(), 300)
+        session_created = datetime.fromisoformat(session["created_at"])
+        session_expires = min(datetime.fromisoformat(session[field])
+                              for field in ("idle_expires_at", "absolute_expires_at"))
+        self.assertLessEqual(session_created, created, "staff session must exist at authorization creation")
+        self.assertLess(created, session_expires, "staff session must be live at authorization creation")
+        self.assertLess(now, session_expires, "staff session must be live at authorization consumption")
+        self.assertLessEqual(created, now)
+        self.assertLess(now, expires)
+        self.assertEqual(expires, min(created + timedelta(minutes=5), session_expires),
+                         "authorization expiry must respect the five-minute and staff session limits")
         self.assertIsNone(authorization["consumed_at"])
         self.assertEqual(consumed, {**authorization, "consumed_at": recovery["db_now"]})
         exchange = {"request": request, "response": recovery["response"]}
@@ -468,8 +550,11 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertIn("`actor.step_up_at` are signed delivery authorization fields outside that digest", question_text)
         self.assertIn("[Pinned claim gate][platform-claim]", question_text)
 
-    def test_machine_fixtures_are_covered_by_contract_lock(self):
-        locked = dict(re.findall(r"^\| `([^\n]+)` \| `([a-f0-9]{64})` \|",
-                                 (ROOT / "LOCK.md").read_text(encoding="utf-8"), re.MULTILINE))
-        for file in [ROOT / "delivery-dispositions.md", *sorted(FIXTURES.glob("*.json"))]:
-            self.assertEqual(locked[file.relative_to(ROOT).as_posix()], hashlib.sha256(file.read_bytes()).hexdigest())
+    def test_contract_lock_matches_every_file(self):
+        lock = ROOT / "LOCK.md"
+        expected = sorted(
+            (file.relative_to(ROOT).as_posix(), hashlib.sha256(file.read_bytes()).hexdigest())
+            for file in ROOT.rglob("*") if file.is_file() and file != lock
+        )
+        rows = lock.read_text(encoding="utf-8").split("|---|---|\n", 1)[1].splitlines()
+        self.assertEqual(rows, [f"| `{path}` | `{digest}` |" for path, digest in expected])

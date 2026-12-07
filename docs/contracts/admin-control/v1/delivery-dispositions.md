@@ -243,11 +243,12 @@ The immutable vector inputs come from Game commit `b0dc1d21ab2adcbeca413c89e8349
 
 ### Reproducible fixture derivation
 
-Use 32-byte Ed25519 seeds filled with hex `11` (Platform), `22` (agent-a), `33` (agent-b) and `44` (Game control evidence). The key IDs are `fixture-platform` and `fixture-control`. Fixture UUID suffixes below replace the last 12 hex digits of `019a5620-0000-7000-8000-000000000000`. A fixture nonce is the given hex byte repeated 16 times and encoded as unpadded base64url. Both original receipts have `completed_at = 2026-11-05T12:00:00Z`. All evidence and recovery `attested_at` values and disposition `recorded_at` values are `2026-11-05T12:00:10Z`, except the stated changed-bytes case. For all overrides, discard the old signature and sign with the indicated fixture key.
+Use 32-byte Ed25519 seeds filled with hex `11` (Platform), `22` (agent-a), `33` (agent-b) and `44` (Game control evidence). The key IDs are `fixture-platform` and `fixture-control`. Fixture UUID suffixes below replace the last 12 hex digits of `019a5620-0000-7000-8000-000000000000`. For collision fixtures `701` through `703`, repeat the specified nonce byte 16 times and encode it as unpadded base64url. The original node receipt for `704` uses `completed_at = 2026-11-05T12:00:00.000000Z`. All evidence and recovery `attested_at` values and disposition `recorded_at` values are `2026-11-05T12:00:10Z`, except the stated changed-bytes case. For all overrides, discard the old signature and sign with the indicated fixture key.
 
-- Derive the three collision requests from the pinned policy request. Set the fixture Platform signer ID and nonce `51`, `52`, or `53`. Keep both original IDs for `51`. Set only `request_id` to `bad-request` for `52`, or only `admin_operation_id` to `bad-operation` for `53`. Dispatch refs are `701`, `702`, `703` with disposition suffixes `61`, `62`, `63`, all on `global`. These are synthetic signed test envelopes. The latter two intentionally fail ADM ID semantics and only exercise Game-side decoder/collision classification. The numeric labels identify fixture cases, not Platform rows.
-- Derive the original World-state issuance from the pinned World fixture's `request`. The Platform and Game catalogues place `world.state.set` in phase 2. The Platform issuer stamps wire version 1, which Game accepts. Set the actor UUID suffix to `24`, the World UUID suffix to `11`, and `params.expected_revision` to UUID suffix `20`. Hash `192.0.2.1/32` and 32 bytes of hex `24` with SHA-256 for the actor's existing hex-encoded `ip_hash` and `session_ref`. Give the live command one approval with UUID suffix `26`, a distinct approver UUID suffix `27` and approval time `2026-11-05T11:59:55Z`. Set `params.preview_digest` to the digest of the legacy World preview array `[world_id, expected_revision, "maintenance", []]`. The original request and operation UUID are both suffix `21`, matching the pinned console issuer's normal live World-state path. Use the raw request UUID bytes for its nonce and sign with the fixture Platform signer. The fixture's `historical_signing_audit` records the issuer's `admin.control.phase2.signed` write for the original request, with the actor UUID, request UUID as target, and null before and after values. The replay-only envelope changes the request UUID to suffix `31` and uses its UUID bytes as the nonce before signing again. Preserve the pinned node receipt's completion, ledger and typed result, with the operation UUID updated to suffix `21` to match the issuance. Use dispatch `704` and disposition suffix `64`. [Pinned Game phase][game-world-phase] · [Pinned Game wire versions][game-world-version] · [Pinned Platform phase and wire version][platform-world-version] · [Pinned Platform issuer][platform-world-issuer] · [Pinned UUID actor][platform-uuid-actor] · [Pinned legacy preview digest][game-world-preview]
-- Derive the old account-ban request from the pinned account-ban fixture's `request` and sign with the fixture Platform signer ID and key. The current replay-only request changes only request ID to suffix `32` and nonce to `55` before signing again. Derive the old refusal from the pinned policy result and keep `completed_at` at `2026-11-05T12:00:00Z` before signing. Replace its IDs with the old ban IDs, set agent/build to `agent-a`/`fixture`, ledger ID suffix to `33`, status to `rejected`, result to null, and error to `{"code":"ADM_TARGET_NOT_FOUND","message":"Target unavailable","retryable":false}`. Sign it with agent-a. Use dispatch `705` and disposition suffix `65` on `global`. [Account-ban request][ban-fixture] · [Policy result][policy-result-fixture]
+- Derive the three collision requests from the pinned policy request. Set the fixture Platform signer ID and nonce `51`, `52`, or `53`. Keep both original IDs for `51`. Set only `request_id` to `bad-request` for `52`, or only `admin_operation_id` to `bad-operation` for `53`. Dispatch refs are `701`, `702`, `703` with disposition suffixes `61`, `62`, `63`, all on `global`. The `701` request and poll copy are synthetic receiver-only inputs. Seed the receivers with the conflicting `policy_original` binding and the exact `701` dispatch assignment to exercise collision, publication and recovery. The pinned query issuer allocates one UUID for both IDs and derives the nonce from that UUID. The synthetic inputs retain the legacy fixture actor and identity hash placeholders and deliberately change the nonce under the same IDs. The `702` and `703` requests intentionally fail ADM ID semantics and exercise only Game-side decoding and collision classification. [Pinned query issuer](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/console/stored.rs#L423-L473)
+- Derive the original World-state issuance from the pinned World fixture's `request`. The Platform and Game catalogues place `world.state.set` in phase 2. The Platform issuer stamps wire version 1, which Game accepts. Set the actor UUID suffix to `24`, the World UUID suffix to `11`, and `params.expected_revision` to UUID suffix `20`. Hash `192.0.2.1/32` and 32 bytes of hex `24` with SHA-256 for the actor's existing hex-encoded `ip_hash` and `session_ref`. Give the live command one approval with UUID suffix `26`, a distinct approver UUID suffix `27` and approval time `2026-11-05T11:59:55Z`. Set `params.preview_digest` to the digest of the legacy World preview array `[world_id, expected_revision, "maintenance", []]`. The original request and operation UUID are both suffix `21`, matching the pinned console issuer's normal live World-state path. Use the raw request UUID bytes for its nonce and sign with the fixture Platform signer. The fixture's `historical_signing_audit` records the issuer's `admin.control.phase2.signed` write for the original request, with the actor UUID, request UUID as target, and null before and after values. The replay-only envelope changes the request UUID to suffix `31` and uses its UUID bytes as the nonce before signing again. Use the node clock's six fractional digits for completion and preserve the pinned receipt's ledger and typed result, with the operation UUID updated to suffix `21` to match the issuance. Use dispatch `704` and disposition suffix `64`. [Pinned Game phase][game-world-phase] · [Pinned Game wire versions][game-world-version] · [Pinned Platform phase and wire version][platform-world-version] · [Pinned Platform issuer][platform-world-issuer] · [Pinned UUID actor][platform-uuid-actor] · [Pinned legacy preview digest][game-world-preview]
+- Derive dispatch `705` from the pinned `ops.alerts.ack` fixture's `request`. Use the issuer's live wire version 1 with both original IDs set to UUID suffix `33`. Set the World, Node and `params.alert_id` UUID suffixes to `11`, `12` and `35`. Node `12` is registered in World `11` and served by agent-a. Set the actor UUID suffix to `24`, roles to `["game_operator"]` and `step_up_at` to `2026-11-05T11:59:50Z`. As in `704`, use the hex SHA-256 hashes of `192.0.2.1/32` and 32 bytes of hex `24` for `ip_hash` and `session_ref`. Issue the original at `2026-11-05T11:59:59Z` and expire it at `2026-11-05T12:00:59Z`. The original audit is the issuer's `admin.control.phase2.signed` entry with the original actor and request IDs. The replay-only request uses request UUID suffix `32`, issue time `2026-11-05T12:00:00Z` and expiry `2026-11-05T12:01:00Z`. Derive each nonce from its raw request UUID bytes and sign both requests with the fixture Platform key. The existing `ban_original` and `ban_replay` table keys identify this alert-acknowledgement case. [Pinned alert request](https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/docs/contracts/admin-control/v1/vectors/phase-2/ops.alerts.ack-valid.json) · [Pinned command target validation](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/commands.rs#L1560-L1594) · [Pinned command dispatch][platform-world-issuer] · [Pinned actor evidence](https://github.com/Oteryn/Oteryn-Platform/blob/a2be8f5606203bfa9d276dee7c53e547e9c500c3/portal-rs/crates/admin/src/control/commands.rs#L1688-L1717) · [Pinned signing and freshness][platform-signing] · [Pinned signing audit][platform-phase2-audit]
+- For `705`, the scoped alert lookup finds no matching row on the original legacy execution path. Derive the original signed agent refusal from the pinned policy result shape. Use both original IDs, agent/build `agent-a`/`fixture`, ledger UUID suffix `34`, status `rejected`, null result and error `{"code":"ADM_TARGET_NOT_FOUND","message":"AdmTargetNotFound","retryable":false}`. Keep the agent clock's whole-second `completed_at` at `2026-11-05T12:00:00Z` and sign with agent-a. Use disposition suffix `65` and route `world/019a5620-0000-7000-8000-000000000011` throughout. The assignment and publication proof use agent-a at epoch `10`. The disclosure grant uses principal UUID suffix `25` and the hex SHA-256 hash of 32 bytes of hex `25` as its session reference. [Pinned alert lookup](https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/crates/admin/agent/src/store.rs#L550-L594) · [Pinned agent clock and refusal](https://github.com/Oteryn/Oteryn-Game/blob/b0dc1d21/crates/admin/agent/src/channel.rs#L156-L239) · [Policy result][policy-result-fixture]
 - Both historical evidence objects use issuer `platform/staging`, original claimant `agent-a` at epoch `10`, and `fixture-control`. Historical grants pin the hash of this signed evidence, not a hash of the replay result.
 
 | Fixture | Request fingerprint | Canonical frame SHA-256 |
@@ -257,14 +258,14 @@ Use 32-byte Ed25519 seeds filled with hex `11` (Platform), `22` (agent-a), `33` 
 | `bad_request` | `UNht_IJx4v2G_NJNRk1d7zSBNS3tCIdSJHaCIjv1PXw` | `fjVlFAyYxVzS_TUjgl-gxELIkEBtJU9yWQoYShRI9r8` |
 | `bad_operation` | `OzJHW1FtdrxJBV6E59bMiBTjhJDjcOoZ-WPjh-KvUzs` | `pYMbTKiptJLVFr3pBT_yCcdZjgwcBM5hJTidsU3cGO0` |
 | `world_original` | `-I_n414WwTBIh5OENBLjUBRKWolpN5ZDscIe54ylj1M` | — |
-| `world_replay` | `guQbX9lC-s21l48J_Lyp7Yq0rhDrYgJEmOBu2Dk4J8U` | `jzBj70k_ka9_FC1saqkgqwgjFhvJ_LGMuN-IQOY2UXw` |
-| `ban_original` | `R9Atu-RYu4kSa-uK0dhJS1myHph7kuoIgzMtrn8fWm4` | — |
-| `ban_replay` | `sO_2VuNQwdjkZMI6F2qLglJ24-3dINnW7uPB15m1q0Y` | `5ibgVLHBPVkl-Y8hOiHXbAj3N5pFPowmcbAKUCHu92M` |
+| `world_replay` | `guQbX9lC-s21l48J_Lyp7Yq0rhDrYgJEmOBu2Dk4J8U` | `WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY` |
+| `ban_original` | `rhbIC1pkXVWWkJ-2UVCzkgNNYdK3IKA6pZGMruzsv-Q` | — |
+| `ban_replay` | `jhs4uXUX7xtZ4ZrSICCHaCRr6-vd0frTqVEFUUy2S_E` | `UIm3HSzJMt6amVLl8LEaFZc5Y0KcokulAjHBXXMOKJE` |
 
 | Historical fixture | Immutable intent | Original receipt SHA-256 | Signed evidence SHA-256 |
 | --- | --- | --- | --- |
-| `world_replay` | `bPFBrq_imZuuUwWpTwTDvLphESvI34rp0Ner3z_l7i4` | `QRs0Z1LwqTKoAPjU29_XgjxSzNBHWHA_dzB99uKdjwY` | `soLWacgvCVaGTEpuZjiTPd_maWKi499KD6Z_Bwn-Xbw` |
-| `ban_replay` | `tjdZWDKLS5WKu1KSwwxOgE0SbIT_H77fLO-4oGk5Auw` | `aKljwBY6S_ztc5Zf8TWDwXjzY7vcwJiYt7HQqXrbL8Q` | `251cfwhfmyBZoLBR0MPc5Lurz3rxWzH84Xsbwd2tDP8` |
+| `world_replay` | `bPFBrq_imZuuUwWpTwTDvLphESvI34rp0Ner3z_l7i4` | `dMMLqxaB8xjdo2GdPvPN96HQHvHqNWY_VsOq7f_N0JA` | `JNvtgaLm85XCp_YyMPKh_XL0jGo05IzgCD_DxJMTHf0` |
+| `ban_replay` | `lOC0LWPCX0FVHftpQl1rPzXjAi5mtBxpRHh4P7gR-lY` | `l3tUOClRPZsxSCkCMPBtCXX9XgDsypw-PS8yJ8dpMTo` | `GAwGqJwprKlVfW3l-FZJPwT_X2g_EEyXov8IbG2nH2E` |
 
 Fixture public keys in seed order:
 
@@ -302,25 +303,25 @@ Canonical successor grant evidence and the stable ack for either successful publ
 Canonical historical replay body for dispatch `704`. Its envelope fingerprint is for the **fresh** replay-only delivery.
 
 ```json
-{"admin_operation_id":"019a5620-0000-7000-8000-000000000021","contract":"oteryn.admin-delivery-disposition.v1","dispatch_ref":"704","disposition_id":"019a5620-0000-7000-8000-000000000064","kind":"historical_replay","payload":{"evidence":{"admin_operation_id":"019a5620-0000-7000-8000-000000000021","attested_at":"2026-11-05T12:00:10Z","contract":"oteryn.admin-legacy-receipt-evidence.v1","intent_digest":"bPFBrq_imZuuUwWpTwTDvLphESvI34rp0Ner3z_l7i4","issuer":"platform/staging","original_agent_id":"agent-a","original_owner_epoch":10,"original_request_fingerprint":"-I_n414WwTBIh5OENBLjUBRKWolpN5ZDscIe54ylj1M","original_request_id":"019a5620-0000-7000-8000-000000000021","receipt_kind":"node_receipt","receipt_sha256":"QRs0Z1LwqTKoAPjU29_XgjxSzNBHWHA_dzB99uKdjwY","route":"world/019a5620-0000-7000-8000-000000000011","signature":"FkDtEwLXF-a-pnWSDd1yNpncAcut6jaC7ASM67NsjgFiocWum04Qbrx46ZfLWwrexWCaOto7ThosyQHuF8o0Cg","signer_key_id":"fixture-control"},"receipt_base64url":"eyJjb21wbGV0ZWRfYXQiOiIyMDI2LTExLTA1VDEyOjAwOjAwWiIsImxlZGdlcl9pZCI6IjAxOWE1NjIwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAyMyIsIm9wZXJhdGlvbl9pZCI6IjAxOWE1NjIwLTAwMDAtNzAwMC04MDAwLTAwMDAwMDAwMDAyMSIsInByZXZpZXciOm51bGwsInJlcXVlc3RfaWQiOiIwMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMjEiLCJyZXN1bHQiOnsib3BlcmF0aW9uIjoid29ybGQuc3RhdGUuc2V0IiwicmVzdWx0Ijp7InByZXZpb3VzX3N0YXRlIjoib3BlbiIsInNlc3Npb25zX2tpY2tlZCI6MCwic3RhdGUiOiJtYWludGVuYW5jZSJ9fX0"},"recorded_at":"2026-11-05T12:00:10Z","request_fingerprint":"guQbX9lC-s21l48J_Lyp7Yq0rhDrYgJEmOBu2Dk4J8U","request_id":"019a5620-0000-7000-8000-000000000031","route":"world/019a5620-0000-7000-8000-000000000011"}
+{"admin_operation_id":"019a5620-0000-7000-8000-000000000021","contract":"oteryn.admin-delivery-disposition.v1","dispatch_ref":"704","disposition_id":"019a5620-0000-7000-8000-000000000064","kind":"historical_replay","payload":{"evidence":{"admin_operation_id":"019a5620-0000-7000-8000-000000000021","attested_at":"2026-11-05T12:00:10Z","contract":"oteryn.admin-legacy-receipt-evidence.v1","intent_digest":"bPFBrq_imZuuUwWpTwTDvLphESvI34rp0Ner3z_l7i4","issuer":"platform/staging","original_agent_id":"agent-a","original_owner_epoch":10,"original_request_fingerprint":"-I_n414WwTBIh5OENBLjUBRKWolpN5ZDscIe54ylj1M","original_request_id":"019a5620-0000-7000-8000-000000000021","receipt_kind":"node_receipt","receipt_sha256":"dMMLqxaB8xjdo2GdPvPN96HQHvHqNWY_VsOq7f_N0JA","route":"world/019a5620-0000-7000-8000-000000000011","signature":"ILELBI_LKloTkOsnrjSswwlFZzV5H-4SSonfeaurOT2K_FG9WNe065UNM-sr9-2-OuzecWS8hNmIiY8nvIsCAg","signer_key_id":"fixture-control"},"receipt_base64url":"eyJjb21wbGV0ZWRfYXQiOiIyMDI2LTExLTA1VDEyOjAwOjAwLjAwMDAwMFoiLCJsZWRnZXJfaWQiOiIwMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMjMiLCJvcGVyYXRpb25faWQiOiIwMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMjEiLCJwcmV2aWV3IjpudWxsLCJyZXF1ZXN0X2lkIjoiMDE5YTU2MjAtMDAwMC03MDAwLTgwMDAtMDAwMDAwMDAwMDIxIiwicmVzdWx0Ijp7Im9wZXJhdGlvbiI6IndvcmxkLnN0YXRlLnNldCIsInJlc3VsdCI6eyJwcmV2aW91c19zdGF0ZSI6Im9wZW4iLCJzZXNzaW9uc19raWNrZWQiOjAsInN0YXRlIjoibWFpbnRlbmFuY2UifX19"},"recorded_at":"2026-11-05T12:00:10Z","request_fingerprint":"guQbX9lC-s21l48J_Lyp7Yq0rhDrYgJEmOBu2Dk4J8U","request_id":"019a5620-0000-7000-8000-000000000031","route":"world/019a5620-0000-7000-8000-000000000011"}
 ```
 
 For the changed-bytes vector, change only the collision frame's `recorded_at` to `2026-11-05T12:00:11Z` and sign a new proof for agent-a at epoch 10. The frame hash is `b8Y0AOHOBXuley0djpNNd-rTI2vbUa6Tu830BkIJFJU` and the proof signature is `ERYj1ZIKTR-6gyHwdl6ZlLeLWDpjSXlH3IZMLkfJO73Su5zjuW-9gLnEaIlVTwJpCCGyGnukb5aO-yKvHD8RBA`. Once the original is stored, the changed frame returns 422. The valid successor proof above returns the original ack.
 
-For dispatch `704`, the current proof uses agent-b at epoch 11. Its signature is `AGlBzLy0HtTbKTbEB9bFsVxyXJntxQnnpMu5qUQHXAMA2odGeObo0JapEBqOiyqVOEBsw41OZgpenD34nUs8BQ`.
+For dispatch `704`, the lost-ack retry uses agent-a at epoch 10 with proof signature `K2GSoT55QP4BTknayA3IkM7CQvCsbAKm4UItja9hcHGxRasE2HJosSYNzeyUgslI717Iyq-MqkSN-_S3I4iuBQ`. The rollover uses agent-b at epoch 11 with proof signature `kne5kw3Oe2_pEeB4mHqVWPDJW6OdkClY0VXJepf1lBzqXEK3mJ8xf3yMydAYMrNiICI6P8ZQn2VIJat2J4_9CQ`.
 
-For bridged dispatch `706`, the operator authorization binds dispatch digest `3A50g3NzAPEVEWJqewbhxRCv_fbEonoJ5UKeUF3a6sY`. The canonical disposition body SHA-256 is `v0vk__GpaMnAyAQ6SlvOwEVDZrUMM0aHbjIXB_1QpsQ`. The control recovery statement signature is `we9k6NxnPumudOsp8Pb8kh8foufSUi8O8ZWeiIHYORVsWxK7KrHbgNEQ9dt92nGTmSX_gnaEts9NcPRvyp42DQ` and the publication proof signature is `eT3d-q6E7YBuDSlwABRsnzb-DZT1KP-ksxAO9eI8Jm4qmTohx0C6Mmp2W7xKs7lN2JBeBLOo-knUCiGT8XO7Dg`. The authorization is created at `12:01:00Z`, expires at `12:06:00Z`, and is consumed in the successful transaction at `12:01:10Z` on the fixture date. [Bare recovery control vector][control-fixtures]
+For bridged dispatch `706`, the operator authorization binds dispatch digest `3A50g3NzAPEVEWJqewbhxRCv_fbEonoJ5UKeUF3a6sY`. The canonical disposition body SHA-256 is `LetMKad8Z_lWrHYU3u3bxgb4ybiAQzGLfK5-Mth_TXU`. The control recovery statement signature is `PPYP5-2bICxqbiQG1I1dWirOj4VQbf0JFrKK41ZoaXfs3xNAJoFkzXlM78LExIHwSwtMdqd0JDdHdInOW3p6BA` and the publication proof signature is `UnCVAzd4Td7J49WD-YNAAAdTSrgIapj0iWsTtDJ6oWCx6vmehGTGfzmukz5fMabfTN5yTA2ZEh-0qeXUKVC7CQ`. The authorization is created at `12:01:00Z`, expires at `12:06:00Z`, and is consumed in the successful transaction at `12:01:10Z` on the fixture date. [Bare recovery control vector][control-fixtures]
 
 ### Recovery sequence vectors
 
-These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `0XCpqQw0Ux1YmKpxItL85LCf5x2nFuBx68-xDW-eOxY` is over the JCS of the JSON object below.
+These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `67KxTbpybsTW2fHyvoxN8_2wwcLBMJHeX5nH2gmmqSA` is over the JCS of the JSON object below.
 
 ```json
 {
   "ack_lost_after_accept": {
     "dispatch_ref": "704",
     "disposition_id": "019a5620-0000-7000-8000-000000000064",
-    "frame_sha256": "jzBj70k_ka9_FC1saqkgqwgjFhvJ_LGMuN-IQOY2UXw",
+    "frame_sha256": "WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY",
     "terminal_transitions": 1,
     "timeline": [
       "accept_exact_post",
@@ -347,7 +348,7 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
   "rollover_between_ingress_and_staging": {
     "dispatch_ref": "704",
     "disposition_id": "019a5620-0000-7000-8000-000000000064",
-    "frame_sha256": "jzBj70k_ka9_FC1saqkgqwgjFhvJ_LGMuN-IQOY2UXw",
+    "frame_sha256": "WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY",
     "terminal_transitions": 1,
     "timeline": [
       "commit_ingress",
@@ -373,7 +374,28 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
     ],
     "post_outcomes": [
       "settle"
-    ]
+    ],
+    "recover_disposition": {
+      "request": {
+        "kind": "recover_disposition",
+        "recovery": {
+          "contract": "oteryn.admin-disposition-recovery.v1",
+          "dispatch_ref": "704",
+          "route": "world/019a5620-0000-7000-8000-000000000011",
+          "request_fingerprint": "guQbX9lC-s21l48J_Lyp7Yq0rhDrYgJEmOBu2Dk4J8U",
+          "disposition_id": "019a5620-0000-7000-8000-000000000064",
+          "body_sha256": "WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY",
+          "attested_at": "2026-11-05T12:00:10Z",
+          "signer_key_id": "fixture-control",
+          "signature": "-hygoESIB8LtsoAphDXHPIglTYxo4ZQXpnzMNgAsnoBbJ9QmtGaVG4_mdGr4Wtq6-VU23WVFbdtJXBYgqGkuBw"
+        },
+        "publisher_agent_id": "agent-b",
+        "publishing_epoch": 11
+      },
+      "response": {
+        "status": "recorded"
+      }
+    }
   },
   "install_failure_after_mapping_commit_then_fallback_retry_settles": {
     "timeline": [
@@ -398,7 +420,8 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
       "settle_and_link",
       "stored_ack"
     ],
-    "terminal_transitions": 1
+    "terminal_transitions": 1,
+    "post_body_sha256": "kDJRk7LOFbzJEpltVBf74YcMcOcB7k9g1SfH96xda84"
   },
   "prepared_bare_post_requires_attested_receipt": {
     "dispatch_ref": "706",
@@ -407,7 +430,7 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
     "attested_history": {
       "dispatch_ref": "704",
       "disposition_id": "019a5620-0000-7000-8000-000000000064",
-      "frame_sha256": "jzBj70k_ka9_FC1saqkgqwgjFhvJ_LGMuN-IQOY2UXw"
+      "frame_sha256": "WBTO3JtwhySQ0KRe5PC4aZKtBT3erskEBO32vmgs9iY"
     },
     "attested_result_sha256": "Kwa1jdT1xdIkc8QjArgiatZ7gvnM1WNn9hRLxyBaBA8",
     "post_order": [
@@ -462,6 +485,20 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
               "retryable": false
             }
           }
+        },
+        "publication": {
+          "proof": {
+            "contract": "oteryn.admin-publication.v1",
+            "purpose": "result",
+            "dispatch_ref": "706",
+            "request_fingerprint": "-I_n414WwTBIh5OENBLjUBRKWolpN5ZDscIe54ylj1M",
+            "route": "world/019a5620-0000-7000-8000-000000000011",
+            "body_sha256": "jYzzoWwiEE0LbBQH-qs2FZaieRelKiIEdomIpNqGEdU",
+            "publisher_agent_id": "agent-a",
+            "publishing_epoch": 10,
+            "signature": "GmmxpF1pAr8GxM1zj0CvceXWgFPWerZoZwCRcvOzmj8wJmzBTLtBocRd5V7eGefBL_SWZZeLws2e1LKA-KtwAg"
+          },
+          "header_base64url": "eyJib2R5X3NoYTI1NiI6ImpZenpvV3dpRUUwTGJCUUgtcXMyRlphaWVSZWxLaUlFZG9tSXBOcUdFZFUiLCJjb250cmFjdCI6Im90ZXJ5bi5hZG1pbi1wdWJsaWNhdGlvbi52MSIsImRpc3BhdGNoX3JlZiI6IjcwNiIsInB1Ymxpc2hlcl9hZ2VudF9pZCI6ImFnZW50LWEiLCJwdWJsaXNoaW5nX2Vwb2NoIjoxMCwicHVycG9zZSI6InJlc3VsdCIsInJlcXVlc3RfZmluZ2VycHJpbnQiOiItSV9uNDE0V3dUQkloNU9FTkJMalVCUktXb2xwTjVaRHNjSWU1NHlsajFNIiwicm91dGUiOiJ3b3JsZC8wMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMTEiLCJzaWduYXR1cmUiOiJHbW14cEYxcEFyOEd4TTF6ajBDdmNlWFdnRlBXZXJab1p3Q1Jjdk96bWo4d0ptekJUTHRCb2NSZDVWN2VHZWZCTF9TV1paZUx3czJlMUxLQS1LdHdBZyJ9"
         }
       },
       "wrong_result_digest": {
@@ -480,12 +517,12 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
           "audit_event_ids": [],
           "effective_revision": "019a5620-0000-7000-8000-000000000021",
           "progress": null,
-          "completed_at": "2026-11-05T12:00:00Z",
+          "completed_at": "2026-11-05T12:00:00.000000Z",
           "agent_id": "agent-a",
           "agent_build": "fixture",
-          "signature": "gpoTDHaHqO2ZiFUyCgT11v6g4kAz9hJ61MmiwyFua-VBm7he53_SP9nLx5XiDhdII6xB9bv2vqxNryl2CGzgCQ"
+          "signature": "Snp9vpZNZLQLaZ8ug6A1fj_Eh-Uc6riVbwp1wsoT9F-ukCBbxZhAHE58IAuyKtSuDZpFw55zsJbCb-rNMxKPBw"
         },
-        "body_sha256": "jmR_6d1lzktzD-m1rROfPMFoE36emmnQgCleXGdkuUw",
+        "body_sha256": "ms-PY7SP6LLbw0sw-8V5gV_dXQNQM8wZ7KhY2boj7oY",
         "result_sha256": "wen4oZivIKu0x9pwyeYW6dDLWR53jbbThfhuCx0DU-o",
         "receipt_agreement": "mismatch",
         "decision": "receipt_conflict",
@@ -510,6 +547,20 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
               "retryable": false
             }
           }
+        },
+        "publication": {
+          "proof": {
+            "contract": "oteryn.admin-publication.v1",
+            "purpose": "result",
+            "dispatch_ref": "706",
+            "request_fingerprint": "-I_n414WwTBIh5OENBLjUBRKWolpN5ZDscIe54ylj1M",
+            "route": "world/019a5620-0000-7000-8000-000000000011",
+            "body_sha256": "ms-PY7SP6LLbw0sw-8V5gV_dXQNQM8wZ7KhY2boj7oY",
+            "publisher_agent_id": "agent-a",
+            "publishing_epoch": 10,
+            "signature": "l_2yrF0HuZ6n2fd7pC7UmpbZD6aIFctjxGq5xef5MoFVqnUFOD9yxVLUAKREVEss_V_lqQ7Rtq5Ah--v2A5hBQ"
+          },
+          "header_base64url": "eyJib2R5X3NoYTI1NiI6Im1zLVBZN1NQNkxMYncwc3ctOFY1Z1ZfZFhRTlFNOHdaN0toWTJib2o3b1kiLCJjb250cmFjdCI6Im90ZXJ5bi5hZG1pbi1wdWJsaWNhdGlvbi52MSIsImRpc3BhdGNoX3JlZiI6IjcwNiIsInB1Ymxpc2hlcl9hZ2VudF9pZCI6ImFnZW50LWEiLCJwdWJsaXNoaW5nX2Vwb2NoIjoxMCwicHVycG9zZSI6InJlc3VsdCIsInJlcXVlc3RfZmluZ2VycHJpbnQiOiItSV9uNDE0V3dUQkloNU9FTkJMalVCUktXb2xwTjVaRHNjSWU1NHlsajFNIiwicm91dGUiOiJ3b3JsZC8wMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMTEiLCJzaWduYXR1cmUiOiJsXzJ5ckYwSHVaNm4yZmQ3cEM3VW1wYlpENmFJRmN0anhHcTV4ZWY1TW9GVnFuVUZPRDl5eFZMVUFLUkVWRXNzX1ZfbHFRN1J0cTVBaC0tdjJBNWhCUSJ9"
         }
       },
       "matching_success": {
@@ -528,12 +579,12 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
           "audit_event_ids": [],
           "effective_revision": "019a5620-0000-7000-8000-000000000021",
           "progress": null,
-          "completed_at": "2026-11-05T12:00:00Z",
+          "completed_at": "2026-11-05T12:00:00.000000Z",
           "agent_id": "agent-a",
           "agent_build": "fixture",
-          "signature": "x0gA6K4ByLzqah3t1OsDFNXffKoDbZCKg4QQZRn4wfhU6l6bTpk1N9CNurt7IRScCBSIVQgqocBQ7kG_rocFDg"
+          "signature": "WdqP779G0BYe99C9x0MsVZd-YrAx5pUJve6jTr7ESE5IPB-ZcjakuiEEXCGdJEMGlu2_64YdK9zZcn79m1ohCQ"
         },
-        "body_sha256": "d3UOFfYXoX4xTWEFvYdhzMqSYX7zigeEMXA21W7x37Y",
+        "body_sha256": "kDJRk7LOFbzJEpltVBf74YcMcOcB7k9g1SfH96xda84",
         "result_sha256": "Kwa1jdT1xdIkc8QjArgiatZ7gvnM1WNn9hRLxyBaBA8",
         "receipt_agreement": "matches",
         "decision": "settle_and_link",
@@ -552,6 +603,20 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
           "body": {
             "status": "recorded"
           }
+        },
+        "publication": {
+          "proof": {
+            "contract": "oteryn.admin-publication.v1",
+            "purpose": "result",
+            "dispatch_ref": "706",
+            "request_fingerprint": "-I_n414WwTBIh5OENBLjUBRKWolpN5ZDscIe54ylj1M",
+            "route": "world/019a5620-0000-7000-8000-000000000011",
+            "body_sha256": "kDJRk7LOFbzJEpltVBf74YcMcOcB7k9g1SfH96xda84",
+            "publisher_agent_id": "agent-a",
+            "publishing_epoch": 10,
+            "signature": "mbHsUy0k16baLSX_36yKQQfYhAclgpaHhI5ipS6nt45eD31wEM3_EC34W0q7SI5S2WhzfAdXGt1RO2yKaAqSBQ"
+          },
+          "header_base64url": "eyJib2R5X3NoYTI1NiI6ImtESlJrN0xPRmJ6SkVwbHRWQmY3NFljTWNPY0I3azlnMVNmSDk2eGRhODQiLCJjb250cmFjdCI6Im90ZXJ5bi5hZG1pbi1wdWJsaWNhdGlvbi52MSIsImRpc3BhdGNoX3JlZiI6IjcwNiIsInB1Ymxpc2hlcl9hZ2VudF9pZCI6ImFnZW50LWEiLCJwdWJsaXNoaW5nX2Vwb2NoIjoxMCwicHVycG9zZSI6InJlc3VsdCIsInJlcXVlc3RfZmluZ2VycHJpbnQiOiItSV9uNDE0V3dUQkloNU9FTkJMalVCUktXb2xwTjVaRHNjSWU1NHlsajFNIiwicm91dGUiOiJ3b3JsZC8wMTlhNTYyMC0wMDAwLTcwMDAtODAwMC0wMDAwMDAwMDAwMTEiLCJzaWduYXR1cmUiOiJtYkhzVXkwazE2YmFMU1hfMzZ5S1FRZlloQWNsZ3BhSGhJNWlwUzZudDQ1ZUQzMXdFTTNfRUMzNFcwcTdTSTVTMldoemZBZFhHdDFSTzJ5S2FBcVNCUSJ9"
         }
       }
     }
@@ -559,7 +624,7 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
 }
 ```
 
-The `prepared_bare_post_requires_attested_receipt` vector uses the original bare World-state issuance whose signed fingerprint and node receipt appear in the replay frame for dispatch `704`. The bare mapping uses dispatch `706`, the original agent-a at epoch 10, the verified success receipt and the same original phase-2 signing audit. The pinned `/results` path qualifies the bare POST using that audit and the stored wire-version-1 request. The success payload echoes the requested `state`. The matching POST returns HTTP 200 with the recorded acknowledgement after settlement. [Pinned phase-2 result gate][platform-phase2-results] · [Pinned result qualification][platform-result-version] The bare recovery exchange uses disposition UUID suffix `66`, the original request fingerprint and the same receipt, the operator authorization UUID suffix `72` and the successor agent-b at epoch 11. The separate operator and original command actor use UUID suffixes `25` and `24` respectively. Apply the named POSTs in order while the original publisher remains current after revision-zero fallback. Construct the matching bare result from the pinned policy result shape, with `agent_id=agent-a`, `agent_build=fixture`, the World-state receipt IDs, completion, ledger ID and typed result, and `effective_revision` equal to the operation ID. The rejection instead sets `status=rejected`, the given error, null result and null effective revision. The wrong-result case keeps the success outcome and changes only `result.previous_state` to `closed`. Sign each body with fixture seed `22`. `body_sha256` hashes the JCS body including its signature. `result_sha256` hashes JCS of the result field. [Policy result shape][policy-result-fixture] · [Original node receipt][receipt-fixture]
+The `prepared_bare_post_requires_attested_receipt` vector uses the original bare World-state issuance whose signed fingerprint and node receipt appear in the replay frame for dispatch `704`. The bare mapping uses dispatch `706`, the original agent-a at epoch 10, the verified success receipt and the same original phase-2 signing audit. The pinned `/results` path qualifies the bare POST using that audit and the stored wire-version-1 request. The success payload echoes the requested `state`. The matching POST returns HTTP 200 with the recorded acknowledgement after settlement. [Pinned phase-2 result gate][platform-phase2-results] · [Pinned result qualification][platform-result-version] The bare recovery exchange uses disposition UUID suffix `66`, the original request fingerprint and the same receipt, the operator authorization UUID suffix `72` and the successor agent-b at epoch 11. The separate operator and original command actor use UUID suffixes `25` and `24` respectively. Apply the named POSTs in order while the original publisher remains current after revision-zero fallback. Construct the matching bare result from the pinned policy result shape, with `agent_id=agent-a`, `agent_build=fixture`, the World-state receipt IDs, completion, ledger ID and typed result, and `effective_revision` equal to the operation ID. The rejection uses the agent clock's whole-second completion timestamp, `status=rejected`, the given error, null result and null effective revision. The wrong-result case keeps the success outcome and changes only `result.previous_state` to `closed`. Sign each body with fixture seed `22`. `body_sha256` hashes the JCS body including its signature. `result_sha256` hashes JCS of the result field. [Policy result shape][policy-result-fixture] · [Original node receipt][receipt-fixture]
 
 The [fixture schema][fixture-schema] covers the new closed objects. Nested ADM requests and results use the existing ADM schemas, and the node fixture uses the exact copied reply schema. The [policy vectors][policy-vectors] pin storage identity, negotiation, owner, key purpose, lock order, nonterminal decisions and clock edges. The replay bundle examples use a control attestation ten seconds ahead of the Platform issue clock, within the defined skew window. The governance suite checks these files and the contract lock.
 
