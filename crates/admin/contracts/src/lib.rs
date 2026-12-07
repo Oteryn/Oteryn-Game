@@ -1,5 +1,6 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
 mod catalog;
+mod character_rescue;
 mod envelope;
 mod host_lifecycle;
 mod json;
@@ -7,6 +8,7 @@ mod node_admin;
 mod schema;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 pub use catalog::*;
+pub use character_rescue::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 pub use envelope::*;
 pub use host_lifecycle::*;
@@ -73,3 +75,7 @@ pub fn verify_signature<T: Serialize>(
 pub fn digest<T: Serialize>(value: &T) -> Result<String, WireError> {
     Ok(URL_SAFE_NO_PAD.encode(Sha256::digest(canonical(value)?)))
 }
+
+#[cfg(test)]
+#[path = "character_rescue_tests.rs"]
+mod character_rescue_tests;

@@ -464,6 +464,30 @@
         "last_logins"
       ]
     },
+    "CharacterRescueResult": {
+      "type": "object",
+      "properties": {
+        "location_revision": {
+          "$ref": "#/$defs/LocationRevision"
+        },
+        "prior_location_ref": {
+          "type": "string"
+        },
+        "relocation_receipt": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "resolved_destination_id": {
+          "$ref": "#/$defs/SafeDestinationId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "prior_location_ref",
+        "resolved_destination_id",
+        "location_revision",
+        "relocation_receipt"
+      ]
+    },
     "Completeness": {
       "type": "string",
       "enum": [
@@ -1214,6 +1238,11 @@
         "entries"
       ]
     },
+    "LocationRevision": {
+      "type": "string",
+      "maxLength": 41,
+      "pattern": "^[1-9][0-9]{0,19}:[1-9][0-9]{0,19}$"
+    },
     "LogLevel": {
       "type": "string",
       "enum": [
@@ -1856,6 +1885,9 @@
           "$ref": "#/$defs/AnalyticsQueryResult"
         },
         {
+          "$ref": "#/$defs/CharacterRescueResult"
+        },
+        {
           "$ref": "#/$defs/DrainResult"
         },
         {
@@ -2207,6 +2239,11 @@
         "role",
         "connections"
       ]
+    },
+    "SafeDestinationId": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]*$"
     },
     "Sanction": {
       "type": "object",

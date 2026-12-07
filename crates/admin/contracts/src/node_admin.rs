@@ -15,6 +15,9 @@ pub struct NodeAdminRequest {
 
 /// Bind node receipts and agent preflight to the same signed request fields.
 pub fn node_command_binding(request: &Request) -> Result<String, WireError> {
+    if request.operation == CHARACTER_RESCUE {
+        return crate::character_rescue::receipt_binding(request);
+    }
     digest(&(
         &request.operation,
         request.operation_version,
@@ -72,6 +75,7 @@ macro_rules! commands {
 }
 
 commands! {
+    CharacterRescueTeleport("character.rescue.teleport"): CharacterRescueParams => CharacterRescueResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerKick("player.kick"): KickParams => KickResult,
     PlayerMessage("player.message"): MessageParams => MessageResult,

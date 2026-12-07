@@ -99,6 +99,30 @@
         "recipients"
       ]
     },
+    "CharacterRescueResult": {
+      "type": "object",
+      "properties": {
+        "location_revision": {
+          "$ref": "#/$defs/LocationRevision"
+        },
+        "prior_location_ref": {
+          "type": "string"
+        },
+        "relocation_receipt": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "resolved_destination_id": {
+          "$ref": "#/$defs/SafeDestinationId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "prior_location_ref",
+        "resolved_destination_id",
+        "location_revision",
+        "relocation_receipt"
+      ]
+    },
     "DrainResult": {
       "type": "object",
       "properties": {
@@ -149,6 +173,10 @@
         "id"
       ]
     },
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
     "ErrorCode": {
       "type": "string",
       "enum": [
@@ -183,6 +211,11 @@
       "required": [
         "fenced_session_generation"
       ]
+    },
+    "LocationRevision": {
+      "type": "string",
+      "maxLength": 41,
+      "pattern": "^[1-9][0-9]{0,19}:[1-9][0-9]{0,19}$"
     },
     "MessageResult": {
       "type": "object",
@@ -253,6 +286,23 @@
     },
     "NodeResult": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "character.rescue.teleport"
+            },
+            "result": {
+              "$ref": "#/$defs/CharacterRescueResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
         {
           "type": "object",
           "properties": {
@@ -472,6 +522,11 @@
         "save_receipt",
         "state"
       ]
+    },
+    "SafeDestinationId": {
+      "type": "string",
+      "maxLength": 64,
+      "pattern": "^[a-z][a-z0-9_-]*$"
     },
     "SaveReceipt": {
       "type": "object",
