@@ -1,8 +1,11 @@
 use crate::bestiary_postgres_harness::{
-    CHANNEL, Harness, TestResult, WORLD, configured_admin, debug, id, runtime,
+    CHANNEL, CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id, runtime,
 };
 use crate::node::{
-    offline_admin::{Committed, Failure, Refusal, WorldAction, WorldRequest, submit_on},
+    offline_admin::{
+        Committed, Failure, LogoutRequest, Refusal, RelocateRequest, SanctionProfile,
+        SanctionRequest, WorldAction, WorldRequest, submit_on,
+    },
     uuid_text,
 };
 use oteryn_admin_contracts::{NodeResult, WorldState};
@@ -11,6 +14,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 #[test]
 fn offline_world_postgres_fences_live_holder_and_reconciles_audited_receipt() -> TestResult {
+    run(false)
+}
+
+#[test]
+fn offline_postgres_refuses_production_without_state_or_evidence() -> TestResult {
+    run(true)
+}
+
+fn run(production: bool) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
@@ -29,7 +41,7 @@ fn offline_world_postgres_fences_live_holder_and_reconciles_audited_receipt() ->
                     .await?;
                     let suffix = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
                     let login = format!("offline_world_{suffix}");
-                    let result = exercise(&h, &login).await;
+                    let result = exercise(&h, &login, production).await;
                     h.cleanup().await?;
                     let mut admin = PgConnection::connect(&admin).await?;
                     sqlx::query(sqlx::AssertSqlSafe(format!("DROP ROLE IF EXISTS {login}")))
@@ -46,7 +58,7 @@ fn offline_world_postgres_fences_live_holder_and_reconciles_audited_receipt() ->
     Ok(())
 }
 
-async fn exercise(h: &Harness, login: &str) -> TestResult {
+async fn exercise(h: &Harness, login: &str, production: bool) -> TestResult {
     let options = h.pool.connect_options();
     let database = options.get_database().ok_or("test database name")?;
     let password = format!("{login}_test");
@@ -68,12 +80,14 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
     let mut connection =
         PgConnection::connect(&format!("postgresql://{login}:{password}@{address}")).await?;
 
+    let deployment = label_deployment(h, if production { "production" } else { "staging" }).await?;
     let world = uuid_text(&id(WORLD));
     let absent_revision = "0";
     let request = |seed, action| WorldRequest {
         version: 1,
         operation_id: uuid_text(&id(seed)),
         world_id: world.clone(),
+        deployment: deployment.clone(),
         operator: login.into(),
         reason: "emergency maintenance test".into(),
         action,
@@ -94,24 +108,41 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
     )))
     .execute(&h.pool)
     .await?;
+    if production {
+        return production_refusals(h, &mut connection, &set).await;
+    }
     let error = sqlx::query("UPDATE admin_world_admission SET state=DEFAULT WHERE false")
         .execute(&mut connection)
         .await
-        .expect_err("the offline login must write World state through the procedure");
+        .err()
+        .ok_or("the offline login must write World state through the procedure")?;
     assert_eq!(
-        error.as_database_error().and_then(|error| error.code()).as_deref(),
+        error
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
         Some("42501")
     );
     let error = sqlx::query("SELECT game_admin_offline_maintenance($1)")
         .bind(oteryn_admin_contracts::canonical(&set).map_err(debug)?)
         .execute(&mut connection)
         .await
-        .expect_err("calling the procedure directly must still respect World custody");
+        .err()
+        .ok_or("calling the procedure directly must still respect World custody")?;
     assert_eq!(
-        error.as_database_error().and_then(|error| error.code()).as_deref(),
+        error
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
         Some("OA004")
     );
 
+    let mut foreign = set.clone();
+    foreign.deployment = format!("staging:{}", id_text(92));
+    assert!(matches!(
+        submit_on(&mut connection, &foreign).await,
+        Err(Failure::NotIssued(Refusal::Forbidden))
+    ));
     let mut wrong_actor = set.clone();
     wrong_actor.operator = "different-control-login".into();
     assert!(matches!(
@@ -214,5 +245,177 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
             if result.previous_state == WorldState::Maintenance && result.state == WorldState::Open))
     );
     assert_eq!(h.count("admin_command_ledger").await?, 3);
+
+    label_deployment(h, "production").await?;
+    assert!(matches!(
+        submit_on(&mut connection, &status).await,
+        Err(Failure::NotIssued(Refusal::Forbidden))
+    ));
+    assert_eq!(h.count("admin_command_ledger").await?, 3);
     Ok(())
+}
+
+pub(super) async fn label_deployment(h: &Harness, environment: &str) -> TestResult<String> {
+    let options = h.pool.connect_options();
+    let database = options.get_database().ok_or("test database name")?;
+    let deployment = format!("{environment}:{}", id_text(91));
+    sqlx::query(sqlx::AssertSqlSafe(format!(
+        "ALTER DATABASE {database} SET oteryn.offline_deployment = '{deployment}'",
+    )))
+    .execute(&h.pool)
+    .await?;
+    Ok(deployment)
+}
+
+async fn production_refusals(
+    h: &Harness,
+    connection: &mut PgConnection,
+    set: &WorldRequest,
+) -> TestResult {
+    h.root
+        .revoke_node_registration(h.node.fact())
+        .await
+        .map_err(debug)?;
+
+    // The original wire request was sufficient to write maintenance on this
+    // unheld World. An unbound request must now also be refused.
+    let mut legacy = serde_json::to_value(set)?;
+    legacy
+        .as_object_mut()
+        .ok_or("request object")?
+        .remove("deployment");
+    assert_sql_refused(
+        connection,
+        "SELECT game_admin_offline_maintenance($1)",
+        &oteryn_admin_contracts::canonical(&legacy).map_err(debug)?,
+    )
+    .await?;
+
+    let mut actions = vec![
+        WorldAction::Status,
+        set.action.clone(),
+        WorldAction::Maintenance {
+            enabled: false,
+            expected_revision: "0".into(),
+        },
+        WorldAction::Relocate {
+            request: RelocateRequest {
+                character: id_text(CHARACTER),
+                channel: id_text(CHANNEL),
+                character_revision: 1,
+                lease_generation: 1,
+                write_sequence: 1,
+                node_config: "/etc/oteryn/node.toml".into(),
+                bundle_digest: "ab".repeat(32),
+                recovery_event: "ab".repeat(16),
+            },
+        },
+    ];
+    for require_kick in [false, true] {
+        actions.push(WorldAction::Logout {
+            request: LogoutRequest {
+                character: id_text(CHARACTER),
+                session: id_text(SESSION),
+                generation: 1,
+                require_kick,
+            },
+        });
+    }
+    for (profile, mute) in [
+        (SanctionProfile::BanCharacter, false),
+        (SanctionProfile::Mute, true),
+    ] {
+        for revoke in [false, true] {
+            actions.push(WorldAction::Sanction {
+                decision: SanctionRequest {
+                    profile,
+                    account: mute.then(|| id_text(40)),
+                    character: Some(id_text(CHARACTER)),
+                    stream: id_text(93),
+                    revision: if revoke { 2 } else { 1 },
+                    prior: revoke.then_some(1),
+                    start: (!revoke).then_some(1),
+                    end: (mute && !revoke).then_some(2),
+                    mute_policy: mute.then_some(1),
+                    mute_reason_code: mute.then_some(1),
+                },
+            });
+        }
+    }
+    for action in actions {
+        let sql = match action {
+            WorldAction::Status => "SELECT game_admin_offline_status($1)",
+            WorldAction::Maintenance { .. } => "SELECT game_admin_offline_maintenance($1)",
+            WorldAction::Relocate { .. } => {
+                "SELECT game_admin_offline_relocate(NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,NULL,$1)"
+            }
+            WorldAction::Logout { .. } => "SELECT game_admin_offline_terminal($1,0,'')",
+            WorldAction::Sanction { .. } => "SELECT game_admin_offline_sanction($1,NULL)",
+        };
+        let request = WorldRequest {
+            action,
+            ..set.clone()
+        };
+        assert!(request.is_valid(), "{request:?}");
+        assert_sql_refused(
+            connection,
+            sql,
+            &oteryn_admin_contracts::canonical(&request).map_err(debug)?,
+        )
+        .await?;
+        assert!(
+            matches!(
+                submit_on(connection, &request).await,
+                Err(Failure::NotIssued(Refusal::Forbidden))
+            ),
+            "{request:?}"
+        );
+    }
+
+    let mut foreign = set.clone();
+    foreign.deployment = format!("staging:{}", id_text(91));
+    sqlx::query("SELECT set_config('oteryn.offline_deployment',$1,false)")
+        .bind(&foreign.deployment)
+        .execute(&mut *connection)
+        .await?;
+    assert_sql_refused(
+        connection,
+        "SELECT game_admin_offline_maintenance($1)",
+        &oteryn_admin_contracts::canonical(&foreign).map_err(debug)?,
+    )
+    .await?;
+
+    for table in [
+        "admin_world_admission",
+        "admin_command_claims",
+        "admin_command_ledger",
+        "admin_node_receipts",
+    ] {
+        assert_eq!(h.count(table).await?, 0, "{table}");
+    }
+    eprintln!("OFFLINE_PRODUCTION_GATE PG EXECUTED");
+    Ok(())
+}
+
+async fn assert_sql_refused(
+    connection: &mut PgConnection,
+    sql: &'static str,
+    bytes: &[u8],
+) -> TestResult {
+    let mut tx = connection.begin().await?;
+    let outcome = sqlx::query(sql).bind(bytes).execute(&mut *tx).await;
+    tx.rollback().await?;
+    let code = outcome
+        .as_ref()
+        .err()
+        .and_then(sqlx::Error::as_database_error)
+        .and_then(|error| error.code());
+    if code.as_deref() != Some("42501") {
+        return Err(format!("{sql} must refuse production with 42501, got {code:?}").into());
+    }
+    Ok(())
+}
+
+fn id_text(seed: u8) -> String {
+    uuid_text(&id(seed))
 }

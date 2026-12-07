@@ -5,6 +5,15 @@ The GameNode emergency path runs through the existing root-only `oteryn-game-ops
 
 Configure a dedicated database login with CONNECT and membership in `oteryn_game_offline_admin`. Keep control and runtime credentials separate from this login. Its authenticated login is the operator recorded with the required reason. Pass the WorldId in `--world`. A current assignment anywhere in that World prevents a new operation, including a Channel or Instance that has not published readiness. A stopped node that still has a current registration must first have that registration ended through the existing fenced registration command.
 
+Offline commands are enabled only for test and staging deployments. During database
+provisioning, the database owner assigns a deployment-specific UUIDv7 with
+`ALTER DATABASE <database> SET oteryn.offline_deployment = 'staging:<deployment-id>'`
+and puts the same value in the root CLI config's top-level `offline_deployment`
+field. Use `test:` for test databases. A missing or mismatched identity refuses
+the request, including receipt recovery. Production is disabled pending a
+separate owner decision and invocation acknowledgment. Retained requests from
+before deployment binding cannot be reused.
+
 ```text
 oteryn-game-ops --config <path> offline status --world <world-id> --reason <reason> --request <file>
 oteryn-game-ops --config <path> offline world maintenance-set --world <world-id> --expected-revision <revision> --reason <reason> --request <file>

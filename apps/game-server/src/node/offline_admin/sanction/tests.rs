@@ -6,6 +6,7 @@ fn offline_mute_apply_and_revoke_encode_for_enforcement_owner() -> Result<(), &'
         version: 1,
         operation_id: "0193f0c2-0000-7000-8000-000000000001".into(),
         world_id: "0193f0c2-0000-7000-8000-000000000002".into(),
+        deployment: "test:0193f0c2-0000-7000-8000-000000000009".into(),
         operator: "game_control".into(),
         reason: "tested moderation decision".into(),
         action: WorldAction::Status,
