@@ -14,3 +14,27 @@ oteryn-game-ops --config <path> offline world maintenance-clear --world <world-i
 Use the revision from the status report, or `0` for an unset flag. A maintenance receipt's operation ID is the new revision. Clearing maintenance opens the world. A separately closed world stays closed and refuses the maintenance transition.
 
 Each invocation retains its complete request in the validated operator state directory before connecting to Game. Reuse the same filename and arguments to recover the original receipt or report. The report includes the database observation time. A fresh status observation takes a new filename. Status reads the Game admission flag and records the observation in the ADM ledger. The flag, maintenance receipt, and audit commit together. `NotIssued` means the requested effect was refused before commit, `ReadFailed` means the CLI could not obtain the required state, and `IssuedUnknown` means commit acknowledgement was lost. `Committed` carries the recorded receipt or report.
+
+## Characters and sanctions
+
+The same `offline` command accepts these actions. Each invocation also takes
+`--world`, `--reason`, and `--request` as above.
+
+- `character kick-release --character <id> --session <id> --generation <n>`
+  terminally releases the specified session after verifying its revocation
+  marker. `character force-logout` takes the same selectors and can release
+  a stranded session without a prior kick. Both write the ordinary admission
+  lifecycle receipt and an ADM audit row in the deciding transaction.
+- `character relocate-temple --character <id> --channel <id> --character-revision <n>
+  --lease-generation <n> --write-sequence <n> --node-config <path> --bundle-digest <hex>`
+  resolves the home or default temple from the pinned World bundle. It updates
+  the saved position while preserving vitals and rest. The Character must have
+  a matching saved position and be clear of active sessions and pending placement.
+- `sanction apply --profile ban-character --character <id> --stream <id>
+  --revision <n> --effective-ms <unix-ms>` commits through Game Enforcement.
+  `ban-account` takes `--account <id>` and scopes the account portfolio to the
+  specified World. `mute` takes both selectors and requires `--expires-ms`,
+  `--policy-revision`, and `--reason-code`. `sanction revoke` takes the same
+  profile and target selectors and uses `--prior <revision>` in place of the
+  effective and expiry times. A mute revoke retains the policy revision. The
+  returned Enforcement receipt reports the decision, including a durable rejection.

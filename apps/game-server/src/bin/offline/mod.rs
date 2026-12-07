@@ -1,3 +1,5 @@
+mod commands;
+
 use super::{
     Arguments, DatabaseConfig, DurabilityRoot, Failure, OpsConfig, Outcome, event, uuid_text,
     uuid_v7,
@@ -24,19 +26,7 @@ pub(super) async fn dispatch(
             let root = connect(&config.database).await.map_err(|_| {
                 Failure::Unavailable("ReadFailed: connecting to the durability owner".into())
             })?;
-            offline_admin::submit(&root, request)
-                .await
-                .map_err(|failure| match failure {
-                    offline_admin::Failure::NotIssued(reason) => {
-                        Failure::Rejected(format!("NotIssued: {reason:?}"))
-                    }
-                    offline_admin::Failure::ReadFailed => {
-                        Failure::Unavailable("ReadFailed: offline world state or receipt".into())
-                    }
-                    offline_admin::Failure::IssuedUnknown => Failure::Ambiguous(
-                        "IssuedUnknown: use the same retained request to reconcile".into(),
-                    ),
-                })
+            commands::submit(&root, config, request).await
         },
     )
     .await?;
@@ -64,11 +54,7 @@ async fn execute(
             }
         }
         [_, action] if action == "status" => WorldAction::Status,
-        _ => {
-            return Err(Failure::Usage(
-                "offline world maintenance-set|maintenance-clear --expected-revision <revision> or offline status; both require --world <id> --reason <reason> --request <file>",
-            ));
-        }
+        _ => commands::parse(&mut arguments)?,
     };
     let name = arguments.take("request")?;
     let mut request = WorldRequest {

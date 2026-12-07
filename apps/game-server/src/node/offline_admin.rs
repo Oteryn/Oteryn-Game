@@ -1,18 +1,30 @@
 //! Root emergency operations against the Game-owned world admission store and ADM ledger.
 
+mod character;
+mod sanction;
+
+pub use character::{LogoutRequest, RelocateRequest, TempleMap};
+pub use sanction::{SanctionProfile, SanctionRequest};
+
 use super::{uuid_bytes, uuid_text};
+use crate::character_recovery_fence::SealedCharacterRecoveryFence;
+use crate::durability::platform_streams::enforcement_wire::{Code, EnforcementResult};
 use crate::durability::{CheckoutOutcome, DurabilityRoot};
 use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     NodeReceipt, NodeResult, Operation, WorldState, WorldStateResult, canonical, digest,
 };
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use serde_json::json;
 use sqlx::{Connection, PgConnection, PgTransaction};
 use std::time::Duration;
 
 const SOURCE: &str = "oteryn-game-ops";
 const STATUS: &str = "offline.world.status";
+const FORCE_LOGOUT: &str = "offline.character.force_logout";
+const RELEASE_KICK: &str = "offline.character.kick_release";
+const RELOCATE: &str = "player.position.reset";
 const BUDGET: Duration = Duration::from_secs(5);
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -23,6 +35,15 @@ pub enum WorldAction {
         expected_revision: String,
     },
     Status,
+    Logout {
+        request: LogoutRequest,
+    },
+    Relocate {
+        request: RelocateRequest,
+    },
+    Sanction {
+        decision: SanctionRequest,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -49,6 +70,9 @@ impl WorldRequest {
             && !self.reason.chars().any(char::is_control)
             && match &self.action {
                 WorldAction::Status => true,
+                WorldAction::Logout { request } => request.is_valid(),
+                WorldAction::Relocate { request } => request.is_valid(&self.world_id),
+                WorldAction::Sanction { decision } => decision.is_valid(),
                 WorldAction::Maintenance {
                     expected_revision, ..
                 } => expected_revision == "0" || v7(expected_revision).is_some(),
@@ -74,11 +98,37 @@ pub struct WorldReport {
     pub observed_at: String,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(tag = "effect", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CharacterEffect {
+    SessionReleased {
+        session_id: String,
+        generation: u64,
+        decided_at: i64,
+    },
+    TempleRelocated {
+        x: i32,
+        y: i32,
+        floor: i16,
+    },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CharacterReceipt {
+    pub operation_id: String,
+    pub world_id: String,
+    pub character_id: String,
+    pub effect: CharacterEffect,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum Committed {
     Maintenance(NodeReceipt),
     Status(WorldReport),
+    Character(CharacterReceipt),
+    Sanction(EnforcementResult),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -90,6 +140,8 @@ pub enum Refusal {
     HeldWorld,
     RevisionChanged,
     InvalidState,
+    StaleTarget,
+    MissingTemple,
     OperationConflict,
     WriteFailed,
     PreparationTimedOut,
@@ -102,24 +154,43 @@ pub enum Failure {
     IssuedUnknown,
 }
 
-pub async fn submit(root: &DurabilityRoot, request: &WorldRequest) -> Result<Committed, Failure> {
+pub struct CharacterContext<'a, 's> {
+    pub seal: &'a SealedCharacterRecoveryFence<'s>,
+    pub map: &'a TempleMap,
+}
+
+pub async fn submit(
+    root: &DurabilityRoot,
+    request: &WorldRequest,
+    context: Option<CharacterContext<'_, '_>>,
+) -> Result<Committed, Failure> {
     let mut connection = match root.checkout_ready().checkout_outcome() {
         CheckoutOutcome::Acquired(connection) => connection,
         CheckoutOutcome::Busy(_) => return Err(Failure::NotIssued(Refusal::Busy)),
         CheckoutOutcome::Failed(_) => return Err(Failure::ReadFailed),
     };
-    submit_on(&mut connection, request).await
+    submit_with_context(&mut connection, request, Some(root), context.as_ref()).await
 }
 
+#[cfg(test)]
 pub(crate) async fn submit_on(
     connection: &mut PgConnection,
     request: &WorldRequest,
+) -> Result<Committed, Failure> {
+    submit_with_context(connection, request, None, None).await
+}
+
+pub(crate) async fn submit_with_context(
+    connection: &mut PgConnection,
+    request: &WorldRequest,
+    root: Option<&DurabilityRoot>,
+    context: Option<&CharacterContext<'_, '_>>,
 ) -> Result<Committed, Failure> {
     let world = request
         .world()
         .filter(|_| request.is_valid())
         .ok_or(Failure::NotIssued(Refusal::InvalidRequest))?;
-    let prepared = tokio::time::timeout(BUDGET, prepare(connection, request, world))
+    let prepared = tokio::time::timeout(BUDGET, prepare(connection, request, world, root, context))
         .await
         .map_err(|_| Failure::NotIssued(Refusal::PreparationTimedOut))??;
     let (tx, receipt) = match prepared {
@@ -141,6 +212,8 @@ async fn prepare<'a>(
     connection: &'a mut PgConnection,
     request: &WorldRequest,
     world: WorldId,
+    root: Option<&DurabilityRoot>,
+    context: Option<&CharacterContext<'_, '_>>,
 ) -> Result<Prepared<'a>, Failure> {
     let mut tx = connection.begin().await.map_err(read_failed)?;
     let world_id = uuid_text(world.as_bytes());
@@ -167,6 +240,132 @@ async fn prepare<'a>(
         return Ok(Prepared::Recorded(receipt));
     }
 
+    let character_receipt = |id: &str, effect| CharacterReceipt {
+        operation_id: request.operation_id.clone(),
+        world_id: request.world_id.clone(),
+        character_id: id.into(),
+        effect,
+    };
+    let (operation, risk, status, effects, receipt) = match &request.action {
+        WorldAction::Logout { request: logout } => {
+            let root = root.ok_or(Failure::ReadFailed)?;
+            let effect = character::logout(&mut tx, root, world, logout).await?;
+            let receipt = character_receipt(&logout.character, effect);
+            let operation = if logout.require_kick {
+                RELEASE_KICK
+            } else {
+                FORCE_LOGOUT
+            };
+            (
+                operation,
+                "R2",
+                "succeeded",
+                json!([&receipt]),
+                Committed::Character(receipt),
+            )
+        }
+        WorldAction::Relocate {
+            request: relocation,
+        } => {
+            let context = context.ok_or(Failure::NotIssued(Refusal::MissingTemple))?;
+            let effect =
+                character::relocate(&mut tx, context.seal, context.map, world, relocation).await?;
+            let receipt = character_receipt(&relocation.character, effect);
+            (
+                RELOCATE,
+                "R2",
+                "succeeded",
+                json!([&receipt]),
+                Committed::Character(receipt),
+            )
+        }
+        WorldAction::Sanction { decision } => {
+            lock_world(&mut tx, &world_id).await?;
+            let receipt = sanction::decide(&mut tx, request, decision, &binding).await?;
+            let op = decision.operation();
+            let risk = if decision.profile == SanctionProfile::Mute {
+                "R2"
+            } else {
+                "R3"
+            };
+            let status = if receipt.result_code == Code::Ok {
+                "succeeded"
+            } else {
+                "failed"
+            };
+            (
+                op.name(),
+                risk,
+                status,
+                json!([&receipt]),
+                Committed::Sanction(receipt),
+            )
+        }
+        action @ (WorldAction::Status | WorldAction::Maintenance { .. }) => {
+            lock_world(&mut tx, &world_id).await?;
+            let (op, risk, effects, receipt) =
+                world_effect(&mut tx, request, &world_id, action).await?;
+            (op, risk, "succeeded", effects, receipt)
+        }
+    };
+    let (character, account) = match &request.action {
+        WorldAction::Logout { request } => (Some(&request.character), None),
+        WorldAction::Relocate { request } => (Some(&request.character), None),
+        WorldAction::Sanction { decision } => {
+            (decision.character.as_ref(), decision.account.as_ref())
+        }
+        _ => (None, None),
+    };
+    sqlx::query(
+        "INSERT INTO admin_command_ledger(
+             ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,
+             canonical_request,signer_key_id,admin_id,risk_class,target,status,effects,
+             started_at,finished_at,agent_id)
+         VALUES($1::text::uuid,$1::text::uuid,$1::text::uuid,$2,1,$3,$4,$5,$6,$7,$8,$10,$9,
+                transaction_timestamp(),clock_timestamp(),$5)",
+    )
+    .bind(&request.operation_id)
+    .bind(operation)
+    .bind(&binding)
+    .bind(bytes)
+    .bind(SOURCE)
+    .bind(&request.operator)
+    .bind(risk)
+    .bind(
+        json!({"world_id":world_id,"node_id":null,"character_id":character,"account_ref":account}),
+    )
+    .bind(effects)
+    .bind(status)
+    .execute(&mut *tx)
+    .await
+    .map_err(write_failed)?;
+    if let Committed::Maintenance(receipt) = &receipt {
+        sqlx::query(
+            "INSERT INTO admin_node_receipts(operation_id,request_id,binding,receipt)
+             VALUES($1::text::uuid,$1::text::uuid,$2,$3)",
+        )
+        .bind(&request.operation_id)
+        .bind(&binding)
+        .bind(sqlx::types::Json(receipt))
+        .execute(&mut *tx)
+        .await
+        .map_err(write_failed)?;
+    }
+    if matches!(&receipt, Committed::Character(_) | Committed::Sanction(_)) {
+        sqlx::query(
+            "INSERT INTO admin_command_claims(operation_id,request_id,binding)
+             VALUES($1::text::uuid,$1::text::uuid,$2)",
+        )
+        .bind(&request.operation_id)
+        .bind(binding)
+        .execute(&mut *tx)
+        .await
+        .map_err(write_failed)?;
+    }
+    Ok(Prepared::Commit(tx, receipt))
+}
+
+async fn lock_world(tx: &mut PgTransaction<'_>, world_id: &str) -> Result<(), Failure> {
     // Both scope assignment and admission take these relations in lexical order.
     // The runtime guard lock also excludes assignments for a previously unseen
     // Channel or Instance until this transaction ends.
@@ -176,11 +375,11 @@ async fn prepare<'a>(
                     game_durability_admission_runtime_guards,
                     game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT",
     )
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(read_failed)?;
     sqlx::query("LOCK TABLE game_runtime_scope_assignments IN SHARE MODE NOWAIT")
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(read_failed)?;
     let (known, held, history_valid): (bool, bool, bool) = sqlx::query_as(
@@ -199,8 +398,8 @@ async fn prepare<'a>(
                       )
                 ), game_node_registration_history_valid()",
     )
-    .bind(&world_id)
-    .fetch_one(&mut *tx)
+    .bind(world_id)
+    .fetch_one(&mut **tx)
     .await
     .map_err(read_failed)?;
     if !history_valid {
@@ -209,6 +408,15 @@ async fn prepare<'a>(
     require(known, Refusal::UnknownWorld)?;
     require(!held, Refusal::HeldWorld)?;
 
+    Ok(())
+}
+
+async fn world_effect(
+    tx: &mut PgTransaction<'_>,
+    request: &WorldRequest,
+    world_id: &str,
+    action: &WorldAction,
+) -> Result<(&'static str, &'static str, Value, Committed), Failure> {
     let (state, revision, observed_at): (Option<String>, Option<String>, String) =
         sqlx::query_as(
             r#"SELECT a.state, a.revision::text,
@@ -216,8 +424,8 @@ async fn prepare<'a>(
                FROM (SELECT $1::text::uuid AS world_id) target
                LEFT JOIN admin_world_admission a USING (world_id)"#,
         )
-        .bind(&world_id)
-        .fetch_one(&mut *tx)
+        .bind(world_id)
+        .fetch_one(&mut **tx)
         .await
         .map_err(read_failed)?;
     let state = match state {
@@ -226,13 +434,13 @@ async fn prepare<'a>(
     };
     let report = WorldReport {
         operation_id: request.operation_id.clone(),
-        world_id: world_id.clone(),
+        world_id: world_id.to_owned(),
         state,
         revision,
         observed_at,
     };
 
-    let (operation, risk, effects, receipt) = match &request.action {
+    let effect = match action {
         WorldAction::Status => (
             STATUS,
             "R0",
@@ -262,10 +470,10 @@ async fn prepare<'a>(
                  VALUES($1::text::uuid,$2,$3::text::uuid)
                  ON CONFLICT(world_id) DO UPDATE SET state = EXCLUDED.state, revision = EXCLUDED.revision",
             )
-            .bind(&world_id)
+            .bind(world_id)
             .bind(if *enabled { "maintenance" } else { "open" })
             .bind(&request.operation_id)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(write_failed)?;
             let result = NodeResult::WorldStateSet(WorldStateResult {
@@ -280,7 +488,7 @@ async fn prepare<'a>(
                 completed_at: sqlx::query_scalar(
                     r#"SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"#,
                 )
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut **tx)
                 .await
                 .map_err(read_failed)?,
                 preview: None,
@@ -293,40 +501,9 @@ async fn prepare<'a>(
                 Committed::Maintenance(receipt),
             )
         }
+        _ => return Err(Failure::NotIssued(Refusal::InvalidRequest)),
     };
-    sqlx::query(
-        "INSERT INTO admin_command_ledger(
-             ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,
-             canonical_request,signer_key_id,admin_id,risk_class,target,status,effects,
-             started_at,finished_at,agent_id)
-         VALUES($1::text::uuid,$1::text::uuid,$1::text::uuid,$2,1,$3,$4,$5,$6,$7,$8,'succeeded',$9,
-                transaction_timestamp(),clock_timestamp(),$5)",
-    )
-    .bind(&request.operation_id)
-    .bind(operation)
-    .bind(&binding)
-    .bind(bytes)
-    .bind(SOURCE)
-    .bind(&request.operator)
-    .bind(risk)
-    .bind(json!({"world_id":world_id,"node_id":null,"character_id":null,"account_ref":null}))
-    .bind(effects)
-    .execute(&mut *tx)
-    .await
-    .map_err(write_failed)?;
-    if let Committed::Maintenance(receipt) = &receipt {
-        sqlx::query(
-            "INSERT INTO admin_node_receipts(operation_id,request_id,binding,receipt)
-             VALUES($1::text::uuid,$1::text::uuid,$2,$3)",
-        )
-        .bind(&request.operation_id)
-        .bind(binding)
-        .bind(sqlx::types::Json(receipt))
-        .execute(&mut *tx)
-        .await
-        .map_err(write_failed)?;
-    }
-    Ok(Prepared::Commit(tx, receipt))
+    Ok(effect)
 }
 
 async fn retained(
@@ -347,7 +524,25 @@ async fn retained(
             source == SOURCE && bytes == canonical,
             Refusal::OperationConflict,
         )?;
-        let receipt = match request.action {
+        let receipt = match &request.action {
+            WorldAction::Logout { .. } | WorldAction::Relocate { .. } => {
+                let receipt: CharacterReceipt =
+                    serde_json::from_value(effects[0].clone()).map_err(|_| Failure::ReadFailed)?;
+                if receipt.operation_id != request.operation_id
+                    || receipt.world_id != request.world_id
+                {
+                    return Err(Failure::ReadFailed);
+                }
+                Committed::Character(receipt)
+            }
+            WorldAction::Sanction { .. } => {
+                let receipt: EnforcementResult =
+                    serde_json::from_value(effects[0].clone()).map_err(|_| Failure::ReadFailed)?;
+                if receipt.operation_id != request.operation_id {
+                    return Err(Failure::ReadFailed);
+                }
+                Committed::Sanction(receipt)
+            }
             WorldAction::Status => {
                 let report: WorldReport =
                     serde_json::from_value(effects[0]["world_admission_observed"].clone())

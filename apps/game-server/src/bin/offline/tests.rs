@@ -265,3 +265,150 @@ async fn offline_cli_refuses_unvalidated_state_before_connecting()
     assert!(!directory.0.join("report").exists());
     Ok(())
 }
+
+#[tokio::test]
+async fn offline_cli_retains_character_and_sanction_selectors_before_issuing()
+-> Result<(), Box<dyn std::error::Error>> {
+    let directory = StateDirectory::create()?;
+    let config = config(&directory.0)?;
+    let world = uuid_text(&uuid_v7().map_err(|_| "randomness")?);
+    let target = uuid_text(&uuid_v7().map_err(|_| "randomness")?);
+    let session = uuid_text(&uuid_v7().map_err(|_| "randomness")?);
+    let digest = "ab".repeat(32);
+    let cases = [
+        (
+            "kick",
+            vec![
+                "character",
+                "kick-release",
+                "--character",
+                &target,
+                "--session",
+                &session,
+                "--generation",
+                "2",
+            ],
+        ),
+        (
+            "logout",
+            vec![
+                "character",
+                "force-logout",
+                "--character",
+                &target,
+                "--session",
+                &session,
+                "--generation",
+                "2",
+            ],
+        ),
+        (
+            "temple",
+            vec![
+                "character",
+                "relocate-temple",
+                "--character",
+                &target,
+                "--channel",
+                &session,
+                "--character-revision",
+                "7",
+                "--lease-generation",
+                "2",
+                "--write-sequence",
+                "3",
+                "--node-config",
+                "/etc/game-node.toml",
+                "--bundle-digest",
+                &digest,
+            ],
+        ),
+        (
+            "ban",
+            vec![
+                "sanction",
+                "apply",
+                "--profile",
+                "ban-character",
+                "--character",
+                &target,
+                "--stream",
+                &session,
+                "--revision",
+                "1",
+                "--effective-ms",
+                "1000",
+            ],
+        ),
+        (
+            "revoke",
+            vec![
+                "sanction",
+                "revoke",
+                "--profile",
+                "ban-character",
+                "--character",
+                &target,
+                "--stream",
+                &session,
+                "--revision",
+                "2",
+                "--prior",
+                "1",
+            ],
+        ),
+    ];
+    for (file, command) in cases {
+        let args = Arguments::parse(
+            std::iter::once("offline")
+                .chain(command)
+                .chain(["--world", &world, "--reason", "incident", "--request", file])
+                .map(str::to_owned)
+                .collect(),
+        )
+        .map_err(|error| error.to_string())?;
+        let outcome = execute(
+            &config,
+            secure_file::effective_uid(),
+            args,
+            |path, uid| directory.open(path, uid),
+            async |request| {
+                let bytes = std::fs::read(directory.0.join(file))
+                    .map_err(|error| Failure::Input(error.to_string()))?;
+                let retained: WorldRequest = serde_json::from_slice(&bytes)
+                    .map_err(|error| Failure::Input(error.to_string()))?;
+                assert_eq!(&retained, request);
+                assert_eq!(retained.world_id, world);
+                assert_eq!(retained.reason, "incident");
+                match &retained.action {
+                    WorldAction::Logout { request } => {
+                        assert_eq!(request.require_kick, file == "kick");
+                        assert_eq!(request.session, session);
+                        assert_eq!(request.generation, 2);
+                    }
+                    WorldAction::Relocate { request } => {
+                        assert_eq!(request.channel, session);
+                        assert_eq!(request.character_revision, 7);
+                        assert_eq!(request.lease_generation, 2);
+                        assert_eq!(request.write_sequence, 3);
+                    }
+                    WorldAction::Sanction { decision } => {
+                        assert_eq!(decision.stream, session);
+                        assert_eq!(
+                            decision.prior,
+                            if file == "revoke" { Some(1) } else { None }
+                        );
+                    }
+                    _ => return Err(Failure::Input("unexpected offline action".into())),
+                }
+                Err(Failure::Unavailable("owner reached".into()))
+            },
+        )
+        .await;
+        assert!(
+            matches!(&outcome, Err(Failure::Unavailable(value)) if value == "owner reached"),
+            "{outcome:?}"
+        );
+    }
+    Ok(())
+}
