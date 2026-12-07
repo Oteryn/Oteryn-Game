@@ -112,6 +112,7 @@ impl Mailbox {
         if self.wire.observe_wire(position) {
             let panel = &mut self.properties.cyclopedia_map;
             panel.speed_bonus = None;
+            panel.speed_unavailable = false;
         }
     }
 

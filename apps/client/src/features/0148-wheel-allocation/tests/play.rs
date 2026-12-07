@@ -105,7 +105,7 @@ impl Stepper for Peer {
             status: CommandStatus::Accepted,
             payload,
             wheel: Some(wheel::encode_wheel_reply(&self.wheel).map_err(|_| bad())?),
-            atelier: Some(atelier::encode_reply(&self.atelier).map_err(|_| bad())?),
+            atelier: Some(Ok(atelier::encode_reply(&self.atelier).map_err(|_| bad())?)),
             gift_activation: None,
             resources: Some(Ok(atelier::resources::encode_reply(
                 &atelier::resources::ResourceBalances {
@@ -409,7 +409,7 @@ fn reshape_from_live_context(refresh_eligibility: bool) -> Result<(), Error> {
             status: CommandStatus::Accepted,
             payload: v2::encode_reply(live).map_err(|e| format!("{e:?}"))?,
             wheel: Some(wheel::encode_wheel_reply(&wheel).map_err(|e| format!("{e:?}"))?),
-            atelier: Some(v2::encode_reply(live).map_err(|e| format!("{e:?}"))?),
+            atelier: Some(Ok(v2::encode_reply(live).map_err(|e| format!("{e:?}"))?)),
             gift_activation: None,
             resources: Some(Ok(atelier::resources::encode_reply(
                 &atelier::resources::ResourceBalances {

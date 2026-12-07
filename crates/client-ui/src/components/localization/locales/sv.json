@@ -188,7 +188,7 @@
  "{} — {}%": "{} — {}%",
  "↑\n{}": "↑\n{}",
  "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting POIs preserves discovery credit.": "Hastighetsbonus för upptäckter: +100–195 i helt upptäckta områden, beroende på antalet helt upptäckta områden. Återställning av intressepunkter bevarar avklarade upptäckter.",
- "Current discovery speed bonus:": "Aktuell hastighetsbonus för upptäckter:",
+ "Current discovery speed bonus:": "Aktuell hastighetsbonus för upptäckter:", "Current discovery speed unavailable": "Aktuell upptäcktshastighet är inte tillgänglig",
  "Discovery speed bonus: +100–195 in fully discovered areas, depending on the number of fully discovered areas. Resetting a subarea removes its discovery credit.": "Hastighetsbonus för upptäckter: +100–195 i helt upptäckta områden, beroende på antalet. Återställning av ett delområde tar bort dess upptäckt.",
  "Subarea discovered! All seven points of interest found.": "Delområde upptäckt! Alla sju intressepunkter hittade.",
  "Active client": "Aktiv klient",

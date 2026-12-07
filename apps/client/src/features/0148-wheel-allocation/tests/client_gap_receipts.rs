@@ -98,11 +98,29 @@ pub(crate) async fn admit_item_peer(
             payload: &container,
         },
     ];
+    use wire::world_map as world;
+    let default_map;
+    let map = if map.is_none() && caps.contains(&world::CAPABILITY_WORLD_MAP_VIEW_V1) {
+        default_map = world::encode_world_map_snapshot(&world::WorldMapViewSnapshot {
+            header: world::MapViewHeader {
+                content_generation: [1; 32],
+                bundle_digest: [2; 32],
+                reset_epoch: 0,
+                origin: SPOT,
+                first_visible_floor: SPOT.floor,
+            },
+            tiles: Vec::new(),
+        })
+        .map_err(|error| format!("{error:?}"))?;
+        Some(default_map.as_slice())
+    } else {
+        map
+    };
     if let Some(payload) = map {
         domains.push(DomainSnapshot {
-            domain_id: 17,
+            domain_id: world::STATE_DOMAIN_WORLD_MAP_VIEW,
             revision: 1,
-            snapshot_type: 1,
+            snapshot_type: world::SNAPSHOT_TYPE_WORLD_MAP_VIEW_SNAPSHOT_V1,
             payload,
         });
     } else {

@@ -195,9 +195,14 @@ fn cyclopedia_paging_model_uses_displayed_page_between_replies_and_projection() 
                 app.update();
             }
             let page_visible = |app: &mut App, offset| {
-                texts(app)
-                    .iter()
-                    .any(|row| row.contains(&format!("server-page-{offset}")))
+                let rows = texts(app);
+                if matches!(surface, Surface::Gallery) {
+                    let label = format!("Outfit: Server Page {offset} 0");
+                    rows.iter().any(|row| row == &label)
+                } else {
+                    rows.iter()
+                        .any(|row| row.contains(&format!("server-page-{offset}")))
+                }
             };
             assert!(page_visible(&mut app, shown));
 
