@@ -364,7 +364,7 @@ fn postgres_node_delivery_journal_survives_agent_replacement() -> Result<(), Wir
         resign(&mut node)?;
         let binding = oteryn_admin_contracts::node_command_binding(&node)?;
         let agent_id = agent.config.agent_id.clone();
-        agent.store.journal(&agent_id, &node, &binding).await.map_err(code)?;
+        agent.store.journal(&agent_id, 1, &node, &binding).await.map_err(code)?;
 
         // The socket result was lost. A fresh store sees only the durable journal and receipt.
         let receipt = json!({

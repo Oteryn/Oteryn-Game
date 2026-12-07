@@ -1,4 +1,6 @@
 pub use crate::node_admin::NodeAdminConfig;
+use crate::policy::{Environment, decode_key};
+use ed25519_dalek::VerifyingKey;
 use oteryn_admin_contracts::WireError;
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -20,6 +22,7 @@ pub struct Config {
     pub nodes: Vec<String>,
     pub build_revision: String,
     pub node_admin: Option<NodeAdminConfig>,
+    pub(crate) environment_trust: Option<EnvironmentTrust>,
     #[serde(default)]
     pub analytics_worlds: BTreeMap<String, AnalyticsContext>,
     #[serde(default)]
@@ -43,6 +46,13 @@ impl Config {
             || config.owner_epoch > 9_007_199_254_740_991
         {
             return Err("invalid agent configuration".into());
+        }
+        if config
+            .environment_trust
+            .as_ref()
+            .is_some_and(|trust| trust.not_before >= trust.not_after)
+        {
+            return Err("invalid ADM result key validity window".into());
         }
         if let Some(node) = &config.node_admin
             && (!node.socket_path.is_absolute()
@@ -78,6 +88,31 @@ impl Config {
         }
         Ok(config)
     }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct EnvironmentTrust {
+    pub environment: Environment,
+    #[serde(deserialize_with = "decode_result_key")]
+    pub public_key: VerifyingKey,
+    pub not_before: i64,
+    pub not_after: i64,
+}
+
+impl EnvironmentTrust {
+    pub fn contains(&self, time: i64) -> bool {
+        (self.not_before..self.not_after).contains(&time)
+    }
+}
+
+fn decode_result_key<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<VerifyingKey, D::Error> {
+    let value = String::deserialize(deserializer)?;
+    decode_key(&value)
+        .filter(|key| !key.is_weak())
+        .ok_or_else(|| serde::de::Error::custom("invalid ADM result public key"))
 }
 
 /// Operator-supplied world metadata: no Game table currently owns this tuple.
