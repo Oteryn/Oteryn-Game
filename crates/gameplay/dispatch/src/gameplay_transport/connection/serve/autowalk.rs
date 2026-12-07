@@ -123,6 +123,7 @@ pub(super) async fn walk<S, A>(
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     target: AutoWalkTarget,
+    holder_deadline: Option<tokio::time::Instant>,
 ) -> Result<WalkOutcome, ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -134,11 +135,16 @@ where
         || command.command_type == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
         || matches!(&target, AutoWalkTarget::AdjacentCell(_));
     let command_id = command.command_id;
-    let deadline = crate::gameplay_transport::operation_deadline(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-    );
+    let deadline = || {
+        holder_deadline.unwrap_or_else(|| {
+            crate::gameplay_transport::operation_deadline(
+                crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            )
+        })
+    };
+    let route_by = deadline();
     let input = match crate::gameplay_transport::within_operation(
-        deadline,
+        route_by,
         authority.enter_input(session.admitted.game_session_id),
     )
     .await
@@ -148,7 +154,7 @@ where
         Err(_) => return Ok(WalkOutcome::Unavailable),
     };
     let route = crate::gameplay_transport::within_operation(
-        deadline,
+        route_by,
         authority.item_walk_route(session.actor, session.admitted.game_session_id, target),
     )
     .await;
@@ -189,9 +195,10 @@ where
                 break;
             }
         }
-        let deadline = crate::gameplay_transport::operation_deadline(
-            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-        );
+        let deadline = deadline();
+        if tokio::time::Instant::now() >= deadline {
+            return Ok(WalkOutcome::Unavailable);
+        }
         let attempt = crate::durability::with_holder_deadline(deadline, async {
             let step_input = match crate::gameplay_transport::within_operation(
                 deadline,

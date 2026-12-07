@@ -1884,6 +1884,8 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
             );
             assert!(authority.root.has_holder_waiter());
 
+            // The turn was selected, but no more storage work can start at the cutoff.
+            walk.busy_deadline = Some(tokio::time::Instant::now() + PARK_RESERVE);
             authority.busy.set(false);
             let third = walk
                 .advance(&mut sink, &authority, &mut services, &mut admitted)
@@ -1899,7 +1901,7 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
                 !authority.root.has_holder_waiter(),
                 "a non-Busy podium outcome must leave the holder queue"
             );
-            assert_eq!(authority.steps.get(), 3);
+            assert_eq!(authority.steps.get(), 2);
             Ok::<(), String>(())
         })
         .await

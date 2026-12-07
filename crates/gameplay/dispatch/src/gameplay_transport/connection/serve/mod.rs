@@ -76,9 +76,11 @@ where
 pub(super) struct FrameAdmission {
     activity_at: tokio::time::Instant,
     receipt_deadline: tokio::time::Instant,
+    execution_deadline: Option<tokio::time::Instant>,
     limited: bool,
     activity_recorded: bool,
     receipt_pending: bool,
+    holder_turned: bool,
 }
 
 impl FrameAdmission {
@@ -90,9 +92,11 @@ impl FrameAdmission {
         Self {
             activity_at,
             receipt_deadline,
+            execution_deadline: None,
             limited,
             activity_recorded: false,
             receipt_pending: false,
+            holder_turned: false,
         }
     }
 
@@ -111,7 +115,7 @@ impl FrameAdmission {
 
 impl BufferedStep {
     async fn wait(&self, root: Option<&crate::durability::DurabilityRoot>) -> ParkWake {
-        if self.paced {
+        if self.paced && !self.admission.holder_turned {
             tokio::time::sleep_until(self.due).await;
             ParkWake::Paced
         } else if self.admission.receipt_pending {

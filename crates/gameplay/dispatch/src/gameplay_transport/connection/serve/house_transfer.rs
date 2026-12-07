@@ -403,7 +403,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         .await?
                     {
                         PodiumTurn::Wait(due) => {
-                            queue.set_podium_due(Some(due));
+                            if let Some(deadline) = walk.busy_deadline {
+                                queue.set_podium_park(due, deadline);
+                            } else {
+                                queue.set_podium_due(Some(due));
+                            }
                             podium = Some(walk);
                         }
                         PodiumTurn::Park { earliest, deadline } => {
@@ -462,6 +466,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut admission = super::command::admit_frame(
                 authority, integrity, admission.map(|admission| *admission), priority_reply.as_ref(),
             ).await;
+            admission.holder_turned |= park == Some(ParkWake::Turn);
             let mut limited = admission.limited;
             let new_command = command.command_id == commands.next_command_id();
             let retry_receipt = park == Some(ParkWake::Turn) && admission.receipt_pending;
@@ -530,6 +535,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let retry_until = deadline;
             let deadline = if retry_receipt {
                 admission.receipt_deadline
+            } else if matches!(park, Some(ParkWake::Turn | ParkWake::Expired)) {
+                admission.execution_deadline.unwrap_or(retry_until)
             } else {
                 dispatched_at
                     + if command.command_type == COMMAND_TYPE_LOGOUT_INTENT {
@@ -538,6 +545,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         crate::gameplay_transport::COMMAND_HOLDER_WINDOW
                     }
             };
+            admission.execution_deadline = Some(deadline);
             let receipt_result = replayed.is_some();
             if !new_command {
                 refresh_staff_if_due(authority, admitted, &mut next_staff_refresh).await?;
@@ -581,14 +589,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
                         | oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
                 ) {
+                let replay_deadline = if write.has_issued_write() {
+                    dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                } else {
+                    deadline
+                };
                 let (replayed, replay_write) = with_issued_command(
                     write,
                     admitted.game_session_id,
                     command,
                     crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
-                        deadline,
+                        replay_deadline,
                         crate::gameplay_transport::within_operation(
-                            deadline,
+                            replay_deadline,
                             crate::gameplay_transport::detect_parked_command(Box::pin(
                                 services.replay_item(authority, &mut admitted, command),
                             )),
@@ -1272,14 +1285,13 @@ impl PodiumWalk {
     ) -> Result<PodiumTurn, ServeEnd> {
         let now = Instant::now();
         let budget = crate::durability::ROOT_RECOVERY_WINDOW;
-        let (wake, retry_until) = self
-            .busy_deadline
-            .map_or((ParkWake::Paced, now), |deadline| {
-                (ParkWake::Turn, deadline)
-            });
-        let (dispatched_at, deadline) = wake.command_timing(now, retry_until, budget);
-        self.busy_deadline = Some(deadline);
-        let limit = dispatched_at + budget - PARK_RESERVE;
+        let deadline = self.busy_deadline.unwrap_or(now + budget);
+        let limit = deadline - PARK_RESERVE;
+        if now >= limit {
+            self.waiter = None;
+            self.busy_deadline = None;
+            return Ok(PodiumTurn::Finish(self.refusal(admitted)?));
+        }
         let Ok(permit) = crate::gameplay_transport::within_operation(
             limit,
             Box::pin(authority.enter_input(admitted.game_session_id)),
@@ -1349,7 +1361,6 @@ impl PodiumWalk {
         match outcome {
             route::StepAction::Wait(due) => {
                 self.waiter = None;
-                self.busy_deadline = None;
                 Ok(PodiumTurn::Wait(due))
             }
             route::StepAction::HolderBusy(_) => {
@@ -1362,6 +1373,7 @@ impl PodiumWalk {
                         .item_move_holder_root()
                         .and_then(|root| root.holder_waiter_by(deadline - PARK_RESERVE));
                 }
+                self.busy_deadline = Some(deadline);
                 Ok(PodiumTurn::Park {
                     earliest: now + crate::gameplay_transport::HOLDER_RETRY_FLOOR,
                     deadline,
