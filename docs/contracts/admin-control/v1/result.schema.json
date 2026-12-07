@@ -753,6 +753,30 @@
         "retryable"
       ]
     },
+    "GmGrantResult": {
+      "type": "object",
+      "properties": {
+        "activation": {
+          "$ref": "#/$defs/GrantActivation"
+        },
+        "grant_expires_at": {
+          "type": "string"
+        },
+        "principal": {
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/GrantedRole"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "principal",
+        "role",
+        "grant_expires_at",
+        "activation"
+      ]
+    },
     "GoldFlowRow": {
       "type": "object",
       "properties": {
@@ -955,6 +979,18 @@
         "minute",
         "hour",
         "day"
+      ]
+    },
+    "GrantActivation": {
+      "type": "string",
+      "enum": [
+        "pending_roster_reload"
+      ]
+    },
+    "GrantedRole": {
+      "type": "string",
+      "enum": [
+        "GM"
       ]
     },
     "Inventory": {
@@ -1871,10 +1907,16 @@
           "$ref": "#/$defs/MetricsResult"
         },
         {
+          "$ref": "#/$defs/GmGrantResult"
+        },
+        {
           "$ref": "#/$defs/KickResult"
         },
         {
           "$ref": "#/$defs/MessageResult"
+        },
+        {
+          "$ref": "#/$defs/StatsSetResult"
         },
         {
           "$ref": "#/$defs/TeleportResult"
@@ -2494,6 +2536,230 @@
       "required": [
         "type_id",
         "count"
+      ]
+    },
+    "StatChanges": {
+      "type": "object",
+      "properties": {
+        "blessings": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "capacity_centi_ounces": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "health": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "magic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatMagic"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mana": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "progression": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatProgression"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skills": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkills"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stamina_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "StatMagic": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "mana_spent": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "mana_spent"
+      ]
+    },
+    "StatProgression": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "total_experience": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "total_experience"
+      ]
+    },
+    "StatSkill": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "tries": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "tries"
+      ]
+    },
+    "StatSkills": {
+      "type": "object",
+      "properties": {
+        "axe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "club": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "distance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fishing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fist": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shielding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sword": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "StatsSetResult": {
+      "type": "object",
+      "properties": {
+        "after": {
+          "$ref": "#/$defs/StatChanges"
+        },
+        "before": {
+          "$ref": "#/$defs/StatChanges"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "before",
+        "after"
       ]
     },
     "Status": {

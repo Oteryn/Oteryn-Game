@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GmGrantParams",
+  "type": "object",
+  "properties": {
+    "expected_roster_revision": {
+      "type": "string"
+    },
+    "grant_expires_at": {
+      "type": "string"
+    },
+    "preview_digest": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "principal": {
+      "type": "string"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "principal",
+    "expected_roster_revision",
+    "grant_expires_at"
+  ]
+}

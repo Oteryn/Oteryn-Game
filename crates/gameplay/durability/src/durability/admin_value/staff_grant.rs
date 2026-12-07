@@ -60,7 +60,7 @@ impl LockedCharacter<'_, '_> {
         let enrollment: Option<(String, i64)> = sqlx::query_as(
             "SELECT key_fingerprint, revision FROM game_adm_g10_staff_enrollment
              WHERE environment=$1 AND principal=$2 AND account_id=$3 AND character_id=$4
-               AND world_id=$5 AND enabled FOR SHARE",
+               AND world_id=$5 AND enabled",
         )
         .bind(request.environment)
         .bind(request.principal)
@@ -145,8 +145,8 @@ impl LockedCharacter<'_, '_> {
                  RETURNING granted_at
              )
              INSERT INTO game_adm_g10_admin_outbox
-                (environment,issuer,operation_id,reason_ref,occurred_at)
-             SELECT $1,$2,$3,$13,granted_at FROM effect RETURNING event_id",
+                (environment,issuer,operation_id,operation,reason_ref,occurred_at)
+             SELECT $1,$2,$3,'player.gm.grant',$13,granted_at FROM effect RETURNING event_id",
         )
         .bind(request.environment)
         .bind(issuer)

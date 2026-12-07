@@ -125,6 +125,13 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             channel: config.scope.channel_id.clone(),
             registration: proof.fact(),
             generation,
+            value_changes: config
+                .admin
+                .as_ref()
+                .and_then(|admin| admin.value_changes.as_ref())
+                .and_then(|policy| {
+                    admin_socket::adm_g10::Owner::capture(root, authority, native, policy)
+                }),
         },
         &loops_stop,
     )));

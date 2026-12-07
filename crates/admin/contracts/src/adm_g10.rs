@@ -1,6 +1,7 @@
 //! Operation-specific ADM-G10 v1 payloads, independent of delivery and effect authorization.
 use crate::ErrorCode;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use schemars::JsonSchema;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
@@ -28,7 +29,7 @@ fn nonnegative_i64(value: &str) -> bool {
         .is_some()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GmGrantParams {
     pub principal: String,
@@ -74,18 +75,18 @@ impl GmGrantParams {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub enum GrantedRole {
     GM,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum GrantActivation {
     PendingRosterReload,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct GmGrantResult {
     pub principal: String,
@@ -94,7 +95,7 @@ pub struct GmGrantResult {
     pub activation: GrantActivation,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatsSetParams {
     pub expected_character_revision: String,
@@ -121,14 +122,14 @@ impl StatsSetParams {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatsSetResult {
     pub before: StatChanges,
     pub after: StatChanges,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatChanges {
     #[serde(
@@ -213,28 +214,28 @@ impl StatChanges {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatProgression {
     pub level: u32,
     pub total_experience: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatMagic {
     pub level: u16,
     pub mana_spent: String,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatSkill {
     pub level: u16,
     pub tries: String,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct StatSkills {
     #[serde(
@@ -302,3 +303,79 @@ impl StatSkills {
 #[cfg(test)]
 #[path = "adm_g10_tests.rs"]
 mod tests;
+
+/// The local node receipt carries result-envelope metadata separately from its
+/// operation-specific public payload.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NodeGmGrantResult {
+    pub value: GmGrantResult,
+    pub audit_event_id: Option<String>,
+    pub effective_revision: String,
+}
+
+impl From<NodeGmGrantResult> for GmGrantResult {
+    fn from(value: NodeGmGrantResult) -> Self {
+        value.value
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NodeStatsSetResult {
+    pub value: Box<StatsSetResult>,
+    pub audit_event_id: Option<String>,
+    pub effective_revision: String,
+}
+
+impl From<Box<NodeStatsSetResult>> for Box<StatsSetResult> {
+    fn from(value: Box<NodeStatsSetResult>) -> Self {
+        value.value
+    }
+}
+
+pub fn result_metadata(result: &crate::NodeResult) -> Option<(&str, &str)> {
+    match result {
+        crate::NodeResult::PlayerGmGrant(result) => Some((
+            result.audit_event_id.as_deref()?,
+            &result.effective_revision,
+        )),
+        crate::NodeResult::PlayerStatsSet(result) => Some((
+            result.audit_event_id.as_deref()?,
+            &result.effective_revision,
+        )),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct GmGrantImpact {
+    pub environment: String,
+    pub roster_revision: String,
+    pub enrollment_revision: String,
+    pub key_fingerprint: String,
+    pub grant_revision: String,
+    pub character_revision: String,
+    pub admission_revision: String,
+    pub lease_generation: String,
+    pub channel_id: Option<String>,
+    pub session: Option<crate::PreviewSession>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StatsSetImpact {
+    pub environment: String,
+    pub character_revision: String,
+    pub next_character_revision: String,
+    pub admission_revision: String,
+    pub lease_generation: String,
+    pub ruleset_revision: String,
+    pub content_revision: String,
+    pub changes: StatsSetResult,
+    pub before_vitals: (i32, i32),
+    pub after_vitals: (i32, i32),
+    pub before_capacity: String,
+    pub after_capacity: String,
+}

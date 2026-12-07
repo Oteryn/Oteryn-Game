@@ -103,10 +103,10 @@ impl CharacterAdminRecovery {
         let Some((lease, admission_revision, holder)) = guard else {
             return Err(Error::Refused(Refusal::PreconditionFailed));
         };
-        let session: Option<(Uuid, String, String, bool)> = sqlx::query_as(
+        let session: Option<(Uuid, String, String, bool, Option<Uuid>)> = sqlx::query_as(
             "SELECT game_session_id, current_generation::text, character_lease_generation::text,
                     world_id=$3 AND runtime_scope_world_id=$3
-                    AND runtime_scope_channel_id IS DISTINCT FROM $3
+                    AND runtime_scope_channel_id IS DISTINCT FROM $3, runtime_scope_channel_id
              FROM game_durability_reconnect_sessions
              WHERE account_id=$1 AND character_id=$2 AND session_state IN (1,2)",
         )
@@ -124,10 +124,10 @@ impl CharacterAdminRecovery {
         .fetch_optional(&mut **tx)
         .await?;
         if owner != holder
-            || session.as_ref().map(|(id, _, _, _)| *id) != holder
+            || session.as_ref().map(|(id, _, _, _, _)| *id) != holder
             || session
                 .as_ref()
-                .is_some_and(|(_, _, generation, placement_matches)| {
+                .is_some_and(|(_, _, generation, placement_matches, _)| {
                     generation != &lease || !placement_matches
                 })
         {
@@ -147,7 +147,8 @@ impl CharacterAdminRecovery {
             revision,
             admission_revision,
             lease,
-            session: session.map(|(id, generation, _, _)| (id, generation)),
+            channel: session.as_ref().and_then(|row| row.4),
+            session: session.map(|(id, generation, _, _, _)| (id, generation)),
         })
     }
 }
@@ -159,9 +160,16 @@ pub struct LockedCharacter<'a, 'c> {
     admission_revision: String,
     lease: String,
     session: Option<(Uuid, String)>,
+    channel: Option<Uuid>,
 }
 
 impl LockedCharacter<'_, '_> {
+    /// Use the already fenced transaction for shared ADM authority and preview
+    /// evidence. The borrow cannot move the domain participant to another TX.
+    pub fn connection(&mut self) -> &mut sqlx::PgConnection {
+        self.tx
+    }
+
     pub fn is_online(&self) -> bool {
         self.session.is_some()
     }
@@ -178,9 +186,31 @@ impl LockedCharacter<'_, '_> {
         &self.lease
     }
 
+    pub fn current_channel(&self) -> Option<Uuid> {
+        self.channel
+    }
+
     pub fn current_session(&self) -> Option<(Uuid, &str)> {
         self.session
             .as_ref()
             .map(|(id, generation)| (*id, generation.as_str()))
     }
+}
+
+/// Base-only override, shared by the carrying-capacity and projection readers.
+/// The caller already holds the root fence or a consistent read snapshot.
+pub(in crate::durability) async fn read_capacity_override(
+    tx: &mut Transaction<'_, Postgres>,
+    character: Uuid,
+) -> Result<Option<u32>, DurabilityError> {
+    let value: Option<i64> = sqlx::query_scalar(
+        "SELECT capacity_centi_ounces FROM game_adm_g10_capacity WHERE character_id=$1",
+    )
+    .bind(character)
+    .fetch_optional(&mut **tx)
+    .await?;
+    value
+        .map(u32::try_from)
+        .transpose()
+        .map_err(|_| DurabilityError::InvalidStoredState)
 }

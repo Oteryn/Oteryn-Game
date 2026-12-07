@@ -1,13 +1,24 @@
 //! Fenced read of the canonical stats aggregates used by ADM-G10 previews.
 use super::{Error, LockedCharacter, Refusal};
+use serde::Serialize;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+mod correction;
+pub use correction::{
+    CorrectionAudit, CorrectionPlan, CorrectionRules, PendingCorrection, StatsPatch,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct StatsSnapshot {
     pub character_revision: String,
     pub lease_generation: String,
     pub admission_revision: String,
     pub ruleset_revision: String,
     pub profile_revision: String,
+    pub policy_revision: String,
+    pub reward_revision: String,
+    pub simulation_revision: String,
+    pub evidence_revision: String,
+    pub declaration_revision: String,
     pub content_revision: String,
     pub level: i64,
     pub total_experience: i64,
@@ -15,7 +26,9 @@ pub struct StatsSnapshot {
     pub magic: (i32, i64),
     pub skills: [(i32, i64); 7],
     pub stamina_minutes: i32,
+    pub position_saved: bool,
     pub saved_vitals: Option<(i32, i32)>,
+    pub capacity_override: Option<u32>,
     pub blessings: Vec<String>,
 }
 
@@ -40,8 +53,11 @@ impl LockedCharacter<'_, '_> {
             return Err(Error::Refused(Refusal::PreconditionFailed));
         }
 
-        let progression: Option<(i64, i64, String, String, String)> = sqlx::query_as(
-            "SELECT level, total_experience, ruleset_revision, profile_revision, content_revision
+        use sqlx::Row;
+        let progression = sqlx::query(
+            "SELECT level, total_experience, ruleset_revision, profile_revision, content_revision,
+                    policy_revision, reward_revision, simulation_revision, evidence_revision,
+                    declaration_revision
              FROM game_character_progression_state
              WHERE character_id=$1 AND character_revision=$2::numeric",
         )
@@ -49,9 +65,7 @@ impl LockedCharacter<'_, '_> {
         .bind(&self.revision)
         .fetch_optional(&mut **self.tx)
         .await?;
-        let Some((level, total_experience, ruleset_revision, profile_revision, content_revision)) =
-            progression
-        else {
+        let Some(progression) = progression else {
             return Err(Error::Refused(Refusal::PreconditionFailed));
         };
 
@@ -66,14 +80,17 @@ impl LockedCharacter<'_, '_> {
         .fetch_optional(&mut **self.tx)
         .await?;
         let (vocation, magic, skills, stamina_minutes) = read_build(row.as_ref())?;
-        let saved_vitals = sqlx::query_as(
+        let position: Option<(Option<i32>, Option<i32>)> = sqlx::query_as(
             "SELECT health, mana FROM game_character_last_positions
-             WHERE character_id=$1 AND world_id=$2 AND health IS NOT NULL",
+             WHERE character_id=$1 AND world_id=$2",
         )
         .bind(character)
         .bind(self.target.world)
         .fetch_optional(&mut **self.tx)
         .await?;
+        let capacity_override = super::read_capacity_override(self.tx, character)
+            .await
+            .map_err(Error::ReadFailed)?;
         let blessings: Vec<String> = sqlx::query_scalar(
             "SELECT blessing_key FROM game_character_blessings
              WHERE character_id=$1 ORDER BY blessing_key COLLATE \"C\" LIMIT 33",
@@ -91,16 +108,23 @@ impl LockedCharacter<'_, '_> {
             character_revision: self.revision.clone(),
             lease_generation: self.lease.clone(),
             admission_revision: self.admission_revision.clone(),
-            ruleset_revision,
-            profile_revision,
-            content_revision,
-            level,
-            total_experience,
+            ruleset_revision: progression.try_get("ruleset_revision")?,
+            profile_revision: progression.try_get("profile_revision")?,
+            content_revision: progression.try_get("content_revision")?,
+            policy_revision: progression.try_get("policy_revision")?,
+            reward_revision: progression.try_get("reward_revision")?,
+            simulation_revision: progression.try_get("simulation_revision")?,
+            evidence_revision: progression.try_get("evidence_revision")?,
+            declaration_revision: progression.try_get("declaration_revision")?,
+            level: progression.try_get("level")?,
+            total_experience: progression.try_get("total_experience")?,
             vocation,
             magic,
             skills,
             stamina_minutes,
-            saved_vitals,
+            position_saved: position.is_some(),
+            saved_vitals: position.and_then(|(health, mana)| health.zip(mana)),
+            capacity_override,
             blessings,
         })
     }

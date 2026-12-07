@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "GmGrantResult",
+  "type": "object",
+  "properties": {
+    "activation": {
+      "$ref": "#/$defs/GrantActivation"
+    },
+    "grant_expires_at": {
+      "type": "string"
+    },
+    "principal": {
+      "type": "string"
+    },
+    "role": {
+      "$ref": "#/$defs/GrantedRole"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "principal",
+    "role",
+    "grant_expires_at",
+    "activation"
+  ],
+  "$defs": {
+    "GrantActivation": {
+      "type": "string",
+      "enum": [
+        "pending_roster_reload"
+      ]
+    },
+    "GrantedRole": {
+      "type": "string",
+      "enum": [
+        "GM"
+      ]
+    }
+  }
+}

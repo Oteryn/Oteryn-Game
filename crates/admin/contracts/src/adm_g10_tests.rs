@@ -74,3 +74,57 @@ fn gm_params_accept_signed_fixture_and_reject_closed_payload_violations() -> Res
     }
     Ok(())
 }
+
+#[test]
+fn g10_signed_vectors_match_production_preview_contract() -> Result<(), WireError> {
+    use crate::{EffectPreview, Request, Response, Status, digest, parse_json, verify_signature};
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+    use ed25519_dalek::VerifyingKey;
+    fn key(vector: &Value, label: &str) -> Result<VerifyingKey, WireError> {
+        let bytes = URL_SAFE_NO_PAD.decode(vector[label].as_str().ok_or("missing fixture key")?)?;
+        let bytes: [u8; 32] = bytes.try_into().map_err(|_| "incorrect key length")?;
+        Ok(VerifyingKey::from_bytes(&bytes)?)
+    }
+    for bytes in [STATS, GM] {
+        let vector = parse_json(bytes)?;
+        let request_key = key(&vector, "platform_public_key")?;
+        let response_key = key(&vector, "game_public_key")?;
+        let cases = vector["cases"].as_object().ok_or("missing cases")?;
+        for case in cases.values().filter(|case| case.get("response").is_some()) {
+            let request: Request = serde_json::from_value(case["request"].clone())?;
+            let response: Response = serde_json::from_value(case["response"].clone())?;
+            verify_signature(&request, &request.signature, &request_key)?;
+            verify_signature(&response, &response.signature, &response_key)?;
+        }
+        let preview = &vector["cases"]["preview"];
+        let artifact: EffectPreview =
+            serde_json::from_value(vector["preview_digest_input"].clone())?;
+        let actual = artifact.digest()?;
+        assert_eq!(preview["response"]["dry_run_preview"]["digest"], actual);
+        let execution: Request =
+            serde_json::from_value(vector["cases"]["success"]["request"].clone())?;
+        artifact
+            .require_match(&execution)
+            .map_err(|_| "matching preview was refused")?;
+        let mut changed = vector["preview_digest_input"].clone();
+        changed["impact"] = vector["cases"]["stale_preview"]["current_impact"].clone();
+        let changed: EffectPreview = serde_json::from_value(changed)?;
+        assert_eq!(
+            changed.require_match(&execution),
+            Err(ErrorCode::AdmPreviewStale)
+        );
+
+        let conflict: Request =
+            serde_json::from_value(vector["cases"]["conflicting_reuse"]["request"].clone())?;
+        assert_eq!(execution.admin_operation_id, conflict.admin_operation_id);
+        assert_ne!(
+            crate::effect_command_digest(&conflict)?,
+            crate::effect_command_digest(&execution)?
+        );
+        assert_ne!(digest(&conflict.params)?, digest(&execution.params)?);
+        let preview_response: Response = serde_json::from_value(preview["response"].clone())?;
+        assert_eq!(preview_response.status, Status::Succeeded);
+        assert!(preview_response.result.is_none());
+    }
+    Ok(())
+}

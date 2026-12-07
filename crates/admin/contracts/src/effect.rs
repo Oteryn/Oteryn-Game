@@ -44,11 +44,13 @@ pub struct PreviewSession {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PreviewImpact {
+    PlayerGmGrant(crate::adm_g10::GmGrantImpact),
     PlayerKick {
         node_id: String,
         channel_id: String,
         session: PreviewSession,
     },
+    PlayerStatsSet(Box<crate::adm_g10::StatsSetImpact>),
     WorldState {
         world_id: String,
         previous_revision: Option<String>,
@@ -74,7 +76,9 @@ pub struct EffectPreview {
 impl EffectPreview {
     pub fn new(request: &Request, impact: PreviewImpact) -> Result<Self, WireError> {
         let operation = match &impact {
+            PreviewImpact::PlayerGmGrant(_) => crate::Operation::PlayerGmGrant,
             PreviewImpact::PlayerKick { .. } => crate::Operation::PlayerKick,
+            PreviewImpact::PlayerStatsSet(_) => crate::Operation::PlayerStatsSet,
             PreviewImpact::WorldState { .. } => crate::Operation::WorldStateSet,
         };
         if request.operation != operation.name()

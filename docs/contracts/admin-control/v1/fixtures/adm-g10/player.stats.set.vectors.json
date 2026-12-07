@@ -2,63 +2,55 @@
   "platform_public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
   "game_public_key": "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o",
   "preview_digest_input": {
-    "environment": "test",
-    "requester": "a-17",
+    "contract": "oteryn.admin-effect-preview.v1",
     "operation": "player.stats.set",
     "operation_version": 1,
+    "intent_digest": "BdXi81h6tgEYOHaX7X2C3_uevpXR_PtDhZ_CUkURWmo",
     "target": {
       "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
       "character_id": "019a5620-0000-7000-8000-000000000101",
       "world_id": "019a5620-0000-7000-8000-000000000102",
       "node_id": null
     },
-    "params": {
-      "expected_character_revision": "42",
-      "changes": {
-        "skills": {
-          "sword": {
-            "level": 31,
-            "tries": "0"
-          }
-        },
-        "stamina_minutes": 2400
-      }
-    },
-    "reason": {
-      "code": "CASE_CORRECTION",
-      "text": "Apply the reviewed case decision.",
-      "ticket_ref": "CASE-214"
-    },
-    "effects": [
-      {
-        "aggregate": "character_stats",
-        "id": "019a5620-0000-7000-8000-000000000101",
-        "before_revision": "42",
-        "after_revision": "43"
-      }
-    ],
-    "domain_evidence": {
+    "impact": {
+      "kind": "player_stats_set",
+      "environment": "test",
       "character_revision": "42",
-      "session_generation": "17",
+      "next_character_revision": "43",
+      "admission_revision": "17",
+      "lease_generation": "17",
       "ruleset_revision": "antica-rules-9",
-      "before": {
-        "skills": {
-          "sword": {
-            "level": 30,
-            "tries": "20"
-          }
+      "content_revision": "antica-content-42",
+      "changes": {
+        "before": {
+          "skills": {
+            "sword": {
+              "level": 30,
+              "tries": "20"
+            }
+          },
+          "stamina_minutes": 2399
         },
-        "stamina_minutes": 2399
+        "after": {
+          "skills": {
+            "sword": {
+              "level": 31,
+              "tries": "0"
+            }
+          },
+          "stamina_minutes": 2400
+        }
       },
-      "after": {
-        "skills": {
-          "sword": {
-            "level": 31,
-            "tries": "0"
-          }
-        },
-        "stamina_minutes": 2400
-      }
+      "before_vitals": [
+        155,
+        60
+      ],
+      "after_vitals": [
+        155,
+        60
+      ],
+      "before_capacity": "60000",
+      "after_capacity": "60000"
     }
   },
   "cases": {
@@ -128,16 +120,16 @@
               "after_revision": "43"
             }
           ],
-          "digest": "A16eH3Snva1sHSZodfR_kYzLZcHvZGzCiXHbZP0fp5M"
+          "digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
         },
-        "game_ledger_id": null,
+        "game_ledger_id": "019a5620-0000-7000-8000-000000000210",
         "audit_event_ids": [],
         "effective_revision": null,
         "progress": null,
         "completed_at": "2026-11-05T12:00:01Z",
         "agent_id": "adm-g10-test-agent",
         "agent_build": "adm-g10-contract-vector",
-        "signature": "R1Wlq82uLFJY6qzYZNRdE1Z0KCc41bo858eX6UqNZXf4CwXxXzu8UgrVBacqSIEjlF9Io6avTwIFJui5oOi_Dg"
+        "signature": "Tf8Cw1pNS6DM0-fE8KnBPdgaja3vYcR04KKIm--4f9CqLzFutUh3Sgl9KFy-CPl1esfKsq-iadzL4h_KiO5OBg"
       }
     },
     "success": {
@@ -165,7 +157,7 @@
             },
             "stamina_minutes": 2400
           },
-          "preview_digest": "A16eH3Snva1sHSZodfR_kYzLZcHvZGzCiXHbZP0fp5M"
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
         },
         "dry_run": false,
         "actor": {
@@ -190,7 +182,7 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAACBw",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "dA6mL1hY5anqsfGw97ZsyY2Kw1tOt67lRiow--3NIjEyqjmtkR5zdeAxhM3mUcPcXz4FaanSohrzkYf_b9ewAQ"
+        "signature": "ZxNtuHbUHbjexmvdhxpobe0DXb5CpeDNiezdyZxSgADjUiS_mtOWMb4oZAFFqa5xemcU77wMH4Hfp1dZp6pqDQ"
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000202",
@@ -255,7 +247,7 @@
             },
             "stamina_minutes": 2400
           },
-          "preview_digest": "A16eH3Snva1sHSZodfR_kYzLZcHvZGzCiXHbZP0fp5M"
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
         },
         "dry_run": false,
         "actor": {
@@ -280,7 +272,7 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAACCw",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "fNi4PPqBlMLBiHw5KybJDwRzYOJKkCyQaeUrZgsNkXnxZY7Na3SLZJQBXiitFDBedKnWJiByep7HcgXWfG2dBA"
+        "signature": "XFcOH5jJ-S7MushbitP754-i0ZJHGnXiBc5FiNIEkEkpQLo3r6MxMkVDOXsnB_1XsLJrTPbWBzu1339f7A3zAA"
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000203",
@@ -411,7 +403,7 @@
             },
             "stamina_minutes": 2401
           },
-          "preview_digest": "A16eH3Snva1sHSZodfR_kYzLZcHvZGzCiXHbZP0fp5M"
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
         },
         "dry_run": false,
         "actor": {
@@ -436,7 +428,7 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAACEw",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "Y2E8flOg068c1mZb_mYJz-Ky52XgbR5Ya2ZiMq_DoSL6ugIEDq7rFNRC2Lqt5hD5VuotjsdQV6vBAFX8-t6EBA"
+        "signature": "YWXZUFzsHlMrSTkUycRQnn-UlLdsFWoceTccUUk_s7zXMZ9g06uiT-opVAzUyQfnj7hceUHl6OCJC0IKRz5fAg"
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000205",
@@ -484,7 +476,7 @@
             },
             "stamina_minutes": 2400
           },
-          "preview_digest": "A16eH3Snva1sHSZodfR_kYzLZcHvZGzCiXHbZP0fp5M"
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
         },
         "dry_run": false,
         "actor": {
@@ -509,7 +501,7 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAACFw",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "RbuFjQ4gOcnPR0bZSx-qx-IuWDF_bDL4SVNn4GAqAjcnFDvHJd7ov3eWZ5C--QSaN7UBZpSxlRwljBJaBk1pDA"
+        "signature": "Kz4NPeEARDvylIs-JeEMrlrtuwDdHNW-TqIM90Em2Xqr1G8ftacuXUUc1AUQVxl2Hjmxv073soyJYgYKKLFnAA"
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000206",
@@ -557,7 +549,7 @@
             },
             "stamina_minutes": 2400
           },
-          "preview_digest": "A16eH3Snva1sHSZodfR_kYzLZcHvZGzCiXHbZP0fp5M"
+          "preview_digest": "kZURKc70v6kRjreKLFmU0VEGBlB3lKdySqy15LjXYRs"
         },
         "dry_run": false,
         "actor": {
@@ -582,30 +574,47 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAACGw",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "IsnT9OxF0g4W1MvX0W22T-VAfliWR2JJH5n1SYvu-VXSCFY2zPptBgNwrBni5npQm5OuW3nV_9BxTuxJIPhDCg"
+        "signature": "7WiGBYctShoNRE8qpXoZlEePtGfI9T-iy7-xa-4hObhRPfMyuDemgFC3rush3wCm1iM0XOeLu_H4_XTWiqhKBA"
       },
-      "current_domain_evidence": {
+      "current_impact": {
+        "kind": "player_stats_set",
+        "environment": "test",
         "character_revision": "42",
-        "session_generation": "18",
+        "next_character_revision": "43",
+        "admission_revision": "18",
+        "lease_generation": "18",
         "ruleset_revision": "antica-rules-9",
-        "before": {
-          "skills": {
-            "sword": {
-              "level": 30,
-              "tries": "20"
-            }
+        "content_revision": "antica-content-42",
+        "changes": {
+          "before": {
+            "skills": {
+              "sword": {
+                "level": 30,
+                "tries": "20"
+              }
+            },
+            "stamina_minutes": 2399
           },
-          "stamina_minutes": 2399
+          "after": {
+            "skills": {
+              "sword": {
+                "level": 31,
+                "tries": "0"
+              }
+            },
+            "stamina_minutes": 2400
+          }
         },
-        "after": {
-          "skills": {
-            "sword": {
-              "level": 31,
-              "tries": "0"
-            }
-          },
-          "stamina_minutes": 2400
-        }
+        "before_vitals": [
+          155,
+          60
+        ],
+        "after_vitals": [
+          155,
+          60
+        ],
+        "before_capacity": "60000",
+        "after_capacity": "60000"
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000207",

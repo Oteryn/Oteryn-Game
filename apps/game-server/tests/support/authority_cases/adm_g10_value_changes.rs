@@ -5,12 +5,15 @@ use crate::item_transfer_postgres_cases as fixture;
 use fixture::{
     CHARACTER, Harness, SESSION, TestResult, WORLD, configured_admin, debug, id, runtime,
 };
-use serde_json::json;
+use oteryn_gameplay_durability::admin_effects::{
+    Attempt, authorize_effect, register_effect_attempt,
+};
+use serde_json::{Value, json};
 use sqlx::types::Uuid;
 
 const ENVIRONMENT: &str = "test";
 const PRINCIPAL: &str = "gm-elena";
-const ISSUER: &str = "platform-admin";
+const ISSUER: &str = "platform/test";
 const CASE: &str = "CASE-214";
 
 #[test]
@@ -58,7 +61,13 @@ async fn grant_case(h: &Harness) -> TestResult {
         maximum_lifetime_seconds: 7200,
     };
     let operation = Uuid::from_bytes(id(91));
+    let authorization =
+        installed_authorization(h, target, operation, "player.gm.grant", "game.staff.admin")
+            .await?;
     let mut tx = h.pool.begin().await?;
+    authorize_effect(&mut tx, &authorization, &[authorization["target"].clone()])
+        .await
+        .map_err(debug)?;
     let mut character = recovery.lock(&mut tx, target).await.map_err(debug)?;
     assert!(character.is_online());
     assert!(matches!(
@@ -81,6 +90,9 @@ async fn grant_case(h: &Harness) -> TestResult {
     sqlx::query("UPDATE game_adm_g10_staff_enrollment SET revision=revision+1 WHERE environment=$1 AND principal=$2")
         .bind(ENVIRONMENT).bind(PRINCIPAL).execute(&h.pool).await?;
     let mut tx = h.pool.begin().await?;
+    authorize_effect(&mut tx, &authorization, &[authorization["target"].clone()])
+        .await
+        .map_err(debug)?;
     let mut character = recovery.lock(&mut tx, target).await.map_err(debug)?;
     assert!(matches!(
         character
@@ -193,4 +205,215 @@ async fn footprint(h: &Harness, operation: Uuid) -> TestResult<(i64, i64)> {
     .bind(operation)
     .fetch_one(&h.pool)
     .await?)
+}
+
+async fn installed_authorization(
+    h: &Harness,
+    target: CharacterTarget,
+    operation: Uuid,
+    kind: &str,
+    permission: &str,
+) -> TestResult<Value> {
+    let actor = "case-reviewer";
+    let target = json!({
+        "character_id": target.character.to_string(),
+        "account_ref": target.account.to_string(),
+        "world_id": target.world.to_string(),
+        "node_id": null,
+    });
+    let installed: bool = sqlx::query_scalar("SELECT game_admin_replace_effect_authority($1,1,$2)")
+        .bind(ENVIRONMENT)
+        .bind(json!([{ "admin_id": actor, "operation": kind, "version": 1, "permission": permission, "target": target }]))
+        .fetch_one(&h.pool)
+        .await?;
+    assert!(installed);
+    let owner: bool = sqlx::query_scalar("SELECT game_admin_set_effect_owner($1,'agent',1)")
+        .bind(format!(
+            "world/{}",
+            target["world_id"].as_str().ok_or("fixture world")?
+        ))
+        .fetch_one(&h.pool)
+        .await?;
+    assert!(owner);
+    let (issued_at, expires_at): (String, String) = sqlx::query_as(
+        r#"SELECT
+          to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 second','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
+          to_char(clock_timestamp() AT TIME ZONE 'UTC' + interval '1 minute','YYYY-MM-DD"T"HH24:MI:SS"Z"')"#,
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    let request_id: Uuid = sqlx::query_scalar("SELECT game_character_uuid_v7()")
+        .fetch_one(&h.pool)
+        .await?;
+    let request = json!({
+        "kind": "command", "admin_operation_id": operation.to_string(), "request_id": request_id.to_string(),
+        "operation": kind, "operation_version": 1, "target": target, "risk_class": "R3",
+        "issued_at": issued_at, "expires_at": expires_at, "dry_run": false,
+        "actor": {"admin_id": actor, "permission": permission},
+    });
+    let mut tx = h.pool.begin().await?;
+    let binding = oteryn_admin_contracts::digest(&request).map_err(debug)?;
+    assert_eq!(
+        register_effect_attempt(&mut tx, &request, &binding, "agent", 1)
+            .await
+            .map_err(debug)?,
+        Attempt::Registered,
+    );
+    tx.commit().await?;
+    Ok(request)
+}
+
+#[test]
+fn adm_g10_owner_commits_stats_with_native_revision_and_admin_event() -> TestResult {
+    let Some(admin) = configured_admin() else {
+        return Ok(());
+    };
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            (|| -> TestResult {
+                runtime()?.block_on(async {
+                    let harness = Harness::create(admin, "adm_g10_stats").await?;
+                    let result = stats_case(&harness).await;
+                    harness.cleanup().await?;
+                    result
+                })
+            })()
+            .map_err(debug)
+        })?
+        .join()
+        .map_err(|_| "ADM-G10 stats worker failed")??;
+    Ok(())
+}
+
+async fn stats_case(h: &Harness) -> TestResult {
+    use crate::durability::admin_value::stats::{CorrectionAudit, CorrectionRules, StatsPatch};
+    use oteryn_gameplay_content::content::{
+        blessing_catalogue::BlessingCatalogue,
+        character_progression_content::CharacterProgressionContent,
+        training_formula::CompiledTrainingFormula,
+    };
+    const SECTION: &[u8] =
+        include_bytes!("../../../../../rulesets/character/experience/native-section.json");
+    const FORMULA: &[u8] =
+        include_bytes!("../../../../../tools/content-schema/native-gameplay/build-training.json");
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let recovery = CharacterAdminRecovery::capture(&h.root, &authority).map_err(debug)?;
+    let target = fixture_target(h).await?;
+    let operation = Uuid::from_bytes(id(93));
+    let authorization = installed_authorization(
+        h,
+        target,
+        operation,
+        "player.stats.set",
+        "game.player.value.write",
+    )
+    .await?;
+
+    let mut logout = h.pool.begin().await?;
+    sqlx::query(
+        "UPDATE game_durability_reconnect_sessions SET session_state=3 WHERE game_session_id=$1",
+    )
+    .bind(Uuid::from_bytes(id(SESSION)))
+    .execute(&mut *logout)
+    .await?;
+    sqlx::query("UPDATE game_durability_admission_character_guards SET holder_game_session_id=NULL WHERE character_id=$1")
+        .bind(target.character).execute(&mut *logout).await?;
+    sqlx::query("UPDATE game_durability_admission_account_guards SET holder_game_session_id=NULL,presence_character_id=NULL WHERE account_id=$1")
+        .bind(target.account).execute(&mut *logout).await?;
+    logout.commit().await?;
+
+    let mut tx = h.pool.begin().await?;
+    authorize_effect(&mut tx, &authorization, &[authorization["target"].clone()])
+        .await
+        .map_err(debug)?;
+    let mut character = recovery.lock(&mut tx, target).await.map_err(debug)?;
+    let current = character.read_stats().await.map_err(debug)?;
+    let training =
+        CompiledTrainingFormula::from_profile(FORMULA, &current.content_revision).map_err(debug)?;
+    let catalogue = BlessingCatalogue::load()?;
+    let mut progression = CharacterProgressionContent::decode(SECTION)?.policy_for(
+        &current.profile_revision,
+        &current.ruleset_revision,
+        &current.content_revision,
+    )?;
+    // The Character Authority harness declares its own revision keys. Use the
+    // decoded native table with that fixture's interpretation tuple.
+    progression
+        .context
+        .simulation
+        .clone_from(&current.simulation_revision);
+    progression
+        .context
+        .evidence
+        .clone_from(&current.evidence_revision);
+    progression
+        .context
+        .declaration
+        .clone_from(&current.declaration_revision);
+    progression
+        .policy_revision
+        .clone_from(&current.policy_revision);
+    progression
+        .reward_revision
+        .clone_from(&current.reward_revision);
+    let threshold = progression.thresholds[49];
+    let patch = StatsPatch {
+        progression: Some((threshold.level, threshold.minimum_experience.get())),
+        stamina_minutes: Some(2400),
+        capacity_centi_ounces: Some(80_000),
+        blessings: Some(vec![catalogue.blessings[0].storage_key.clone()]),
+        ..StatsPatch::default()
+    };
+    let rules = CorrectionRules {
+        progression: &progression,
+        formula: &training,
+        blessings: &catalogue,
+    };
+    assert!(matches!(
+        character.plan_stats("2", &patch, &rules).await,
+        Err(Error::Refused(Refusal::PreconditionFailed))
+    ));
+    let plan = character
+        .plan_stats(&current.character_revision, &patch, &rules)
+        .await
+        .map_err(debug)?;
+    assert_eq!(plan.before(), &current);
+    assert_eq!(plan.after_capacity(), 80_000);
+    let digest =
+        sha2::Sha256::digest(oteryn_admin_contracts::canonical(&authorization).map_err(debug)?);
+    use sha2::Digest;
+    let pending = character
+        .stage_stats(
+            &plan,
+            CorrectionAudit {
+                environment: ENVIRONMENT,
+                issuer: "platform/test",
+                operation,
+                reason_ref: CASE,
+                intent_digest: &digest.into(),
+            },
+        )
+        .await
+        .map_err(debug)?;
+    tx.commit().await?;
+    assert_eq!(
+        sqlx::query_as::<_, (String, i32, String)>(
+            "SELECT r.character_revision::text,b.stamina_minutes,o.source
+             FROM game_character_roots r JOIN game_character_build_state b USING(character_id)
+             JOIN game_adm_g10_stats_receipts s USING(character_id)
+             JOIN game_adm_g10_admin_outbox o USING(environment,issuer,operation_id)
+             WHERE o.event_id=$1",
+        )
+        .bind(pending.event_id)
+        .fetch_one(&h.pool)
+        .await?,
+        (pending.character_revision, 2400, "ADMIN".to_owned())
+    );
+    Ok(())
 }

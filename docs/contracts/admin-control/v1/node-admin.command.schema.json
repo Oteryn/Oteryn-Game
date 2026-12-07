@@ -24,6 +24,23 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "player.gm.grant"
+        },
+        "params": {
+          "$ref": "#/$defs/GmGrantParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "player.kick"
         },
         "params": {
@@ -45,6 +62,23 @@
         },
         "params": {
           "$ref": "#/$defs/MessageParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "player.stats.set"
+        },
+        "params": {
+          "$ref": "#/$defs/StatsSetParams"
         }
       },
       "additionalProperties": false,
@@ -189,6 +223,32 @@
       "type": "string",
       "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
     },
+    "GmGrantParams": {
+      "type": "object",
+      "properties": {
+        "expected_roster_revision": {
+          "type": "string"
+        },
+        "grant_expires_at": {
+          "type": "string"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "principal": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "principal",
+        "expected_roster_revision",
+        "grant_expires_at"
+      ]
+    },
     "KickParams": {
       "type": "object",
       "properties": {
@@ -321,6 +381,236 @@
       "type": "string",
       "maxLength": 20,
       "pattern": "^[1-9][0-9]*$"
+    },
+    "StatChanges": {
+      "type": "object",
+      "properties": {
+        "blessings": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "capacity_centi_ounces": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint32",
+          "minimum": 0
+        },
+        "health": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "magic": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatMagic"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mana": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "progression": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatProgression"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "skills": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkills"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stamina_minutes": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        }
+      },
+      "additionalProperties": false
+    },
+    "StatMagic": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "mana_spent": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "mana_spent"
+      ]
+    },
+    "StatProgression": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint32",
+          "minimum": 0
+        },
+        "total_experience": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "total_experience"
+      ]
+    },
+    "StatSkill": {
+      "type": "object",
+      "properties": {
+        "level": {
+          "type": "integer",
+          "format": "uint16",
+          "maximum": 65535,
+          "minimum": 0
+        },
+        "tries": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "level",
+        "tries"
+      ]
+    },
+    "StatSkills": {
+      "type": "object",
+      "properties": {
+        "axe": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "club": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "distance": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fishing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fist": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shielding": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sword": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StatSkill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "additionalProperties": false
+    },
+    "StatsSetParams": {
+      "type": "object",
+      "properties": {
+        "changes": {
+          "$ref": "#/$defs/StatChanges"
+        },
+        "expected_character_revision": {
+          "type": "string"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expected_character_revision",
+        "changes"
+      ]
     },
     "TeleportDestination": {
       "anyOf": [

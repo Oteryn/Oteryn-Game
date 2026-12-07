@@ -2,39 +2,28 @@
   "platform_public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
   "game_public_key": "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o",
   "preview_digest_input": {
-    "environment": "test",
-    "requester": "a-17",
+    "contract": "oteryn.admin-effect-preview.v1",
     "operation": "player.gm.grant",
     "operation_version": 1,
+    "intent_digest": "azedAnjNVwtCElJP2wOoGVzvzBBeVvsTwgTjrTHJnoM",
     "target": {
       "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
       "character_id": "019a5620-0000-7000-8000-000000000101",
       "world_id": "019a5620-0000-7000-8000-000000000102",
       "node_id": null
     },
-    "params": {
-      "principal": "gm-elena",
-      "grant_expires_at": "2026-11-05T20:00:00Z",
-      "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f"
-    },
-    "reason": {
-      "code": "CASE_CORRECTION",
-      "text": "Apply the reviewed case decision.",
-      "ticket_ref": "CASE-214"
-    },
-    "effects": [
-      {
-        "aggregate": "staff_grant",
-        "id": "019a5620-0000-7000-8000-000000000101",
-        "before_revision": null,
-        "after_revision": "1"
-      }
-    ],
-    "domain_evidence": {
+    "impact": {
+      "kind": "player_gm_grant",
+      "environment": "test",
       "roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
       "enrollment_revision": "17",
       "key_fingerprint": "SHA256:doxiASlJnKSD9j+JpVoWpfEFHjUrsF9ZYr+cir4FYjo",
-      "grant_revision": "1"
+      "grant_revision": "1",
+      "character_revision": "42",
+      "admission_revision": "17",
+      "lease_generation": "17",
+      "channel_id": null,
+      "session": null
     }
   },
   "cases": {
@@ -97,16 +86,16 @@
               "after_revision": "1"
             }
           ],
-          "digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+          "digest": "uMd_qiwKRsemmtoyLCQ284oNs0uN7a5aqI5BPPFbrTQ"
         },
-        "game_ledger_id": null,
+        "game_ledger_id": "019a5620-0000-7000-8000-000000000310",
         "audit_event_ids": [],
         "effective_revision": null,
         "progress": null,
         "completed_at": "2026-11-05T12:00:01Z",
         "agent_id": "adm-g10-test-agent",
         "agent_build": "adm-g10-contract-vector",
-        "signature": "sYXHGJrsT-76XJdCIXCcUfWkbZfEZ-Bt1QB9RK_QXNXNBJvdeyRfG77KbrLppGzaP2qbcsXUC7iLegwYY9a6Dw"
+        "signature": "cyfVy8qQxn7ABHsRKMT5qSJhOblIvhYdqW2_KbxV-peRLlfPR8bBPeJ1_rcLXdQD0_RXLL9ZandyDqSlbP6OCA"
       }
     },
     "success": {
@@ -127,7 +116,7 @@
           "principal": "gm-elena",
           "grant_expires_at": "2026-11-05T20:00:00Z",
           "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
-          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+          "preview_digest": "uMd_qiwKRsemmtoyLCQ284oNs0uN7a5aqI5BPPFbrTQ"
         },
         "dry_run": false,
         "actor": {
@@ -152,7 +141,7 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAADCA",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "KPHff1rtY-xHi8gdkgmL9yBiZ6yBelcEjglWlXBa6xUKUkRO1rf26LyrZ9FnHr0C15DlqbA973hENkJ9m6mYCA"
+        "signature": "C89IgH2RbvI5nFgXHNzc_dDcbJ_Ll6s9nwt0_1-diaumdLgCF-RBgdHXPlztzdGJhVNez2BdY8qUEkjSNCuyBw"
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000302",
@@ -196,7 +185,7 @@
           "principal": "gm-elena",
           "grant_expires_at": "2026-11-05T20:00:00Z",
           "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
-          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+          "preview_digest": "uMd_qiwKRsemmtoyLCQ284oNs0uN7a5aqI5BPPFbrTQ"
         },
         "dry_run": false,
         "actor": {
@@ -221,7 +210,7 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAADDA",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "8usdNzvPg2zlfehmd61nU_QHXw0IStkVvUvhfa1JVs4UWv2DOtWhm-9BGiX-KziZPh5Qkz2wI0D89LfthEzDCw"
+        "signature": "kvu0Xx99frBN93qo6p6abFBRsGeRPgwCcssJJKnOjosAQpuTNK-2V7HqmogMHggbAZrMZIxLy0p2PZX3PQ85Ag"
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000303",
@@ -338,7 +327,7 @@
           "principal": "gm-elena",
           "grant_expires_at": "2026-11-06T12:00:00Z",
           "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
-          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+          "preview_digest": "uMd_qiwKRsemmtoyLCQ284oNs0uN7a5aqI5BPPFbrTQ"
         },
         "dry_run": false,
         "actor": {
@@ -363,7 +352,7 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAADFA",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "A0xPxZVDlCw6qoTG2c2SnLPEelNcY9w-hVnJV4jSAGehCGmOERGiqoQ0jxMJV56TwzHpbdqdgScDHQrt4VOCCA"
+        "signature": "r0Rh8SV37udL7R4EFV2_lTtXXHsMXEKQ-8PYr4_PIJobZtMUAV8W4XZXk84_8ssKdKGzMNsanZ14RKM86gOGBQ"
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000305",
@@ -404,7 +393,7 @@
           "principal": "gm-elena",
           "grant_expires_at": "2026-11-05T20:00:00Z",
           "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
-          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+          "preview_digest": "uMd_qiwKRsemmtoyLCQ284oNs0uN7a5aqI5BPPFbrTQ"
         },
         "dry_run": false,
         "actor": {
@@ -429,7 +418,7 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAADGA",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "2HfmXDZobOvgaOIQJKlqvh4p4P2DP2DDYL7nyh7WdRWY4JEMVHVhw2TGIkjL34EBL3dGJWriuDzQdy-TfMRPBg"
+        "signature": "6Zv5x415uTeoaO1UOPUY19vsXZULAXm84Zm4V69fPYlY-WEo448RTiGY4eRdo-0dsIso5b3sq7TA4bZ7t4w8Dg"
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000306",
@@ -470,7 +459,7 @@
           "principal": "gm-elena",
           "grant_expires_at": "2026-11-05T20:00:00Z",
           "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
-          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+          "preview_digest": "uMd_qiwKRsemmtoyLCQ284oNs0uN7a5aqI5BPPFbrTQ"
         },
         "dry_run": false,
         "actor": {
@@ -495,13 +484,20 @@
         "expires_at": "2026-11-05T12:05:00Z",
         "nonce": "AAAAAAAAAAAAAAAAAAADHA",
         "signer_key_id": "adm-g10-test-platform",
-        "signature": "TcX2kqkC6xpS76Ixkmq_p_Ybcx589plf-tCfB3dZDcbqwh_IR4U6yFpKfn-Ktmv502EZ8gbTNXxU60bB4344Cw"
+        "signature": "SFNIYIOdguF5jMlo4FTKsng8iXTFleXbSxUu0367_HFQO7A5vswfuDwL2-RSfEGqkj1yur2pE-AVPTKRyq4aDQ"
       },
-      "current_domain_evidence": {
+      "current_impact": {
+        "kind": "player_gm_grant",
+        "environment": "test",
         "roster_revision": "1d5c8d90915552c759e7cf9e1f1dc75d4fe3ef013056421936a037edf1c0ea19",
         "enrollment_revision": "17",
         "key_fingerprint": "SHA256:doxiASlJnKSD9j+JpVoWpfEFHjUrsF9ZYr+cir4FYjo",
-        "grant_revision": "1"
+        "grant_revision": "1",
+        "character_revision": "42",
+        "admission_revision": "17",
+        "lease_generation": "17",
+        "channel_id": null,
+        "session": null
       },
       "response": {
         "request_id": "019a5620-0000-7000-8000-000000000307",
