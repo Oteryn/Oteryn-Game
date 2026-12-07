@@ -108,6 +108,12 @@ pub struct SessionGeneration(
     #[schemars(length(max = 20), regex(pattern = "^[1-9][0-9]*$"))] String,
 );
 
+impl SessionGeneration {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 impl TryFrom<String> for SessionGeneration {
     type Error = &'static str;
 
@@ -119,7 +125,16 @@ impl TryFrom<String> for SessionGeneration {
     }
 }
 
-closed!(KickParams { expected_session_generation: SessionGeneration, preview_digest: Option<String> });
+closed!(KickParams {
+    expected_game_session_id: Option<EnforcementId>,
+    expected_session_generation: SessionGeneration,
+    preview_digest: Option<String>
+});
+closed!(KickV2Params {
+    expected_game_session_id: EnforcementId,
+    expected_session_generation: SessionGeneration,
+    preview_digest: Option<String>
+});
 closed!(KickResult {
     fenced_session_generation: SessionGeneration
 });
@@ -157,11 +172,13 @@ closed!(DrainResult {
     gameplay_sealed: bool,
     sessions_remaining: u32
 });
-wire_enum!(WorldState {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum WorldState {
     Open,
     Closed,
-    Maintenance
-});
+    Maintenance,
+}
 closed!(WorldStateParams { state: WorldState, kick_sessions: Option<bool>, expected_revision: Option<String>, preview_digest: Option<String> });
 closed!(WorldStateResult {
     previous_state: WorldState,
@@ -180,6 +197,12 @@ pub struct EnforcementId(
     ))]
     String,
 );
+
+impl EnforcementId {
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
 
 impl TryFrom<String> for EnforcementId {
     type Error = &'static str;

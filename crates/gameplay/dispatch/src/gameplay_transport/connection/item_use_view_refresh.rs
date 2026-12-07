@@ -20,8 +20,13 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         return Some(());
     };
     let changed = view.inventory_committed(inventory);
+    let inventory_delta = changed.ok()?;
+    let mut deltas = Vec::new();
+    if view.corpse_refresh_pending {
+        deltas.extend(item_move::refresh_corpse_projection(authority, actor, view).await);
+    }
     admitted.continuity.item_view = view.continuity();
-    let mut deltas: Vec<_> = changed.ok()?.into_iter().collect();
+    deltas.extend(inventory_delta);
     view.inventory_refresh_pending = false;
     if let Some(views) = views {
         let refreshed = super::super::container_view::refresh::refresh(

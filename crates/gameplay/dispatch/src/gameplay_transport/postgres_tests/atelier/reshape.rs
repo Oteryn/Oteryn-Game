@@ -385,7 +385,7 @@ async fn stow_fragments(
     super::super::tutorial_vitals_fixture::publish_native_activation(h, &pin).await?;
     let active = generation.active().ok_or("stash native generation")?;
     let native = active.native_gameplay().ok_or("stash native registry")?;
-    let permit = owner.spell_lane_permit().await.ok_or("stash lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("stash lane")?;
     let receipt = owner
         .root
         .stash_conversion(
@@ -402,17 +402,16 @@ async fn stow_fragments(
                     page: 0,
                     action: StashAction::Stow(std::num::NonZeroU64::new(1).ok_or("stash handle")?),
                 },
+                wire: None,
                 source: Some(id(229)),
                 row_open: true,
                 access_refusal: None,
             },
             native,
             &NativeItemWeights(native),
-            false,
         )
         .await
-        .map_err(debug)?
-        .ok_or("stash receipt")?;
+        .map_err(debug)?;
     assert_eq!(receipt.outcome, StashOutcome::Committed);
     assert_eq!(receipt.stowed_quantity, quantity);
     Ok(())

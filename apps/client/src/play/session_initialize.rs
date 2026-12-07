@@ -5,12 +5,23 @@ pub(super) fn initialize_admission<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
-    initialize_scope(session, outbox)?;
+    mailbox::lock(&outbox.0).scope_initialize = true;
+    initialize_scope_state(session, outbox)?;
     outbox.spell_bar_initialize(session.actor_cooldown_snapshot());
+    outbox.scope_initialized();
     Ok(())
 }
 
 pub(super) fn initialize_scope<T: Stepper>(
+    session: &T,
+    outbox: &Outbox,
+) -> Result<(), oteryn_session::SessionError> {
+    initialize_scope_state(session, outbox)?;
+    outbox.scope_initialized();
+    Ok(())
+}
+
+fn initialize_scope_state<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
@@ -53,6 +64,9 @@ pub(super) fn initialize<T: Stepper>(
         session.feature_selected(287),
         session.feature_selected(
             oteryn_session::spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
+        ),
+        session.feature_selected(
+            oteryn_session::spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
         ),
         session.feature_snapshot(100),
     )?;
@@ -134,6 +148,9 @@ pub(super) fn initialize<T: Stepper>(
     outbox.task_board_daily_bounty_initialize(
         session.feature_selected(
             oteryn_session::task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+        ),
+        session.feature_selected(
+            oteryn_session::task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1,
         ),
     );
     outbox.stash_initialize(session.stash_selected());

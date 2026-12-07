@@ -136,7 +136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(UseOutcome::rejected());
         }
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let transaction = super::npc_trade_command::derived(
             b"oteryn:magic-converter-toggle:v1",
             command.game_session_id,
@@ -248,7 +248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let runtime = self.runtime.lock().await;
             super::npc_command::bank_coin_definitions(self, &runtime).map(|(a, b, c)| [a, b, c])
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return true;
         };
         let request = CoinExchangeRequest {
@@ -340,7 +340,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
             };
             let facts = converter_facts(&definition)?;
-            let permit = self.spell_lane_permit().await?;
+            let permit = self.optional_spell_lane_permit().await?;
             let coins = {
                 let runtime = self.runtime.lock().await;
                 super::npc_command::bank_coin_definitions(self, &runtime).map(|(a, b, c)| [a, b, c])
@@ -416,7 +416,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.1.notified().await;
         }
         // Checkpoint savers hold the spell lane before taking runtime.
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         {
             let states = self.states.spell_states.lock().await;
@@ -486,7 +486,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states
             .command_ingress
             .set_use_receipt(reference, Some(super::session_ingress::UseReceipt::Coin));
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Some(None);
         };
         let content = NativeItemWeights(native).for_admission(self);

@@ -35,7 +35,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         {
             let runtime = self.runtime.lock().await;
             if !super::battle_instinct_status::actor_is_current(&runtime, admitted) {

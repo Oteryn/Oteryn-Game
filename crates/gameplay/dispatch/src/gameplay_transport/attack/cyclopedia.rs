@@ -97,7 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?,
             equipment,
         };
-        let _permit = self.spell_lane_permit().await.ok_or(())?;
+        let _permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let augments;
         {
             // Stats are best-effort. Never await another lock while holding the runtime lock.

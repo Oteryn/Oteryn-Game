@@ -292,7 +292,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        self.house_base_decoration_action(actor, command, target, RotationReply::WorldUse)
+        self.house_base_decoration_action(actor, command, target, RotationReply::WorldUse, None)
             .await
     }
 
@@ -302,8 +302,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         target: &WorldObjectTarget,
         reply: RotationReply,
+        generic_wire: Option<&[u8]>,
     ) -> Option<UseOutcome> {
-        self.house_base_decoration_action(actor, command, target, reply)
+        self.house_base_decoration_action(actor, command, target, reply, generic_wire)
             .await
     }
 
@@ -313,11 +314,64 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         target: &WorldObjectTarget,
         reply: RotationReply,
+        generic_wire: Option<&[u8]>,
     ) -> Option<UseOutcome> {
         let rotate = !matches!(reply, RotationReply::WorldUse);
-        let map = self.bundle_map()?;
         let fence = command.item_fence?;
-        let _lane = self.spell_lane_permit().await?;
+        if !matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) {
+            return None;
+        }
+        let command_ref = CommandRef::new(
+            command.game_session_id,
+            CommandId::new(command.command_id).ok()?,
+        );
+        use oteryn_protocol_oteryn::{house_rotation as house, item_rotate, world_object};
+        let (command_type, wire) = match reply {
+            RotationReply::Generic => (
+                item_rotate::COMMAND_TYPE_ITEM_ROTATE,
+                generic_wire?.to_vec(),
+            ),
+            RotationReply::House => (
+                house::COMMAND,
+                house::Request::Rotate(house::Target::Base(target.clone())).encode()?,
+            ),
+            RotationReply::WorldUse => (
+                world_object::COMMAND_TYPE_USE_INTENT,
+                match super::connection::original_wire(
+                    command_ref,
+                    world_object::COMMAND_TYPE_USE_INTENT,
+                ) {
+                    Some(wire) => wire,
+                    None => world_object::encode_use_intent(target).ok()?,
+                },
+            ),
+        };
+        // Generic and explicit rotation already passed the shared probe.
+        if !rotate {
+            match self
+                .probe_owner_receipt(command_ref, command_type, &wire, fence)
+                .await
+            {
+                Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => {
+                    return outcome(UseDisposition::StaleState);
+                }
+                Ok(Some(_)) => return outcome(UseDisposition::Committed),
+                Ok(None) => {}
+                Err(_) => return outcome(UseDisposition::Exhausted),
+            }
+        }
+        let intent = if rotate {
+            [command_type.to_be_bytes().as_slice(), &wire].concat()
+        } else {
+            wire
+        };
+        let map = self.bundle_map()?;
+        let Ok(_lane) = self.spell_lane_permit().await else {
+            return outcome(UseDisposition::Exhausted);
+        };
         let (context, generation) = {
             let runtime = self.runtime.lock().await;
             runtime
@@ -343,36 +397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (context, runtime.content_pin().client_artifact_digest())
         };
-        let intent = if rotate {
-            let mut encoded = oteryn_protocol_oteryn::house_rotation::COMMAND
-                .to_be_bytes()
-                .to_vec();
-            encoded.extend(
-                oteryn_protocol_oteryn::house_rotation::Request::Rotate(
-                    oteryn_protocol_oteryn::house_rotation::Target::Base(target.clone()),
-                )
-                .encode()?,
-            );
-            encoded
-        } else {
-            oteryn_protocol_oteryn::world_object::encode_use_intent(target).ok()?
-        };
         let bundle = map.overlay.base().digest();
-        match self
-            .root
-            .replay_house_base_decoration(
-                self.holder,
-                &context,
-                bundle,
-                command.command_id,
-                &intent,
-            )
-            .await
-        {
-            Ok(Some(disposition)) => return outcome(disposition),
-            Ok(None) => {}
-            Err(_) => return outcome(UseDisposition::NotPossible),
-        }
         let Some(changes) = self.house_base_decoration_facts(&context, bundle).await else {
             return outcome(UseDisposition::NotPossible);
         };
@@ -512,12 +537,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 -i32::from(house_cell.floor),
             ],
         };
-        let reference = CommandRef::new(
-            command.game_session_id,
-            CommandId::new(command.command_id).ok()?,
-        );
         self.mark_item_mutation(
-            reference,
+            command_ref,
             ItemMutationReceipt::HouseBaseDecoration {
                 house: context.house().clone(),
                 bundle,
@@ -534,7 +555,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(
                 DurabilityError::CommitOutcomeUnknown | DurabilityError::CommitTransactionTimeout,
             ) => {
-                self.states.command_ingress.wait_for_use_receipt(reference);
+                self.states
+                    .command_ingress
+                    .wait_for_use_receipt(command_ref);
                 // In ordinary USE this owns the target. Stop fallback handlers;
                 // the connection sees the pending receipt before encoding.
                 outcome(UseDisposition::Rejected)

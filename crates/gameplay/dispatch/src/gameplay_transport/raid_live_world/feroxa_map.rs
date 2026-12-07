@@ -10,7 +10,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         firing: [u8; 16],
         now_ms: i64,
     ) -> Result<(), ()> {
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
         if binding.world_id() != self.world_id || binding.channel_id() != Some(self.channel_id) {

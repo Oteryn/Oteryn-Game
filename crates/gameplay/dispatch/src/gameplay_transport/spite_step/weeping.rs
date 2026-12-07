@@ -6,6 +6,7 @@ use crate::durability::creature_source_items::{SourceGroundStep, SourceGroundSte
 use crate::foundation::{
     ApplicationFacts, ConditionDefinition, ConditionSourceKind, ConditionValues,
 };
+use crate::gameplay_transport::LaneStepError;
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_encounters::bosses::goshnars_spite;
 use oteryn_gameplay_entities::{CompanionSnapshot, carrier::soul_war_spite::SpiteChange};
@@ -116,7 +117,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         mut pending: PendingStep,
-    ) -> Result<(), ()> {
+    ) -> Result<(), LaneStepError> {
         if pending.weeping.is_none() {
             let input = pending
                 .movement
@@ -138,17 +139,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .ok_or(())?;
                 if input.is_none() {
-                    return finish(&mut runtime, &mut states, &pending);
+                    return finish(&mut runtime, &mut states, &pending)
+                        .map_err(LaneStepError::from);
                 }
                 if has_outfit(player, self.owner_now().get()) {
                     // Lua returns nil. The original MoveEvents dispatcher
                     // stops this movement's callback vector, including later
                     //33949/33984 originals; no Item or effect is published.
-                    return finish(&mut runtime, &mut states, &pending);
+                    return finish(&mut runtime, &mut states, &pending)
+                        .map_err(LaneStepError::from);
                 }
                 self.prepare_source_names(&runtime, &["Goshnar's Spite"])?
             };
-            let names = self.read_source_names(permit, &names).await?;
+            let names = self
+                .read_source_names_durable(permit, &names)
+                .await
+                .map_err(|error| LaneStepError::classify(&error))?;
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
             runtime
@@ -167,7 +173,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .as_deref()
                         != Some(oteryn_gameplay_entities::carrier::soul_war_spite::SPITE)
                 {
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 }
                 let snapshot = runtime
                     .companion_snapshot_including_dead(named.actor)
@@ -179,7 +185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || snapshot.maximum_health <= 0
                     || snapshot.health > snapshot.maximum_health
                 {
-                    return Err(());
+                    return Err(LaneStepError::Unavailable);
                 }
                 Some((snapshot, defense))
             } else {
@@ -194,7 +200,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(())?;
             let now = self.owner_now().get();
             if has_outfit(player, now) {
-                return finish(&mut runtime, &mut states, &pending);
+                return finish(&mut runtime, &mut states, &pending).map_err(LaneStepError::from);
             }
             let effect = prepare(&runtime, native, player, input.ok_or(())?, target, now)?;
             let index = states
@@ -206,7 +212,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .ok_or(())?;
             if states.spite_steps.pending[index].weeping.is_some() {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
             let affected = effect.boss.as_ref().map(|(boss, _)| boss.actor);
             runtime
@@ -226,7 +232,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .commit_source_ground_step(permit, self.character, self.holder, &effect.input)
             .await
-            .map_err(|_| ())?;
+            .map_err(LaneStepError::classify_spell_item)?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
         runtime
@@ -243,7 +249,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .is_none_or(|retained| retained.input.binding() != effect.input.binding())
         {
-            return Err(());
+            return Err(LaneStepError::Unavailable);
         }
         if !outcome.removed {
             let target = effect.boss.as_ref().map(|(boss, _)| boss.actor);
@@ -267,7 +273,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             pending.movement.session(),
         ) != Some(effect.before.as_ref())
         {
-            return Err(());
+            return Err(LaneStepError::Unavailable);
         }
         if let Some((expected, defense)) = &effect.boss {
             runtime
@@ -281,7 +287,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| ())?
                     != *defense
             {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
         }
         // Release only the independently added Spite target after its Item ACK.

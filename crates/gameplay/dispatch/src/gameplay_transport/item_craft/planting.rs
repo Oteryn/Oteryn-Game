@@ -21,7 +21,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(
                 command.game_session_id,

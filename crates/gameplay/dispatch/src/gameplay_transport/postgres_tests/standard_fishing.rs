@@ -1294,7 +1294,7 @@ fn gathering_scenario(
             );
         }
         if let Some(candidate) = &mut stale_pickup {
-            let permit = owner.spell_lane_permit().await.ok_or("pickup lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("pickup lane")?;
             let outcome = owner
                 .root
                 .commit_map_item_mint(&permit, owner.character, owner.holder, fence, candidate)

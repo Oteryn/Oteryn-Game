@@ -39,6 +39,7 @@ fn panel() -> TaskBoardPanel {
                 current: 10,
                 rerolls: 2,
                 daily_reroll_at: 0,
+                daily_bounty_claimed_for_committed_reset: false,
                 offers: (0..3)
                     .map(|grade| BountyOffer {
                         elite: false,
@@ -122,7 +123,9 @@ fn taskboard_claim_completed() -> Result<(), &'static str> {
 #[test]
 fn taskboard_daily_claim_cap() -> Result<(), &'static str> {
     let mut p = panel();
-    p.weekly.as_mut().ok_or("reply")?.bounty.rerolls = 10;
+    p.daily_bounty_selected = true;
+    p.daily_bounty_claimed_selected = true;
+    p.weekly.as_mut().ok_or("reply")?.bounty.rerolls = model::REROLL_TOKEN_CAP;
     let rows = entries(&p, Tab::Bounty, false);
     assert!(rows.iter().any(|r| r.text.contains("10 / 10")));
     assert!(
@@ -137,17 +140,21 @@ fn taskboard_daily_claim_before_refresh() {
     p.weekly = None;
     for supported in [false, true] {
         p.daily_bounty_selected = supported;
+        p.daily_bounty_claimed_selected = supported;
         let rows = entries(&p, Tab::Bounty, false);
-        assert_eq!(
-            rows.iter()
-                .any(|r| matches!(r.action, Some(Kind::ClaimDailyBountyToken))),
-            supported
+        assert!(
+            !rows
+                .iter()
+                .any(|row| matches!(row.action, Some(Kind::ClaimDailyBountyToken)))
         );
-        assert_eq!(
-            rows.iter().any(|r| {
-                r.text == "Daily token claim unavailable in this session" && r.action.is_none()
-            }),
-            !supported
+        let status = if supported {
+            "Daily token claim status is unknown; refresh the Task Board"
+        } else {
+            "Daily token claim unavailable in this session"
+        };
+        assert!(
+            rows.iter()
+                .any(|row| row.text == status && row.action.is_none())
         );
     }
 }
@@ -490,6 +497,47 @@ fn taskboard_talisman_confirmation_survives_a_pending_board()
     );
     Ok(())
 }
+
+#[test]
+fn task_shop_reconnect_clears_committed_reward_confirmation()
+-> Result<(), Box<dyn std::error::Error>> {
+    // audit row L12-211
+    let (mut app, mut commands, outbox) = extra_fixture(panel())?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::Tab(Tab::Talisman)))?;
+    extra_click(&mut app, |kind| matches!(kind, Kind::BuyTalisman))?;
+    let prompt = |app: &mut App| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|t| t.0 == "Buy a Bounty Talisman for 5000 gold?")
+    };
+    assert!(prompt(&mut app));
+    let mut pending = panel();
+    pending.open = true;
+    pending.pending = true;
+    outbox.bevy_task_board_fixture(pending);
+    app.update();
+    assert!(prompt(&mut app), "a board update closed the confirmation");
+    extra_click(&mut app, |kind| matches!(kind, Kind::ConfirmTalisman))?;
+    assert!(
+        commands.try_recv().is_err(),
+        "nothing is sent while the board waits"
+    );
+    assert!(
+        prompt(&mut app),
+        "the pending board dropped the confirmation"
+    );
+    let mut settled = panel();
+    settled.open = true;
+    outbox.bevy_task_board_fixture(settled);
+    app.update();
+    extra_click(&mut app, |kind| matches!(kind, Kind::ConfirmTalisman))?;
+    assert!(
+        commands.try_recv().is_ok(),
+        "the confirmed purchase is sent once settled"
+    );
+    Ok(())
+}
 #[test]
 fn taskboard_talisman_tab_buys_and_upgrades_through_owner_and_shows_reply()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -559,6 +607,7 @@ fn taskboard_talisman_tab_buys_and_upgrades_through_owner_and_shows_reply()
             current: 0,
             rerolls: 0,
             daily_reroll_at: 0,
+            daily_bounty_claimed_for_committed_reset: false,
             offers: vec![],
             active: None,
             lists: vec![],

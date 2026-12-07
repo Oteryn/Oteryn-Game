@@ -189,17 +189,35 @@ impl Drop for Integrity {
 
 // No new wire codes: use the mechanic's existing typed refusal, or Foundation REJECTED
 // for commands without an exhaust disposition. No authority method or side effect runs.
-pub(super) fn refusal(session: &ServeState, command_type: u32) -> Dispatch {
-    if !session.selected_capabilities.command_selected(command_type) {
+pub(in crate::gameplay_transport::connection) fn refusal(
+    selected: &SelectedCapabilities,
+    command_type: u32,
+) -> Dispatch {
+    if !selected.command_selected(command_type) {
         return Dispatch::Reply(CommandStatus::Rejected, Vec::new());
     }
     let payload = match command_type {
-        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => encode_step_outcome(
-            session.selected_capabilities.as_slice(),
-            StepDisposition::TooEarly,
-            0,
-        ),
-        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
+        kind if crate::gameplay_transport::item_forge::is_command(kind)
+            && selected
+                .contains(oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1) =>
+        {
+            oteryn_protocol_oteryn::item_forge::RefusalReason::Busy
+                .encode()
+                .to_vec()
+        }
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
+            encode_step_outcome(selected.as_slice(), StepDisposition::TooEarly, 0)
+        }
+        oteryn_protocol_oteryn::house_rotation::COMMAND => {
+            return Dispatch::Reply(
+                CommandStatus::Accepted,
+                oteryn_protocol_oteryn::house_rotation::Reply::Applied(UseDisposition::Exhausted)
+                    .encode()
+                    .unwrap_or_default(),
+            );
+        }
+        oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+        | oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
             return Dispatch::Reply(
                 CommandStatus::Accepted,
                 encode_use_result(UseDisposition::Exhausted).unwrap_or_default(),

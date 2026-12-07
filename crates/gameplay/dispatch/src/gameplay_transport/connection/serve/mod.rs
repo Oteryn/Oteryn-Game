@@ -19,7 +19,7 @@ mod house_hireling;
 mod house_transfer;
 mod idle;
 mod inbound;
-mod integrity;
+pub(in crate::gameplay_transport::connection) mod integrity;
 mod inventory_capacity;
 mod party_membership;
 mod party_skull;
@@ -34,8 +34,13 @@ mod sidecar;
 mod snapshot;
 mod spell_catalog;
 mod spell_repair;
+pub(in crate::gameplay_transport) mod stash_recovery;
 mod target_move;
+mod wake_exit;
+#[cfg(test)]
+mod wake_exit_matrix;
 use command::CommandOutcome;
+pub(crate) use wake_exit::{discarded_guard_refusal, reject_parked_command};
 mod cooldowns;
 mod effects;
 mod native_cues;
@@ -44,6 +49,11 @@ use outbound::write_frame;
 mod result;
 mod route;
 mod use_effects;
+
+/// Routes a storage refusal through the ordinary sequenced USE result.
+pub(crate) fn reject_unavailable_use() -> UseOutcome {
+    UseOutcome::rejected()
+}
 
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending
 /// event is emitted even if it never returns; normal fast calls remain silent.
@@ -73,6 +83,13 @@ async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output 
         ));
     }
     result
+}
+
+impl ServeState {
+    fn death_occurrence_selected(&self) -> bool {
+        self.selected_capabilities
+            .contains(oteryn_protocol_oteryn::actor_spell::CAPABILITY_DEATH_OCCURRENCE_V1)
+    }
 }
 
 // Fields drop in the reverse order of the original connection locals. In particular,
@@ -178,13 +195,20 @@ fn command_session_matches(
 impl Drop for ServeState {
     fn drop(&mut self) {
         if let Some(buffered) = &self.buffered
-            && buffered.paced
+            && buffered.eof_recovery
         {
-            // Only a frame still waiting here is proven not to have entered its
-            // movement owner. An in-flight STEP has already taken this buffer.
-            let _ =
-                self.commands
-                    .cancel_buffered_step(&buffered.frame, self.generation, self.sequence);
+            // A guard or STEP still in its buffer can hold a cancellation proof.
+            if self
+                .commands
+                .cancel_buffered_guard(&buffered.frame, self.generation, self.sequence)
+                .is_none()
+            {
+                let _ = self.commands.cancel_buffered_step(
+                    &buffered.frame,
+                    self.generation,
+                    self.sequence,
+                );
+            }
         }
     }
 }
@@ -192,12 +216,21 @@ impl Drop for ServeState {
 enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    CommandRecovery(&'static str),
     ControlLost(&'static str),
     LoggedOut,
     Closed(FoundationProtocolError),
 }
 
 impl ServeEnd {
+    fn command_recovery(woken: bool, reason: &'static str) -> Self {
+        if woken {
+            Self::ControlLost(reason)
+        } else {
+            Self::CommandRecovery(reason)
+        }
+    }
+
     #[track_caller]
     fn finish(self, admitted: AdmittedSession) -> ConnectionEnd {
         self.finish_with_phase(admitted, None)
@@ -212,12 +245,13 @@ impl ServeEnd {
         let reason = match &self {
             Self::Transferred(_) => "transferred",
             Self::Disconnected => "disconnected",
+            Self::CommandRecovery(_) => "command_recovery",
             Self::ControlLost(_) => "control_lost",
             Self::LoggedOut => "logged_out",
             Self::Closed(_) => "protocol_error",
         };
         let path = match &self {
-            Self::ControlLost(path) => format!(" path={path}"),
+            Self::CommandRecovery(path) | Self::ControlLost(path) => format!(" path={path}"),
             _ => String::new(),
         };
         let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
@@ -229,7 +263,9 @@ impl ServeEnd {
         ));
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Disconnected => ConnectionEnd::AdmittedThenDisconnected(admitted),
+            Self::Disconnected | Self::CommandRecovery(_) => {
+                ConnectionEnd::AdmittedThenDisconnected(admitted)
+            }
             Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
             Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
             Self::Closed(error) => ConnectionEnd::AdmittedThenClosed(admitted, error),
@@ -533,6 +569,7 @@ where
             }
         }
         let mut live_started = false;
+        let mut deferred_timer = None;
         loop {
             if !authority.remember_activity_connection(session.admitted) {
                 return ServeEnd::Disconnected.finish(session.admitted);
@@ -557,42 +594,45 @@ where
                 Ok(None) => {}
                 Err(end) => return end.finish(session.admitted),
             }
-            // A committed handoff has retired the source actor. Cross its
-            // barrier before refreshing staff facts through the new owner.
-            if tokio::time::Instant::now() >= next_staff_refresh {
-                match observed(
-                    "staff_refresh",
-                    Box::pin(activity_transfer::refresh_staff(
-                        stream,
-                        authority,
-                        &mut session,
-                    )),
-                )
-                .await
-                {
-                    Ok(Some((next, cursor))) => {
-                        require_session_binding = true;
-                        handoff_effect_start = cursor;
-                        activity_input = Some((
-                            std::mem::take(&mut session.frames),
-                            session.activity_ack.take(),
-                        ));
-                        admitted = next;
-                        integrity = std::mem::take(&mut session.integrity);
-                        break;
-                    }
-                    Ok(None) => {}
-                    Err(end) => return end.finish(session.admitted),
-                }
-                next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
-            }
             if let Err(end) =
                 observed("analyser", analyser::emit(stream, authority, &mut session)).await
             {
                 authority.player_trade_disconnected(session.admitted.game_session_id);
                 return end.finish(authority.current_activity_connection(session.admitted));
             }
-            let next = poll::next(stream, authority, &mut session).await;
+            let mut priority_reply = None;
+            let next = if let Some(next) = deferred_timer.take() {
+                next
+            } else {
+                let next = poll::next(stream, authority, &mut session).await;
+                let closing_timer = matches!(next, poll::Next::Probe)
+                    || tokio::time::Instant::now() >= next_staff_refresh
+                        && !matches!(
+                            next,
+                            poll::Next::Frame(_) | poll::Next::Held(..) | poll::Next::StepDue(_)
+                        );
+                if closing_timer
+                    && session.buffered.is_none()
+                    && let Some(frame) =
+                        poll::ready_receipt_input(stream, &mut session.frames, session.generation)
+                            .await
+                {
+                    priority_reply = command::probe_ready_frame(authority, &session, &frame)
+                        .await
+                        .filter(|receipt| !receipt.is_not_issued());
+                    if priority_reply.is_some() {
+                        // Give a ready receipt one turn without skipping the
+                        // timer or opening the live mutation path early.
+                        deferred_timer = Some(next);
+                        poll::Next::Frame(Ok(frame))
+                    } else {
+                        session.frames.put_back(Ok(frame));
+                        next
+                    }
+                } else {
+                    next
+                }
+            };
             if !live_started {
                 operator_event(&format!(
                     "event=connection_live_started phase={}",
@@ -623,7 +663,26 @@ where
                 Ok(None) => {}
                 Err(end) => return end.finish(session.admitted),
             }
-            if tokio::time::Instant::now() >= next_staff_refresh {
+            // A ready command can replay after losing live control. A miss
+            // still crosses the ordinary staff refresh and activity barrier.
+            let staff_due = tokio::time::Instant::now() >= next_staff_refresh;
+            let replayed = if priority_reply.is_some() {
+                priority_reply
+            } else if staff_due {
+                match &next {
+                    poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, _, _) => {
+                        command::probe_ready_frame(authority, &session, frame).await
+                    }
+                    _ => None,
+                }
+            } else {
+                None
+            };
+            if staff_due
+                && !replayed
+                    .as_ref()
+                    .is_some_and(|receipt| !receipt.is_not_issued())
+            {
                 match observed(
                     "staff_refresh",
                     Box::pin(activity_transfer::refresh_staff(
@@ -669,7 +728,13 @@ where
             };
             if let Err(end) = observed(
                 "command",
-                Box::pin(command::execute(stream, authority, &mut session, input)),
+                Box::pin(command::execute_after_probe(
+                    stream,
+                    authority,
+                    &mut session,
+                    input,
+                    replayed,
+                )),
             )
             .await
             {
@@ -734,4 +799,14 @@ pub(in crate::gameplay_transport) async fn regression_routed_step_with_wait<
             _ => return Err("step router did not dispatch"),
         }
     }
+}
+
+/// Sequence a retryable NPC purchase refusal using the existing NPC result codec.
+pub(crate) fn packed_trade_rejection() -> (crate::foundation::CommandStatus, Vec<u8>) {
+    (
+        crate::foundation::CommandStatus::Rejected,
+        oteryn_protocol_oteryn::npc_service::encode_npc_intent_result(
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::RateLimited,
+        ),
+    )
 }

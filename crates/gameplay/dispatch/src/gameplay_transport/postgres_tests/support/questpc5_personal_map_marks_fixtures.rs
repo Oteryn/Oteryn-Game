@@ -120,7 +120,7 @@ pub(super) async fn exercise(
     );
     {
         let permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("map query lane unavailable")?;
         drop(permit);

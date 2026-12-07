@@ -368,7 +368,7 @@ fn scenario(
             assert!(deps.runtime.lock().await.actor_spell_reserved(deps.actor));
             assert_eq!(progress(&h, potion).await?, 99);
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("resolve definite absence")?;
             drop(permit);
@@ -401,11 +401,23 @@ fn scenario(
                 .clock_origin
                 .checked_sub(Duration::from_secs(45))
                 .ok_or("clock")?;
-            let permit = owner
-                .spell_lane_permit()
-                .await
-                .ok_or("resolve committed receipt")?;
-            drop(permit);
+            let original = fence;
+            super::set_receipt_replay_generation(
+                &h.pool,
+                original,
+                original.connection_generation.get() + 1,
+            )
+            .await?;
+            let blocker = super::lock_character_root(&h.pool).await?;
+            let permit = owner.spell_lane_permit().await;
+            blocker.rollback().await?;
+            super::set_receipt_replay_generation(
+                &h.pool,
+                original,
+                original.connection_generation.get(),
+            )
+            .await?;
+            drop(permit.map_err(debug)?);
             assert!(!deps.runtime.lock().await.actor_spell_reserved(deps.actor));
             assert_effect(&owner, deps.actor, admitted.game_session_id, potion, &h).await?;
             assert_eq!(

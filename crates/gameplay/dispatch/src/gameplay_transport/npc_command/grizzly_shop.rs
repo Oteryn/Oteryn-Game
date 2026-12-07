@@ -97,6 +97,7 @@ impl NpcConversations {
             state.quest_dialogue.restart_topic();
         }
         state.window = Some((npc, selection));
+        key.clone_into(&mut state.window_npc_key);
         state.window_offers = sources;
         Some(NpcTradeWindow {
             details: Vec::new(),

@@ -53,7 +53,7 @@ where
         authority
             .committed_equipment_move(session.actor, use_command(session, command.command_id))
             .await,
-        Some(crate::gameplay_transport::item_move::EquipmentMoveReplay::Absent)
+        crate::gameplay_transport::ReceiptOutcome::NotIssued
     ) {
         return Ok(false);
     }
@@ -63,7 +63,7 @@ where
         authority
             .committed_loop_move(session.actor, use_command(session, command.command_id))
             .await,
-        Some(crate::gameplay_transport::item_move::LoopMoveReplay::Absent)
+        crate::gameplay_transport::ReceiptOutcome::NotIssued
     ) {
         return Ok(false);
     }

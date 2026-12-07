@@ -21,11 +21,7 @@ pub(super) fn submit(
     let target = if target.trim().is_empty() {
         None
     } else {
-        let Some(target) = super::target::parse_target(target.trim()) else {
-            p.feedback = Some("Enter a valid target UUID");
-            return None;
-        };
-        Some(target)
+        Some(super::target::parse_target(target.trim())?)
     };
     if target != p.target && matches!(id, 112 | 113) {
         intent = AugmentIntent::Refresh;

@@ -24,7 +24,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         logout: bool,
     ) -> FenceStep {
         if self.states.player_trades.transitioning(hold.session)
-            && self.spell_lane_permit().await.is_none()
+            && self.optional_spell_lane_permit().await.is_none()
         {
             return FenceStep::Wait;
         }

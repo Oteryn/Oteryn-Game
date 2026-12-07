@@ -342,7 +342,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some(permit) = self.optional_spell_lane_permit().await else {
                     return NativeCastDispatch::Pending;
                 };
                 acquired = permit;

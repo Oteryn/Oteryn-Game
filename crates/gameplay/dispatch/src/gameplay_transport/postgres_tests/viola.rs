@@ -252,7 +252,7 @@ fn scenario(nested: bool) -> TestResult {
             )
             .await?;
             let (book,bag):(Vec<u8>,Vec<u8>)=sqlx::query_as("SELECT uuid_send(i.item_instance_id),uuid_send(c.item_instance_id) FROM game_item_instances i CROSS JOIN game_item_instances c JOIN game_item_container_entries e ON e.item_instance_id=c.item_instance_id WHERE i.lifecycle=1 AND i.definition_production_key='oteryn:item.tibia.i51977' AND c.lifecycle=1 AND c.definition_production_key='oteryn:item.tibia.i2854'").fetch_one(&h.pool).await?;
-            let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
             let moved = h
                 .root
                 .commit_item_loop_move(

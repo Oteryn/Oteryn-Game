@@ -9,6 +9,11 @@ impl CatalogState {
         self.snapshot = Some(snapshot);
     }
     #[must_use]
+    pub fn revision(&self) -> Option<u64> {
+        self.snapshot.as_ref().map(|snapshot| snapshot.revision)
+    }
+
+    #[must_use]
     pub fn entries(&self) -> &[SpellCatalogEntry] {
         self.snapshot
             .as_ref()

@@ -124,6 +124,17 @@ pub(super) async fn execute(
     let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
         return refuse(UseDisposition::Rejected);
     };
+    if matches!(request, wire::Request::Rotate(_))
+        && let (Ok(command_id), Some(payload)) = (CommandId::new(id), request.encode())
+    {
+        let reference = CommandRef::new(admitted.game_session_id, command_id);
+        match owner.probe_owner_receipt(reference, wire::COMMAND, &payload, fence).await {
+            Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => return refuse(UseDisposition::StaleState),
+                Ok(Some(_)) => return refuse(UseDisposition::Committed),
+            Ok(None) => {}
+            Err(_) => return refuse(UseDisposition::Exhausted),
+        }
+    }
     if fence.game_session_id != admitted.game_session_id
         || fence.connection_generation.get() != admitted.continuity.connection_generation
     {
@@ -140,11 +151,12 @@ pub(super) async fn execute(
                 },
                 target,
                 RotationReply::House,
+                None,
             )
             .await
             .map(|reply| wire::Reply::Applied(reply.disposition));
     }
-    let _lane = owner.spell_lane_permit().await?;
+    let _lane = owner.optional_spell_lane_permit().await?;
     let context = {
         let runtime = owner.runtime.lock().await;
         if super::item_ref_admission::pinned_index(&runtime, owner.active_generation).is_none() {
@@ -180,12 +192,16 @@ pub(super) async fn execute(
                 target: None,
                 intent,
             };
-            owner.mark_item_mutation(request.command, ItemMutationReceipt::HouseItemRotation {
-                house: context.house().clone(),
-                request: request.clone(),
-                reply: RotationReply::House,
-            });
-            let reply = owner
+            owner.mark_item_mutation(
+                request.command,
+                ItemMutationReceipt::HouseItemRotation {
+                    house: context.house().clone(),
+                    request: request.clone(),
+                    reply: RotationReply::House,
+                },
+            );
+            let reference = request.command;
+            match owner
                 .root
                 .consume_transform_in_house(
                     owner.holder,
@@ -194,8 +210,18 @@ pub(super) async fn execute(
                     native,
                 )
                 .await
-                .ok()?;
-            Some(wire::Reply::Applied(reply.disposition))
+            {
+                Ok(reply) => Some(wire::Reply::Applied(reply.disposition)),
+                Err(
+                    crate::durability::DurabilityError::CommitOutcomeUnknown
+                    | crate::durability::DurabilityError::CommitTransactionTimeout,
+                ) => {
+                    owner.states.command_ingress.wait_for_use_receipt(reference);
+                    refuse(UseDisposition::Rejected)
+                }
+                // The routing layer encodes the typed refusal through the sequencer.
+                Err(_) => None,
+            }
         }
         wire::Request::Rotate(wire::Target::Base(_)) => None,
     }

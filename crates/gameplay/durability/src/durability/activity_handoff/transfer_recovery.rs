@@ -2,6 +2,7 @@
 //! Discovery and retained placement are data, never authority to attach a controller.
 //! A real first command closes this path before its effect. Ordinary reconnect
 //! remains the owner of any session with an independently recorded control loss.
+use crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1;
 use crate::durability::db::commit_semantic_read;
 use super::super::fresh_admission::{CurrentCapabilityCheck, has_owning_loss_receipt};
 use super::super::recovery_evidence_composition::{
@@ -132,7 +133,9 @@ impl ActivityHandoffOwner {
                     || current.current_character_lease().generation() != fence.character_lease_generation
                     || current.current_runtime_scope() != fence.runtime_scope
                     || current.current_scope_generation() != fence.scope_ownership_generation {
-                    return Err(DurabilityError::Unavailable);
+                    return Err(DurabilityError::SessionUseAuthorization(
+                        GameSessionUseAuthorizationErrorV1::StaleAuthority,
+                    ));
                 }
                 sqlx::query("INSERT INTO game_durability_admission_lifecycle_receipts(operation_key,operation_json,decided_at) VALUES($1,'{}',floor(extract(epoch FROM clock_timestamp()))::bigint) ON CONFLICT DO NOTHING")
                     .bind(input_key(fence.game_session_id)).execute(&mut *tx).await?;

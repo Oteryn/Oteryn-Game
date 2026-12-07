@@ -1,7 +1,7 @@
 #[test]
 fn vitals_publication_coalesces_real_changes_from_last_transmitted_revision()
 -> Result<(), Box<dyn Error>> {
-    let (sequence, wire) = vitals_delta(2, 11, 40, 43, &SERENE_VITALS).ok_or("delta")?;
+    let (sequence, wire) = vitals_delta(2, 11, 40, 43, &SERENE_VITALS, false).ok_or("delta")?;
     let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&wire)?;
     let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
     assert_eq!(
@@ -12,9 +12,9 @@ fn vitals_publication_coalesces_real_changes_from_last_transmitted_revision()
         delta.payload,
         encode_actor_vitals(&SERENE_VITALS).map_err(|_| "vitals")?
     );
-    assert!(vitals_delta(2, 11, 0, 43, &SERENE_VITALS).is_none());
-    assert!(vitals_delta(2, 11, 43, 43, &SERENE_VITALS).is_none());
-    assert!(vitals_delta(2, 11, 44, 43, &SERENE_VITALS).is_none());
+    assert!(vitals_delta(2, 11, 0, 43, &SERENE_VITALS, false).is_none());
+    assert!(vitals_delta(2, 11, 43, 43, &SERENE_VITALS, false).is_none());
+    assert!(vitals_delta(2, 11, 44, 43, &SERENE_VITALS, false).is_none());
     Ok(())
 }
 
@@ -447,7 +447,7 @@ impl FreshAdmissionAuthority for HandoffBootstrap {
         _: u64,
         _: &[u8],
     ) -> crate::gameplay_transport::house_transfer::TransferResult {
-        Some((Some(self.destination), vec![1]))
+        crate::gameplay_transport::ReceiptOutcome::Committed((Some(self.destination), vec![1]))
     }
 
     async fn observe_join_vitals(

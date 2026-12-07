@@ -412,11 +412,12 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .map(|(next, damage, _)| (next, damage))
             };
-            // PAR-M10: environment drown has no source actor; it is dealt like a creature hit.
+            // Drowning and self-inflicted damage carry no attacker authority.
             if !agony
-                && crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
-                    &tick.provenance,
-                )
+                && (tick.provenance.is_self_inflicted()
+                    || crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
+                        &tick.provenance,
+                    ))
             {
                 next = stage_hit(&next, amount)
                     .map_err(|_| DurabilityError::Unavailable)?
@@ -825,7 +826,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             crate::durability::CheckoutOutcome::Acquired(pass) => Ok(pass),
             crate::durability::CheckoutOutcome::Busy(busy) => {
                 crate::gameplay_transport::flag_busy(busy);
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             }
             crate::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?;

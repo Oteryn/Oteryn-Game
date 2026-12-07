@@ -313,13 +313,17 @@ impl UnresolvedSpellCommit {
 }
 
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
-    /// Takes the Channel spell lane first (§1.2). A parked attempt is resolved before the
-    /// caller's own work runs. `None` refuses that work retryably, with no side effect, while
-    /// the lane stays fenced.
-    ///
-    /// Erased: each resolver re-enters its writer's path, which takes the lane here, so this
-    /// future names no other opaque future of that cycle.
+    /// Take the Channel spell lane and resolve its retained work before dispatch.
+    /// Erase the future because those resolvers can reenter writer paths.
     pub(in crate::gameplay_transport) fn spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+    > {
+        Box::pin(self.queued_spell_lane())
+    }
+
+    pub(in crate::gameplay_transport) fn optional_spell_lane_permit(
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
     {
@@ -344,7 +348,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     if budget
                         .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await => {}
-                CheckoutOutcome::Busy(_) => return Err(DurabilityError::RootUnavailable),
+                CheckoutOutcome::Busy(busy) => return Err(DurabilityError::HolderBusy(busy)),
                 CheckoutOutcome::Failed(error) => return Err(error),
             }
         }
@@ -359,14 +363,22 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 + '_,
         >,
     > {
-        use super::super::{CheckoutOutcome, CheckoutResult, HolderBusy, LaneStepError};
+        use super::super::{CheckoutOutcome, CheckoutResult, LaneStepError};
         Box::pin(async move {
             let (result, refused) = crate::durability::observe_checkout_refusal(async {
-                let permit = match self
+                let acquire = self
                     .root
-                    .without_holder_reservation(self.spell_lane.acquire())
-                    .await
-                {
+                    .without_holder_reservation(self.spell_lane.acquire());
+                let acquired = match crate::durability::holder_deadline() {
+                    Some(deadline) => match tokio::time::timeout_at(deadline, acquire).await {
+                        Ok(acquired) => acquired,
+                        Err(_) => {
+                            return CheckoutOutcome::Busy(crate::durability::HolderBusy::deadline());
+                        }
+                    },
+                    None => acquire.await,
+                };
+                let permit = match acquired {
                     Ok(permit) => permit,
                     Err(unresolved) => match self
                         .resolve_unresolved_spell_commit(unresolved)
@@ -388,12 +400,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
                     CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
                 }
-                match self.resolve_primal_pod_steps(&permit).await {
-                    Ok(()) => {}
-                    Err(LaneStepError::Busy(busy)) => return CheckoutOutcome::Busy(busy),
-                    Err(LaneStepError::Unavailable) => {
-                        return CheckoutOutcome::Failed(DurabilityError::Unavailable);
-                    }
+                match CheckoutResult::classify(self.resolve_primal_pod_steps(&permit).await)
+                    .checkout_outcome()
+                {
+                    CheckoutOutcome::Acquired(()) => {}
+                    CheckoutOutcome::Busy(busy) => return CheckoutOutcome::Busy(busy),
+                    CheckoutOutcome::Failed(error) => return CheckoutOutcome::Failed(error),
                 }
                 match self.resolve_cloak_blood_steps(&permit).await {
                     Ok(true) => {}
@@ -410,9 +422,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 CheckoutOutcome::Acquired(permit)
             })
             .await;
-            CheckoutResult::from_outcome(match result {
-                _ if refused => CheckoutOutcome::Busy(HolderBusy),
-                outcome => outcome,
+            CheckoutResult::from_outcome(if let Some(busy) = refused {
+                CheckoutOutcome::Busy(busy)
+            } else {
+                result
             })
         })
     }
@@ -477,9 +490,13 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             }
             UnresolvedSpellCommit::ConditionPotion(attempt) => {
                 drop(states);
-                self.resolve_condition_potion_attempt(&mut permit, *attempt)
-                    .await;
-                return acquired(permit);
+                return match self
+                    .resolve_condition_potion_attempt(&mut permit, *attempt)
+                    .await
+                {
+                    Ok(()) => acquired(permit),
+                    Err(error) => CheckoutResult::classify(Err(error)),
+                };
             }
             UnresolvedSpellCommit::Pvp(hit) => {
                 drop(states);
@@ -2305,7 +2322,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         access: &A,
     ) -> Option<NativeCastDispatch> {
-        let Some(mut permit) = self.spell_lane_permit().await else {
+        let Some(mut permit) = self.optional_spell_lane_permit().await else {
             return self
                 .states
                 .spell_states
@@ -2426,7 +2443,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         legacy: LegacyRuneUse,
         access: &A,
     ) -> NativeCastDispatch {
-        let Some(mut permit) = self.spell_lane_permit().await else {
+        let Some(mut permit) = self.optional_spell_lane_permit().await else {
             return NativeCastDispatch::Pending;
         };
         let mut rune = *rune;
@@ -2615,7 +2632,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let permit = match lane {
             Some(permit) => permit,
             None => {
-                let Some(permit) = self.spell_lane_permit().await else {
+                let Some(permit) = self.optional_spell_lane_permit().await else {
                     return NativeCastDispatch::Pending;
                 };
                 acquired = permit;

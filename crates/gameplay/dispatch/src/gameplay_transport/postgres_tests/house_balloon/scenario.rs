@@ -2,6 +2,12 @@ use super::*;
 
 pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     super::super::reset();
+    let recovering_move = matches!(
+        case,
+        Case::ContainerMove(Some(_), _)
+            | Case::ContainerMove(None, MoveCheck::ReceiptReadFailed | MoveCheck::ProbeBusyEof)
+            | Case::ResidentEquip(Some(_))
+    );
     let (before_key, after_key) = match case {
         Case::Decoration(before, after) => (
             format!("oteryn:item.tibia.i{before}"),
@@ -31,7 +37,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             "oteryn:item.tibia.i3051".into(),
             "oteryn:item.tibia.i3051".into(),
         ),
-        Case::ResidentEquip => (
+        Case::ResidentEquip(_) => (
             "oteryn:item.tibia.i3375".into(),
             "oteryn:item.tibia.i3375".into(),
         ),
@@ -51,7 +57,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             "oteryn:item.tibia.i10210".to_owned(),
             "oteryn:item.tibia.i10210".to_owned(),
         ),
-        Case::Container | Case::ContainerMove(_) => (
+        Case::Container | Case::ContainerAccess(..) | Case::ContainerMove(..) => (
             "oteryn:item.tibia.i34276".to_owned(),
             "oteryn:item.tibia.i34276".to_owned(),
         ),
@@ -81,7 +87,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::TimedNearExpiry
             | Case::TimedWrap
             | Case::Container
-            | Case::ContainerMove(_)
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(..)
             | Case::ContainerCapacity
             | Case::CarpetTile { .. }
             | Case::CarpetWire { .. }
@@ -107,11 +114,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         )?
     } else if matches!(
         case,
-        Case::ResidentMount
-            | Case::ResidentTick
-            | Case::ResidentAppearanceRevoked
-            | Case::ContainerMove(Some(_))
-    ) {
+        Case::ResidentMount | Case::ResidentTick | Case::ResidentAppearanceRevoked
+    ) || recovering_move
+    {
         super::super::house_wrap_fixtures::walkable_house_bundle(
             base.admitted.world_id,
             base.admitted.channel_id,
@@ -221,7 +226,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
         required, crate::foundation::RuntimeScopeRefV1::channel(deps.admitted.world_id, deps.admitted.channel_id), 1, "policy-1", offers,
     ).map_err(debug)?;
-    if matches!(case, Case::ContainerMove(Some(_))) {
+    if recovering_move {
         let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
@@ -262,7 +267,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         case,
         Case::ResidentLetter
             | Case::ResidentMail
-            | Case::ResidentEquip
+            | Case::ResidentEquip(_)
             | Case::ResidentTimedEquip(_)
             | Case::ResidentMount
             | Case::ResidentTick
@@ -272,7 +277,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     if matches!(
         case,
-        Case::ResidentEquip
+        Case::ResidentEquip(_)
             | Case::ResidentTimedEquip(_)
             | Case::ResidentMount
             | Case::ResidentTick
@@ -380,7 +385,25 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         | Case::TimedNearExpiry
         | Case::TimedWrap => &[4, 6, 11, 15, 18, 49, 86, 445],
         Case::Container => &[4, 6, 11, 12, 14, 15, 18, 49, 86],
-        Case::ContainerMove(_) => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 510],
+        Case::ContainerAccess(capabilities, _) => capabilities,
+        Case::ContainerMove(None, MoveCheck::ProbeBusyEof) => {
+            &[4, 6, 11, 12, 14, 15, 18, 49, 86, 510]
+        }
+        Case::ContainerMove(None, _) => &[
+            4,
+            6,
+            11,
+            12,
+            14,
+            15,
+            18,
+            49,
+            oteryn_protocol_oteryn::refusal_detail::CAPABILITY_REFUSAL_DETAIL_V1,
+            86,
+            510,
+            oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+        ],
+        Case::ContainerMove(Some(_), _) => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 510],
         Case::ContainerCapacity => &[4, 6, 11, 12, 14, 15, 18, 49, 86, 446],
         Case::BedKit(_) => &[4, 6, 11, 15, 18, 49, 86],
         Case::Placed
@@ -396,7 +419,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::ResidentExpiryTick => &[3, 4, 6, 15, 49, 51, 86, 115, 165, 508, 509, 511],
         Case::ResidentLetter => &[4, 6, 15, 49, 86, 115, 508, 509, 511, 596],
         Case::ResidentMail => &[4, 6, 86, 115],
-        Case::ResidentEquip | Case::ResidentTimedEquip(_) => &[4, 6, 12, 15, 86],
+        Case::ResidentEquip(_) | Case::ResidentTimedEquip(_) => &[4, 6, 12, 15, 86],
         Case::ResidentMount | Case::ResidentAppearanceRevoked => &[6, 13, 25, 49, 86, 502],
         Case::ResidentQuest => &[6, 49, 86, 500],
         Case::Carried | Case::Foreign | Case::Lantern { .. } => &[4, 6, 15, 49, 86],
@@ -411,11 +434,20 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let offered = crate::gameplay_transport::server_info::offered(&offered, true);
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offered, capabilities).ok_or("House USE offers")?;
+    if matches!(case, Case::ContainerAccess(..) | Case::ContainerMove(..)) {
+        assert_eq!(
+            admitted.continuity.selected_capabilities.as_slice(),
+            capabilities
+        );
+    }
     let contents = if matches!(case, Case::CarpetTile { .. } | Case::CarpetWire { .. }) {
         vec![(before_key, 1), (other_key.as_str(), 1)]
     } else if matches!(
         case,
-        Case::Container | Case::ContainerMove(_) | Case::ContainerCapacity
+        Case::Container
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(..)
+            | Case::ContainerCapacity
     ) {
         vec![(before_key, 1), (INNER, 1), ("oteryn:item.tibia.i3031", 10)]
     } else if case == Case::Nested {
@@ -425,7 +457,11 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     };
     if matches!(
         case,
-        Case::Nested | Case::Container | Case::ContainerMove(_) | Case::ContainerCapacity
+        Case::Nested
+            | Case::Container
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(..)
+            | Case::ContainerCapacity
     ) {
         // Capability 12 reads the existing equipment owner even with no worn items.
         // Its independent activation fact must agree with the live runtime pin.
@@ -454,7 +490,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ResidentExpiryTick
             | Case::ResidentLetter
             | Case::ResidentMail
-            | Case::ResidentEquip
+            | Case::ResidentEquip(_)
             | Case::ResidentTimedEquip(_)
             | Case::ResidentMount
             | Case::ResidentAppearanceRevoked
@@ -463,7 +499,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::Lantern { .. }
             | Case::NativeNoop(_)
             | Case::Container
-            | Case::ContainerMove(_)
+            | Case::ContainerAccess(..)
+            | Case::ContainerMove(..)
             | Case::ContainerCapacity
             | Case::StaticAqueduct
             | Case::TimedRotation
@@ -569,7 +606,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ResidentExpiryTick
             | Case::ResidentLetter
             | Case::ResidentMail
-            | Case::ResidentEquip
+            | Case::ResidentEquip(None)
             | Case::ResidentTimedEquip(_)
     ) {
         return super::super::house_resident_reads_fixtures::exchange(
@@ -596,7 +633,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         .execute(&mut *tx)
         .await?;
     // Leave the interior tile east of the entry door open for the reconnecting resident.
-    let placed_position = if matches!(case, Case::ContainerMove(Some(_))) {
+    let placed_position = if recovering_move {
         [POSITION[0] + 1, POSITION[1], POSITION[2]]
     } else {
         POSITION
@@ -665,6 +702,12 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             .bind(id(72).as_slice()).bind(id(42).as_slice()).bind(HOUSE).bind(id(101).as_slice()).bind(id(75).as_slice()).execute(&mut *tx).await?;
     }
     tx.commit().await?;
+    if matches!(case, Case::Lantern { lost_ack: true, .. }) {
+        lantern_lost_ack(&owner, admitted, before_ref).await?;
+        assert_eq!(item(h).await?["definition_production_key"], after_key);
+        assert_eq!(receipts(h).await?, 1);
+        return Ok(());
+    }
     if let Case::Lantern { definition, .. } = case {
         if placed {
             use oteryn_protocol_oteryn::house_rotation as wire;
@@ -748,8 +791,18 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
                 .ok_or("House presentation")?
                 .0
         };
+        let fence = admitted.item_fence.ok_or("House USE fence")?;
+        let generation = fence.connection_generation.get();
         for attempt in 0..2 {
-            let result = use_lantern().await.map_err(|()| "House lantern USE")?;
+            // The first request commits (or reads the lost acknowledgement).
+            // The second uses the original fence after the session advances.
+            if attempt == 1 {
+                super::super::set_receipt_replay_generation(&h.pool, fence, generation + 1).await?;
+            }
+            let result = use_lantern().await.map_err(|_| "House lantern USE")?;
+            if attempt == 1 {
+                super::super::set_receipt_replay_generation(&h.pool, fence, generation).await?;
+            }
             assert_eq!(
                 result.map(|result| result.disposition),
                 Some(UseDisposition::Committed),
@@ -843,12 +896,23 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     if let Case::BedKit(kit) = case {
         return super::super::house_base_decorations::bed_scenario(&owner, h, admitted, kit).await;
     }
-    if let Case::ContainerMove(fault) = case {
-        return super::container::wire_move(&owner, h, admitted, before_ref, inner_ref, fault)
-            .await;
+    if let Case::ResidentEquip(Some(fault)) = case {
+        return super::super::house_resident_reads_fixtures::recover_equipment_move(
+            h, &owner, admitted, before_ref, fault,
+        )
+        .await;
+    }
+    if let Case::ContainerMove(fault, check) = case {
+        return super::container::wire_move(
+            &owner, h, admitted, before_ref, inner_ref, fault, check,
+        )
+        .await;
     }
     if case == Case::ContainerCapacity {
         return super::container::capacity_scenario(&owner, h, admitted).await;
+    }
+    if let Case::ContainerAccess(_, expected) = case {
+        return super::container::access_scenario(&owner, h, admitted, before_ref, expected).await;
     }
     if case == Case::Container {
         return super::container::scenario(&owner, h, admitted).await;
@@ -1066,6 +1130,75 @@ async fn assert_house_equipment_observation(
         .await
         .ok_or("House equipment projection under the actual resident is unavailable")?;
     assert!(projected.is_empty(), "the valid fixture has no worn items");
+    Ok(())
+}
+
+async fn lantern_lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    lantern: std::num::NonZeroU32,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::house_item_use::LANTERN_LOST_ACK;
+    use crate::gameplay_transport::session_ingress::UseReceipt;
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
+
+    let wire = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(lantern),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }).map_err(debug)?;
+    let command_id = admitted.continuity.next_command_id;
+    let frame = encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue {
+        command_id,
+        command_type: COMMAND_TYPE_USE_INTENT,
+        payload: &wire,
+    }).map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = async move {
+        LANTERN_LOST_ACK.scope((), serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS)).await
+    };
+    let reading = async {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type() == MessageType::SnapshotCommit {
+                break;
+            }
+        }
+        write_frame(&mut client, &frame).await?;
+        loop {
+            match read_frame(&mut client).await {
+                Ok(frame) => {
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    assert_ne!(
+                        envelope.message_type(), MessageType::CommandResult,
+                        "a House USE whose COMMIT acknowledgement was lost must await recovery"
+                    );
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok::<_, Box<dyn std::error::Error>>(()),
+                Err(error) => return Err(error.into()),
+            }
+        }
+    };
+    let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(12), async {
+        tokio::join!(serving, reading)
+    }).await?;
+    result?;
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("House USE connection ended with {end:?}").into());
+    };
+    let reference = CommandRef::new(lost.game_session_id, CommandId::new(command_id).map_err(debug)?);
+    let ingress = &owner.states.command_ingress;
+    assert!(ingress.pending_reconciliation(reference));
+    let (pending, original, receipt) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence)
+        .flatten().ok_or("pending House USE receipt")?;
+    assert_eq!(pending, reference);
+    assert_eq!(original, wire);
+    assert!(matches!(receipt, UseReceipt::House));
+    owner.recover_pending_use_receipt(&lost).await.ok_or("recover House USE")?;
+    assert!(ingress.original_terminalized(reference));
     Ok(())
 }
 

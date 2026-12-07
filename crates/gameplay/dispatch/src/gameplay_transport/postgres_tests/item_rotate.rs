@@ -110,7 +110,7 @@ fn scenario() -> TestResult {
         .await?;
         tx.commit().await?;
 
-        let permit = owner.spell_lane_permit().await.ok_or("Channel lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("Channel lane")?;
         let rotate = async |command, item, origin, fence| -> TestResult<Reply> {
             let command = CommandRef::new(
                 deps.admitted.game_session_id,
@@ -129,6 +129,7 @@ fn scenario() -> TestResult {
                     fence,
                     command,
                     scope.clone(),
+                    oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE,
                     intent,
                     ChannelRotateTarget::Instance {
                         item: id(item),
@@ -146,6 +147,12 @@ fn scenario() -> TestResult {
         replaced.connection_generation =
             crate::foundation::ConnectionGeneration::new(fence.connection_generation.get() + 1)
                 .map_err(debug)?;
+        super::set_receipt_replay_generation(&harness.pool, fence, replaced.connection_generation.get()).await?;
+        let blocker = super::lock_character_root(&harness.pool).await?;
+        assert_eq!(rotate(1, 72, (7, 0, -7), fence).await?, Reply::Committed);
+        assert_eq!(rotate(1, 72, (7, 0, -7), replaced).await?, Reply::StaleState);
+        blocker.rollback().await?;
+        super::set_receipt_replay_generation(&harness.pool, fence, fence.connection_generation.get()).await?;
         assert_eq!(
             rotate(3, 71, (7, 0, -7), replaced).await?,
             Reply::StaleState

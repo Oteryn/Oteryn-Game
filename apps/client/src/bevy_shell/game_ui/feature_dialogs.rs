@@ -403,6 +403,7 @@ pub(super) struct NoticeInputForTest;
 #[cfg(test)]
 pub(super) fn install_notice_input_for_test(app: &mut App) {
     app.init_resource::<guide::State>();
+    notices::install(app);
     app.add_systems(Startup, notices::setup.after(crate::bevy_shell::ui::setup))
         .add_systems(
             Update,
@@ -444,4 +445,12 @@ fn choice_double_click(
     if let Some(button) = button {
         submission::request(&owner, &mut state, action.key, button, event.entity, &input);
     }
+}
+
+#[cfg(test)]
+pub(super) fn paging_sweep_houses(app: &mut bevy::prelude::App, generation: u64) {
+    houses::install(app);
+    app.world_mut()
+        .resource_mut::<houses::HouseWindow>()
+        .navigate(true, generation);
 }

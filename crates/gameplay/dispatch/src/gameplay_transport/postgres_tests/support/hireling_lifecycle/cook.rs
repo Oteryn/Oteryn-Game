@@ -20,6 +20,96 @@ use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
 use sha2::{Digest, Sha256};
 
+pub(super) async fn lost_purchase_ack(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    actor: ExactActorRef,
+    hireling: [u8; 16],
+    package: bool,
+) -> TestResult {
+    use crate::foundation::{CommandId, CommandRef};
+    use crate::gameplay_transport::connection::{ControlLossResult, FreshAdmissionAuthority};
+    use crate::gameplay_transport::npc_command::hireling_services::PURCHASE_ACK_LOST;
+    use crate::gameplay_transport::tcp_tls::read_frame;
+    use std::{
+        sync::{Arc, atomic::{AtomicBool, Ordering}},
+        time::Duration,
+    };
+
+    super::super::item_look_fixtures::seed_main_backpack(
+        h, &[("oteryn:item.tibia.i3043", 20)],
+    ).await?;
+    if !package {
+        entitlement(h, id(41), 1002, true).await?;
+    }
+    let npc = prepare_npc(owner, admitted, actor, hireling).await?;
+    let (mut server, peer) = tokio::io::duplex(1 << 20);
+    let mut client = Client::new(peer, admitted);
+    let reached = Arc::new(AtomicBool::new(false));
+    let serving = async {
+        let end = PURCHASE_ACK_LOST.scope(
+            Arc::clone(&reached),
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+        ).await;
+        drop(server);
+        end
+    };
+    let receive = async {
+        let menu = if package { ["hi", "imbuement packages", "bash"] } else { ["hi", "food", "specific"] };
+        for text in menu {
+            client.talk(npc, text).await?;
+        }
+        let command = client.next_command;
+        let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
+            npc_actor: npc,
+            text: if package { "yes" } else { "carrot pie" }.into(),
+        }).map_err(debug)?;
+        tokio::time::sleep(Duration::from_millis(260)).await;
+        client.send(wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload, command).await?;
+        loop {
+            match read_frame(&mut client.stream).await {
+                Ok(frame) => {
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    assert_ne!(envelope.message_type(), MessageType::CommandResult);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>((command, payload))
+    };
+    let (end, sent) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serving, receive)
+    }).await?;
+    let (command, payload) = sent?;
+    assert!(reached.load(Ordering::Acquire), "purchase must reach COMMIT");
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("purchase ended with {end:?}").into());
+    };
+    let original = CommandRef::new(lost.game_session_id, CommandId::new(command).map_err(debug)?);
+    assert!(owner.states.command_ingress.pending_reconciliation(original));
+    let (receipts, balance) = if package {
+        ("SELECT count(*) FROM game_hireling_package_receipts", 193_750)
+    } else {
+        ("SELECT count(*) FROM game_hireling_food_receipts WHERE item_id=29409", 110_000)
+    };
+    assert_eq!(count(h, receipts).await?, 1);
+    assert_eq!(coins(h).await?, balance);
+    h.root.await_ready().await?;
+    assert_eq!(owner.lose_control(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+    let (successor, reply) = super::super::item_mutation_receipt::resume_replay_command(
+        owner, lost, original, wire::COMMAND_TYPE_NPC_TALK_INTENT, &payload,
+        lost.continuity.server_sequence,
+    ).await?;
+    assert_eq!(wire::decode_npc_intent_result(&reply).map_err(debug)?, wire::NpcIntentDisposition::Ok);
+    assert_eq!(successor.continuity.next_command_id, command + 1);
+    assert!(!owner.states.command_ingress.pending_reconciliation(original));
+    assert_eq!(count(h, receipts).await?, 1);
+    assert_eq!(coins(h).await?, balance);
+    Ok(())
+}
+
 pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession, actor: ExactActorRef, hireling: [u8; 16]) -> TestResult {
     super::super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i3043", 20)]).await?;

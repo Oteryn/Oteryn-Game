@@ -243,7 +243,7 @@ pub(super) async fn resume(
     actor: ExactActorRef,
     command: super::super::connection::UseCommand,
 ) -> Option<NpcTalkOutcome> {
-    let Some(permit) = admission.spell_lane_permit().await else {
+    let Some(permit) = admission.optional_spell_lane_permit().await else {
         return Some(held_bank_outcome());
     };
     execute(admission, actor, command, None, &permit).await

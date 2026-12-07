@@ -201,6 +201,7 @@ impl Stepper for AutomaticQueryHandoff {
                     cooldown_groups: vec![1],
                     rune_item: None,
                     needs_direction: None,
+                    target_or_direction: None,
                 },
             ])
             .ok();

@@ -124,6 +124,7 @@ pub mod player_trade;
 pub mod player_typing;
 pub mod potion_durations;
 pub mod premium_overview;
+pub mod premium_refusal;
 pub mod presentation;
 pub mod prey;
 pub mod pvp_expert;
@@ -250,6 +251,9 @@ pub enum FoundationProtocolError {
     ReconnectPreparedStale = 1123,
     ReconnectReconciliationUnavailable = 1124,
     ReconnectGraceExpired = 1125,
+    /// Authenticated entry into a Premium-gated feature was refused. The accompanying
+    /// `premium_refusal` detail identifies the feature that caused the prompt.
+    AdmissionPremiumRequired = 1126,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -298,7 +302,8 @@ impl FoundationProtocolError {
             | Self::AdmissionAccountCharacterConflict
             | Self::AdmissionIncumbentProtected
             | Self::AdmissionCapacityExceeded
-            | Self::AdmissionCapabilityRequired => ProtocolDisposition::TransportFatal,
+            | Self::AdmissionCapabilityRequired
+            | Self::AdmissionPremiumRequired => ProtocolDisposition::TransportFatal,
             Self::UnknownMessageType
             | Self::ProtocolMajorMismatch
             | Self::TransportProfileMismatch
@@ -372,6 +377,7 @@ impl Display for FoundationProtocolError {
             Self::AdmissionIncumbentProtected => "character is already active",
             Self::AdmissionCapacityExceeded => "admission capacity exceeded",
             Self::AdmissionCapabilityRequired => "a required capability is missing",
+            Self::AdmissionPremiumRequired => "Premium is required for this feature",
             Self::ReconnectCapabilityRequired => "a required reconnect capability is missing",
             Self::RecoveryCapabilityRequired => "a required recovery capability is missing",
             Self::ReconnectProofInvalid => "reconnect proof authentication failed",
@@ -392,7 +398,7 @@ impl Display for FoundationProtocolError {
 impl Error for FoundationProtocolError {}
 
 /// The codes FND-04A §11 fresh-admission refusals use (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2), and
-/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows; 1126..1199 are reserved for later
+/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows; 1127..1199 are reserved for later
 /// admission rows and never reused.
 pub const ADMISSION_REFUSAL_CODES: std::ops::RangeInclusive<u32> = 1100..=1199;
 
@@ -416,6 +422,7 @@ pub enum AdmissionPublicClass {
     SessionUnavailable,
     ClientUpdateRequired,
     CharacterAlreadyActive,
+    PremiumRequired,
 }
 
 /// The registry's `progression` and `public_class` of each admission refusal code.
@@ -423,11 +430,11 @@ const ADMISSION_REFUSAL_ROWS: [(
     FoundationProtocolError,
     AdmissionProgression,
     AdmissionPublicClass,
-); 26] = {
+); 27] = {
     use AdmissionProgression::{Retryable, SecurityTerminal, Terminal};
     use AdmissionPublicClass::{
-        AuthenticationRequired, CharacterAlreadyActive, ClientUpdateRequired, RetryLogin,
-        SessionUnavailable, TemporarilyUnavailable,
+        AuthenticationRequired, CharacterAlreadyActive, ClientUpdateRequired, PremiumRequired,
+        RetryLogin, SessionUnavailable, TemporarilyUnavailable,
     };
     use FoundationProtocolError as E;
     [
@@ -533,6 +540,7 @@ const ADMISSION_REFUSAL_ROWS: [(
             TemporarilyUnavailable,
         ),
         (E::ReconnectGraceExpired, Terminal, SessionUnavailable),
+        (E::AdmissionPremiumRequired, Terminal, PremiumRequired),
     ]
 };
 

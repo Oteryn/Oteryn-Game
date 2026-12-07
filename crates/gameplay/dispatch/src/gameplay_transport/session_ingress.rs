@@ -43,11 +43,20 @@ struct SessionIngress {
     active: bool,
     activity_recovery: bool,
     pending_delivery: Option<PendingDelivery>,
+    pending_owner_receipt: Option<PendingOwnerReceipt>,
     pending_use: Option<pending_use::PendingUseReceipt>,
     // The terminal USE can precede restoration of the controller needed by its quest.
     recovered_terrain_quests: BTreeSet<CommandId>,
     terrain_quest_controller: Option<pending_use::TerrainQuestController>,
     reconciled_sequence: Option<u64>,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct PendingOwnerReceipt {
+    pub(super) command: CommandId,
+    pub(super) command_type: u32,
+    pub(super) payload: Vec<u8>,
+    pub(super) fence: crate::durability::item_transfer::CurrentCharacterItemFence,
 }
 
 #[derive(Clone, Copy)]
@@ -58,6 +67,8 @@ struct PendingDelivery {
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
     buffered_step: bool,
+    buffered_guard: Option<u32>,
+    entered_dispatch: bool,
     chat: bool,
 }
 
@@ -359,6 +370,35 @@ impl SessionCommands {
         self.complete_reconciled(command, rejected, &payload)
     }
 
+    pub(super) fn complete_house_transfer(
+        &self,
+        command: crate::foundation::CommandRef,
+        transfer: [u8; 16],
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        if state.active
+            || pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::HouseTransfer { transfer: retained, .. })
+                if retained == transfer)
+        {
+            return None;
+        }
+        state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
+    pub(super) fn complete_house_wrap(
+        &self,
+        command: crate::foundation::CommandRef,
+        reply: oteryn_protocol_oteryn::house_wrap::Reply,
+    ) -> Option<()> {
+        let rejected = matches!(reply, oteryn_protocol_oteryn::house_wrap::Reply::Refused(_));
+        self.complete_reconciled(command, rejected, &reply.encode())
+    }
+
     pub(super) fn complete_item_move(
         &self,
         command: crate::foundation::CommandRef,
@@ -389,6 +429,33 @@ impl SessionCommands {
         active: bool,
     ) -> Option<()> {
         self.retain_native_result(command, ProvenNativeReply::HirelingSummon(active))
+    }
+
+    pub(super) fn complete_packed_npc_trade(
+        &self,
+        command: crate::foundation::CommandRef,
+        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
+    ) -> Option<()> {
+        use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, encode_npc_intent_result};
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if state.active {
+            return None;
+        }
+        let Some(pending) = &state.pending_use else {
+            // Another authenticated recovery may have settled the same ordinal.
+            return (state.ingress.outstanding() == 0).then_some(());
+        };
+        if pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::PackedNpcTrade))
+        {
+            return None;
+        }
+        state.complete_reconciled(
+            command.command_id(),
+            disposition != NpcIntentDisposition::Ok,
+            &encode_npc_intent_result(disposition),
+        )
     }
 
     pub(super) fn retain_quest_dialogue(
@@ -438,7 +505,7 @@ impl SessionCommands {
         state.complete_native_if_disconnected()
     }
 
-    fn complete_reconciled(
+    pub(super) fn complete_reconciled(
         &self,
         command: crate::foundation::CommandRef,
         rejected: bool,
@@ -448,6 +515,29 @@ impl SessionCommands {
         let state = commands.get(&command.game_session_id())?;
         let mut state = state.lock().ok()?;
         state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
+    pub(super) fn pending_owner_receipt(
+        &self,
+        session: GameSessionId,
+    ) -> Option<PendingOwnerReceipt> {
+        let commands = self.0.lock().ok()?;
+        let state = commands.get(&session)?.lock().ok()?;
+        state.pending_owner_receipt.clone()
+    }
+
+    pub(super) fn complete_owner_receipt(
+        &self,
+        pending: &PendingOwnerReceipt,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&pending.fence.game_session_id)?.lock().ok()?;
+        if state.active || state.pending_owner_receipt.as_ref() != Some(pending) {
+            return None;
+        }
+        state.complete_reconciled(pending.command, rejected, payload)
     }
 
     /// Carry the one now-known terminal result into the resumed snapshot barrier.
@@ -566,6 +656,27 @@ impl SessionCommandStream {
         self.next
     }
 
+    pub(super) fn retain_owner_receipt(
+        &self,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> Option<()> {
+        let mut state = self.state.as_ref()?.lock().ok()?;
+        let pending = state.pending_delivery?;
+        if pending.command != command.command_id
+            || pending.generation != fence.connection_generation.get()
+        {
+            return None;
+        }
+        state.pending_owner_receipt = Some(PendingOwnerReceipt {
+            command: CommandId::new(command.command_id).ok()?,
+            command_type: command.command_type,
+            payload: command.payload.to_vec(),
+            fence,
+        });
+        Some(())
+    }
+
     /// Quest dialogue started by local speech must replay the original chat result format.
     pub(super) fn mark_chat(&self, command: u64) -> Option<()> {
         if let Some(entry) = &self.state {
@@ -606,8 +717,8 @@ impl SessionCommandStream {
         match state.ingress.classify_duplicate(id, &identity) {
             DuplicateDisposition::PendingOriginal => {
                 return Ok(if buffered_original {
-                    // Taking the original out of its pacing buffer is not terminal proof.
-                    // Before any execution await, stop treating it as never dispatched.
+                    // Taking a paced STEP clears its movement proof. A command parked
+                    // in the guard retains its proof until actual dispatch begins.
                     let pending = state.pending_delivery.as_mut().ok_or(unavailable)?;
                     if pending.command != command {
                         return Err(unavailable);
@@ -644,6 +755,8 @@ impl SessionCommandStream {
                     selected: self.selected,
                     proven_native: None,
                     buffered_step: false,
+                    buffered_guard: None,
+                    entered_dispatch: false,
                     chat: false,
                 });
                 state.reconciled_sequence = None;
@@ -658,6 +771,74 @@ impl SessionCommandStream {
                 Err(unavailable)
             }
         }
+    }
+
+    pub(super) fn mark_dispatch_entered(&mut self, command_id: u64) {
+        if let Some(entry) = &self.state
+            && let Ok(mut state) = entry.lock()
+            && let Some(pending) = state.pending_delivery.as_mut()
+            && pending.command == command_id
+        {
+            pending.entered_dispatch = true;
+            pending.buffered_guard = None;
+        }
+    }
+
+    /// Only the common guard can prove the original is still awaiting its first dispatch.
+    pub(super) fn buffer_guard(&mut self, command_id: u64, command_type: u32) -> bool {
+        let Some(entry) = &self.state else {
+            return false;
+        };
+        let Ok(mut state) = entry.lock() else {
+            return false;
+        };
+        let Some(pending) = state.pending_delivery.as_mut() else {
+            return false;
+        };
+        if pending.command != command_id
+            || pending.entered_dispatch
+            || pending.proven_native.is_some()
+        {
+            return false;
+        }
+        pending.buffered_guard = Some(command_type);
+        true
+    }
+
+    pub(super) fn has_buffered_guard(&self, command_id: u64, command_type: u32) -> bool {
+        self.state.as_ref().is_some_and(|entry| {
+            entry.lock().is_ok_and(|state| {
+                state.pending_delivery.is_some_and(|pending| {
+                    pending.command == command_id && pending.buffered_guard == Some(command_type)
+                })
+            })
+        })
+    }
+
+    pub(super) fn cancel_buffered_guard(
+        &mut self,
+        frame: &[u8],
+        generation: u64,
+        sequence: u64,
+    ) -> Option<()> {
+        let command = oteryn_protocol_oteryn::decode_wire_envelope(frame)
+            .and_then(|envelope| envelope.client_command(generation))
+            .ok()?;
+        let pending = self.state.as_ref()?.lock().ok()?.pending_delivery?;
+        if pending.command != command.command_id
+            || pending.buffered_guard != Some(command.command_type)
+        {
+            return None;
+        }
+        let (status, payload) =
+            super::connection::discarded_guard_refusal(self.selected, command.command_type)?;
+        self.cancel_undispatched(
+            command.command_id,
+            generation,
+            sequence,
+            status == oteryn_protocol_oteryn::CommandStatus::Rejected,
+            &payload,
+        )
     }
 
     /// Teardown owns a STEP still in its transport buffer, so it proves that this
@@ -687,6 +868,7 @@ impl SessionCommandStream {
             command.command_id,
             generation,
             server_sequence,
+            true,
             &encode_step_outcome(self.selected.as_slice(), StepDisposition::Rejected, 0),
         )
     }
@@ -698,6 +880,7 @@ impl SessionCommandStream {
         command_id: u64,
         generation: u64,
         server_sequence: u64,
+        rejected: bool,
         payload: &[u8],
     ) -> Option<()> {
         let Some(entry) = &self.state else {
@@ -728,7 +911,7 @@ impl SessionCommandStream {
         // Periodic pushes can advance the wire after the original reservation.
         // Retain the cancellation immediately after the last actual frame.
         state.pending_delivery.as_mut()?.sequence = result_sequence;
-        state.complete_reconciled(id, true, payload)
+        state.complete_reconciled(id, rejected, payload)
     }
 
     #[cfg(test)]
@@ -765,6 +948,7 @@ impl SessionCommandStream {
                 })
                 .ok()?;
             state.pending_delivery = None;
+            state.pending_owner_receipt = None;
             state.pending_use = None;
             state.reconciled_sequence = None;
         } else {

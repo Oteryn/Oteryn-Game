@@ -481,7 +481,7 @@ fn scenario(
             let ingress = &owner.states.command_ingress;
             assert!(!ingress.resumable(&disconnected));
             let (retained, wire, _) = ingress
-                .pending_use_receipt(disconnected.game_session_id)
+                .pending_use_receipt(disconnected.game_session_id, disconnected.item_fence)
                 .flatten()
                 .ok_or("lost reward-bag acknowledgement must retain a pending USE receipt")?;
             assert_eq!(retained.command_id().get(), command_id);

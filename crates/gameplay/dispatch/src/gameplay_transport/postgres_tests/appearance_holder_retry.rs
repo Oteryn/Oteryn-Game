@@ -142,7 +142,7 @@ fn scenario(scenario: Scenario) -> TestResult {
                     assert!(owner.runtime.try_lock().is_ok());
                     assert!(owner.states.spell_states.try_lock().is_ok());
                     crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?.run(|_, _| Box::pin(async { Ok(()) })).await?;
-                    let lane = owner.spell_lane_permit();
+                    let lane = owner.optional_spell_lane_permit();
                     tokio::pin!(lane);
                     std::future::poll_fn(|cx| {
                         assert!(matches!(lane.as_mut().poll(cx), Poll::Ready(Some(_))));
@@ -193,7 +193,7 @@ fn scenario(scenario: Scenario) -> TestResult {
                 drop(holder);
                 assert!(matches!(
                     crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
-                    Err(crate::durability::DurabilityError::RootUnavailable)
+                    Err(crate::durability::DurabilityError::RootNotReady)
                 ));
                 drop(states);
                 drop(runtime);
@@ -226,7 +226,7 @@ fn scenario(scenario: Scenario) -> TestResult {
             drop(holder);
             assert!(matches!(
                 crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             ));
             assert_projection(
                 projected

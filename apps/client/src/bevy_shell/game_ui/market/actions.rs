@@ -151,14 +151,14 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
                     None if character.selected && character.extensions.vocation => {
                         use oteryn_client_runtime::cyclopedia_character::CharacterTab;
                         use oteryn_client_ui::cyclopedia_character::Intent;
-                        let independent = character.pending
+                        let independent = character.request_pending()
                             || character.target.is_some()
                             || character.tab != CharacterTab::GeneralStats
                             || hud_pending;
                         let requested = if independent {
                             hud_pending || play.link.request_hud_stamina()
                         } else {
-                            play.link.cyclopedia_character_request(Intent::SelectTab(
+                            play.link.market_character_request(Intent::SelectTab(
                                 CharacterTab::GeneralStats,
                             ))
                         };

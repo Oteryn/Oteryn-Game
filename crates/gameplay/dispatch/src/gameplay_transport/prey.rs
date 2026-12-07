@@ -84,7 +84,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return GuildReply::Rejected;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return GuildReply::Rejected;
         };
         if !self
@@ -140,7 +140,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Err(_) => GuildReply::Unavailable,
                 }
             }
-            Err(Error::Unavailable(DurabilityError::RootUnavailable)) => GuildReply::Rejected,
+            Err(Error::Unavailable(error)) if error.is_holder_unavailable() => GuildReply::Rejected,
             Err(Error::Unavailable(_)) => GuildReply::Unavailable,
             Err(_) => GuildReply::Rejected,
         }
@@ -157,7 +157,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = super::character_gameplay_fence::current_once(self, admitted.game_session_id, true)
             .await
             .map_err(|error| match error {
-                DurabilityError::RootUnavailable => Error::Unavailable(error),
+                error if error.is_holder_unavailable() => Error::Unavailable(error),
                 _ => Error::AuthorityRejected,
             })?
             .ok_or(Error::AuthorityRejected)?;

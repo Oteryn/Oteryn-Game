@@ -5,6 +5,9 @@ use crate::map::overlay::TilePos;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
+#[path = "client_row_wheel.rs"]
+mod client_row_wheel;
+
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
 
@@ -4420,6 +4423,7 @@ fn node_boot_codec_npc_window_decodes_negotiated_quotes() -> TestResult {
         }],
         details: vec![trade_details::NpcQuoteDetails {
             name: "Shield".to_owned(),
+            packed: None,
             maximum_quantity: 1,
         }],
     };

@@ -77,6 +77,21 @@ pub(super) async fn resume_replay_move(
     wire: &[u8],
     last_applied_server_sequence: u64,
 ) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    resume_replay_command(
+        owner, lost, reference,
+        oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
+        wire, last_applied_server_sequence,
+    ).await
+}
+
+pub(super) async fn resume_replay_command(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    lost: AdmittedSession,
+    reference: CommandRef,
+    command_type: u32,
+    wire: &[u8],
+    last_applied_server_sequence: u64,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
     use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
     use crate::gameplay_transport::{
         connection::{
@@ -86,7 +101,6 @@ pub(super) async fn resume_replay_move(
     };
     use oteryn_protocol_oteryn::{
         ClientCommandValue, MessageType, encode_client_command,
-        item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
         recovery::{ClientResumeValue, encode_client_resume},
     };
     use tokio::io::AsyncWriteExt;
@@ -144,7 +158,7 @@ pub(super) async fn resume_replay_move(
             .states
             .command_ingress
             .pending_reconciliation(reference),
-        "invalid recovery credentials must leave the original Move pending"
+        "invalid recovery credentials must leave the original command pending"
     );
 
     super::maintain_ready(owner.root).await?;
@@ -171,7 +185,7 @@ pub(super) async fn resume_replay_move(
         assert_eq!(resumed.continuity.next_command_id, original_id + 1);
         let end = serve_admitted(&mut server, resumed, owner, IDLE_LIVENESS).await;
         let ConnectionEnd::AdmittedThenDisconnected(current) = end else {
-            return Err(format!("replacement Move connection ended with {end:?}").into());
+            return Err(format!("replacement command connection ended with {end:?}").into());
         };
         assert_eq!(current.continuity.next_command_id, original_id + 1);
         Ok::<_, Box<dyn std::error::Error>>(current)
@@ -197,7 +211,7 @@ pub(super) async fn resume_replay_move(
             generation,
             &ClientCommandValue {
                 command_id: original_id,
-                command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+                command_type,
                 payload: wire,
             },
         )
@@ -217,9 +231,8 @@ pub(super) async fn resume_replay_move(
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(reply)
     };
-    let (resumed, reply) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        tokio::join!(serving, driving)
+    tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::try_join!(serving, driving)
     })
-    .await?;
-    Ok((resumed?, reply?))
+    .await?
 }

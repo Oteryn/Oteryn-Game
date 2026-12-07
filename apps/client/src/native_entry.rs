@@ -33,11 +33,12 @@ use oteryn_client_runtime::connection::{AdmissionAttempt, AdmissionWait};
 use oteryn_foundation::CancellationToken;
 use oteryn_identity::{IdentityFlow, LoopbackRedirect, PkceMaterial, StateNonce};
 use oteryn_platform_client::PlatformClientConfig;
-use oteryn_platform_client::gameplay_entry::login_client;
+use oteryn_platform_client::gameplay_entry::{PremiumAdmissionFeature, login_client};
 use oteryn_platform_client::native_login::{
     AttemptRef, GatewayErrorCode, GatewayLogin, NativeLoginClient, NativeLoginError,
     NativeLoginGrant, NativeTicket, PublicClass, parse_uuid_v7, secure_random,
 };
+use oteryn_session::premium_refusal::PremiumTriggerKind;
 use oteryn_session::{Admission, AdmissionPublicClass, CharacterId};
 use oteryn_session_tcp::connection::CONNECT_DEADLINE;
 use oteryn_session_tcp::load_root_certificate;
@@ -70,15 +71,19 @@ fn login_rejected(error: NativeLoginError) -> GameplayEntryError {
     }
 }
 
-const fn admission_class(class: AdmissionPublicClass) -> PublicClass {
-    match class {
+const fn admission_error(class: AdmissionPublicClass) -> GameplayEntryError {
+    let class = match class {
         AdmissionPublicClass::RetryLogin => PublicClass::RetryLogin,
         AdmissionPublicClass::AuthenticationRequired => PublicClass::AuthenticationRequired,
         AdmissionPublicClass::TemporarilyUnavailable => PublicClass::TemporarilyUnavailable,
         AdmissionPublicClass::SessionUnavailable => PublicClass::SessionUnavailable,
         AdmissionPublicClass::ClientUpdateRequired => PublicClass::ClientUpdateRequired,
         AdmissionPublicClass::CharacterAlreadyActive => PublicClass::CharacterAlreadyActive,
-    }
+        AdmissionPublicClass::PremiumRequired => {
+            return GameplayEntryError::PremiumRequired { feature: None };
+        }
+    };
+    rejected(class)
 }
 
 pub(crate) async fn enter(
@@ -138,7 +143,7 @@ pub(crate) async fn enter_observed(
 
     let mut attempt = NativeAttempt {
         queue: None,
-        channel_full: false,
+        terminal_refusal: None,
         progress,
         client,
         ticket,
@@ -194,7 +199,7 @@ async fn initial_gateway_login(
 }
 
 struct NativeAttempt<'a> {
-    channel_full: bool,
+    terminal_refusal: Option<GameplayEntryError>,
     queue: Option<oteryn_session::AdmissionQueue>,
     progress: Option<tokio::sync::watch::Sender<Option<AdmissionWait>>>,
     client: NativeLoginClient,
@@ -216,7 +221,7 @@ impl AdmissionAttempt for NativeAttempt<'_> {
     type Error = GameplayEntryError;
 
     fn terminal_refusal(&self) -> Option<Self::Error> {
-        self.channel_full.then_some(GameplayEntryError::ChannelFull)
+        self.terminal_refusal.clone()
     }
 
     fn queue(&self) -> Option<oteryn_session::AdmissionQueue> {
@@ -255,6 +260,7 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         ]);
         capabilities.sort_unstable();
         self.queue = None;
+        self.terminal_refusal = None;
         let traffic = std::sync::Arc::new(crate::traffic::Traffic::default());
         let counted = std::sync::Arc::clone(&traffic);
         let session = oteryn_session_tcp::connection::admit_detailed_optimized_wrapped(
@@ -282,7 +288,16 @@ impl AdmissionAttempt for NativeAttempt<'_> {
         .map_err(|refusal| {
             refusal.map(|refusal| {
                 self.queue = refusal.queue;
-                self.channel_full = refusal.channel_full;
+                self.terminal_refusal = match refusal.premium_trigger {
+                    Some(PremiumTriggerKind::PremiumOnlyChannel) => {
+                        Some(GameplayEntryError::PremiumRequired {
+                            feature: Some(PremiumAdmissionFeature::PremiumOnlyChannel),
+                        })
+                    }
+                    None => refusal
+                        .channel_full
+                        .then_some(GameplayEntryError::ChannelFull),
+                };
                 refusal.code
             })
         })?;
@@ -316,7 +331,7 @@ impl AdmissionAttempt for NativeAttempt<'_> {
     }
 
     fn rejected(class: AdmissionPublicClass) -> Self::Error {
-        rejected(admission_class(class))
+        admission_error(class)
     }
 }
 

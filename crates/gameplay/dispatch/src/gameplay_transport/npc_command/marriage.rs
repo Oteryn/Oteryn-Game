@@ -220,7 +220,7 @@ pub(super) async fn apply(
         unknown: true,
         ..rejected()
     };
-    let Some(_permit) = admission.spell_lane_permit().await else {
+    let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
     if !admission

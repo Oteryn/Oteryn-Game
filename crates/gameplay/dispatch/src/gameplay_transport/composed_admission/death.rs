@@ -4,6 +4,53 @@ use crate::gameplay_transport::spell_character_facts::level_maxima;
 use crate::spell::cast::PlayerSpellState;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Resolves the lethal delta's identity. An absent ID means a definitive
+    /// non-durable death. An error leaves the revision pending for another tick.
+    pub(super) async fn lethal_vitals_occurrence(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        death: actor_spell::PlayerDeath,
+    ) -> Result<Option<[u8; 16]>, ()> {
+        if self.runtime.lock().await.is_tibiadrome(actor) {
+            // The runtime already minted a fresh occurrence for this lethal hit.
+            // Changing only its version preserves uniqueness within the Drome,
+            // and the receipt type accepts only UUIDv7.
+            let mut occurrence = *death.occurrence.as_bytes();
+            occurrence[6] = 0x80 | (occurrence[6] & 0x0f);
+            return Ok(Some(occurrence));
+        }
+        self.end_death_summons(actor, session, death)
+            .await
+            .ok_or(())?;
+        let (settled, receipt) = self.settle_death(actor, session, death, false).await;
+        match (settled, receipt) {
+            (_, Some(receipt)) => Ok(Some(*receipt.occurrence.as_bytes())),
+            (SessionDeath::NoDurableDeath, None) => Ok(None),
+            (SessionDeath::Durable | SessionDeath::Retry, None) => Err(()),
+        }
+    }
+
+    pub(super) async fn end_death_summons(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        death: actor_spell::PlayerDeath,
+    ) -> Option<()> {
+        // FAMILIARS0 §7: end the owner's familiar through the fenced lifecycle
+        // writer before settlement. A refused removal retries the same death.
+        self.end_familiars_at_owner_death(actor, session, death.occurrence)
+            .await
+            .ok()?;
+        // CREATURE-AI-0 §8.4: remove the other owned summons without killing them.
+        self.runtime
+            .lock()
+            .await
+            .remove_owned_summons_except_familiars(actor, session)
+            .ok()?;
+        Some(())
+    }
+
     /// DEATH-2 (first player death decision §4.3-§4.5): settle one runtime death and respawn the
     /// actor, in the order of [`respawn_in_order`]. With the session's progression binding the
     /// death is committed (or replayed) off the owner lane, with no lock held across the database;
@@ -145,7 +192,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if equipment_changed {
                 // Drops and the AoL burn changed durable equipment. A respawn must
                 // not retain protections or a swing weapon from the pre-death slots.
-                let Some(_permit) = self.spell_lane_permit().await else {
+                let Some(_permit) = self.optional_spell_lane_permit().await else {
                     return (SessionDeath::Retry, receipt);
                 };
                 let Ok(effects) = self.read_admission_effects(session).await else {
@@ -350,7 +397,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A returned offline actor is still Reconnectable. Read its exact
             // current Channel equipment through the lifecycle fence, without
             // broadening the active-session command or observation readers.
-            let Some(_permit) = self.spell_lane_permit().await else {
+            let Some(_permit) = self.optional_spell_lane_permit().await else {
                 return false;
             };
             let Ok(effects) = self.read_activity_death_effects(expected).await else {
@@ -492,7 +539,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         decided: Option<&last_position::AdmissionPosition>,
     ) -> bool {
         // Death settlement also holds the spell lane before its revision slot.
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         // NODEBOOT-1: the reads before the placement are retried on a busy holder.

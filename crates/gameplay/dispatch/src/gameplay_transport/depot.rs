@@ -149,7 +149,7 @@ pub(super) async fn execute(
             },
         )
     };
-    let permit = admission.spell_lane_permit().await?;
+    let permit = admission.optional_spell_lane_permit().await?;
     if intent.action != DepotAction::Browse
         && !admission
             .states
@@ -264,7 +264,11 @@ pub(super) async fn execute(
                     | LoopMoveRefusal::WeightUnknown
                     | LoopMoveRefusal::NotPickupable,
                 ) => DepotOutcome::Unsupported,
-                Err(LoopMoveRefusal::Rejected | LoopMoveRefusal::Blocked) => DepotOutcome::Rejected,
+                Err(
+                    LoopMoveRefusal::Rejected
+                    | LoopMoveRefusal::Blocked
+                    | LoopMoveRefusal::HouseAccess,
+                ) => DepotOutcome::Rejected,
             }
         } else {
             DepotOutcome::Stale

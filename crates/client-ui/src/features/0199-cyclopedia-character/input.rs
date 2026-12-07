@@ -6,8 +6,7 @@ pub fn open_key(events: &[NormalizedInputEvent]) -> bool {
 
 /// Empty selects self; otherwise use the native contract's 16-byte Character id.
 pub fn set_target(p: &mut super::CyclopediaCharacterPanel, text: &str) -> bool {
-    if p.pending {
-        p.feedback = Some(tr!("Waiting for the server"));
+    if p.request_pending() {
         return false;
     }
     let text = text.trim();
@@ -15,9 +14,6 @@ pub fn set_target(p: &mut super::CyclopediaCharacterPanel, text: &str) -> bool {
         None
     } else {
         if text.len() != 32 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
-            p.feedback = Some(tr!(
-                "Enter 32 hexadecimal Character id digits, or leave empty for self"
-            ));
             return false;
         }
         let mut id = [0; 16];

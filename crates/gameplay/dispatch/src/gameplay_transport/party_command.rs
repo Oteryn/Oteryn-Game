@@ -170,7 +170,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ))
             .await;
             // The attempt owns all runtime/spell guards. They are dropped before
-            // waiting; no SQL ran when holder checkout returned RootUnavailable.
+            // waiting; no SQL ran when holder checkout returned RootNotReady.
             if !busy {
                 return reply;
             }
@@ -237,7 +237,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return bytes(PartyDisposition::Rejected);
         }
         let command = CommandId::new(command_id).ok()?;
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return unavailable("spell_lane_permit");
         };
         let mut runtime = self.runtime.lock().await;

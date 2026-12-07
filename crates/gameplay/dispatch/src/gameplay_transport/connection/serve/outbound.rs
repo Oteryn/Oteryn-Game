@@ -20,6 +20,46 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     })?
 }
 
+pub(super) async fn stash_delta<W: AsyncWrite + Unpin>(
+    stream: &mut W,
+    session: &mut ServeState,
+    reply: &oteryn_protocol_oteryn::stash::StashReply,
+) -> Result<(), ServeEnd> {
+    if !session
+        .selected_capabilities
+        .contains(oteryn_protocol_oteryn::stash::CAPABILITY_STASH_V1)
+    {
+        return Err(ServeEnd::Disconnected);
+    }
+    let revision = session
+        .stash_revision
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    let sequence = session
+        .sequence
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(reply)
+        .map_err(|_| ServeEnd::Disconnected)?;
+    let frame = oteryn_protocol_oteryn::encode_state_delta(
+        session.generation,
+        sequence,
+        oteryn_protocol_oteryn::stash::DOMAIN_STASH,
+        session.stash_revision,
+        revision,
+        1,
+        &payload,
+    )
+    .map_err(|_| ServeEnd::Disconnected)?;
+    write_frame(stream, &frame)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?;
+    session.stash_revision = revision;
+    session.sequence = sequence;
+    session.admitted.continuity.server_sequence = sequence;
+    Ok(())
+}
+
 pub(super) fn movement_magic_effect_event(
     ordinal: u32,
     position: crate::map::overlay::TilePos,
@@ -203,7 +243,9 @@ where
         session.inventory_capacity_refresh_at = None;
     }
     match dispatch {
-        Dispatch::Retry(_) => unreachable!("parked commands have no outbound effects"),
+        Dispatch::Interrupted(_) | Dispatch::Retry(_) => {
+            return Err(ServeEnd::ControlLost("wake_exit_missing"));
+        }
         Dispatch::NoLogout | Dispatch::Logout(LogoutResult::InFight { .. }) => {
             use oteryn_protocol_oteryn::zones_nologout::{IN_FIGHT_MESSAGE, NO_LOGOUT_MESSAGE};
             let text = if matches!(dispatch, Dispatch::NoLogout) {
@@ -258,38 +300,7 @@ where
             }
         }
         Dispatch::Stash(reply) => {
-            if !session
-                .selected_capabilities
-                .contains(oteryn_protocol_oteryn::stash::CAPABILITY_STASH_V1)
-            {
-                return Err(ServeEnd::Disconnected);
-            }
-            let revision = session
-                .stash_revision
-                .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
-            let sequence = session
-                .sequence
-                .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
-            let payload = oteryn_protocol_oteryn::stash::encode_stash_reply(&reply)
-                .map_err(|_| ServeEnd::Disconnected)?;
-            let frame = oteryn_protocol_oteryn::encode_state_delta(
-                session.generation,
-                sequence,
-                oteryn_protocol_oteryn::stash::DOMAIN_STASH,
-                session.stash_revision,
-                revision,
-                1,
-                &payload,
-            )
-            .map_err(|_| ServeEnd::Disconnected)?;
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
-            session.stash_revision = revision;
-            session.sequence = sequence;
-            session.admitted.continuity.server_sequence = sequence;
+            stash_delta(stream, session, &reply).await?;
             if reply.outcome == oteryn_protocol_oteryn::stash::StashOutcome::Committed {
                 let Some(view) = session.item_view.as_mut() else {
                     return Err(ServeEnd::Disconnected);

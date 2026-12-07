@@ -30,6 +30,7 @@ fn parse(text: &str) -> Result<Vec<ActorVitals>, BoxError> {
                 soul: *soul,
                 harmony: *harmony,
                 serene: *serene != 0,
+                death_occurrence_id: None,
             })
         })
         .collect()

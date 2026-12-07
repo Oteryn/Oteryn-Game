@@ -1,0 +1,202 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "HostAuditRecord",
+  "type": "object",
+  "properties": {
+    "audit_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "command_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "delegation": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostDelegation"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/HostError"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "host_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "node_id": {
+      "$ref": "#/$defs/HostId"
+    },
+    "previous_digest": {
+      "$ref": "#/$defs/HostHash"
+    },
+    "recorded_at": {
+      "$ref": "#/$defs/HostNumber"
+    },
+    "request_digest": {
+      "$ref": "#/$defs/HostHash"
+    },
+    "requester": {
+      "$ref": "#/$defs/HostId"
+    },
+    "safe_point": {
+      "$ref": "#/$defs/HostSafePoint"
+    },
+    "seq": {
+      "$ref": "#/$defs/HostNumber"
+    },
+    "status": {
+      "$ref": "#/$defs/HostReceiptStatus"
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "audit_id",
+    "command_id",
+    "request_digest",
+    "requester",
+    "host_id",
+    "node_id",
+    "delegation",
+    "seq",
+    "status",
+    "safe_point",
+    "error",
+    "recorded_at",
+    "previous_digest"
+  ],
+  "$defs": {
+    "HostDelegatedOperation": {
+      "type": "string",
+      "enum": [
+        "world-restart",
+        "node-drain"
+      ]
+    },
+    "HostDelegatedVerb": {
+      "type": "string",
+      "enum": [
+        "start",
+        "stop",
+        "restart"
+      ]
+    },
+    "HostDelegation": {
+      "description": "Signed reference to authenticated, one-use ADM-01 approval evidence.",
+      "type": "object",
+      "properties": {
+        "admin_operation_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "approval_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "approved_verb": {
+          "$ref": "#/$defs/HostDelegatedVerb"
+        },
+        "delegation_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "node_id": {
+          "$ref": "#/$defs/HostId"
+        },
+        "operation": {
+          "$ref": "#/$defs/HostDelegatedOperation"
+        },
+        "request_digest": {
+          "$ref": "#/$defs/HostHash"
+        },
+        "world_id": {
+          "$ref": "#/$defs/HostId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "delegation_id",
+        "operation",
+        "approved_verb",
+        "admin_operation_id",
+        "request_digest",
+        "approval_id",
+        "world_id",
+        "node_id"
+      ]
+    },
+    "HostError": {
+      "type": "string",
+      "enum": [
+        "invalid-frame",
+        "invalid-params",
+        "peer-denied",
+        "signer-untrusted",
+        "bad-signature",
+        "wrong-target",
+        "expired",
+        "ttl-exceeded",
+        "replay",
+        "out-of-order",
+        "idempotency-conflict",
+        "control-missing",
+        "preview-stale",
+        "release-untrusted",
+        "unsafe-rollback",
+        "delegation-missing",
+        "delegation-target-mismatch",
+        "delegation-verb-mismatch",
+        "delegation-expired",
+        "delegation-consumed",
+        "precondition-failed",
+        "busy",
+        "target-unavailable",
+        "internal"
+      ]
+    },
+    "HostHash": {
+      "type": "string",
+      "maxLength": 64,
+      "minLength": 1,
+      "pattern": "^[0-9a-f]{64}(?![\\s\\S])"
+    },
+    "HostId": {
+      "type": "string",
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[A-Za-z0-9_-]+(?![\\s\\S])"
+    },
+    "HostNumber": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 0
+    },
+    "HostReceiptStatus": {
+      "type": "string",
+      "enum": [
+        "accepted",
+        "in-progress",
+        "succeeded",
+        "failed",
+        "rejected",
+        "cancelled"
+      ]
+    },
+    "HostSafePoint": {
+      "type": "string",
+      "enum": [
+        "before-effect",
+        "after-drain",
+        "after-save",
+        "after-switch",
+        "reconciled"
+      ]
+    }
+  }
+}

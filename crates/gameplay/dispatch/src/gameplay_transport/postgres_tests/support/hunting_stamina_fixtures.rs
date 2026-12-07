@@ -333,7 +333,7 @@ pub(super) async fn qualify(
     assert_eq!(xp.0, i32::from(live), "the first kill after a long gap spends two before XP modifiers");
     assert_eq!(owner.states.spell_states.lock().await.live_stamina(actor, session), Some(live));
     // Replaying the durable kill must not consume a second time.
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let replayed = owner.settle_party_experience(&permit, &replay).await.map_err(debug)?;
     drop(replayed);
     drop(permit);

@@ -229,7 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match self.refresh_pvp_locks_result(actor, session, None).await {
             Ok(()) => {}
-            Err(crate::durability::DurabilityError::RootUnavailable) => {
+            Err(error) if error.is_holder_unavailable() => {
                 // This preflight only reads. A missed checkout cannot have
                 // released the Character or changed the combat lock.
                 operator_event("event=logout_busy stage=pvp_refresh");
@@ -622,9 +622,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 pub(super) type RetryBarrier = std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
 
 #[cfg(test)]
+pub(super) struct DurabilityRetryAttempts {
+    pub(super) second_attempt_started: tokio::sync::Notify,
+    pub(super) attempts: std::sync::atomic::AtomicUsize,
+}
+
+#[cfg(test)]
 tokio::task_local! {
     pub(super) static DURABILITY_RETRY_BARRIER:
         (&'static str, std::cell::Cell<Option<RetryBarrier>>);
+    pub(super) static DURABILITY_RETRY_ATTEMPTS:
+        (&'static str, std::sync::Arc<DurabilityRetryAttempts>);
 }
 
 impl AdmissionRetryBudget<'_> {
@@ -665,12 +673,31 @@ impl AdmissionRetryBudget<'_> {
         Fut: std::future::Future<Output = Result<T, crate::durability::DurabilityError>>,
     {
         use crate::durability::DurabilityError;
+        #[cfg(test)]
+        let mut attempt_in_call = 0usize;
         loop {
+            #[cfg(test)]
+            {
+                attempt_in_call += 1;
+                DURABILITY_RETRY_ATTEMPTS
+                    .try_with(|(target, probe)| {
+                        if *target == stage {
+                            probe
+                                .attempts
+                                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                            // Attempt 2 of this one call, not a new retry_durability call.
+                            if attempt_in_call == 2 {
+                                probe.second_attempt_started.notify_one();
+                            }
+                        }
+                    })
+                    .ok();
+            }
             match step().await {
                 Ok(value) => return Ok(value),
                 Err(error) => {
                     #[cfg(test)]
-                    if matches!(error, DurabilityError::RootUnavailable)
+                    if error.is_holder_unavailable()
                         && let Ok(Some(barrier)) =
                             DURABILITY_RETRY_BARRIER.try_with(|(target, barrier)| {
                                 if *target == stage {
@@ -683,10 +710,10 @@ impl AdmissionRetryBudget<'_> {
                         barrier.0.notify_one();
                         barrier.1.notified().await;
                     }
-                    if !self.retry_holder && matches!(error, DurabilityError::RootUnavailable) {
+                    if !self.retry_holder && error.is_holder_unavailable() {
                         return Err(error);
                     }
-                    if matches!(error, DurabilityError::RootUnavailable)
+                    if error.is_holder_unavailable()
                         && self
                             .retries_unavailable(AdmissionRefusal::Unavailable)
                             .await
@@ -694,7 +721,9 @@ impl AdmissionRetryBudget<'_> {
                         continue;
                     }
                     let kind = match &error {
-                        DurabilityError::RootUnavailable => "holder_busy",
+                        DurabilityError::RootNotReady | DurabilityError::HolderBusy(_) => {
+                            "holder_busy"
+                        }
                         DurabilityError::Database(_)
                         | DurabilityError::Migration(_)
                         | DurabilityError::SchemaIncompatible(_) => "storage",

@@ -173,6 +173,23 @@ pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
         });
         return;
     }
+    if response.result.code == 9 {
+        let detail = serde_json::from_str::<serde_json::Value>(&response.result.view).ok();
+        let reason = detail
+            .as_ref()
+            .and_then(|value| value.get("reason"))
+            .and_then(serde_json::Value::as_str);
+        panel.feedback = Some(
+            match reason {
+                Some("holder_unavailable") => {
+                    "VIP data is temporarily unavailable. Try again in a moment."
+                }
+                _ => tr!("VIP service unavailable"),
+            }
+            .into(),
+        );
+        return;
+    }
     panel.revision = response.result.revision;
     if !response.result.view.is_empty() {
         let view = serde_json::from_str::<serde_json::Value>(&response.result.view).ok();
@@ -200,7 +217,6 @@ pub fn apply_result(panel: &mut VipPanel, response: &VipResponse) {
             5 => tr!("VIP group limit reached"),
             6 => tr!("That group name is taken"),
             7 => tr!("VIP entry was not found"),
-            9 => tr!("VIP service unavailable"),
             _ => tr!("VIP request rejected"),
         }
         .to_owned()

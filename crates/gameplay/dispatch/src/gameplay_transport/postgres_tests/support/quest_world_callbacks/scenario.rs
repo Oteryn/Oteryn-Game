@@ -2457,10 +2457,10 @@ fn scenario_case(
         }
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
-        use crate::durability::DurabilityError::{CommitOutcomeUnknown, RootUnavailable};
+        use crate::durability::DurabilityError::{CommitOutcomeUnknown, RootNotReady};
         let read_fence = || owner.current_quest_fence_durable(admitted.game_session_id);
         let fence = match read_fence().await {
-            Err(CommitOutcomeUnknown | RootUnavailable) => {
+            Err(CommitOutcomeUnknown | RootNotReady) => {
                 owner.root.await_ready().await?;
                 read_fence().await
             }
@@ -4836,7 +4836,7 @@ fn scenario_case(
                     )),
                 };
                 let catalogue = owner.quest_catalogue.clone().ok_or("catalogue")?;
-                let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+                let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
                 let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
                 assert!(matches!(
                     slot.commit_world_callback(

@@ -67,7 +67,7 @@ pub(super) async fn execute(
     {
         return None;
     }
-    let _permit = owner.spell_lane_permit().await?;
+    let _permit = owner.optional_spell_lane_permit().await?;
     let catalogue = owner.proficiency_catalogue.as_ref()?;
     let resolved = {
         let runtime = owner.runtime.lock().await;

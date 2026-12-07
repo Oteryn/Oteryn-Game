@@ -219,8 +219,8 @@ mod fifo_tests {
         root.await_ready().await?;
         let holder = (match root.checkout_ready().checkout_outcome() {
             oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => Ok(value),
-            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => {
-                Err(oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable)
+            oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => {
+                Err(oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy))
             }
             oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => Err(error),
         })?;
@@ -233,8 +233,8 @@ mod fifo_tests {
                     oteryn_gameplay_durability::durability::CheckoutOutcome::Acquired(value) => {
                         Ok(value)
                     }
-                    oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(_) => Err(
-                        oteryn_gameplay_durability::durability::DurabilityError::RootUnavailable,
+                    oteryn_gameplay_durability::durability::CheckoutOutcome::Busy(busy) => Err(
+                        oteryn_gameplay_durability::durability::DurabilityError::HolderBusy(busy),
                     ),
                     oteryn_gameplay_durability::durability::CheckoutOutcome::Failed(error) => {
                         Err(error)

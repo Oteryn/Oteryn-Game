@@ -34,8 +34,11 @@ impl Outbox {
             shop.conversation = conversation.open.map(|(npc, _)| npc);
         }
         if let Some(payload) = session.feature_snapshot(8)
-            && let Ok(window) =
-                npc_service::decode_npc_trade_window_for(&payload, session.feature_selected(501))
+            && let Ok(window) = npc_service::decode_npc_trade_window_selected(
+                &payload,
+                session.feature_selected(501),
+                session.feature_selected(npc_service::CAPABILITY_NPC_PACKED_QUOTES_V1),
+            )
         {
             oteryn_client_ui::trade_details::apply_window(shop, window);
         }

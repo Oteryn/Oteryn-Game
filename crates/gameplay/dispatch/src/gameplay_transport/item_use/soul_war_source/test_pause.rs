@@ -16,6 +16,21 @@ thread_local! {
     static REFUSE_HANDOFF: RefCell<Option<CommandRef>> = const { RefCell::new(None) };
 }
 
+tokio::task_local! {
+    static ISSUED_SOURCE: (CommandRef, Arc<(Notify, Notify)>);
+}
+
+pub(super) async fn wait_with_issued_source_for_test(command: UseCommand) {
+    if let Ok(Some(barrier)) = ISSUED_SOURCE.try_with(|(reference, barrier)| {
+        (reference.game_session_id() == command.game_session_id
+            && reference.command_id().get() == command.command_id)
+            .then(|| Arc::clone(barrier))
+    }) {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+}
+
 fn install(command: CommandRef, point: Point) -> Arc<Notify> {
     let reached = Arc::new(Notify::new());
     PAUSE.set(Some((command, point, Arc::clone(&reached))));
@@ -57,6 +72,17 @@ pub(super) fn refuse_handoff(command: CommandRef) -> bool {
 }
 
 impl super::ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn with_issued_soul_war_source_for_test<
+        F: std::future::Future,
+    >(
+        &self,
+        reference: CommandRef,
+        barrier: Arc<(Notify, Notify)>,
+        future: F,
+    ) -> F::Output {
+        ISSUED_SOURCE.scope((reference, barrier), future).await
+    }
+
     pub(in crate::gameplay_transport) fn pause_soul_war_before_names_for_test(
         &self,
         command: CommandRef,

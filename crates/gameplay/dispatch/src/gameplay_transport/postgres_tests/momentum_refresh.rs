@@ -226,7 +226,7 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
         for tick in 0..3 {
             let at = due + 1 + 250_000 * tick;
             if case == Case::NoHelmetCombatOverlap {
-                let permit = owner.spell_lane_permit().await.ok_or("held writer lane")?;
+                let permit = owner.optional_spell_lane_permit().await.ok_or("held writer lane")?;
                 time.store(at, Ordering::Relaxed);
                 tokio::time::timeout(std::time::Duration::from_secs(3), async {
                     assert!(owner.tick_actor_combat(actor, session).await.is_some());
@@ -245,7 +245,7 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
     }
     if case == Case::ParkedLane {
         let mut permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("initial spell lane")?;
         // A retained attempt that the resolver cannot install must keep the lane parked.
@@ -305,7 +305,7 @@ async fn overlap_vitals(
 ) -> TestResult {
     use std::time::Duration;
 
-    let permit = owner.spell_lane_permit().await.ok_or("held writer lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("held writer lane")?;
     owner.states.test_owner_time.store(at, Ordering::Relaxed);
     let mut refresh = std::pin::pin!(owner.tick_actor_vitals(actor, session, continuity));
     // The production refresh still has other spell work after Momentum.

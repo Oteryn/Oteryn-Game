@@ -162,7 +162,7 @@ pub(super) async fn cook(
     let Some(item_fence) = command.item_fence else {
         return rejected();
     };
-    let Some(_permit) = admission.spell_lane_permit().await else {
+    let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return unknown();
     };
     if !admission
@@ -236,17 +236,25 @@ pub(super) async fn cook(
     // This command owns the consumed dialogue selection. The durable writer
     // rechecks the session generation and House scope during the transaction.
     drop(runtime);
-    let result = admission
-        .root
-        .commit_hireling_food(
-            admission.character,
-            admission.holder,
-            fence,
-            admission.channel_id,
-            request,
-            &NativeItemWeights(native).for_admission(admission),
-        )
-        .await;
+    admission.mark_house_command(
+        CommandRef::new(command.game_session_id, command_id),
+        fence.item_fence(),
+        crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::HirelingFood(
+            intent_binding(intent),
+        ),
+    );
+    let weights = NativeItemWeights(native).for_admission(admission);
+    let writing = admission.root.commit_hireling_food(
+        admission.character,
+        admission.holder,
+        fence,
+        admission.channel_id,
+        request,
+        &weights,
+    );
+    #[cfg(test)]
+    let writing = trap_food_ack(writing);
+    let result = writing.await;
     match result {
         Ok(_) => completed(intent, "Your meal has been delivered to your Inbox."),
         Err(HirelingFoodError::Unavailable(_)) => unknown(),
@@ -276,7 +284,7 @@ pub(super) async fn package(
     let (Some(fence), Some(package)) = (command.item_fence, catalogue::PACKAGES.get(index)) else {
         return rejected();
     };
-    let Some(_permit) = admission.spell_lane_permit().await else {
+    let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return unknown();
     };
     if !admission
@@ -379,17 +387,25 @@ pub(super) async fn package(
     // The request and selection bind the consumed confirmation to this command
     // and NPC. The durable writer rechecks the session and House fence.
     drop(runtime);
-    let result = admission
-        .root
-        .commit_hireling_package(
-            admission.character,
-            admission.holder,
-            fence,
-            request,
-            selection,
-            &NativeItemWeights(native).for_admission(admission),
-        )
-        .await;
+    admission.mark_house_command(
+        CommandRef::new(command.game_session_id, command_id),
+        fence,
+        crate::gameplay_transport::use_receipt_recovery::HouseCommandReceipt::HirelingPackage(
+            intent_binding(intent),
+        ),
+    );
+    let weights = NativeItemWeights(native).for_admission(admission);
+    let writing = admission.root.commit_hireling_package(
+        admission.character,
+        admission.holder,
+        fence,
+        request,
+        selection,
+        &weights,
+    );
+    #[cfg(test)]
+    let writing = trap_purchase_ack(writing);
+    let result = writing.await;
     match result {
         Ok(_) => completed(intent, "Your imbuement package is in your backpack."),
         Err(NpcTradeError::Unavailable(_)) => unknown(),
@@ -403,6 +419,34 @@ pub(super) async fn package(
             )
         }
         Err(_) => rejected(),
+    }
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static PURCHASE_ACK_LOST:
+        std::sync::Arc<std::sync::atomic::AtomicBool>;
+}
+
+#[cfg(test)]
+async fn trap_purchase_ack<F: std::future::Future>(writing: F) -> F::Output {
+    if let Ok(reached) = PURCHASE_ACK_LOST.try_with(Clone::clone) {
+        let (result, stalled) = crate::durability::with_stalled_commit_response(writing).await;
+        reached.store(stalled, std::sync::atomic::Ordering::Release);
+        result
+    } else {
+        writing.await
+    }
+}
+
+#[cfg(test)]
+async fn trap_food_ack<F: std::future::Future>(writing: F) -> F::Output {
+    if let Ok(reached) = PURCHASE_ACK_LOST.try_with(Clone::clone) {
+        let (result, stalled) = crate::durability::with_stalled_food_mint_response(writing).await;
+        reached.store(stalled, std::sync::atomic::Ordering::Release);
+        result
+    } else {
+        writing.await
     }
 }
 

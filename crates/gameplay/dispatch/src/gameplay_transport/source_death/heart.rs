@@ -33,12 +33,12 @@ fn progression_error_class(
         E::StanceStateMismatch => "stance_state",
         E::FamiliarStateMismatch => "familiar_state",
         E::Calculation(_) => "calculation",
-        E::Unavailable(D::RootUnavailable) => "root_unavailable",
+        E::Unavailable(error) if error.is_holder_unavailable() => "root_unavailable",
         E::Unavailable(D::RootPassDeadlineExceeded) => "pass_deadline",
         E::Unavailable(D::CommitOutcomeUnknown) => "commit_unknown",
         E::Unavailable(D::Database(SqlxFailureClass::RetryableStatement)) => "database_retryable",
         E::Unavailable(D::Database(_)) => "database",
-        E::Unavailable(_) => "durability_other",
+        E::TaskBoardReadFailed(_) | E::Unavailable(_) => "durability_other",
     }
 }
 
@@ -235,26 +235,26 @@ impl HeartAction {
         &self,
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         action: &PreparedSourceDeathAction,
-    ) -> Result<(), ()> {
+    ) -> Result<(), super::KillDrainError> {
         {
             let runtime = owner.runtime.lock().await;
             if !action.current_for(&runtime) {
-                return Err(());
+                return Err(super::KillDrainError::local(()));
             }
             self.publish_vortex(owner)?;
         }
         let catalogue = owner.quest_catalogue.as_ref().ok_or(())?;
         for player in &self.players {
             let recipient = &player.recipient;
-            let fence = match owner.current_quest_fence(recipient.session).await {
+            let fence = match owner.current_quest_fence_durable(recipient.session).await {
                 Ok(Some(fence)) => fence,
                 Ok(None) => {
                     super::source_death_pending("heart_fence", "absent");
                     continue;
                 }
-                Err(()) => {
+                Err(error) => {
                     super::source_death_pending("heart_fence", "lookup_failed");
-                    return Err(());
+                    return Err(error.into());
                 }
             };
             if fence.runtime_scope != action.begin().death_key().runtime_scope()
@@ -268,7 +268,7 @@ impl HeartAction {
             {
                 let runtime = owner.runtime.lock().await;
                 if !action.current_for(&runtime) {
-                    return Err(());
+                    return Err(super::KillDrainError::local(()));
                 }
                 if !runtime
                     .bound_attacker_lease(recipient.actor, recipient.session)
@@ -303,7 +303,7 @@ impl HeartAction {
                 ) => {}
                 Err(error) => {
                     super::source_death_pending("heart_commit", progression_error_class(&error));
-                    return Err(());
+                    return Err(error.into());
                 }
             }
         }

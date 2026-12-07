@@ -65,7 +65,7 @@ async fn assert_dynamic_teleport(owner: &ComposedFreshAdmission<'_, '_, '_>) -> 
     };
     use crate::movement::monster_map::CurrentMonsterMap;
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("current portal read lane")?;
     let runtime = owner.runtime.lock().await;

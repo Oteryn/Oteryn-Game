@@ -105,10 +105,12 @@ impl Decider for FixedDecider {
         &mut self,
         command: &str,
         operation: &str,
+        source_revision: u64,
         input: Input<'_>,
     ) -> Decision {
         assert_eq!(command, "RenameCharacter");
         assert_eq!(operation, "0192a000-0000-7000-8000-000000000003");
+        assert_eq!(source_revision, 19);
         assert_eq!(
             input,
             Input::Intent(include_bytes!(

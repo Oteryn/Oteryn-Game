@@ -216,6 +216,9 @@ pub(super) fn full(
         weekly,
         bounty: full_wire::Bounty {
             elite: include_results && bounty.elite,
+            daily_bounty_claimed_for_committed_reset: view
+                .daily_reset_day
+                .is_some_and(|day| data.daily_bounty_claimed_for_committed_reset(day)),
             state: match bounty.state {
                 rules::BountyStatus::None => 0,
                 rules::BountyStatus::Selection => 1,

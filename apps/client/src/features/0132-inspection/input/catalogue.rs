@@ -92,7 +92,8 @@ impl PlayLink {
         saved
     }
     pub fn item_catalogue_set_open(&self, open: bool) {
-        lock(&self.mailbox).discovery.inspection.catalogue_open = open;
+        let mut mailbox = lock(&self.mailbox);
+        set_catalogue_open(&mut mailbox, open);
     }
     #[cfg(bevy_shell)]
     pub(crate) fn catalogue_loot_options(&self, id: Option<u32>) -> (bool, bool, bool) {
@@ -196,7 +197,7 @@ impl PlayLink {
     }
     pub fn item_catalogue_open(&self) {
         self.item_catalogue_request(0);
-        lock(&self.mailbox).discovery.inspection.catalogue_open = true;
+        self.item_catalogue_set_open(true);
     }
     pub fn item_catalogue_input(
         &self,
@@ -212,6 +213,15 @@ impl PlayLink {
         true
     }
 }
+pub(super) fn set_catalogue_open(mailbox: &mut crate::play::mailbox::Mailbox, open: bool) {
+    #[cfg(bevy_shell)]
+    if open && !mailbox.discovery.inspection.catalogue_open {
+        use crate::play::feature_0199_cyclopedia_character::input::Window;
+        mailbox.cyclopedia_openings.begin(Window::Catalogue);
+    }
+    mailbox.discovery.inspection.catalogue_open = open;
+}
+
 pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,

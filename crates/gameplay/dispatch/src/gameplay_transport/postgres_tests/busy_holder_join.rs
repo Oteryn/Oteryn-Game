@@ -10,6 +10,7 @@ use crate::gameplay_transport::connection::{
     ConnectionEnd, ConnectionIdentifiers, FreshAdmissionAuthority, IDLE_LIVENESS, admit_frame_by,
     serve_admitted_by,
 };
+use crate::gameplay_transport::promotion_login::PromotionSnapshot;
 use crate::gameplay_transport::tcp_tls::read_frame;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -358,8 +359,11 @@ async fn exercise(
         let end = match outcome {
             Ok(admitted) => {
                 if promoted {
-                    assert!(owner.states.premium_sessions.lock().map_err(|_| "Premium sessions")?
-                        .promoted(admitted.game_session_id));
+                    assert_eq!(
+                        owner.states.premium_sessions.lock().map_err(|_| "Premium sessions")?
+                            .promotion_snapshot(admitted.game_session_id),
+                        PromotionSnapshot::Known(true),
+                    );
                 }
                 serve_admitted_by(&mut server, admitted, &owner, IDLE_LIVENESS, Some(deadline)).await
             },
@@ -415,17 +419,25 @@ async fn exercise(
         }
         let first = read_frame(&mut client).await?;
         let first = crate::foundation::decode_wire_envelope(&first).map_err(debug)?;
+        assert_eq!(first.message_type(), MessageType::ServerAccepted);
         if expire {
-            assert_eq!(first.message_type(), MessageType::ProtocolError);
             assert_eq!(first.connection_generation(), 0);
+            let accepted =
+                oteryn_protocol_oteryn::decode_server_accepted(first.payload()).map_err(debug)?;
+            let expected_session = Identifiers.game_session_id().ok_or("accepted session")?;
+            assert_eq!(accepted.game_session_id.as_bytes(), expected_session.as_bytes());
+            assert_eq!(accepted.connection_generation, 1);
+            let next = read_frame(&mut client).await?;
+            let next = crate::foundation::decode_wire_envelope(&next).map_err(debug)?;
+            assert_eq!(next.message_type(), MessageType::ProtocolError);
+            assert_eq!(next.connection_generation(), accepted.connection_generation);
             let error =
-                oteryn_protocol_oteryn::decode_protocol_error(first.payload()).map_err(debug)?;
+                oteryn_protocol_oteryn::decode_protocol_error(next.payload()).map_err(debug)?;
             assert_eq!(error.error_code, 1051);
             assert!(
                 matches!(read_frame(&mut client).await, Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof)
             );
         } else {
-            assert_eq!(first.message_type(), MessageType::ServerAccepted);
             loop {
                 let frame = read_frame(&mut client).await?;
                 let envelope = crate::foundation::decode_wire_envelope(&frame).map_err(debug)?;

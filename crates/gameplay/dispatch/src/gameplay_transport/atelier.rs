@@ -151,7 +151,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         };
         super::npc_command::hireling_services::stash_access(self, actor, command)
             .await
-            .is_some()
+            .is_ok_and(|access| access.is_some())
     }
 
     /// Commits one decoded request through the one Atelier writer and builds the capability
@@ -178,7 +178,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 mutation: request.mutation,
                 resources: None,
             };
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = self.optional_spell_lane_permit().await else {
                 return AtelierWireReply::Unavailable;
             };
             {

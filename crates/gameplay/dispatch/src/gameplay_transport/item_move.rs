@@ -20,9 +20,9 @@
 //!   source answer `NOT_SUPPORTED`; the main backpack itself is a container (`SLOT_MISMATCH`).
 //! - **Deltas.** After `MOVED` the open corpse's domain 11 delta and then the domain 9 delta
 //!   follow the result; under capability 12 domain 9 carries the equipment.
-//! - **Unknown outcome.** When the TRANSFER or the replay read cannot tell whether the command
-//!   committed, or a committed view cannot be read, the connection ends before its CommandId is
-//!   sequenced: the client resends it and replay first answers.
+//! - **Outcome recovery.** An uncertain write keeps its CommandId for receipt recovery. A failed
+//!   receipt read on a parked command can return a refusal when no write was issued. A known
+//!   commit keeps its result and any deferred projection is retried on the visibility cadence.
 
 use super::connection::{FreshAdmissionAuthority, UseCommand};
 use super::item_view::corpse_open::within_reach;
@@ -30,6 +30,7 @@ use super::item_view::{
     InventoryItems, ItemKey, ItemTargetObservation, ItemViewDelta, SessionItemView, UseItemTarget,
 };
 pub use crate::durability::character_equipment::{EquipmentMoveRefusal, EquipmentMoveReplay};
+use crate::durability::item_loop_move::HouseMoveBinding;
 pub use crate::durability::item_loop_move::{LoopMoveRefusal, LoopMoveReplay};
 use crate::durability::item_transfer::{
     ItemTransferError, ItemTransferOutcome, ItemTransferRefusal,
@@ -75,6 +76,7 @@ pub struct LoopMove {
 }
 
 /// What the loop owner did with one [`LoopMove`].
+#[must_use]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoopMoveResult {
     Committed,
@@ -104,6 +106,7 @@ pub(super) const fn loop_outcome(refusal: LoopMoveRefusal) -> ItemMoveOutcome {
         LoopMoveRefusal::NotPickupable => ItemMoveOutcome::NotPickupable,
         LoopMoveRefusal::Overweight
         | LoopMoveRefusal::WeightUnknown
+        | LoopMoveRefusal::HouseAccess
         | LoopMoveRefusal::Rejected => ItemMoveOutcome::Rejected,
     }
 }
@@ -114,12 +117,14 @@ pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetai
     match refusal {
         LoopMoveRefusal::Overweight => Some(RefusalDetail::NotEnoughCapacity),
         LoopMoveRefusal::NotPickupable => Some(RefusalDetail::CannotPickup),
+        LoopMoveRefusal::HouseAccess => Some(RefusalDetail::HouseItemMoveDenied),
         _ => None,
     }
 }
 
 /// What the equipment owner did with one [`EquipmentMove`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
 pub enum EquipmentMoveResult {
     Busy(super::HolderBusy),
     Committed,
@@ -191,6 +196,7 @@ pub(super) async fn observe_inventory<A: FreshAdmissionAuthority>(
 
 /// What the connection does with one command 9.
 #[derive(Debug, PartialEq, Eq)]
+#[must_use]
 pub(super) enum ItemMoveStep {
     /// The result, then the view deltas in order.
     Result(ItemMoveOutcome, Vec<ItemViewDelta>),
@@ -198,11 +204,14 @@ pub(super) enum ItemMoveStep {
     /// detail reaches only a session that selected capability 66.
     Refused(ItemMoveOutcome, RefusalDetail),
     HolderBusy(super::HolderBusy),
-    /// The same command can be tried again without sequencing it.
-    Retry,
-    /// The outcome is unknown or a committed view cannot be shown: end the connection without
-    /// sequencing the CommandId.
-    Disconnect,
+    /// Retry within the SQL budget; no item move was committed by this attempt.
+    RetryPrecommitSql,
+    /// Retry within the SQL budget; reading the prior outcome did not succeed.
+    RetryReceiptSql,
+    /// A receipt read failed before this attempt issued a mutation.
+    ReceiptUnavailable,
+    /// A mutation may have issued without a known outcome.
+    IssuedUnknown,
 }
 
 /// The admission result for a corpse entry after the wire-level precheck.
@@ -283,6 +292,7 @@ fn refused(outcome: ItemMoveOutcome, detail: Option<RefusalDetail>) -> ItemMoveS
 }
 
 /// One command 9 of an admitted session that selected capability 4.
+#[cfg(test)]
 pub(super) async fn item_move<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
@@ -300,6 +310,8 @@ pub(super) async fn item_move<A: FreshAdmissionAuthority>(
         selection,
         stack_count,
         false,
+        false,
+        None,
         view,
     )
     .await
@@ -314,32 +326,23 @@ pub(super) async fn item_move_with_house_capacity<A: FreshAdmissionAuthority>(
     selection: ItemMoveSelection,
     stack_count: bool,
     house_capacity_v2: bool,
+    house_probe_complete: bool,
+    house_views: Option<&super::container_view::ContainerViewState>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
-    if house_capacity_v2 {
-        item_move_inner(
-            authority,
-            actor,
-            command,
-            payload,
-            selection,
-            stack_count,
-            true,
-            view,
-        )
-        .await
-    } else {
-        item_move(
-            authority,
-            actor,
-            command,
-            payload,
-            selection,
-            stack_count,
-            view,
-        )
-        .await
-    }
+    item_move_inner(
+        authority,
+        actor,
+        command,
+        payload,
+        selection,
+        stack_count,
+        house_capacity_v2,
+        house_probe_complete,
+        house_views,
+        view,
+    )
+    .await
 }
 
 pub(super) fn decode_move(
@@ -369,44 +372,138 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     selection: ItemMoveSelection,
     stack_count: bool,
     house_capacity_v2: bool,
+    house_probe_complete: bool,
+    house_views: Option<&super::container_view::ContainerViewState>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
     let decoded = decode_move(payload, selection, stack_count);
     let Ok((intent, count)) = decoded else {
         return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
     };
-    match authority.committed_item_move(actor, command).await {
-        Ok(Some(_)) => return moved(authority, actor, command, view).await,
+    use super::{ReceiptOutcome, ReceiptReadFailure};
+    match replay(authority, actor, command, view, house_probe_complete).await {
+        Ok(ReceiptOutcome::NotIssued) => {}
+        Ok(ReceiptOutcome::Committed(replay)) => return replay,
+        Ok(ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetrySql)) => {
+            return ItemMoveStep::RetryReceiptSql;
+        }
+        Ok(ReceiptOutcome::ReceiptReadFailed(
+            ReceiptReadFailure::Unavailable
+            | ReceiptReadFailure::Deadline
+            | ReceiptReadFailure::RetainedOwner,
+        )) => return ItemMoveStep::ReceiptUnavailable,
+        Ok(ReceiptOutcome::IssuedUnknown(_)) => return ItemMoveStep::IssuedUnknown,
+        Err(busy) => return ItemMoveStep::HolderBusy(busy),
+    }
+    execute_move(
+        authority,
+        actor,
+        command,
+        intent,
+        payload,
+        selection,
+        count,
+        house_capacity_v2,
+        house_views,
+        view,
+    )
+    .await
+}
+
+pub(super) async fn replay<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    view: &mut SessionItemView,
+    house_probe_complete: bool,
+) -> Result<super::ReceiptOutcome<ItemMoveStep>, super::HolderBusy> {
+    use super::{ReceiptOutcome, ReceiptReadFailure};
+    match Box::pin(authority.committed_item_move(actor, command)).await {
+        Ok(Some(_)) => {
+            return Ok(ReceiptOutcome::Committed(
+                committed(authority, actor, command, view).await,
+            ));
+        }
         Ok(None) => {}
         Err(ItemTransferError::Unavailable(error)) => {
             if let Some(busy) = super::checkout_outcome(&error) {
-                return ItemMoveStep::HolderBusy(busy);
+                return Err(busy);
             }
             if super::loop_move::retryable_move_error(&error) {
-                return ItemMoveStep::Retry;
+                return Ok(ReceiptOutcome::ReceiptReadFailed(
+                    ReceiptReadFailure::RetrySql,
+                ));
             }
-            return ItemMoveStep::Disconnect;
+            return Ok(ReceiptOutcome::ReceiptReadFailed(
+                ReceiptReadFailure::Unavailable,
+            ));
         }
-        Err(_) => return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()),
-    }
-    match authority.committed_equipment_move(actor, command).await {
-        Some(EquipmentMoveReplay::Moved) => return moved(authority, actor, command, view).await,
-        Some(EquipmentMoveReplay::Absent) => {}
-        Some(EquipmentMoveReplay::Conflicting) => {
-            return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
+        Err(_) => {
+            return Ok(ReceiptOutcome::Committed(ItemMoveStep::Result(
+                ItemMoveOutcome::Rejected,
+                Vec::new(),
+            )));
         }
-        None => return ItemMoveStep::Disconnect,
     }
-    match authority.committed_loop_move(actor, command).await {
-        Some(LoopMoveReplay::Moved) => return moved(authority, actor, command, view).await,
-        Some(LoopMoveReplay::Absent) => {}
-        Some(LoopMoveReplay::Conflicting) => {
-            return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
+    let probe = Box::pin(authority.probe_equipment_move_receipt(actor, command)).await?;
+    if !probe.is_not_issued() {
+        return Ok(item_receipt_dispatch(authority, actor, command, view, probe).await);
+    }
+    if house_probe_complete {
+        return Ok(ReceiptOutcome::not_issued());
+    }
+    let probe = Box::pin(authority.probe_loop_move_receipt(actor, command)).await?;
+    Ok(item_receipt_dispatch(authority, actor, command, view, probe).await)
+}
+
+async fn item_receipt_dispatch<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    view: &mut SessionItemView,
+    probe: super::ReceiptOutcome<ItemMoveOutcome>,
+) -> super::ReceiptOutcome<ItemMoveStep> {
+    use super::ReceiptOutcome;
+    match probe {
+        ReceiptOutcome::NotIssued => ReceiptOutcome::not_issued(),
+        ReceiptOutcome::ReceiptReadFailed(error) => ReceiptOutcome::ReceiptReadFailed(error),
+        ReceiptOutcome::IssuedUnknown(pending) => ReceiptOutcome::IssuedUnknown(pending),
+        ReceiptOutcome::Committed(ItemMoveOutcome::Moved) => {
+            ReceiptOutcome::Committed(committed(authority, actor, command, view).await)
         }
-        None => return ItemMoveStep::Disconnect,
+        ReceiptOutcome::Committed(refusal) => {
+            ReceiptOutcome::Committed(ItemMoveStep::Result(refusal, Vec::new()))
+        }
     }
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn execute_move<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    intent: oteryn_protocol_oteryn::item_view::ItemMoveIntent,
+    payload: &[u8],
+    selection: ItemMoveSelection,
+    count: Option<u32>,
+    house_capacity_v2: bool,
+    house_views: Option<&super::container_view::ContainerViewState>,
+    view: &mut SessionItemView,
+) -> ItemMoveStep {
     let Some(source) = view.resolve(intent.source) else {
         return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
+    };
+    let source_parent = if let Some(views) = house_views {
+        let Ok(parent) = views.observed_item_parent(source) else {
+            return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
+        };
+        parent
+    } else {
+        None
+    };
+    let binding = HouseMoveBinding {
+        wire: payload,
+        source_parent,
     };
     if count.is_some()
         && (matches!(intent.destination, ItemMoveDestination::Equipment(_))
@@ -445,6 +542,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
                     None,
                     count,
                     house_capacity_v2,
+                    binding,
                     view,
                 )
                 .await;
@@ -469,6 +567,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
                 slot,
                 count,
                 house_capacity_v2,
+                binding,
                 view,
             )
             .await;
@@ -486,15 +585,16 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
                 None,
                 count,
                 house_capacity_v2,
+                binding,
                 view,
             )
             .await;
         }
     };
     match authority.move_equipment(actor, command, request).await {
-        EquipmentMoveResult::Committed => moved(authority, actor, command, view).await,
+        EquipmentMoveResult::Committed => committed(authority, actor, command, view).await,
         EquipmentMoveResult::Busy(busy) => ItemMoveStep::HolderBusy(busy),
-        EquipmentMoveResult::Unknown => ItemMoveStep::Disconnect,
+        EquipmentMoveResult::Unknown => ItemMoveStep::IssuedUnknown,
         EquipmentMoveResult::Refused(refusal) => {
             ItemMoveStep::Result(admitted(equipment_outcome(refusal), selection), Vec::new())
         }
@@ -530,6 +630,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
     slot: Option<u32>,
     count: Option<u32>,
     house_capacity_v2: bool,
+    binding: HouseMoveBinding<'_>,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
     let supported = matches!(source, ItemKey::Instance(_))
@@ -563,21 +664,31 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         slot,
     };
     match authority
-        .move_loop_item_with_house_capacity(actor, command, request, house_capacity_v2)
+        .move_loop_item_from_wire(actor, command, request, house_capacity_v2, binding)
         .await
     {
-        LoopMoveResult::Committed => moved(authority, actor, command, view).await,
+        LoopMoveResult::Committed => committed(authority, actor, command, view).await,
         LoopMoveResult::TooFar => ItemMoveStep::Result(ItemMoveOutcome::TooFar, Vec::new()),
         // Command 9 already has a refresh-and-retry result for an attempt
         // that could not obtain current proof. Keep its negotiated wire shape.
         LoopMoveResult::Busy => ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new()),
         LoopMoveResult::HolderBusy(busy) => ItemMoveStep::HolderBusy(busy),
-        LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
-        LoopMoveResult::Retry => ItemMoveStep::Retry,
+        LoopMoveResult::Unknown => ItemMoveStep::IssuedUnknown,
+        LoopMoveResult::Retry => retry_sql_step(),
         LoopMoveResult::Refused(refusal) => refused(
             admitted(loop_outcome(refusal), selection),
             loop_detail(refusal),
         ),
+    }
+}
+
+pub(super) fn retry_sql_step() -> ItemMoveStep {
+    if crate::gameplay_transport::current_write()
+        == crate::gameplay_transport::WriteState::not_issued()
+    {
+        ItemMoveStep::RetryPrecommitSql
+    } else {
+        ItemMoveStep::RetryReceiptSql
     }
 }
 
@@ -611,14 +722,11 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
         .take_corpse_entry(actor, command, corpse, entry)
         .await;
     if let Err(CorpsePickupError::Transfer(ItemTransferError::Unavailable(error))) = &result {
-        return if super::checkout_outcome(error).is_some() {
-            ItemMoveStep::HolderBusy(super::HolderBusy)
-        } else {
-            ItemMoveStep::Disconnect
-        };
+        return super::checkout_outcome(error)
+            .map_or(ItemMoveStep::IssuedUnknown, ItemMoveStep::HolderBusy);
     }
     match outcome_of(&result) {
-        ItemMoveOutcome::Moved => moved(authority, actor, command, view).await,
+        ItemMoveOutcome::Moved => committed(authority, actor, command, view).await,
         outcome => refused(outcome, detail_of(&result)),
     }
 }
@@ -626,29 +734,63 @@ async fn take_from_corpse<A: FreshAdmissionAuthority>(
 /// `MOVED`, then the open corpse's domain 11 delta and the domain 9 delta. The backpack view is
 /// updated first: an entry taken whole keeps its ItemKey, so it moves from the corpse view into
 /// the backpack view and keeps its handle instead of leaving every view in between.
-pub(super) async fn moved<A: FreshAdmissionAuthority>(
+async fn committed<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
     command: UseCommand,
     view: &mut SessionItemView,
 ) -> ItemMoveStep {
-    let Some(inventory) = observe_inventory(authority, actor, command.game_session_id, view).await
+    super::record_committed();
+    ItemMoveStep::Result(
+        ItemMoveOutcome::Moved,
+        moved(authority, actor, command, view).await,
+    )
+}
+
+pub(super) async fn moved<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    command: UseCommand,
+    view: &mut SessionItemView,
+) -> Vec<ItemViewDelta> {
+    view.corpse_refresh_pending = view.continuity().open_corpse.is_some();
+    let Ok(Some(inventory)) = super::detect_parked_command(observe_inventory(
+        authority,
+        actor,
+        command.game_session_id,
+        view,
+    ))
+    .await
     else {
-        return ItemMoveStep::Disconnect;
+        view.inventory_refresh_pending = true;
+        super::operator_event("event=item_move_projection_failed stage=inventory");
+        return Vec::new();
     };
     let Ok(inventory_delta) = view.inventory_committed(inventory) else {
-        return ItemMoveStep::Disconnect;
+        view.inventory_refresh_pending = true;
+        super::operator_event("event=item_move_projection_failed stage=inventory");
+        return Vec::new();
     };
-    let mut deltas = Vec::new();
-    if let Some(corpse) = view.continuity().open_corpse {
-        let observation = authority.observe_item_target(actor, corpse).await;
-        match view.open_corpse_committed(observation) {
-            Ok(delta) => deltas.extend(delta),
-            Err(_) => return ItemMoveStep::Disconnect,
-        }
+    let corpse_delta = refresh_corpse_projection(authority, actor, view).await;
+    corpse_delta.into_iter().chain(inventory_delta).collect()
+}
+
+pub(super) async fn refresh_corpse_projection<A: FreshAdmissionAuthority>(
+    authority: &A,
+    actor: ExactActorRef,
+    view: &mut SessionItemView,
+) -> Option<ItemViewDelta> {
+    view.corpse_refresh_pending = false;
+    let corpse = view.continuity().open_corpse?;
+    match super::detect_parked_command(authority.observe_item_target(actor, corpse)).await {
+        Ok(observation) => match view.open_corpse_committed(observation) {
+            Ok(delta) => return delta,
+            Err(_) => view.corpse_refresh_pending = true,
+        },
+        Err(_) => view.corpse_refresh_pending = true,
     }
-    deltas.extend(inventory_delta);
-    ItemMoveStep::Result(ItemMoveOutcome::Moved, deltas)
+    super::operator_event("event=item_move_projection_failed stage=corpse");
+    None
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

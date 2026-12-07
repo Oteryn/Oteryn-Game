@@ -3,7 +3,6 @@ use super::{
     AdmissionRetryBudget, ComposedFreshAdmission,
     connection::{AdmissionRefusal, FreshAdmissionAuthority, UseCommand},
 };
-use crate::durability::DurabilityError;
 use crate::durability::house_management::{HouseManagementError, HouseManagementRequest};
 use crate::durability::house_ownership::HouseOwnershipError;
 use crate::durability::house_scope_handoff::HouseId;
@@ -103,12 +102,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .house_bid(self.character, self.holder, gate, fence, request.clone())
                         .await
                 },
-                |error| matches!(error, HouseOwnershipError::Unavailable(DurabilityError::RootUnavailable)),
-            )
+                |error| matches!(error, HouseOwnershipError::Unavailable(error) if error.is_holder_unavailable()))
             .await
             {
                 Ok(_) => Some(wire::encode_house_result(D::Ok, 0)),
-                Err(HouseOwnershipError::Unavailable(DurabilityError::RootUnavailable)) => refuse(),
+                Err(HouseOwnershipError::Unavailable(error)) if error.is_holder_unavailable() => refuse(),
                 Err(HouseOwnershipError::Unavailable(error)) => {
                     #[cfg(test)]
                     eprintln!("House bid unavailable: {error:?}");
@@ -244,7 +242,7 @@ pub(super) async fn retry_management<T>(
     step: impl AsyncFnMut() -> Result<T, HouseManagementError>,
 ) -> Result<T, HouseManagementError> {
     retry_house_holder(root, step, |error| {
-        matches!(error, HouseManagementError::Unavailable(DurabilityError::RootUnavailable))
+        matches!(error, HouseManagementError::Unavailable(error) if error.is_holder_unavailable())
     }).await
 }
 
@@ -269,7 +267,8 @@ async fn retry_house_holder<T, E>(
 pub(super) fn reply(result: Result<u64, HouseManagementError>) -> Option<Vec<u8>> {
     match result {
         Ok(revision) => Some(wire::encode_house_result(D::Ok, revision)),
-        Err(HouseManagementError::Rejected | HouseManagementError::Unavailable(DurabilityError::RootUnavailable)) => {
+        Err(HouseManagementError::Rejected) => Some(wire::encode_house_result(D::Rejected, 0)),
+        Err(HouseManagementError::Unavailable(error)) if error.is_holder_unavailable() => {
             Some(wire::encode_house_result(D::Rejected, 0))
         }
         Err(HouseManagementError::Conflict) => Some(wire::encode_house_result(D::Conflict, 0)),

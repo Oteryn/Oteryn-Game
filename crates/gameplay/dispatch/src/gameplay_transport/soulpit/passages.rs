@@ -128,7 +128,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if soulpit_passage(PassageTrigger::Use, resolved.pos) != Some(SoulpitPassage::ArenaExit) {
             return None;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Some(UseOutcome::rejected());
         };
         {

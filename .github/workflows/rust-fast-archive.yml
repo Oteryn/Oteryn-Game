@@ -71,7 +71,7 @@ jobs:
         run: test "$(git rev-parse HEAD)" = "$EXPECTED_SHA"
 
       - name: Install Rust toolchain
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Free hosted runner disk before the Cargo cache restore
         run: &cleanup_cargo_disk |
@@ -93,10 +93,10 @@ jobs:
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
             target/
-          key: rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          key: rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
-            rust-linux-v2-1.100.0-${{ hashFiles('Cargo.lock') }}-
-            rust-linux-v2-1.100.0-
+            rust-linux-v2-1.100.1-${{ hashFiles('Cargo.lock') }}-
+            rust-linux-v2-1.100.1-
 
       - name: Normalize source mtimes for the restored Cargo cache
         run: python tools/repository/normalize_cargo_mtimes.py
@@ -117,8 +117,8 @@ jobs:
             # Hosted runners can lose GitHub release downloads for an hour at a time. Build the
             # same pinned version from crates.io with its locked dependency set instead.
             echo "::warning::cargo-nextest ${NEXTEST_VERSION} release download failed; building it from crates.io"
-            rustup toolchain install 1.100.0 --profile minimal --no-self-update
-            cargo +1.100.0 install --locked --quiet cargo-nextest --version "=${NEXTEST_VERSION}" --root "$RUNNER_TEMP/nextest-root"
+            rustup toolchain install 1.100.1 --profile minimal --no-self-update
+            cargo +1.100.1 install --locked --quiet cargo-nextest --version "=${NEXTEST_VERSION}" --root "$RUNNER_TEMP/nextest-root"
             cp "$RUNNER_TEMP/nextest-root/bin/cargo-nextest" "$RUNNER_TEMP/nextest-bin/"
           fi
           echo "$RUNNER_TEMP/nextest-bin" >> "$GITHUB_PATH"
@@ -265,10 +265,10 @@ jobs:
               ;;
             *) exit 1 ;;
           esac
-          cargo +1.100.0 nextest archive --locked "${package_args[@]}" "${target_args[@]}" \
+          cargo +1.100.1 nextest archive --locked "${package_args[@]}" "${target_args[@]}" \
             --archive-file "$artifact/unit-tests.tar.zst" --zstd-level 1 < /dev/null
           if [[ "$ARCHIVE" == dispatch-* ]]; then
-            cargo +1.100.0 nextest list --archive-file "$artifact/unit-tests.tar.zst" \
+            cargo +1.100.1 nextest list --archive-file "$artifact/unit-tests.tar.zst" \
               --workspace-remap . --message-format json < /dev/null |
               jq -e '.["test-count"] > 0 and (.["rust-suites"] | length == 1)' > /dev/null
           fi
@@ -441,7 +441,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: steps.selection.outputs.hit != 'true'
-        run: rustup toolchain install 1.100.0 --profile minimal
+        run: rustup toolchain install 1.100.1 --profile minimal
 
       - name: Free hosted runner disk for archived artifacts
         if: steps.selection.outputs.hit != 'true'

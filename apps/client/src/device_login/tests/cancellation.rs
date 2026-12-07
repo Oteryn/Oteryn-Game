@@ -31,11 +31,12 @@ fn process_revocation(unavailable: bool) -> TestResult {
             ])
             .await?;
             let root = tempfile::tempdir()?;
-            let mut a = manager(Arc::new(MemoryVault::default()), root.path().into());
+            let a = manager(Arc::new(MemoryVault::default()), root.path().into());
             #[cfg(not(target_os = "linux"))]
             let _ = unavailable;
             #[cfg(target_os = "linux")]
-            if unavailable {
+            let a = if unavailable {
+                let mut a = a;
                 a.journal = Arc::new(revocation_journal::Journal::with_vault(
                     Some(root.path().into()),
                     Arc::new({
@@ -43,7 +44,10 @@ fn process_revocation(unavailable: bool) -> TestResult {
                         move |_| vault::linux_with_secret_tool(missing.clone())
                     }),
                 ));
-            }
+                a
+            } else {
+                a
+            };
             let b = manager(Arc::new(MemoryVault::default()), root.path().into());
             let mode = MiscellaneousPreferences {
                 remember_device: false,

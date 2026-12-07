@@ -1,4 +1,5 @@
 use super::*;
+
 #[test]
 fn bosstiary_activation_is_fenced_by_foreground_map_modal() -> Result<(), Box<dyn std::error::Error>>
 {
@@ -12,7 +13,7 @@ fn bosstiary_activation_is_fenced_by_foreground_map_modal() -> Result<(), Box<dy
         view: crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
     });
     let mut app = App::new();
-    app.insert_non_send(owner);
+    app.init_resource::<Snapshot>().insert_non_send(owner);
     let entity = app
         .world_mut()
         .spawn((
@@ -376,6 +377,7 @@ fn bosstiary_window_pulls_boss_lever_and_equips_boss_slot() -> Result<(), Box<dy
     assert!(window_text(&mut app).contains("> Slot 1: Confirmed boss | +4% equipment loot"));
     Ok(())
 }
+
 #[test]
 fn bosstiary_entry_track_kills_toggle_adds_and_removes_the_boss_on_the_tracker()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -926,3 +928,6 @@ async fn check_selected_boss_pity() -> Result<(), Box<dyn std::error::Error + Se
     })
     .await?
 }
+
+#[path = "audit_cases.rs"]
+mod audit_cases;

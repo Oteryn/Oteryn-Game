@@ -3,6 +3,7 @@ use super::super::{
     AdmittedSession, ExactActorRef, FreshAdmissionAuthority, SessionItemView, UseCommand,
 };
 use super::Dispatch;
+use crate::durability::DurabilityError;
 use oteryn_protocol_oteryn::{ClientCommandView, stash::*};
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -30,7 +31,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         StashAction::Browse => false,
         _ => open_rows.is_some(),
     };
-    let reply = authority
+    let result = authority
         .stash_filtered(
             actor,
             UseCommand {
@@ -43,7 +44,26 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             selected,
             row_open,
         )
-        .await?;
+        .await;
+    let mut reply = match result {
+        Ok(reply) => reply,
+        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed)
+            if intent.action != StashAction::Browse =>
+        {
+            *open_rows = None;
+            return None;
+        }
+        Err(_) => crate::gameplay_transport::stash::rejected_reply(intent.page),
+    };
+    if !admitted
+        .continuity
+        .selected_capabilities
+        .contains(CAPABILITY_STASH_STACK_MAXIMUM_V1)
+    {
+        for row in &mut reply.rows {
+            row.stack_maximum = None;
+        }
+    }
     *open_rows = (!matches!(
         reply.outcome,
         StashOutcome::NoLocker | StashOutcome::Rejected
@@ -60,7 +80,9 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
     open_rows: Option<&[[u8; 16]]>,
 ) -> Option<Dispatch> {
     use crate::foundation::CommandStatus;
-    use oteryn_protocol_oteryn::{market::CAPABILITY_MARKET_V1, quick_loot::CAPABILITY_QUICK_LOOT_V1};
+    use oteryn_protocol_oteryn::{
+        market::CAPABILITY_MARKET_V1, quick_loot::CAPABILITY_QUICK_LOOT_V1,
+    };
 
     let Ok(intent) = decode_stash_row_intent(command.payload) else {
         return Some(Dispatch::Unregistered);
@@ -72,17 +94,36 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
         return Some(Dispatch::Unregistered);
     }
     let row_open = open_rows.is_some_and(|rows| rows.contains(&intent.row));
-    match authority.stash_row_action(
-        actor,
-        UseCommand {
-            game_session_id: admitted.game_session_id,
-            command_id: command.command_id,
-            item_fence: admitted.item_fence,
-        },
-        intent,
-        row_open,
-    ).await.ok()? {
-        Some(reference) => Some(Dispatch::Reply(CommandStatus::Accepted, encode_stash_row_result(reference))),
-        None => Some(Dispatch::Unregistered),
+    match authority
+        .stash_row_action(
+            actor,
+            UseCommand {
+                game_session_id: admitted.game_session_id,
+                command_id: command.command_id,
+                item_fence: admitted.item_fence,
+            },
+            intent,
+            row_open,
+        )
+        .await
+    {
+        Ok(Some(reference)) => Some(Dispatch::Reply(
+            CommandStatus::Accepted,
+            encode_stash_row_result(reference),
+        )),
+        Ok(None) => Some(Dispatch::Unregistered),
+        Err(error) if intent.action.changes_loot_list()
+            && (error.is_holder_unavailable()
+                || matches!(
+                    error,
+                    crate::durability::DurabilityError::Unavailable
+                        | crate::durability::DurabilityError::RootPassDeadlineExceeded,
+                )) => Some(Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued())),
+        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed)
+            if intent.action.changes_loot_list() => None,
+        Err(_) => Some(super::super::serve::integrity::refusal(
+            &selected,
+            command.command_type,
+        )),
     }
 }

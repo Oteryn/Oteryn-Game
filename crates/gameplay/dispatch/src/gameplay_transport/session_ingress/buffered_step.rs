@@ -1,4 +1,4 @@
-//! A buffered STEP discarded before its movement commit has a known local refusal.
+//! Retain the refusal for an undispatched command discarded with its transport.
 use super::*;
 use oteryn_protocol_oteryn::refusal_detail::{RefusalDetail, append_refusal_detail};
 use oteryn_protocol_oteryn::world_spatial::{
@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::world_spatial::{
 };
 
 impl SessionCommandStream {
-    /// Mark an original STEP buffered for pacing or a checkout refused before movement.
+    /// Marks the original STEP before buffering it for pacing or holder contention.
     pub(in crate::gameplay_transport) fn buffer_step(
         &mut self,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -45,7 +45,7 @@ impl SessionIngress {
     pub(super) fn complete_discarded_step(&mut self, admitted: &AdmittedSession) -> Option<()> {
         let Some(pending) = self
             .pending_delivery
-            .filter(|pending| pending.buffered_step)
+            .filter(|pending| pending.buffered_step || pending.buffered_guard.is_some())
         else {
             return Some(());
         };
@@ -69,16 +69,25 @@ impl SessionIngress {
         {
             return None;
         }
-        let mut payload =
-            encode_step_outcome(pending.selected.as_slice(), StepDisposition::Rejected, 0);
-        append_refusal_detail(
-            &mut payload,
-            pending.selected.as_slice(),
-            RefusalDetail::of_step(StepDisposition::Rejected),
-        );
-        // Periodic egress may have advanced while this step waited. Allocate its one local
+        let (status, payload) = if let Some(command_type) = pending.buffered_guard {
+            super::super::connection::discarded_guard_refusal(pending.selected, command_type)?
+        } else {
+            let mut payload =
+                encode_step_outcome(pending.selected.as_slice(), StepDisposition::Rejected, 0);
+            append_refusal_detail(
+                &mut payload,
+                pending.selected.as_slice(),
+                RefusalDetail::of_step(StepDisposition::Rejected),
+            );
+            (oteryn_protocol_oteryn::CommandStatus::Rejected, payload)
+        };
+        // Periodic egress may have advanced while the command waited. Allocate its one local
         // terminal result after the current loss cursor, then reconcile that exact successor.
         self.pending_delivery.as_mut()?.sequence = sequence;
-        self.complete_reconciled(id, true, &payload)
+        self.complete_reconciled(
+            id,
+            status == oteryn_protocol_oteryn::CommandStatus::Rejected,
+            &payload,
+        )
     }
 }

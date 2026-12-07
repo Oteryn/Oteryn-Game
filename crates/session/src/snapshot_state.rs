@@ -241,6 +241,9 @@ impl SnapshotState {
                                 selected_capabilities.contains(
                                     &spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1,
                                 ),
+                                selected_capabilities.contains(
+                                    &spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
+                                ),
                             )?;
                         }
                         if matches!(
@@ -255,9 +258,12 @@ impl SnapshotState {
                             });
                         }
                         if domain_id == npc_service::STATE_DOMAIN_NPC_TRADE_WINDOW {
-                            npc_service::decode_npc_trade_window_for(
+                            npc_service::decode_npc_trade_window_selected(
                                 domain.payload,
                                 selected_capabilities.contains(&501),
+                                selected_capabilities.contains(
+                                    &oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1,
+                                ),
                             )
                             .map_err(|_| SessionError::SessionUnusable)?;
                         }

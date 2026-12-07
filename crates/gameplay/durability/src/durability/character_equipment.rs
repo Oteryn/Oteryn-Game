@@ -323,15 +323,7 @@ pub(super) async fn assert_current_equipment_in_transaction(
     assert_recovery_fence(tx, recovery).await?;
     super::db::lock_admission_relations(tx).await?;
     let (world, channel) = scope_of(fence).map_err(|_| rejected("equipment Channel scope"))?;
-    // Match game_content_record_activation's existing per-scope transaction lock.
-    // The runtime has SELECT, not UPDATE: table/row SHARE locks require write
-    // privileges. This lock blocks the authorized append producer without
-    // granting the runtime any Content mutation authority.
-    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:content-activation:' || encode($1::bytea, 'hex')::uuid::text || ':' || encode($2::bytea, 'hex')::uuid::text, 0))")
-        .bind(world.as_bytes().as_slice())
-        .bind(channel.as_bytes().as_slice())
-        .execute(&mut **tx)
-        .await?;
+    lock_equipment_content(tx, world.as_bytes(), channel.as_bytes()).await?;
     // Existing fence takes the actual Character root lock, so all custody writers serialize.
     if let Some(command) = command {
         if !character_item_fence_is_current(
@@ -365,11 +357,7 @@ pub(super) async fn assert_current_equipment_in_transaction(
             .await?
             .map_err(|_| rejected("equipment current lifecycle fence"))?;
     }
-    let digest:Option<Vec<u8>>=sqlx::query_scalar("SELECT server_artifact_digest FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid ORDER BY activation_sequence DESC LIMIT 1")
-        .bind(world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
-    if digest.as_deref() != Some(content_digest.as_slice()) {
-        return Err(rejected("equipment independent active Content"));
-    }
+    assert_equipment_content(tx, world.as_bytes(), channel.as_bytes(), content_digest).await?;
     let character=sqlx::query("SELECT character_revision::text,account_id::text FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
     let physical_transaction = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
@@ -385,6 +373,60 @@ pub(super) async fn assert_current_equipment_in_transaction(
         character_revision: number(character.try_get("character_revision")?)?,
         account: uuid(character.try_get("account_id")?)?,
     })
+}
+
+/// Check current Channel authority for an immutable result. The caller holds
+/// the recovery fence. A fresh custody write needs the equipment writer fence.
+pub(super) async fn observe_equipment_replay(
+    tx: &mut Transaction<'_, Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    content_digest: [u8; 32],
+) -> Result<()> {
+    if content_digest == [0; 32] {
+        return Err(rejected("equipment Content pin"));
+    }
+    super::db::lock_admission_relations(tx).await?;
+    let (world, channel) = scope_of(fence).map_err(|_| rejected("equipment Channel scope"))?;
+    lock_equipment_content(tx, world.as_bytes(), channel.as_bytes()).await?;
+    if command.game_session_id() != fence.game_session_id
+        || super::character_progression::observe_item_only_fence(tx, fence, node)
+            .await?
+            .is_err()
+    {
+        return Err(rejected("equipment current fence"));
+    }
+    assert_equipment_content(tx, world.as_bytes(), channel.as_bytes(), content_digest).await
+}
+
+async fn lock_equipment_content(
+    tx: &mut Transaction<'_, Postgres>,
+    world: &[u8; 16],
+    channel: &[u8; 16],
+) -> Result<()> {
+    // Match game_content_record_activation's per-scope transaction lock. The
+    // runtime can block the authorized append without Content write privileges.
+    sqlx::query("SELECT pg_advisory_xact_lock_shared(hashtextextended('oteryn:content-activation:' || encode($1::bytea, 'hex')::uuid::text || ':' || encode($2::bytea, 'hex')::uuid::text, 0))")
+        .bind(world.as_slice())
+        .bind(channel.as_slice())
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}
+
+async fn assert_equipment_content(
+    tx: &mut Transaction<'_, Postgres>,
+    world: &[u8; 16],
+    channel: &[u8; 16],
+    content_digest: [u8; 32],
+) -> Result<()> {
+    let digest: Option<Vec<u8>> = sqlx::query_scalar("SELECT server_artifact_digest FROM game_content_activations WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid ORDER BY activation_sequence DESC LIMIT 1")
+        .bind(world.as_slice()).bind(channel.as_slice()).fetch_optional(&mut **tx).await?;
+    if digest.as_deref() != Some(content_digest.as_slice()) {
+        return Err(rejected("equipment independent active Content"));
+    }
+    Ok(())
 }
 /// Qualify a worn-item clock against the actual committed activity and return
 /// its origin Channel for the existing timed-expiry audit envelope.
@@ -1964,7 +2006,7 @@ impl DurabilityRoot {
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(result) => Ok(result),
-            CheckoutOutcome::Busy(_) => Err(DurabilityError::RootUnavailable),
+            CheckoutOutcome::Busy(busy) => Err(DurabilityError::HolderBusy(busy)),
             CheckoutOutcome::Failed(error) => Err(error),
         }
     }

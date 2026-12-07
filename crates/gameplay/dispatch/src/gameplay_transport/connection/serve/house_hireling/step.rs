@@ -7,7 +7,7 @@ pub(in crate::gameplay_transport::connection::serve) enum Event {
     Input(inbound::Input),
     Probe,
     Services,
-    PodiumWalk,
+    PodiumWalk(ParkWake),
 }
 
 /// A completed service pass may have consumed its entire period while its
@@ -49,7 +49,7 @@ mod tests {
                         for probe_id in 1..=2 {
                             assert!(matches!(
                                 queue
-                                    .next(&mut server, 1, &mut cadence, &mut services)
+                                    .next(&mut server, 1, &mut cadence, &mut services, None, None)
                                     .await
                                     .map_err(|_| "House service event")?,
                                 Event::Services
@@ -65,7 +65,7 @@ mod tests {
                             services_completed(&mut services);
                             let completed = tokio::time::Instant::now();
                             let Event::Input(input) = queue
-                                .next(&mut server, 1, &mut cadence, &mut services)
+                                .next(&mut server, 1, &mut cadence, &mut services, None, None)
                                 .await
                                 .map_err(|_| "House ACK event")?
                             else {
@@ -80,7 +80,7 @@ mod tests {
                         // tie the original probe priority still wins.
                         assert!(matches!(
                             queue
-                                .next(&mut server, 1, &mut cadence, &mut services)
+                                .next(&mut server, 1, &mut cadence, &mut services, None, None)
                                 .await
                                 .map_err(|_| "House probe event")?,
                             Event::Probe
@@ -94,6 +94,39 @@ mod tests {
             })?
             .join()
             .map_err(|_| "House service queue test thread panicked")?
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn paced_house_step_has_execution_time_when_it_wakes() -> Result<(), &'static str> {
+        let now = tokio::time::Instant::now();
+        let due = now + std::time::Duration::from_millis(50);
+        let (mut server, _client) = tokio::io::duplex(4096);
+        let mut queue = Queue::default();
+        queue.buffer(
+            vec![1],
+            due,
+            now,
+            now + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            true,
+        );
+        let period = std::time::Duration::from_secs(1);
+        let mut cadence = tokio::time::interval_at(due + period, period);
+        let mut services = tokio::time::interval_at(due + period, period);
+        let Event::Input(input) = queue
+            .next(&mut server, 1, &mut cadence, &mut services, None, None)
+            .await
+            .map_err(|_| "House ingress")?
+        else {
+            return Err("expected paced input");
+        };
+        assert_eq!(tokio::time::Instant::now(), due);
+        assert!(
+            tokio::time::timeout_at(input.deadline, tokio::time::sleep(period / 100))
+                .await
+                .is_ok(),
+            "a yielding input acquisition must fit after the pacing wake"
+        );
+        Ok(())
     }
 
     #[test]
@@ -120,7 +153,14 @@ mod tests {
                 let mut queue = Queue::default();
                 let due = tokio::time::Instant::now() + std::time::Duration::from_millis(50);
                 let original = frame(1)?;
-                queue.buffer(original.clone(), due, tokio::time::Instant::now(), true);
+                let received_at = tokio::time::Instant::now();
+                queue.buffer(
+                    original.clone(),
+                    due,
+                    received_at,
+                    received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    true,
+                );
                 for id in 2..=65 {
                     write_frame(&mut client, &frame(id)?).await?;
                 }
@@ -133,7 +173,7 @@ mod tests {
                     std::time::Duration::from_secs(1),
                 );
                 let Event::Input(input) = queue
-                    .next(&mut server, 1, &mut cadence, &mut services)
+                    .next(&mut server, 1, &mut cadence, &mut services, None, None)
                     .await
                     .map_err(|_| "House ingress")?
                 else {
@@ -146,7 +186,7 @@ mod tests {
                 assert_eq!(queue.held.len(), MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP);
                 for id in 2..=65 {
                     let Event::Input(input) = queue
-                        .next(&mut server, 1, &mut cadence, &mut services)
+                        .next(&mut server, 1, &mut cadence, &mut services, None, None)
                         .await
                         .map_err(|_| "House held ingress")?
                     else {
@@ -165,8 +205,16 @@ mod tests {
 pub(in crate::gameplay_transport::connection::serve) struct Queue {
     frames: FrameReader,
     buffered: Option<BufferedStep>,
-    podium_due: Option<tokio::time::Instant>,
+    podium: Option<PodiumDue>,
     held: std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
+}
+
+enum PodiumDue {
+    Paced(tokio::time::Instant),
+    Holder {
+        earliest: tokio::time::Instant,
+        deadline: tokio::time::Instant,
+    },
 }
 
 impl Queue {
@@ -183,7 +231,15 @@ impl Queue {
         &mut self,
         due: Option<tokio::time::Instant>,
     ) {
-        self.podium_due = due;
+        self.podium = due.map(PodiumDue::Paced);
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) fn set_podium_park(
+        &mut self,
+        earliest: tokio::time::Instant,
+        deadline: tokio::time::Instant,
+    ) {
+        self.podium = Some(PodiumDue::Holder { earliest, deadline });
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn buffer(
@@ -191,14 +247,80 @@ impl Queue {
         frame: Vec<u8>,
         due: tokio::time::Instant,
         received_at: tokio::time::Instant,
+        deadline: tokio::time::Instant,
         paced: bool,
     ) {
         self.buffered = Some(BufferedStep {
             frame,
             due,
             received_at,
+            deadline,
+            holder_waiter: None,
+            write: crate::gameplay_transport::WriteState::not_issued(),
             paced,
+            eof_recovery: paced,
         });
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) async fn ready_receipt(
+        &mut self,
+        stream: &mut (impl AsyncRead + Unpin),
+        generation: u64,
+    ) -> Option<inbound::Input> {
+        if self.buffered.is_some() {
+            return None;
+        }
+        let (frame, arrived_while_buffered, received_at) =
+            if let Some((frame, _, _)) = self.held.front() {
+                if !super::super::poll::is_receipt_input(frame, generation) {
+                    return None;
+                }
+                self.held.pop_front()?
+            } else {
+                let frame =
+                    super::super::poll::ready_receipt_input(stream, &mut self.frames, generation)
+                        .await?;
+                (frame, false, tokio::time::Instant::now())
+            };
+        Some(inbound::Input {
+            frame,
+            arrived_while_buffered,
+            received_at,
+            buffered_original: false,
+            dispatched_at: received_at,
+            deadline: received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            holder_waiter: None,
+            park: None,
+            write: crate::gameplay_transport::WriteState::not_issued(),
+        })
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) fn return_input(
+        &mut self,
+        input: inbound::Input,
+    ) {
+        self.held
+            .push_front((input.frame, input.arrived_while_buffered, input.received_at));
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) fn park(&mut self, step: BufferedStep) {
+        self.buffered = Some(step);
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) fn cancel_buffered_guard(
+        &self,
+        commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+        admitted: AdmittedSession,
+    ) {
+        if let Some(buffered) = &self.buffered
+            && buffered.eof_recovery
+        {
+            let _ = commands.cancel_buffered_guard(
+                &buffered.frame,
+                admitted.continuity.connection_generation,
+                admitted.continuity.server_sequence,
+            );
+        }
     }
 
     pub(in crate::gameplay_transport::connection::serve) async fn next<S: AsyncRead + Unpin>(
@@ -207,23 +329,42 @@ impl Queue {
         generation: u64,
         cadence: &mut tokio::time::Interval,
         services: &mut tokio::time::Interval,
+        root: Option<&crate::durability::DurabilityRoot>,
+        podium_waiter: Option<&crate::durability::HolderWaiter>,
     ) -> Result<Event, ServeEnd> {
         enum Ready {
             Frame(Result<Vec<u8>, ServeEnd>),
-            Due,
+            Due(ParkWake),
             Held,
             Probe,
             Services,
-            PodiumWalk,
+            PodiumWalk(ParkWake),
         }
         loop {
-            let mut due = self
-                .buffered
-                .as_ref()
-                .map(|step| Box::pin(tokio::time::sleep_until(step.due)));
-            let mut podium = self
-                .podium_due
-                .map(|due| Box::pin(tokio::time::sleep_until(due)));
+            let mut due = self.buffered.as_ref().map(|step| {
+                Box::pin(async move {
+                    if step.paced {
+                        tokio::time::sleep_until(step.due).await;
+                        ParkWake::Paced
+                    } else {
+                        wait_parked(root, step.holder_waiter.as_ref(), step.due, step.deadline)
+                            .await
+                    }
+                })
+            });
+            let mut podium = self.podium.as_ref().map(|due| {
+                Box::pin(async move {
+                    match due {
+                        PodiumDue::Paced(at) => {
+                            tokio::time::sleep_until(*at).await;
+                            ParkWake::Paced
+                        }
+                        PodiumDue::Holder { earliest, deadline } => {
+                            wait_parked(root, podium_waiter, *earliest, *deadline).await
+                        }
+                    }
+                })
+            });
             let held_ready = self.buffered.is_none() && !self.held.is_empty();
             let reading = self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let ready = {
@@ -235,11 +376,10 @@ impl Queue {
                     if services.poll_tick(cx).is_ready() {
                         return std::task::Poll::Ready(Ready::Services);
                     }
-                    if due
-                        .as_mut()
-                        .is_some_and(|due| due.as_mut().poll(cx).is_ready())
+                    if let Some(due) = due.as_mut()
+                        && let std::task::Poll::Ready(wake) = due.as_mut().poll(cx)
                     {
-                        return std::task::Poll::Ready(Ready::Due);
+                        return std::task::Poll::Ready(Ready::Due(wake));
                     }
                     if held_ready {
                         return std::task::Poll::Ready(Ready::Held);
@@ -249,31 +389,65 @@ impl Queue {
                             frame.map_err(|_| ServeEnd::Disconnected),
                         ));
                     }
-                    if podium
-                        .as_mut()
-                        .is_some_and(|due| due.as_mut().poll(cx).is_ready())
+                    if let Some(due) = podium.as_mut()
+                        && let std::task::Poll::Ready(wake) = due.as_mut().poll(cx)
                     {
-                        return std::task::Poll::Ready(Ready::PodiumWalk);
+                        return std::task::Poll::Ready(Ready::PodiumWalk(wake));
                     }
                     std::task::Poll::Pending
                 })
                 .await
             };
-            let (frame, arrived_while_buffered, buffered_original, received_at) = match ready {
+            drop(due);
+            drop(podium);
+            let (
+                frame,
+                arrived_while_buffered,
+                buffered_original,
+                received_at,
+                timing,
+                holder_waiter,
+                park,
+                write,
+            ) = match ready {
                 Ready::Probe => return Ok(Event::Probe),
                 Ready::Services => return Ok(Event::Services),
-                Ready::PodiumWalk => {
-                    self.podium_due = None;
-                    return Ok(Event::PodiumWalk);
-                }
-                Ready::Due => {
+                Ready::PodiumWalk(wake) => return Ok(Event::PodiumWalk(wake)),
+                Ready::Due(wake) => {
                     let step = self.buffered.take().ok_or(ServeEnd::Disconnected)?;
-                    (step.frame, false, true, step.received_at)
+                    let timing = wake.command_timing(
+                        step.received_at,
+                        step.deadline,
+                        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    );
+                    (
+                        step.frame,
+                        false,
+                        true,
+                        step.received_at,
+                        timing,
+                        step.holder_waiter,
+                        Some(wake),
+                        step.write,
+                    )
                 }
                 Ready::Held => {
                     let (frame, behind, received_at) =
                         self.held.pop_front().ok_or(ServeEnd::Disconnected)?;
-                    (frame, behind, false, received_at)
+                    let timing = (
+                        received_at,
+                        received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                    );
+                    (
+                        frame,
+                        behind,
+                        false,
+                        received_at,
+                        timing,
+                        None,
+                        None,
+                        crate::gameplay_transport::WriteState::not_issued(),
+                    )
                 }
                 Ready::Frame(frame) => {
                     let frame = frame?;
@@ -286,14 +460,33 @@ impl Queue {
                             .push_back((frame, buffered.paced, tokio::time::Instant::now()));
                         continue;
                     }
-                    (frame, false, false, tokio::time::Instant::now())
+                    let received_at = tokio::time::Instant::now();
+                    (
+                        frame,
+                        false,
+                        false,
+                        received_at,
+                        (
+                            received_at,
+                            received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                        ),
+                        None,
+                        None,
+                        crate::gameplay_transport::WriteState::not_issued(),
+                    )
                 }
             };
+            let (dispatched_at, deadline) = timing;
             return Ok(Event::Input(inbound::Input {
                 frame,
                 arrived_while_buffered,
                 buffered_original,
                 received_at,
+                dispatched_at,
+                deadline,
+                holder_waiter,
+                park,
+                write,
             }));
         }
     }
@@ -337,15 +530,34 @@ impl State {
                 )
             }
             Ok(direction) => {
-                authority
-                    .yield_chase_to_client(self.actor, admitted.game_session_id)
-                    .await;
-                let wait = match self.pacer.wait_until(tokio::time::Instant::now()) {
-                    Some(due) => Some(due),
-                    None => {
-                        begin_actor_step(&mut self.pacer, authority, self.actor, &self.step_holder)
+                let prepare = async {
+                    authority
+                        .yield_chase_to_client(self.actor, admitted.game_session_id)
+                        .await;
+                    match self.pacer.wait_until(tokio::time::Instant::now()) {
+                        Some(due) => Some(due),
+                        None => {
+                            begin_actor_step(
+                                &mut self.pacer,
+                                authority,
+                                self.actor,
+                                &self.step_holder,
+                            )
                             .await
+                        }
                     }
+                };
+                let wait = match crate::durability::holder_deadline() {
+                    Some(deadline) => match tokio::time::timeout_at(deadline, prepare).await {
+                        Ok(wait) => wait,
+                        Err(_) => {
+                            return route::StepAction::Dispatch(Dispatch::Step(
+                                StepOutcome::rejected(),
+                                0,
+                            ));
+                        }
+                    },
+                    None => prepare.await,
                 };
                 if let Some(due) = wait {
                     return route::StepAction::Wait(due);
@@ -356,7 +568,17 @@ impl State {
                 .await
                 {
                     Ok(outcome) => outcome,
-                    Err(busy) => return route::StepAction::Dispatch(Dispatch::Retry(busy)),
+                    Err(busy) => {
+                        record_actor_step(
+                            &mut self.pacer,
+                            authority,
+                            self.actor,
+                            &self.step_holder,
+                            None,
+                        )
+                        .await;
+                        return route::StepAction::HolderBusy(busy);
+                    }
                 };
                 record_actor_step(
                     &mut self.pacer,

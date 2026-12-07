@@ -116,6 +116,7 @@ pub(super) fn setup(
     });
     status_icons::setup(&mut commands, conditions, regions.world);
     combat_column(&mut commands, &skins, regions.equipment);
+    death_report::spawn(&mut commands, &skins, regions.world);
     if overlay.0 {
         let status = commands
             .spawn((

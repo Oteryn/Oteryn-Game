@@ -271,7 +271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .player_trades
             .transitioning(attempt.game_session_id)
         {
-            self.spell_lane_permit().await.ok_or(Unavailable)?;
+            self.optional_spell_lane_permit().await.ok_or(Unavailable)?;
         }
         let mut loss_deadline = tokio::time::Instant::now()
             + std::time::Duration::from_secs(
@@ -337,23 +337,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && (self.world_id != lost.world_id || self.channel_id != lost.channel_id)
         {
             return Err(invalid_game_proof());
-        }
-        if !tokio::time::timeout(std::time::Duration::from_secs(10), async {
-            self.recover_pending_soul_war_source_use(actor, lost.game_session_id)
-                .await
-                && Box::pin(self.prepare_quest_dialogue_resume(lost.game_session_id)).await
-                && self.prepare_grizzly_npc_resume(&lost).await
-                && self
-                    .reconcile_quest_callback_receipts(lost.game_session_id)
-                    .await
-        })
-        .await
-        .unwrap_or(false)
-        {
-            return Err(Unavailable);
-        }
-        if !super::hireling::recover_pending_lamp_ingress(self, &lost).await {
-            return Err(Unavailable);
         }
         let token = std::str::from_utf8(attempt.recovery_material).map_err(|_| Rejected)?;
         let key_id = if game_key.is_some() {
@@ -489,12 +472,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .into_iter()
             .collect::<Option<Vec<_>>>()
             .ok_or(Rejected)?;
+        use super::session_ingress::{ItemMutationReceipt, UseReceipt};
+        let pending_house_move = matches!(
+            scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) && matches!(
+            self.states.command_ingress.pending_use_receipt(session_id, Some(fence)).ok_or(Unavailable)?,
+            Some((_, _, UseReceipt::ItemMutation(receipt)))
+                if matches!(receipt.as_ref(), ItemMutationReceipt::HouseMove(_) | ItemMutationReceipt::Move | ItemMutationReceipt::UnissuedMove)
+        );
         let runtime_publication = retry
             .retry_unavailable(async || {
-                store
-                    .recovery_runtime_publication(session_id)
-                    .await
-                    .map_err(resume_read_refusal)
+                // Authenticating the replacement needs the origin policy.
+                // Applying the House ACL here would hide a committed receipt.
+                if pending_house_move {
+                    store
+                        .recovery_runtime_publication_for_house_move_receipt(session_id)
+                        .await
+                } else {
+                    store.recovery_runtime_publication(session_id).await
+                }
+                .map_err(resume_read_refusal)
             })
             .await?
             .ok_or(Rejected)?;
@@ -603,6 +601,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // Resolve issued stash mutations from the original owner before checking
+        // whether the replacement can be placed or use the Steward/locker.
+        let stash_reconciled = retry
+            .retry_durability("resume_stash_receipt", || {
+                super::connection::serve::stash_recovery::reconcile(
+                    self,
+                    lost,
+                    &self.states.command_ingress,
+                )
+            })
+            .await
+            .map_err(resume_read_refusal)?;
+        if !stash_reconciled {
+            use super::use_receipt_recovery::HouseCommandReceipt;
+            // An inline miss is not proof of absence. The House owner can
+            // recheck the ordinal under the original fence and command lock.
+            let can_recheck = matches!(
+                self.states.command_ingress.pending_use_receipt(session_id, lost.item_fence),
+                Some(Some((_, _, UseReceipt::HouseCommand(original, receipt))))
+                    if Some(original) == lost.item_fence
+                        && matches!(receipt.as_ref(), HouseCommandReceipt::Stash(..) | HouseCommandReceipt::StashRow(_))
+            );
+            if !can_recheck {
+                return Err(Unavailable);
+            }
+        }
+        // The Forge receipt belongs to the original fence and needs no live
+        // placement, item handles or replacement control.
+        Box::pin(super::item_forge::recover_pending(self, &lost))
+            .await
+            .ok_or(Unavailable)?;
+        // Resolve the original purchase under verified replacement authority before
+        // consulting placement or live actor state. The receipt read never reissues it.
+        if !matches!(
+            tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                Box::pin(super::npc_trade_command::recover_packed_trade(self, &lost)),
+            )
+            .await,
+            Ok(Some(()))
+        ) {
+            return Err(Unavailable);
+        }
         #[cfg(test)]
         if let Ok(barrier) = PREPARE_TEST_BARRIER.try_with(Arc::clone) {
             if barrier.delay {
@@ -642,16 +683,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .house_actor_state(actor, session_id)
             .is_ok();
-        if house_resume
-            && !retry
-                .retry_durability("resume_house_placement_before_prepare", || {
-                    self.read_house_resume(actor, session_id)
-                })
-                .await
-                .map_err(resume_read_refusal)?
-        {
-            return Err(Rejected);
-        }
         let (facts, source_revision) = {
             let runtime = self.runtime.lock().await;
             let facts = if house_resume {
@@ -720,17 +751,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         check_time(sample_time().await?)?;
         // Recover under authenticated replacement authority and the original loss epoch.
-        // Collect reconstruction rechecks the immutable receipt and its migration cutoff.
-        if tokio::time::timeout(
-            std::time::Duration::from_secs(10),
-            self.recover_pending_use_receipt(&lost),
-        )
-        .await
-        .ok()
-        .flatten()
-        .is_none()
-        {
+        let recovered_npc = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+            self.recover_pending_soul_war_source_use(actor, lost.game_session_id)
+                .await
+                && Box::pin(self.prepare_quest_dialogue_resume(lost.game_session_id)).await
+                && self.prepare_grizzly_npc_resume(&lost).await
+                && self
+                    .reconcile_quest_callback_receipts(lost.game_session_id)
+                    .await
+        })
+        .await;
+        if !matches!(recovered_npc, Ok(true)) {
             return Err(Unavailable);
+        }
+        if !super::hireling::recover_pending_lamp_ingress(self, &lost).await {
+            return Err(Unavailable);
+        }
+        // Collect reconstruction rechecks the immutable receipt and its migration cutoff.
+        let recover_pending = || async {
+            match tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                Box::pin(self.recover_pending_use_receipt_at_loss(&lost, Some(epoch))),
+            )
+            .await
+            {
+                Ok(Some(())) => Ok(()),
+                Ok(None) | Err(_) => Err(Unavailable),
+            }
+        };
+        if house_resume {
+            if pending_house_move {
+                recover_pending().await?;
+            }
+            if !retry
+                .retry_durability("resume_house_placement_before_prepare", || {
+                    self.read_house_resume(actor, session_id)
+                })
+                .await
+                .map_err(resume_read_refusal)?
+            {
+                return Err(Rejected);
+            }
+        }
+        if !(house_resume && pending_house_move) {
+            recover_pending().await?;
         }
         self.states
             .command_ingress
@@ -1272,7 +1336,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .current_session_at(session_id)
                     .await
                     .map_err(|error| match error {
-                        crate::durability::DurabilityError::RootUnavailable => Unavailable,
+                        error if error.is_holder_unavailable() => Unavailable,
                         _ => Rejected,
                     })
             })
@@ -1359,6 +1423,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
+            self.finish_resumed_drink(&runtime, &mut states, actor, session_id);
             if house_resume {
                 let _ = states.resume_house(&runtime, actor, session_id, self.owner_now());
                 false
@@ -1412,7 +1477,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(CompleteReconnectOutcomeV1::Ambiguous) => false,
-                Err(error) => matches!(error, crate::durability::DurabilityError::RootUnavailable),
+                Err(error) => error.is_holder_unavailable(),
                 Ok(outcome) => return Ok(outcome),
             };
             let reconciled = retry

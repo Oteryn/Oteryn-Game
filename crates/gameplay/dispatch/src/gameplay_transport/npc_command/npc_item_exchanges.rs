@@ -236,7 +236,7 @@ pub(super) async fn talk(
     let Some(fence) = command.item_fence else {
         return Some(rejected());
     };
-    let Some(permit) = admission.spell_lane_permit().await else {
+    let Some(permit) = admission.optional_spell_lane_permit().await else {
         return Some(rejected());
     };
     if !admission

@@ -10,6 +10,7 @@ pub use row::*;
 
 pub const CAPABILITY_STASH_V1: u32 = 62;
 pub const CAPABILITY_STASH_ACTIONS_V1: u32 = 591;
+pub const CAPABILITY_STASH_STACK_MAXIMUM_V1: u32 = 735;
 pub const COMMAND_TYPE_STASH_INTENT: u32 = 79;
 pub const DOMAIN_STASH: u32 = 27;
 pub const MAX_STASH_UNITS: u32 = 1_000_000_000;
@@ -103,6 +104,16 @@ pub struct StashRow {
     pub definition_revision: String,
     pub quantity: u32,
     pub migration_required: bool,
+    /// Units in one output stack, when known and negotiated through capability 735.
+    pub stack_maximum: Option<u32>,
+}
+
+impl StashRow {
+    pub fn withdraw_maximum(&self) -> u32 {
+        self.stack_maximum.map_or(self.quantity, |maximum| {
+            self.quantity.min(MAX_STASH_OUTPUTS * maximum)
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -234,6 +245,8 @@ pub fn encode_stash_reply(value: &StashReply) -> Result<Vec<u8>, Error> {
                 || r.definition_revision.is_empty()
                 || r.definition_revision.len() > 512
                 || !(1..=MAX_STASH_UNITS).contains(&r.quantity)
+                || r.stack_maximum
+                    .is_some_and(|maximum| !(1..=100).contains(&maximum))
         })
         || value.rows.iter().enumerate().any(|(index, row)| {
             value.rows[..index]
@@ -257,6 +270,9 @@ pub fn encode_stash_reply(value: &StashReply) -> Result<Vec<u8>, Error> {
         push_message_field(&mut encoded, 3, row.definition_revision.as_bytes());
         push_varint_field(&mut encoded, 4, u64::from(row.quantity));
         push_varint_field(&mut encoded, 5, u64::from(row.migration_required));
+        if let Some(maximum) = row.stack_maximum {
+            push_varint_field(&mut encoded, 6, u64::from(maximum));
+        }
         push_message_field(&mut out, 5, &encoded);
     }
     push_message_field(&mut out, 6, value.message().as_bytes());
@@ -294,6 +310,7 @@ pub fn decode_stash_reply(bytes: &[u8]) -> Result<StashReply, Error> {
                 let b = read_bytes(bytes, &mut at)?;
                 let (mut handle, mut key, mut revision, mut quantity, mut migration) =
                     (None, None, None, None, None);
+                let mut stack_maximum = None;
                 let mut pos = 0;
                 while pos < b.len() {
                     match read_varint(b, &mut pos)? {
@@ -316,6 +333,7 @@ pub fn decode_stash_reply(bytes: &[u8]) -> Result<StashReply, Error> {
                         )?,
                         32 => set_once(&mut quantity, read_varint(b, &mut pos)?)?,
                         40 => set_once(&mut migration, read_varint(b, &mut pos)?)?,
+                        48 => set_once(&mut stack_maximum, read_varint(b, &mut pos)?)?,
                         _ => return Err(Error::Malformed),
                     }
                 }
@@ -324,6 +342,10 @@ pub fn decode_stash_reply(bytes: &[u8]) -> Result<StashReply, Error> {
                     definition_key: key.ok_or(Error::Malformed)?,
                     definition_revision: revision.ok_or(Error::Malformed)?,
                     quantity: u32::try_from(quantity.ok_or(Error::Malformed)?)
+                        .map_err(|_| Error::Malformed)?,
+                    stack_maximum: stack_maximum
+                        .map(u32::try_from)
+                        .transpose()
                         .map_err(|_| Error::Malformed)?,
                     migration_required: match migration {
                         Some(0) => false,

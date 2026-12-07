@@ -2681,7 +2681,32 @@ impl BundleFacts {
                 .flatten()
                 .is_none_or(|tile| tile.flags().block_solid);
         }
-        self.base_collision_blocked(base, pos, baseline, &states, &rotations)
+        self.base_collision_blocked(base, pos, baseline, &states, &rotations, None)
+    }
+
+    /// Same-resident House placement may retain the exact ENTRY door.
+    /// Recompute static collision with only that authored entry exempted.
+    pub fn house_threshold_walkable(
+        &self,
+        base: &super::super::WorldBase,
+        pos: TilePos,
+        house: u32,
+    ) -> bool {
+        let Some((_, Some(door))) = self.house_door_record(pos, house) else {
+            return false;
+        };
+        let (Ok(rotations), Ok(states)) = (self.rotations.lock(), self.callbacks.lock()) else {
+            return false;
+        };
+        !states.phase_has_dynamic_blocker(pos)
+            && !states.arena_pillar_closed_at(pos)
+            && states.phase_entry(pos, 0).is_none()
+            && !self.doors.blocks_unless(pos, u32::MAX, |key| {
+                key == door
+                    || states.hidden.contains(&key)
+                    || states.passable.get(&key) == Some(&true)
+            })
+            && !self.base_collision_blocked(base, pos, false, &states, &rotations, Some(door))
     }
 
     fn base_collision_blocked(
@@ -2691,6 +2716,7 @@ impl BundleFacts {
         baseline: bool,
         states: &CallbackStates,
         rotations: &RotationStates,
+        retained_door: Option<u64>,
     ) -> bool {
         let Some(tile) = base.tile(pos.x, pos.y, pos.floor) else {
             return true;
@@ -2704,7 +2730,8 @@ impl BundleFacts {
                 .get(&key)
                 .is_some_and(|(_, entry)| entry.appearance_id == 19212)
         };
-        if states.hidden.range(first..=first + 63).next().is_none()
+        if retained_door.is_none()
+            && states.hidden.range(first..=first + 63).next().is_none()
             && states.passable.range(first..=first + 63).next().is_none()
             && rotations.range(first..=first + 63).next().is_none()
             && !states
@@ -2715,7 +2742,7 @@ impl BundleFacts {
             return !tile.walkable() || baseline;
         }
         let mut ordinal = 0_u8;
-        let mut changed = false;
+        let mut changed = retained_door.is_some();
         let mut blocked = false;
         for (&id, &depth) in tile.ids().iter().zip(tile.depths()) {
             if depth != 0 {
@@ -2725,6 +2752,9 @@ impl BundleFacts {
                 return true;
             };
             ordinal = ordinal.saturating_add(1);
+            if retained_door == Some(key) {
+                continue;
+            }
             if let Some(passable) = states.passable.get(&key) {
                 changed = true;
                 blocked |= !passable;
@@ -2783,7 +2813,7 @@ impl BundleFacts {
         let mut flags = baseline.flags();
         flags.block_solid = states.phase_has_dynamic_blocker(pos)
             || states.arena_pillar_closed_at(pos)
-            || self.base_collision_blocked(base, pos, flags.block_solid, states, &rotations);
+            || self.base_collision_blocked(base, pos, flags.block_solid, states, &rotations, None);
         flags.block_projectile = false;
         let mut immovable = [false; 3];
         let mut tops = Vec::new();

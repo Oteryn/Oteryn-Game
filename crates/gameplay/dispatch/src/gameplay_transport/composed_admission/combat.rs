@@ -14,7 +14,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
         let permit = if target.is_some() {
-            let Some(permit) = self.spell_lane_permit().await else {
+            let Some(permit) = crate::gameplay_transport::flag_lane_checkout(
+                self.try_spell_lane_permit().await.checkout_outcome(),
+            ) else {
                 return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
             };
             Some(permit)
@@ -206,7 +208,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // A winning trial may have gone stale while the writer was busy.
             // Recheck session, gear, fight status and cooldowns under the owner.
-            permit = self.spell_lane_permit().await;
+            permit = self.optional_spell_lane_permit().await;
             advance_tier_procs = permit.is_some();
         }
     }
@@ -235,7 +237,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         self.refresh_attack_weapon(actor, game_session_id).await;
         self.drain_auto_attacks().await;
-        let _ = self.drain_kill_rewards(game_session_id).await;
+        let _ = crate::gameplay_transport::without_command_parking(
+            self.drain_kill_rewards(game_session_id),
+        )
+        .await;
     }
 
     /// A fixture that drives swings and reward settlement explicitly still sends

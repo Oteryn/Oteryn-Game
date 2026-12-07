@@ -457,7 +457,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut permit = if world_machine {
             None
         } else {
-            Some(self.spell_lane_permit().await.ok_or(reject)?)
+            Some(self.optional_spell_lane_permit().await.ok_or(reject)?)
         };
         let _permit = loop {
             if probe_receipt {
@@ -477,7 +477,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             // A prior machine attempt can commit while this replay waits for
             // the lane. Check again before interpreting its missing tool.
-            permit = Some(self.spell_lane_permit().await.ok_or(None)?);
+            permit = Some(self.optional_spell_lane_permit().await.ok_or(None)?);
         };
         let inventory = match self
             .root

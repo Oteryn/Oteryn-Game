@@ -44,7 +44,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         let native = self.active_generation?.native_gameplay()?;
         let formula = native.training_formula()?;
         let progression = native.progression()?;

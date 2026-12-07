@@ -31,7 +31,7 @@ pub(in crate::bevy_shell::game_ui) struct HouseWindow {
     activity_revision: u64,
     fields: [String; 8],
     request: Option<usize>,
-    ownership: Option<oteryn_client_ui::house::sale::OwnershipPanel>,
+    ownership: Option<crate::play::feature_0049_house::state::ownership::Ownership>,
     review: Option<oteryn_client_ui::house::sale::Confirmation>,
     feedback: String,
     map: bool,
@@ -120,7 +120,7 @@ fn project(
     let ownership = owner
         .play
         .as_ref()
-        .map(|play| play.link.house_ownership_panel().model);
+        .map(|play| play.link.house_ownership_panel());
     let projected = owner.play.as_ref().filter(|_| state.open).map(|play| {
         play.link.house_browse_all(false);
         play.link.house_panel()
@@ -130,7 +130,13 @@ fn project(
         && state.activity_revision == panel.activity_revision
         && state.model.as_ref() == Some(&panel.model)
         && state.fields == panel.fields
-        && state.ownership == ownership
+        && state
+            .ownership
+            .as_ref()
+            .map(|p| (&p.model, p.current_cursor(), p.page_cursor(-1)))
+            == ownership
+                .as_ref()
+                .map(|p| (&p.model, p.current_cursor(), p.page_cursor(-1)))
     {
         return;
     }
@@ -214,7 +220,7 @@ fn project(
         state.rented,
         state.order,
     );
-    if let Some(model) = &ownership {
+    if let Some(model) = ownership.as_ref().map(|panel| &panel.model) {
         message.push_str("\nOwnership / incoming transfers:\n");
         if let Some(data) = model.data() {
             for (index, row) in data.rows.iter().enumerate() {
@@ -302,6 +308,7 @@ fn finish(
     {
         return;
     }
+    let state = state.as_mut();
     let (Some(play), Some(model)) = (&owner.play, &state.model) else {
         return;
     };
@@ -338,8 +345,29 @@ fn finish(
         state.redraw = true;
         return;
     }
+    if selection == 1 {
+        state.redraw |= state.review.take().is_some();
+        play.link
+            .house_catalogue_next(state.activity_revision, model, &values[0], &values[1]);
+        return;
+    }
+    if matches!(selection, 29 | 30) {
+        if let Some(displayed) = &state.ownership
+            && play.link.house_ownership_page_bound(
+                state.activity_revision,
+                displayed,
+                if selection == 29 { 1 } else { -1 },
+            )
+        {
+            state.review = None;
+            state.redraw = true;
+        }
+        return;
+    }
     if selection >= 20 {
-        if state.ownership.as_ref() != Some(&play.link.house_ownership_panel().model) {
+        if state.ownership.as_ref().map(|panel| &panel.model)
+            != Some(&play.link.house_ownership_panel().model)
+        {
             state.review = None;
             return;
         }
@@ -381,14 +409,6 @@ fn finish(
                     play.link.house_ownership_confirm(review, selection == 27);
                 }
                 state.feedback.clear();
-            }
-            29 => {
-                state.review = None;
-                play.link.house_ownership_page(1);
-            }
-            30 => {
-                state.review = None;
-                play.link.house_ownership_page(-1);
             }
             _ => {}
         }

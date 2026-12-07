@@ -253,7 +253,7 @@ fn scenario(case: Case) -> TestResult {
             .freeze_map_item_mint(owner.character, owner.holder, fence, request)
             .await
             .map_err(debug)?;
-        let permit = owner.spell_lane_permit().await.ok_or("pot lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("pot lane")?;
         let minted = owner
             .root
             .commit_map_item_mint(

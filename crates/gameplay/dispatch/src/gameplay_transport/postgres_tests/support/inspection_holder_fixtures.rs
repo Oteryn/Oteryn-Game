@@ -125,7 +125,7 @@ pub(super) async fn channel_overlap(
     holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
     assert!(matches!(
         crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
-        Err(DurabilityError::RootUnavailable)
+        Err(DurabilityError::RootNotReady)
     ));
     let (first, second) = tokio::join!(first, second);
     assert_eq!(first.status, 1, "carried inspection: {first:?}");

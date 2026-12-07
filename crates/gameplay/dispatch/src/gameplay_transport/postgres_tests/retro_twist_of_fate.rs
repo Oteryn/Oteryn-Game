@@ -458,6 +458,12 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
     .bind(sqlx::types::Uuid::from_bytes(*character.as_bytes()))
     .fetch_one(&h.pool)
     .await?;
+    let world_before: String = sqlx::query_scalar(
+        "SELECT world_id::text FROM game_character_roots WHERE character_id=$1",
+    )
+    .bind(sqlx::types::Uuid::from_bytes(*character.as_bytes()))
+    .fetch_one(&h.pool)
+    .await?;
     let operation = uuid(&id(85));
     let character_text = uuid(character.as_bytes());
     let intent = format!(
@@ -473,10 +479,26 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
             &authority,
             &h.node,
             "oteryn:character-authority:primary",
-            ("TransferCharacterWorld", &operation),
+            ("TransferCharacterWorld", &operation, 85),
             Input::Intent(intent.as_bytes()),
         )
         .await;
+    let command_disabled = !crate::native_admission_source::character_commands::character_service_command_enabled("TransferCharacterWorld");
+    assert!(command_disabled);
+    if command_disabled {
+        assert!(
+            matches!(&moved, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_UNSUPPORTED"),
+            "disabled world transfer: {moved:?}"
+        );
+        let unchanged: (String, String) = sqlx::query_as(
+            "SELECT world_id::text,character_revision::text FROM game_character_roots WHERE character_id=$1",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(*character.as_bytes()))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(unchanged, (world_before, revision));
+        return Ok(());
+    }
     assert!(
         matches!(&moved, Decision::Publish { result_code, .. } if result_code == "CHAR_CMD_OK"),
         "{moved:?}"

@@ -148,8 +148,10 @@ fn ambiguous_crystal_use_retains_command_and_wire_for_recovery()
     owner.set_use_receipt(command, Some(UseReceipt::CrystalPackage));
     assert!(owner.crystal_use_pending(session));
     drop(stream);
-    assert!(matches!(owner.pending_use_receipt(session),
-        Some(Some((retained, payload, UseReceipt::CrystalPackage))) if retained == command && payload == wire));
+    assert!(
+        matches!(owner.pending_use_receipt(session, admitted.item_fence),
+        Some(Some((retained, payload, UseReceipt::CrystalPackage))) if retained == command && payload == wire)
+    );
     Ok(())
 }
 
@@ -175,9 +177,11 @@ fn settled_crystal_use_can_finish_or_resume_before_ingress_records_it()
     );
     assert!(!owner.crystal_use_pending(session));
     drop(stream);
-    assert!(matches!(owner.pending_use_receipt(session),
+    assert!(
+        matches!(owner.pending_use_receipt(session, admitted.item_fence),
         Some(Some((retained, payload, UseReceipt::CrystalOutcome(UseDisposition::Committed))))
-            if retained == command && payload == wire));
+            if retained == command && payload == wire)
+    );
     Ok(())
 }
 
@@ -199,7 +203,7 @@ fn autowalk_use_redispatch_keeps_the_original_reservation() -> Result<(), Box<dy
     assert_eq!(owner.remember_use_wire(command, &[3, 8]), None);
     drop(stream);
     assert!(matches!(
-        owner.pending_use_receipt(admitted.game_session_id),
+        owner.pending_use_receipt(admitted.game_session_id, admitted.item_fence),
         Some(Some((retained, payload, UseReceipt::Terrain))) if retained == command && payload == wire
     ));
     Ok(())
@@ -491,5 +495,80 @@ fn session_ingress_logout_can_terminalize_after_retirement()
         .terminalize(1, &result)
         .ok_or("logout result after retirement")?;
     assert!(!owner.resumable(&admitted));
+    Ok(())
+}
+
+#[test]
+fn consumable_issued_unknown_keeps_its_wire_and_replays_only_the_proven_result()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::gameplay_transport::item_use::{ConsumableReceipt, RetainedConsumable};
+    use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
+
+    let owner = SessionCommands::default();
+    let mut admitted = session()?;
+    let session = admitted.game_session_id;
+    let fence = crate::durability::item_transfer::CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(*admitted.world_id.as_bytes())?,
+        game_session_id: session,
+        runtime_scope: crate::foundation::RuntimeScopeRefV1::Channel {
+            world_id: admitted.world_id,
+            channel_id: admitted.channel_id,
+        },
+        connection_generation: crate::foundation::ConnectionGeneration::new(1)?,
+        character_lease_generation: 1,
+        scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1)?,
+    };
+    let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+    assert!(matches!(
+        stream.begin(1, 1, 0, false),
+        Ok(CommandAction::Execute)
+    ));
+    let command = crate::foundation::CommandRef::new(session, CommandId::new(1)?);
+    let wire = [3, 7];
+    owner
+        .remember_use_wire(command, &wire)
+        .ok_or("remember the exact bytes")?;
+    owner.set_use_receipt(
+        command,
+        Some(UseReceipt::Consumable(std::sync::Arc::new(
+            RetainedConsumable {
+                fence,
+                receipt: ConsumableReceipt::KooldownAid,
+            },
+        ))),
+    );
+    assert!(owner.awaiting_use_receipt(command));
+    drop(stream);
+    assert!(owner.pending_reconciliation(command));
+    assert!(!owner.resumable(&admitted));
+    let Some((retained, bytes, UseReceipt::Consumable(receipt))) = owner
+        .pending_use_receipt(session, admitted.item_fence)
+        .flatten()
+    else {
+        return Err("lost the original consumable receipt".into());
+    };
+    assert!(matches!(receipt.receipt, ConsumableReceipt::KooldownAid));
+    assert_eq!(receipt.fence, fence);
+    assert_eq!(retained, command);
+    assert_eq!(bytes, wire);
+    owner
+        .complete_item_use(command, UseDisposition::Committed)
+        .ok_or("prove commit")?;
+    owner
+        .recover_trade_continuity(&mut admitted)
+        .ok_or("restore continuity")?;
+    assert!(owner.resumable(&admitted));
+    let mut resumed = SessionCommandStream::open(Some(&owner), &admitted).ok_or("resume")?;
+    let sequence = admitted.continuity.server_sequence;
+    let Ok(CommandAction::Replay(frame)) = resumed.begin(1, 2, sequence, false) else {
+        return Err("did not replay the original ordinal".into());
+    };
+    let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+    let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+    assert_eq!(result.status, CommandStatus::DuplicateReplay);
+    assert_eq!(
+        decode_use_result(result.payload).map_err(|e| format!("{e:?}"))?,
+        UseDisposition::Committed
+    );
     Ok(())
 }

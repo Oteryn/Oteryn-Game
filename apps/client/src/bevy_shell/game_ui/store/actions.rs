@@ -53,6 +53,13 @@ pub(super) fn perform(
     let Some(play) = &owner.play else {
         return false;
     };
+    if let Kind::Page(step) = action.kind {
+        return state.confirmation.is_none()
+            && state
+                .seen
+                .as_ref()
+                .is_some_and(|displayed| play.link.store_browse_page(&displayed.store, step));
+    }
     let current = Snapshot::read(&play.link);
     if !current.store.open || state.seen.as_ref() != Some(&current) {
         return false;
@@ -171,19 +178,7 @@ pub(super) fn perform(
             }
             true
         }
-        Kind::Page(step) => {
-            if panel.browser.recent {
-                link.store_browse_recent(&panel.browser.search, panel.browser.sort, step);
-            } else {
-                link.store_browse(
-                    &panel.browser.category,
-                    &panel.browser.search,
-                    panel.browser.sort,
-                    step,
-                );
-            }
-            true
-        }
+        Kind::Page(_) => return false,
         Kind::Gift | Kind::Transfer => {
             state.page = if action.kind == Kind::Gift {
                 Page::Gift

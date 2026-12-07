@@ -497,17 +497,22 @@ struct ScriptedSettle<'a> {
 }
 
 impl KillSettle for ScriptedSettle<'_> {
-    async fn settle(&self, entry: &PendingKillSettlement, _: usize) -> SettleReport {
+    async fn settle(
+        &self,
+        entry: &PendingKillSettlement,
+        _: usize,
+    ) -> Result<SettleReport, DurabilityError> {
         assert!(
             self.attack.try_lock().is_ok(),
             "a channel guard is held across the settle"
         );
         assert_eq!(entry.creature, "fixture:rat");
         self.calls.set(self.calls.get() + 1);
-        self.reports
+        Ok(self
+            .reports
             .borrow_mut()
             .pop_front()
-            .expect("scripted report")
+            .expect("scripted report"))
     }
 }
 

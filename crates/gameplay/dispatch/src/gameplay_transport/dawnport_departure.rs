@@ -66,7 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(UseOutcome::rejected());
         }
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         // Resolve only the immutable authored identity before the historical receipt check.
         let (unique, digest) = {
             let runtime = self.runtime.lock().await;
@@ -250,7 +250,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return true;
         }
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         self.finish_dawnport_departure(pending).await.disposition == UseDisposition::Committed

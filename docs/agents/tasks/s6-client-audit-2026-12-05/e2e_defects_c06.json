@@ -1,0 +1,44 @@
+[
+ {
+  "id": "L13-308",
+  "test": "oteryn_client::bevy_shell::game_ui::bosstiary::tests::audit_cases::bosstiary_entry_changed_keeps_second_progress_and_tracker_counts_it_once_observed_defect_l13_308",
+  "observed": "The delayed older command result replaces kills 2 with kills 1.",
+  "expected": "Progress remains 2 and its tracker notification is counted once.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-312",
+  "test": "oteryn_client::bevy_shell::audio::tests::music_replacement_and_stop_do_not_accept_a_delayed_stale_frame_observed_defect_l13_312",
+  "observed": "The client has no music-specific frame or order fence; delayed cue 51 becomes active after stop.",
+  "expected": "Replacement remains authoritative and explicit stop remains silent.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-314",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::typed_banners_retain_subtype_and_queue_in_accepted_arrival_order_once_observed_defect_l13_314",
+  "observed": "The queue receives untyped display strings, although it preserves their arrival order and consumes them once.",
+  "expected": "Promotion, death, and weekly frames retain typed subtype and queue by accepted arrival.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-315",
+  "test": "oteryn_client::bevy_shell::game_ui::feature_dialogs::banner_queue::tests::cosmetic_unlocks_converge_with_owned_gallery_after_dropped_banner_observed_defect_l13_315",
+  "observed": "The owned catalogue contains the mount but a lost transient unlock string is not recreated.",
+  "expected": "Owned-gallery refresh recovers the typed unlock with correct artwork and at most one capture.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-316",
+  "test": "oteryn_client::play::tests::feature_local_reference_preferences::screenshots::level_progress_and_typed_level_up_capture_recover_once_after_reconnect_observed_defect_l13_316",
+  "observed": "An in-session level delta captures, but a reconnect beginning at the final level emits nothing.",
+  "expected": "The final typed level-up banner/capture is recovered once.",
+  "result": "reducer"
+ },
+ {
+  "id": "L13-317",
+  "test": "oteryn_client::play::tests::feature_local_reference_preferences::screenshots::reordered_skill_progress_and_skill_up_banner_capture_final_skill_once_observed_defect_l13_317",
+  "observed": "Only state comparison drives capture; there is no typed skill-up frame identifying the skill and final level.",
+  "expected": "Reordered state and typed banner converge to one identified skill capture.",
+  "result": "reducer"
+ }
+]

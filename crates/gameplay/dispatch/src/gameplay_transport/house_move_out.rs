@@ -114,7 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     async fn drain_source_house_disposition_unit(&self) -> Result<(), HouseDispositionError> {
         let permit = self
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or(HouseDispositionError::Rejected)?;
         let runtime = self.runtime.lock().await;

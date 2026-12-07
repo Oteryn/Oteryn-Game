@@ -4,6 +4,9 @@
 
 pub(super) mod appearance_change;
 mod authority;
+#[cfg(test)]
+pub(super) use authority::HOUSE_MOVE_PROBE_BUSY;
+
 pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
 mod gameplay_idle;
 pub(super) mod join_recovery;
@@ -11,6 +14,20 @@ pub use gameplay_idle::{GameplayIdlePolicy, GameplayIdleState};
 use join_recovery::{UnpublishedJoin, join_published, join_requires_recovery};
 mod moved_step;
 mod routing;
+pub(super) use routing::receipt::original_wire;
+#[cfg(test)]
+pub(super) async fn route_npc_trade_fixture<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<NpcIntentDisposition> {
+    let actor = admitted.runtime_actor?;
+    match routing::npc_trade::route(authority, actor, admitted, command, &mut None).await? {
+        Dispatch::NpcTrade(disposition, _, _) => Some(disposition),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
@@ -48,9 +65,8 @@ pub(super) async fn test_use_frame(
         return None;
     }
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await?
-    {
-        routing::Dispatch::Use(outcome) => Some(outcome),
+    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await {
+        Ok(routing::Dispatch::Use(outcome)) => Some(outcome),
         _ => None,
     }
 }
@@ -68,9 +84,8 @@ pub(super) async fn test_use_container_frame<A: FreshAdmissionAuthority>(
         .client_command(admitted.continuity.connection_generation)
         .ok()?;
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(authority, actor, admitted, command, items, views, &None).await?
-    {
-        Dispatch::UseItem(decision, delta) => Some((decision, delta)),
+    match routing::use_item::route(authority, actor, admitted, command, items, views, &None).await {
+        Ok(Dispatch::UseItem(decision, delta)) => Some((decision, delta)),
         _ => None,
     }
 }
@@ -137,11 +152,62 @@ pub(super) async fn test_container_seek_frame<A: FreshAdmissionAuthority>(
     }
 }
 
-mod serve;
+pub(super) mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
+pub(super) use serve::discarded_guard_refusal;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
+pub(crate) use serve::reject_unavailable_use;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParkWake {
+    Paced,
+    Turn,
+    Expired,
+}
+
+impl ParkWake {
+    /// Start the execution budget at dequeue. A holder retry keeps its queue cutoff.
+    fn command_timing(
+        self,
+        received_at: tokio::time::Instant,
+        retry_until: tokio::time::Instant,
+        budget: std::time::Duration,
+    ) -> (tokio::time::Instant, tokio::time::Instant) {
+        let now = tokio::time::Instant::now();
+        match self {
+            Self::Paced => (now, now + budget),
+            Self::Turn => (now, retry_until),
+            Self::Expired => (received_at, retry_until),
+        }
+    }
+}
+
+const PARK_RESERVE: std::time::Duration = std::time::Duration::from_millis(250);
+
+async fn wait_parked(
+    root: Option<&crate::durability::DurabilityRoot>,
+    waiter: Option<&crate::durability::HolderWaiter>,
+    earliest: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+) -> ParkWake {
+    let expires = deadline - PARK_RESERVE;
+    let latest = (earliest + super::RECONCILE_BACKOFF).min(expires);
+    if let (Some(root), Some(waiter)) = (root, waiter) {
+        if !root.wait_parked_turn(waiter, earliest, latest).await {
+            let _ = tokio::time::timeout_at(latest, root.await_ready()).await;
+            tokio::time::sleep_until(earliest.min(latest)).await;
+        }
+    } else {
+        tokio::time::sleep_until(earliest.min(expires)).await;
+    }
+    if tokio::time::Instant::now() < expires {
+        ParkWake::Turn
+    } else {
+        ParkWake::Expired
+    }
+}
 
 /// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
 #[cfg(test)]
@@ -251,8 +317,8 @@ use super::highscores::HighscoresReply;
 use super::input_gate::InputPermit;
 use super::item_look::LookWindow;
 use super::item_move::{
-    self, EquipmentMove, EquipmentMoveRefusal, EquipmentMoveReplay, EquipmentMoveResult,
-    ItemMoveStep, LoopMove, LoopMoveRefusal, LoopMoveReplay, LoopMoveResult,
+    self, EquipmentMove, EquipmentMoveRefusal, EquipmentMoveResult, ItemMoveStep, LoopMove,
+    LoopMoveRefusal, LoopMoveResult,
 };
 use super::item_view::{
     CloseTrigger, InventoryItems, ItemKey, ItemTargetObservation, ItemViewContinuity,
@@ -611,9 +677,9 @@ pub enum FirstEntryOutcome {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdmissionRefusal {
     ChannelSwitch(oteryn_protocol_oteryn::channel_switch::SwitchStatus),
-    /// PREMCHAN: authenticated destination entry requires current Premium. Uses the existing
-    /// silent rejection path; no new public error code is allocated.
-    PremiumRequired,
+    /// PREMCHAN: authenticated destination entry requires current Premium. Clients that select
+    /// the Premium refusal capability receive the trigger in the terminal refusal.
+    PremiumRequired(oteryn_protocol_oteryn::premium_refusal::PremiumTriggerKind),
     /// The material or current owner facts do not admit this attempt.
     Rejected,
     /// The owning authority could not decide; nothing was admitted.
@@ -638,8 +704,7 @@ const ADMISSION_REFUSAL_WRITE_BOUND: std::time::Duration = std::time::Duration::
 pub(super) fn admission_refused_event(refusal: AdmissionRefusal) -> Option<&'static str> {
     match refusal {
         AdmissionRefusal::Unavailable => Some("event=admission_refused kind=unavailable"),
-        // PREMCHAN: a Premium refusal takes the silent rejection path.
-        AdmissionRefusal::Rejected | AdmissionRefusal::PremiumRequired => {
+        AdmissionRefusal::Rejected | AdmissionRefusal::PremiumRequired(_) => {
             Some("event=admission_refused kind=rejected")
         }
         _ => None,
@@ -648,7 +713,7 @@ pub(super) fn admission_refused_event(refusal: AdmissionRefusal) -> Option<&'sta
 
 pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
     let (kind, reason) = match refusal {
-        AdmissionRefusal::PremiumRequired | AdmissionRefusal::Rejected => ("rejected", None),
+        AdmissionRefusal::PremiumRequired(_) | AdmissionRefusal::Rejected => ("rejected", None),
         AdmissionRefusal::ChannelSwitch(status) => {
             use oteryn_protocol_oteryn::channel_switch::SwitchLock;
             (
@@ -733,7 +798,15 @@ struct BufferedStep {
     frame: Vec<u8>,
     due: tokio::time::Instant,
     received_at: tokio::time::Instant,
+    /// The holder queue cutoff. A pacing wake starts a new holder window.
+    deadline: tokio::time::Instant,
+    /// The existing durability holder queue position retained while this command is parked.
+    holder_waiter: Option<crate::durability::HolderWaiter>,
+    write: super::WriteState,
     paced: bool,
+    /// The buffered frame is a STEP whose ingress reservation must be released on EOF.
+    /// This is independent of `paced`: holder parking did not consume a pacing turn.
+    eof_recovery: bool,
 }
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;
@@ -1235,6 +1308,20 @@ where
                 )
                 .await;
             }
+            if let AdmissionRefusal::PremiumRequired(trigger) = refusal
+                && selected.contains(
+                    oteryn_protocol_oteryn::premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
+                )
+            {
+                let frame =
+                    oteryn_protocol_oteryn::premium_refusal::encode_premium_refusal(trigger);
+                let _ = bounded_leaf_wait(
+                    None,
+                    ADMISSION_REFUSAL_WRITE_BOUND,
+                    write_frame(stream, &frame),
+                )
+                .await;
+            }
             if let AdmissionRefusal::ChannelSwitch(status) = refusal
                 && status.lock == oteryn_protocol_oteryn::channel_switch::SwitchLock::ChannelFull
             {
@@ -1560,7 +1647,15 @@ where
     A: FreshAdmissionAuthority,
 {
     #[cfg(test)]
-    super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
+    {
+        // Deadline fixtures may deliberately hold the root until serving ends.
+        let ready = super::monk_save::postgres_tests::maintain_authority_ready(authority);
+        if let Some(deadline) = deadline {
+            let _ = tokio::time::timeout_at(deadline, ready).await;
+        } else {
+            ready.await;
+        }
+    }
     let end = serve::start_admitted_actor(stream, admitted, authority, policy, deadline).await;
     if deadline.is_some_and(|deadline| tokio::time::Instant::now() >= deadline)
         && join_recovery::JOIN_RECOVERY
@@ -1647,18 +1742,33 @@ struct UseCapabilities {
     rune_use: bool,
 }
 
+pub(super) fn vitals_delta_publishable(
+    value: &ActorVitals,
+    death_occurrence_selected: bool,
+) -> bool {
+    !death_occurrence_selected
+        || value.health != 0
+        || value.max_health == 0
+        || value.death_occurrence_id.is_some()
+}
+
 fn vitals_delta(
     generation: u64,
     sequence: u64,
     from: u64,
     to: u64,
     value: &ActorVitals,
+    death_occurrence_selected: bool,
 ) -> Option<(u64, Vec<u8>)> {
     let delta_sequence = sequence.checked_add(1)?;
     if from == 0 || to <= from {
         return None;
     }
-    let payload = encode_actor_vitals(value).ok()?;
+    let payload = oteryn_protocol_oteryn::actor_spell::encode_actor_vitals_delta(
+        value,
+        death_occurrence_selected,
+    )
+    .ok()?;
     let delta = encode_state_delta(
         generation,
         delta_sequence,
@@ -1867,6 +1977,8 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
     if let Some(window) = &update.window {
         let details =
             selected.contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+        let packed_quotes = selected
+            .contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1);
         let window = if details {
             authority
                 .npc_quote_window(game_session_id, window)
@@ -1883,8 +1995,12 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
             window_revision,
             to,
             DELTA_TYPE_NPC_TRADE_WINDOW_V1,
-            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_for(&window, details)
-                .ok()?,
+            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_selected(
+                &window,
+                details,
+                packed_quotes,
+            )
+            .ok()?,
         )
         .ok()?;
         (next, window_revision) = (delta_sequence, to);

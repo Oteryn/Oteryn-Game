@@ -440,7 +440,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // Lock order (§1.2): the lane before any Channel guard. Due timers stay due.
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(FireReport::default());
         };
         let permit = &permit;

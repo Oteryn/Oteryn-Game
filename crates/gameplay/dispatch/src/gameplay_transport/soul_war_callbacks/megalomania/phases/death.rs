@@ -1,4 +1,5 @@
 use super::*;
+use crate::gameplay_transport::source_death::KillDrainError;
 use crate::gameplay_transport::{ComposedFreshAdmission, source_death::PreparedSourceDeathAction};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -47,7 +48,7 @@ impl CopiedDeath {
         owner: &ComposedFreshAdmission<'_, '_, '_>,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         action: &PreparedSourceDeathAction,
-    ) -> Result<(), ()> {
+    ) -> Result<(), KillDrainError> {
         if !self.source_room || !self.unmastered || self.kind == Kind::Focus {
             // The retained Focus callback calls increaseNecromaticMegalomaniaStrength
             // after 300s; its undefined necromanticRemainsId makes it a literal
@@ -60,13 +61,13 @@ impl CopiedDeath {
             .and_then(|active| active.native_gameplay())
             .ok_or(())?;
         if room.pinned_activity_source_room() != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::GoshnarsMegalomania) {
-            return Err(());
+            return Err(KillDrainError::local(()));
         }
         let plan = {
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.try_lock().map_err(|_| ())?;
             if !action.current_for(&runtime) {
-                return Err(());
+                return Err(KillDrainError::local(()));
             }
             let mego = states.soul_war_callbacks.megalomania.as_ref().ok_or(())?;
             if mego.phases.completed_aspect.as_ref() == Some(action.begin()) {
@@ -79,14 +80,14 @@ impl CopiedDeath {
             }
         };
         let names = if let Some(plan) = &plan {
-            Some(owner.read_source_names(permit, plan).await?)
+            Some(owner.read_source_names_durable(permit, plan).await?)
         } else {
             None
         };
         let mut runtime = owner.runtime.lock().await;
         let mut states = owner.states.spell_states.try_lock().map_err(|_| ())?;
         if !action.current_for(&runtime) {
-            return Err(());
+            return Err(KillDrainError::local(()));
         }
         let names = if let Some(read) = names {
             owner.seal_source_names(&runtime, read)?
@@ -104,7 +105,7 @@ impl CopiedDeath {
             action.now_us(),
         );
         states.soul_war_callbacks.megalomania = Some(mego);
-        result
+        Ok(result?)
     }
 
     pub(in crate::gameplay_transport) fn completed(

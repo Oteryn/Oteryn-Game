@@ -121,9 +121,9 @@ def shared_cache_completion_regressions() -> None:
     # The package-scoped dependency graphs for MQ build-smoke, node_boot and server_seam
     # stay warm; running the harness and the smoke stays in MQ on the same SHA.
     package_build = steps[names.index("Build synthetic harness and native game-server")]
-    assert "cargo +1.100.0 build --locked -p oteryn-synthetic-client-harness\n" in package_build
-    assert "cargo +1.100.0 build --locked -p oteryn-game-server --bin oteryn-game-server\n" in package_build
-    assert "cargo +1.100.0 run" not in linux
+    assert "cargo +1.100.1 build --locked -p oteryn-synthetic-client-harness\n" in package_build
+    assert "cargo +1.100.1 build --locked -p oteryn-game-server --bin oteryn-game-server\n" in package_build
+    assert "cargo +1.100.1 run" not in linux
     assert save == len(steps) - 1
     assert "timeout-minutes: 60\n" in linux
     fence = "if: github.ref == 'refs/heads/main' && github.ref_protected\n"
@@ -173,7 +173,7 @@ def shared_cache_completion_regressions() -> None:
     # discarded by trimming. Full test execution remains exact-candidate MQ work.
     test_commands = re.findall(r"(?m)^        run: (cargo .+ test .+)$", source)
     assert test_commands == [
-        "cargo +1.100.0 test --locked --workspace --exclude oteryn-gameplay-dispatch "
+        "cargo +1.100.1 test --locked --workspace --exclude oteryn-gameplay-dispatch "
         "--features oteryn-gameplay-quests/test-support --lib --no-run"
     ]
     assert "services:" not in source and "runs-on: windows" not in source

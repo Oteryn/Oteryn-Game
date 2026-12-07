@@ -535,7 +535,7 @@ async fn due_return(
         "offline return must not widen the active-only observation reader"
     );
     let _lane = origin
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("equipment test lane")?;
     let Some((_, _, _, _, _, equipment, _)) = origin

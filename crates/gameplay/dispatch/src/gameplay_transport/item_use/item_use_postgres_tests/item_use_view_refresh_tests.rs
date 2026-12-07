@@ -38,7 +38,7 @@ fn item_use_without_container_capability_emits_no_container_delta() -> TestResul
 
 #[test]
 fn item_use_selected_appearance_binding_survives_a_postgres_transform() -> TestResult {
-    run_scenario_items(Some(Case::PotionFlask), false, true)
+    run_scenario_items(Some(Case::PotionFlask), false, true, false)
 }
 
 pub(super) async fn run(

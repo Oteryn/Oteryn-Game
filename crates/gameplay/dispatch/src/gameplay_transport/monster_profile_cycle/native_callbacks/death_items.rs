@@ -234,65 +234,57 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         now: u64,
-    ) -> bool {
+    ) -> Result<bool, crate::gameplay_transport::source_death::KillDrainError> {
         for _ in 0..8 {
             let (callbacks, callback) = {
                 let runtime = self.runtime.lock().await;
                 let Ok(states) = self.states.spell_states.try_lock() else {
-                    return false;
+                    return Ok(false);
                 };
                 let cutoff = match runtime.next_source_creature_death() {
                     Ok(Some(notice)) => match notice.enqueued_at_us() {
                         Some(at) => at.min(now),
-                        None => return false,
+                        None => return Ok(false),
                     },
                     Ok(None) => now,
-                    Err(_) => return false,
+                    Err(_) => return Ok(false),
                 };
                 let callbacks = states.native_callbacks.clone();
                 let Some(room) = self.effective_rooms().gate_monster_ai() else {
-                    return true;
+                    return Ok(true);
                 };
                 let Some(native) = self
                     .active_generation
                     .and_then(|active| active.native_gameplay())
                 else {
-                    return true;
+                    return Ok(true);
                 };
                 let callback = match callbacks.due_death_item(&runtime, room, native, cutoff, now) {
                     Ok(Some(callback)) => callback,
-                    Ok(None) => return true,
-                    Err(_) => return false,
+                    Ok(None) => return Ok(true),
+                    Err(_) => return Ok(false),
                 };
                 match crate::gameplay_transport::source_death::next_source_work(
                     &runtime, &states, native,
                 ) {
-                    Ok(Some((_, due))) if due < callback.due_us() && due <= now => return true,
+                    Ok(Some((_, due))) if due < callback.due_us() && due <= now => return Ok(true),
                     Ok(_) => {}
-                    Err(()) => return false,
+                    Err(()) => return Ok(false),
                 }
                 (callbacks, callback)
             };
-            if let Err(error) = self
-                .root
+            self.root
                 .commit_w01_death_ground(permit, self.holder, &callback, now)
-                .await
-            {
-                #[cfg(test)]
-                eprintln!("SRX3_W01_DEATH_EXPIRY_REFUSED error={error:?}");
-                #[cfg(not(test))]
-                let _ = error;
-                return false;
-            }
+                .await?;
             self.states.loop_ground.invalidate();
             let runtime = self.runtime.lock().await;
             if callbacks
                 .complete_death_item(&runtime, &callback, now)
                 .is_err()
             {
-                return false;
+                return Ok(false);
             }
         }
-        false
+        Ok(false)
     }
 }

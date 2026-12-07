@@ -206,7 +206,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     pub(in crate::gameplay_transport) async fn drain_quest_encounter_deadlines(&self) {
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         let mut runtime = self.runtime.lock().await;

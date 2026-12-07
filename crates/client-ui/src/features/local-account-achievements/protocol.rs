@@ -42,6 +42,11 @@ pub fn apply_result(p: &mut AchievementsPanel, response: &Response) {
     let Some(wanted) = p.pending.take() else {
         return;
     };
+    apply_page_result(p, wanted, response);
+}
+
+pub(crate) fn apply_page_result(p: &mut AchievementsPanel, wanted: u32, response: &Response) {
+    p.pending = None;
     let error = match response {
         Response::Page(page) if page.page == wanted => {
             p.catalog.revision = p.catalog.revision.saturating_add(1);

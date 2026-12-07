@@ -5,6 +5,129 @@ use crate::gameplay_transport::container_view::ContainerObservation;
 use crate::gameplay_transport::item_move::{LoopMove, LoopMoveResult, LoopTarget};
 use crate::gameplay_transport::item_view::ItemKey;
 
+pub(super) async fn access_scenario(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: AdmittedSession,
+    cupboard: std::num::NonZeroU32,
+    expected: &[u8],
+) -> TestResult {
+    use crate::gameplay_transport::{
+        connection::{IDLE_LIVENESS, serve_admitted},
+        tcp_tls::{read_frame, write_frame},
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType, decode_command_result,
+        decode_snapshot_chunk, decode_wire_envelope, encode_client_command, item_view as item,
+        world_map as map,
+    };
+    use tokio::io::AsyncWriteExt;
+
+    let receipts = || async {
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_loop_move_receipts")
+            .fetch_one(&h.pool)
+            .await
+    };
+    let before = receipts().await?;
+    let before_custody = super::scenario::custody(h).await?;
+    let command_id = admitted.continuity.next_command_id;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let client_flow = async move {
+        let mut source = None;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            match envelope.message_type() {
+                MessageType::SnapshotCommit => break,
+                MessageType::SnapshotChunk => {
+                    for domain in decode_snapshot_chunk(envelope.payload())?.1 {
+                        if domain.domain_id == map::STATE_DOMAIN_WORLD_MAP_VIEW {
+                            source = map::decode_world_map_snapshot(domain.payload)
+                                .map_err(debug)?
+                                .tiles
+                                .into_iter()
+                                .flat_map(|tile| tile.items)
+                                .find_map(|entry| match (entry.definition, entry.origin) {
+                                    (
+                                        map::MapDefinition::Item(definition),
+                                        map::MapOrigin::Handle(handle),
+                                    ) if definition == cupboard => Some(handle),
+                                    _ => None,
+                                })
+                                .or(source);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let source = source.ok_or("House tile cupboard handle")?;
+        revoke_guest(h).await?;
+        let payload = item::encode_item_move_intent_for(
+            &item::ItemMoveIntent {
+                source,
+                destination: item::ItemMoveDestination::MainBackpack,
+            },
+            item::ItemMoveSelection {
+                equip_drop: true,
+                container_tree: true,
+                world_interaction: true,
+                manual_sort: false,
+            },
+        )
+        .map_err(debug)?;
+        let command = encode_client_command(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id,
+                command_type: item::COMMAND_TYPE_ITEM_MOVE_INTENT,
+                payload: &payload,
+            },
+        )?;
+        write_frame(&mut client, &command).await?;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload())?;
+                assert_eq!(reply.command_id, command_id);
+                assert_eq!(reply.status, CommandStatus::Accepted);
+                assert_eq!(reply.payload, expected, "House ACL denial wire payload");
+                break;
+            }
+        }
+        client.shutdown().await?;
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let server_flow = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let (_, result) = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        tokio::join!(server_flow, client_flow)
+    })
+    .await?;
+    result?;
+    assert_eq!(
+        receipts().await?,
+        before,
+        "an ACL refusal writes no move receipt"
+    );
+    assert_eq!(super::scenario::custody(h).await?, before_custody);
+    Ok(())
+}
+
+async fn revoke_guest(h: &Harness) -> TestResult {
+    // Change only the ACL fixture. The move uses production ingress and SQL guards.
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
+    let removed = sqlx::query("DELETE FROM game_house_acl_entries WHERE world_id=encode($1,'hex')::uuid AND house_key=$2 AND list_key='guest' AND character_id=encode($3,'hex')::uuid")
+        .bind(id(42).as_slice()).bind(HOUSE).bind(id(41).as_slice())
+        .execute(&mut *tx).await?;
+    tx.commit().await?;
+    assert_eq!(removed.rows_affected(), 1);
+    Ok(())
+}
+
 pub(super) async fn scenario(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,
@@ -578,6 +701,7 @@ pub(super) async fn wire_move(
     cupboard: std::num::NonZeroU32,
     bag: std::num::NonZeroU32,
     fault: Option<crate::gameplay_transport::loop_move::HouseMoveCommitFault>,
+    check: MoveCheck,
 ) -> TestResult {
     use crate::gameplay_transport::loop_move::{HOUSE_MOVE_COMMIT_FAULT, HouseMoveCommitFault};
     use crate::gameplay_transport::{
@@ -586,31 +710,42 @@ pub(super) async fn wire_move(
     };
     use oteryn_protocol_oteryn::{
         ClientCommandValue, CommandStatus, MessageType, decode_command_result,
-        decode_snapshot_chunk, decode_wire_envelope, encode_client_command,
+        decode_snapshot_chunk, decode_state_delta, decode_wire_envelope, encode_client_command,
     };
     use oteryn_protocol_oteryn::{
         container_tree as tree, item_view as item, world_map as map, world_spatial as movement,
     };
     use tokio::io::AsyncWriteExt;
     let first_command_id = admitted.continuity.next_command_id;
-    let open_id = first_command_id + u64::from(fault.is_some());
-    let move_id = open_id + 1;
     let actor = admitted.runtime_actor.ok_or("House container actor")?;
     let fence = admitted.item_fence.ok_or("House container fence")?;
-    let fill_cupboard = || async {
+    let stale = check == MoveCheck::StaleSource;
+    let read_failed = check == MoveCheck::ReceiptReadFailed;
+    let probe_eof = check == MoveCheck::ProbeBusyEof;
+    let interrupted = matches!(fault, Some(HouseMoveCommitFault::LostResponse | HouseMoveCommitFault::Rollback));
+    let recovering = interrupted || read_failed || probe_eof;
+    let step_first = fault.is_some() || read_failed || probe_eof;
+    let open_id = first_command_id + u64::from(step_first);
+    let move_id = open_id + 1;
+    if fault.is_none() && !probe_eof {
+        assert!(admitted.continuity.selected_capabilities.contains(
+            oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
+        ));
+    }
+    let move_item = |command_id, item, target| async move {
         assert_eq!(
             owner
                 .move_loop_item(
                     actor,
                     UseCommand {
                         game_session_id: admitted.game_session_id,
-                        command_id: 90,
+                        command_id,
                         item_fence: Some(fence),
                     },
                     LoopMove {
-                        item: ItemKey::Instance(id(73)),
+                        item: ItemKey::Instance(id(item)),
                         count: None,
-                        target: LoopTarget::Container(ItemKey::Instance(id(71))),
+                        target: LoopTarget::Container(ItemKey::Instance(id(target))),
                         slot: None,
                     },
                 )
@@ -618,15 +753,24 @@ pub(super) async fn wire_move(
             LoopMoveResult::Committed,
         );
     };
-    if fault.is_none() {
-        fill_cupboard().await;
+    if !step_first {
+        move_item(90, 73, 71).await;
+    }
+    if stale {
+        move_item(91, 72, 71).await;
     }
     let move_sent = std::cell::Cell::new(None);
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let probe = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let server_probe = probe.clone();
     let server = async move {
         let connection = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
         if let Some(fault) = fault {
             HOUSE_MOVE_COMMIT_FAULT.scope(fault, connection).await
+        } else if probe_eof {
+            crate::gameplay_transport::connection::HOUSE_MOVE_PROBE_BUSY
+                .scope(server_probe, connection)
+                .await
         } else {
             connection.await
         }
@@ -688,7 +832,7 @@ pub(super) async fn wire_move(
             replace_view: None,
         })
         .map_err(debug)?;
-        if fault.is_some() {
+        if step_first {
             let step = movement::encode_step_intent(movement::StepDirection::East);
             write_frame(
                 &mut client,
@@ -717,7 +861,7 @@ pub(super) async fn wire_move(
                 Ok(raw) => raw,
                 Err(error)
                     if error.kind() == std::io::ErrorKind::UnexpectedEof
-                        && fault.is_some()
+                        && recovering
                         && move_sent.get().is_some() =>
                 {
                     break;
@@ -732,12 +876,12 @@ pub(super) async fn wire_move(
             }
             let reply = decode_command_result(envelope.payload()).map_err(debug)?;
             assert_eq!(reply.status, CommandStatus::Accepted);
-            if fault.is_some() && reply.command_id == first_command_id {
+            if step_first && reply.command_id == first_command_id {
                 assert_eq!(
                     movement::decode_step_result(reply.payload).map_err(debug)?,
                     movement::StepDisposition::Moved
                 );
-                fill_cupboard().await;
+                move_item(90, 73, 71).await;
                 write_frame(
                     &mut client,
                     &send(open_id, tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT, &open)?,
@@ -748,14 +892,46 @@ pub(super) async fn wire_move(
                     tree::decode_container_view_result(reply.payload).map_err(debug)?,
                     tree::ContainerViewOutcome::Opened
                 );
-                let payload = item::encode_item_move_intent_for(
-                    &item::ItemMoveIntent {
+                let intent = if stale {
+                    let gold = loop {
+                        let raw = read_frame(&mut client).await?;
+                        let envelope = decode_wire_envelope(&raw)?;
+                        if envelope.message_type() == MessageType::StateDelta {
+                            let delta = decode_state_delta(envelope.payload())?;
+                            if delta.domain_id == tree::STATE_DOMAIN_CONTAINER_VIEWS {
+                                let views =
+                                    tree::decode_container_views(delta.payload).map_err(debug)?;
+                                break views
+                                    .views
+                                    .first()
+                                    .and_then(|view| {
+                                        view.entries.iter().find(|entry| entry.count.get() == 10)
+                                    })
+                                    .ok_or("gold in the open cupboard")?
+                                    .handle;
+                            }
+                        }
+                    };
+                    // Change custody through the same writer while the stream's original view is open.
+                    move_item(92, 73, 72).await;
+                    item::ItemMoveIntent {
+                        source: gold,
+                        destination: item::ItemMoveDestination::MainBackpack,
+                    }
+                } else {
+                    item::ItemMoveIntent {
                         source: source.ok_or("carried bag handle")?,
                         destination: item::ItemMoveDestination::Container(destination, Some(1)),
-                    },
-                    selection,
-                )
-                .map_err(debug)?;
+                    }
+                };
+                let payload =
+                    item::encode_item_move_intent_for(&intent, selection).map_err(debug)?;
+                if read_failed {
+                    sqlx::query(
+                        "ALTER TABLE game_item_loop_move_receipts RENAME TO test_hidden_move_receipts",
+                    )
+                    .execute(&h.pool).await?;
+                }
                 move_sent.set(Some(tokio::time::Instant::now()));
                 write_frame(
                     &mut client,
@@ -763,13 +939,30 @@ pub(super) async fn wire_move(
                 )
                 .await?;
                 original_move = Some(payload);
+                if probe_eof {
+                    probe.0.notified().await;
+                    client.shutdown().await?;
+                    probe.1.notify_one();
+                }
             } else {
                 assert_eq!(reply.command_id, move_id);
-                assert!(fault.is_none(), "the interrupted Move must await recovery");
-                assert_eq!(
-                    item::decode_item_move_result_for(reply.payload, selection).map_err(debug)?,
+                assert!(!recovering, "the interrupted Move must await recovery");
+                let (base, detail) =
+                    oteryn_protocol_oteryn::refusal_detail::split_item_move_refusal_detail(reply.payload)
+                        .map_err(debug)?;
+                let expected = if stale {
+                    item::ItemMoveOutcome::Stale
+                } else {
                     item::ItemMoveOutcome::Moved
+                };
+                assert_eq!(
+                    item::decode_item_move_result_for(base, selection).map_err(debug)?,
+                    expected
                 );
+                if expected == item::ItemMoveOutcome::Moved {
+                    assert_eq!(reply.payload, [8, 1]);
+                    assert_eq!(detail, None);
+                }
                 break;
             }
         }
@@ -780,6 +973,11 @@ pub(super) async fn wire_move(
         tokio::join!(server, client)
     })
     .await?;
+    if read_failed {
+        sqlx::query("ALTER TABLE test_hidden_move_receipts RENAME TO game_item_loop_move_receipts")
+            .execute(&h.pool)
+            .await?;
+    }
     let (original_move, last_applied_server_sequence) = result?;
     let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current) =
         end
@@ -794,9 +992,9 @@ pub(super) async fn wire_move(
             .gameplay_idle
             .last_activity()
             .is_some_and(|activity| activity >= sent),
-        fault.is_none()
+        !recovering
     );
-    if let Some(fault) = fault {
+    if recovering {
         use super::super::item_mutation_receipt::resume_replay_move;
         use crate::foundation::{CommandId, CommandRef};
         use crate::gameplay_transport::connection::ControlLossResult;
@@ -831,26 +1029,67 @@ pub(super) async fn wire_move(
             "the native resident must be on a valid House resume tile"
         );
         let original_move = original_move.ok_or("original House Move payload")?;
-        let (recovered, reply) = resume_replay_move(
-            owner,
-            current,
-            reference,
-            &original_move,
-            last_applied_server_sequence,
-        )
-        .await?;
-        assert_eq!(recovered.continuity.next_command_id, move_id + 1);
-        let expected = match fault {
-            HouseMoveCommitFault::LostResponse => item::ItemMoveOutcome::Moved,
-            HouseMoveCommitFault::Rollback => item::ItemMoveOutcome::Rejected,
+        use crate::gameplay_transport::session_ingress::{ItemMutationReceipt, UseReceipt};
+        assert!(matches!(
+            owner.states.command_ingress.pending_use_receipt(current.game_session_id, current.item_fence),
+            Some(Some((pending, wire, UseReceipt::ItemMutation(receipt))))
+                if pending == reference && wire == original_move
+                    && if probe_eof {
+                        matches!(receipt.as_ref(), ItemMutationReceipt::UnissuedMove)
+                    } else {
+                        matches!(receipt.as_ref(), ItemMutationReceipt::HouseMove(_))
+                    }
+        ));
+        let (recovered, reply) = if check == MoveCheck::Revoked {
+            revoke_guest(h).await?;
+            recover_revoked_move(
+                owner,
+                current,
+                reference,
+                &original_move,
+                last_applied_server_sequence,
+            )
+            .await?
+        } else {
+            resume_replay_move(
+                owner,
+                current,
+                reference,
+                &original_move,
+                last_applied_server_sequence,
+            )
+            .await?
         };
+        assert_eq!(recovered.continuity.next_command_id, move_id + 1);
+        let expected = if fault == Some(HouseMoveCommitFault::LostResponse) {
+            item::ItemMoveOutcome::Moved
+        } else {
+            item::ItemMoveOutcome::Rejected
+        };
+        use oteryn_protocol_oteryn::refusal_detail::{
+            CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_item_move_refusal_detail,
+        };
+        let (base, detail) = split_item_move_refusal_detail(&reply).map_err(debug)?;
+        assert_eq!(item::decode_item_move_result(base).map_err(debug)?, expected);
         assert_eq!(
-            item::decode_item_move_result(&reply).map_err(debug)?,
-            expected
+            detail,
+            (expected == item::ItemMoveOutcome::Rejected
+                && admitted.continuity.selected_capabilities.contains(CAPABILITY_REFUSAL_DETAIL_V1))
+                .then_some(RefusalDetail::NotPossible)
         );
-        eprintln!("NAMED_HOUSE_MOVE_RECEIPT_PG {fault:?}: {expected:?}");
+        eprintln!("NAMED_HOUSE_MOVE_RECEIPT_PG {check:?} {fault:?}: {expected:?}");
     }
-    let rolled_back = fault == Some(HouseMoveCommitFault::Rollback);
+    if stale {
+        let parent: Vec<u8> = sqlx::query_scalar(
+            "SELECT uuid_send(parent_item_instance_id) FROM game_item_nested_entries WHERE item_instance_id=encode($1,'hex')::uuid",
+        )
+        .bind(id(73).as_slice())
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(parent, id(72));
+        return Ok(());
+    }
+    let rolled_back = read_failed || probe_eof || fault == Some(HouseMoveCommitFault::Rollback);
     let order: Vec<Vec<u8>> = sqlx::query_scalar(
         "SELECT uuid_send(item_instance_id) FROM game_item_nested_entries WHERE parent_item_instance_id=encode($1,'hex')::uuid ORDER BY placement_ordinal DESC",
     )
@@ -869,4 +1108,154 @@ pub(super) async fn wire_move(
             .await?;
     assert_eq!(receipts, i64::from(!rolled_back));
     Ok(())
+}
+
+async fn recover_revoked_move(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut lost: AdmittedSession,
+    reference: crate::foundation::CommandRef,
+    original_wire: &[u8],
+    last_applied_server_sequence: u64,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    use crate::durability::{
+        command_replay::ReceiptKey, consume_transform::HouseReceiptContext,
+        item_loop_move::LoopMoveReplay,
+    };
+    use crate::foundation::{AuthenticatedTransportRefV1, CommandId, CommandRef, GameSessionId};
+    use crate::gameplay_transport::{
+        connection::{ConnectionIdentifiers, admit_frame},
+        session_ingress::{CommandAction, SessionCommandStream},
+    };
+    use oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT;
+    use oteryn_protocol_oteryn::recovery::{ClientResumeValue, encode_client_resume};
+
+    struct Replacement(AuthenticatedTransportRefV1);
+    impl ConnectionIdentifiers for Replacement {
+        fn game_session_id(&self) -> Option<GameSessionId> {
+            None
+        }
+        fn transport_ref(&self) -> Option<AuthenticatedTransportRefV1> {
+            Some(self.0)
+        }
+    }
+
+    super::super::maintain_ready(owner.root).await?;
+    let token = RecoverySource::token(71)?;
+    let transport = Replacement(AuthenticatedTransportRefV1::decode(&[71; 16]).map_err(debug)?);
+    let resume = encode_client_resume(&ClientResumeValue {
+        game_session_id: lost.game_session_id,
+        reconnect_material: token.as_bytes(),
+        last_applied_server_sequence,
+        schema_revision: 1,
+        client_build_id: "house-move-receipt",
+        supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+    })
+    .map_err(debug)?;
+    let (mut server, _client) = tokio::io::duplex(1 << 20);
+    // Revocation prevents live placement. The authenticated resume must still bank Moved.
+    assert!(matches!(
+        admit_frame(&mut server, &resume, owner, &transport).await,
+        Err(ConnectionEnd::ResumeUnavailable)
+    ));
+    let ingress = &owner.states.command_ingress;
+    assert!(
+        !ingress.pending_reconciliation(reference),
+        "the receipt must settle before live placement"
+    );
+    ingress
+        .recover_trade_continuity(&mut lost)
+        .ok_or("recovered continuity")?;
+    let mut stream = SessionCommandStream::open(Some(ingress), &lost).ok_or("open command bank")?;
+    let replay = stream.begin(
+        reference.command_id().get(),
+        lost.continuity.connection_generation,
+        lost.continuity.server_sequence,
+        false,
+    );
+    let Ok(CommandAction::Replay(frame)) = replay else {
+        return Err("the bank must replay the committed House move".into());
+    };
+    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+    assert_eq!(result.status, CommandStatus::DuplicateReplay);
+
+    let fence = lost.item_fence.ok_or("lost fence")?;
+    let actor = lost.runtime_actor.ok_or("lost actor")?;
+    let context = {
+        let runtime = owner.runtime.lock().await;
+        HouseReceiptContext::from_native_owner(&runtime, actor, lost.game_session_id, fence)?
+    };
+    let key = ReceiptKey {
+        command: reference,
+        command_type: COMMAND_TYPE_ITEM_MOVE_INTENT,
+        payload: original_wire,
+    };
+    let moved = owner
+        .root
+        .read_house_item_loop_move_receipt(owner.character, owner.holder, &context, key)
+        .await
+        .map_err(debug)?;
+    assert_eq!(moved, LoopMoveReplay::Moved);
+    let mut changed_wire = original_wire.to_vec();
+    changed_wire.push(0);
+    let legacy = CommandRef::new(lost.game_session_id, CommandId::new(90).map_err(debug)?);
+    for (command, wire) in [
+        (reference, changed_wire.as_slice()),
+        (legacy, original_wire),
+    ] {
+        let replay = owner
+            .root
+            .read_house_item_loop_move_receipt(
+                owner.character,
+                owner.holder,
+                &context,
+                ReceiptKey {
+                    command,
+                    payload: wire,
+                    ..key
+                },
+            )
+            .await
+            .map_err(debug)?;
+        assert_eq!(replay, LoopMoveReplay::Conflicting);
+    }
+
+    assert!(matches!(
+        owner.root.read_house_item_loop_move_receipt(
+            owner.character,
+            owner.holder,
+            &context,
+            ReceiptKey {
+                command_type: oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                ..key
+            },
+        ).await,
+        Err(crate::durability::DurabilityError::CommitRejected)
+    ));
+    let mut different_fence = fence;
+    different_fence.connection_generation =
+        crate::foundation::ConnectionGeneration::new(fence.connection_generation.get() + 1)
+            .map_err(debug)?;
+    let different_context = {
+        let runtime = owner.runtime.lock().await;
+        HouseReceiptContext::from_native_owner(
+            &runtime,
+            actor,
+            lost.game_session_id,
+            different_fence,
+        )?
+    };
+    assert!(matches!(
+        owner
+            .root
+            .read_house_item_loop_move_receipt(
+                owner.character,
+                owner.holder,
+                &different_context,
+                key,
+            )
+            .await,
+        Err(crate::durability::DurabilityError::CommitRejected)
+    ));
+    Ok((lost, result.payload.to_vec()))
 }

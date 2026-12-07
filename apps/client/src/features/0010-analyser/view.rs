@@ -9,6 +9,17 @@ impl PlayLink {
         panel_text(&lock(&self.mailbox), tool)
     }
     #[cfg(bevy_shell)]
+    pub(crate) fn analyser_boss_report(
+        &self,
+    ) -> (String, oteryn_client_ui::boss_encounter::BossEncounterPanel) {
+        let mailbox = lock(&self.mailbox);
+        (
+            panel_text(&mailbox, oteryn_client_ui::analyser::Tool::Bosses),
+            mailbox.boss_encounter.clone(),
+        )
+    }
+
+    #[cfg(bevy_shell)]
     pub(crate) fn take_tracked_drop_alert(&self) -> Option<String> {
         const ALERTS_PER_BATCH: usize = 4;
         let mut mailbox = lock(&self.mailbox);

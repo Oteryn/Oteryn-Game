@@ -480,7 +480,7 @@ pub(super) async fn stow_asset_command(
         .active_generation
         .and_then(|active| active.native_gameplay())
         .ok_or("native stash content")?;
-    let permit = owner.spell_lane_permit().await.ok_or("stash lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("stash lane")?;
     // Prepare the stash through its real atomic writer, using this admitted
     // fixture's resolved main-backpack item and current item fence.
     let receipt = owner
@@ -499,17 +499,16 @@ pub(super) async fn stow_asset_command(
                     page: 0,
                     action: StashAction::Stow(std::num::NonZeroU64::new(1).ok_or("stash handle")?),
                 },
+                wire: None,
                 source: Some(id(input)),
                 row_open: true,
                 access_refusal: None,
             },
             native,
             &NativeItemWeights(native),
-            false,
         )
         .await
-        .map_err(debug)?
-        .ok_or("stash receipt")?;
+        .map_err(debug)?;
     assert_eq!(receipt.outcome, StashOutcome::Committed);
     assert_eq!(u64::from(receipt.stowed_quantity), u64::from(quantity));
     Ok(())
