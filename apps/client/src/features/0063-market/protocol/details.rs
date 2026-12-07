@@ -23,6 +23,11 @@ impl PlayLink {
         mailbox.market.funds = None;
         mailbox.market.funds_pending
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn market_filter_error(&self, feedback: &'static str) {
+        lock(&self.mailbox).market.details.feedback = Some(feedback);
+    }
+
     pub fn market_query(&self, query: Query) -> bool {
         enqueue(&mut lock(&self.mailbox), &self.commands, query)
     }
@@ -105,6 +110,12 @@ fn send(
     true
 }
 impl Outbox {
+    pub(crate) fn market_catalogue_presentation_initialize(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        let market = &mut mailbox.market;
+        market.details.presentation_selected = market.selected && selected;
+    }
+
     pub(crate) fn market_funds_result(&self, result: &oteryn_session::GatedCommandResult) {
         let mut mailbox = lock(&self.0);
         if !mailbox.market.funds_pending {

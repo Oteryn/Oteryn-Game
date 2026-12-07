@@ -218,6 +218,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     property_services::player_report::CAPABILITY_RULE_VIOLATION_V1,
     oteryn_protocol_oteryn::store::browse::CAPABILITY_HOME_V1,
     oteryn_protocol_oteryn::store::CAPABILITY_NAME_INPUT_V1,
+    oteryn_protocol_oteryn::market_details::CAPABILITY_MARKET_CATALOGUE_PRESENTATION_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
     stash::CAPABILITY_STASH_ACTIONS_V1,

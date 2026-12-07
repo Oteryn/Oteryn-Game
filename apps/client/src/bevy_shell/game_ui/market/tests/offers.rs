@@ -570,6 +570,7 @@ fn market_anonymous_checkbox_is_retained_in_buy_and_sell_requests() -> TestResul
 #[test]
 fn market_catalogue_controls_submit_all_supported_filters() -> TestResult {
     let (mut app, mut commands, _, _) = setup()?;
+    assert!(find(&mut app, "market.filter.tier").is_err());
     for (name, value) in [
         ("vocation", "2"),
         ("minimum", "10"),
@@ -597,6 +598,7 @@ fn market_catalogue_controls_submit_all_supported_filters() -> TestResult {
     assert_eq!(filter.minimum_level, Some(10));
     assert_eq!(filter.maximum_level, Some(100));
     assert_eq!(filter.forge_class, Some(3));
+    assert_eq!(filter.forge_tier, None);
     assert!(filter.depot_only);
     Ok(())
 }
@@ -927,6 +929,7 @@ fn hand_buttons_filter_catalogue_rows_by_inspected_body_position() -> TestResult
     assert!(visible(&mut app));
     Ok(())
 }
+mod catalogue_tier;
 mod character_filter;
 mod price_warning;
 mod settlement;

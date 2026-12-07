@@ -5,6 +5,7 @@ pub use oteryn_client_runtime::market::market_details::{Filter, Query, Reply, St
 use oteryn_client_runtime::raw_feature::FeatureCommand;
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Details {
+    pub presentation_selected: bool,
     pub filter: Filter,
     pub categories: Vec<String>,
     pub items: Vec<Ware>,
@@ -127,9 +128,14 @@ fn encode(query: &Query) -> Option<FeatureCommand> {
     })
 }
 
-pub fn request(panel: &mut super::MarketPanel, query: Query) -> Option<FeatureCommand> {
+pub fn request(panel: &mut super::MarketPanel, mut query: Query) -> Option<FeatureCommand> {
     if !panel.selected || panel.details.pending.is_some() {
         return None;
+    }
+    if !panel.details.presentation_selected
+        && let Query::Catalogue { filter, .. } = &mut query
+    {
+        filter.forge_tier = None;
     }
     let command = encode(&query)?;
     match &query {
@@ -172,14 +178,16 @@ pub fn request_stash_book(
 }
 
 fn decode_reply(status: CommandStatus, bytes: &[u8]) -> Result<Reply, &'static str> {
-    if !matches!(
-        status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        return Err("Market query refused");
+    match status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            oteryn_client_runtime::market::market_details::decode_reply(bytes)
+                .map_err(|_| "Invalid market projection")
+        }
+        CommandStatus::Rejected => Err("The server rejected the market query"),
+        CommandStatus::DuplicateOutcomeExpired => {
+            Err("The previous market query result expired. Please try again.")
+        }
     }
-    oteryn_client_runtime::market::market_details::decode_reply(bytes)
-        .map_err(|_| "Invalid market projection")
 }
 
 fn apply_book(panel: &mut super::MarketPanel, book: Reply) {
@@ -262,6 +270,9 @@ pub fn apply(
         }
         (query, Reply::Refused { code }) => {
             panel.details.feedback = Some(match (query, code) {
+                (Query::Catalogue { filter, .. }, 9) if filter.forge_tier.is_some() => {
+                    "Tier-filtered catalogue unavailable. Close any active trade and try again."
+                }
                 (Query::Catalogue { .. }, 9) => "Market metadata is unavailable",
                 (Query::Statistics { .. }, STATISTICS_RATE_LIMITED) => {
                     "Too many market statistics requests. Please wait and try again."

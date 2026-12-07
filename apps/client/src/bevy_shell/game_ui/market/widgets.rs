@@ -149,7 +149,19 @@ pub(super) fn render(
     {
         label(commands, skin, items, "No matching weapons on this page");
     } else if panel.details.items.is_empty() {
-        label(commands, skin, items, "No catalogue items loaded");
+        if panel.details.filter.forge_tier.is_some()
+            && panel.details.pending.is_none()
+            && panel.details.feedback.is_none()
+        {
+            label(
+                commands,
+                skin,
+                items,
+                "No items match these catalogue filters",
+            );
+        } else {
+            label(commands, skin, items, "No catalogue items loaded");
+        }
     }
     label(
         commands,
@@ -574,6 +586,7 @@ pub(super) enum FilterKind {
     Minimum,
     Maximum,
     Forge,
+    Tier,
 }
 #[derive(Component)]
 pub(super) struct FilterEditor {
