@@ -2,15 +2,15 @@
 
 ## 12.1 Status and authority
 
-The Game-owned provenance intake and impact preview v1 are accepted for
-test, pre-production, and staging. The Platform ADM operation
-`economy.gold.correct` v1 remains proposed until the effect and authority
-profile in §12.5 are integrated. Production requires a separate owner decision.
+The Game-owned provenance intake, impact preview v1, and durable bank
+executor are implemented for test, pre-production, and staging qualification.
+The Platform ADM operation `economy.gold.correct` v1 remains proposed pending
+the shared authorization and delivery profile in §12.6. Production requires a separate owner decision.
 
 Account/World Bank and Gold Ledger own the data and the decision. The
 Platform account UUID selects the account. The scope is the Account/World
 pair. A Channel ID cannot substitute for the World ID. Preview reads the
-bank and the canonical discrepancy. It performs no character or value write.
+bank and the canonical discrepancy. The owner effect changes account-scoped bank gold and does not write character state.
 Item, escrow, Platform coin, and analytics changes have separate authorities.
 
 The migration grants no privileges to the agent, Game runtime, or generic
@@ -18,8 +18,9 @@ Game control role. The Game database owner can explicitly grant
 `EXECUTE` on the appropriate owner function to a dedicated Game login in
 an enabled environment. The login may call that function across all scopes
 in its database. Keep these grants separate for ledger reviewers and
-preview consumers. No Platform identity receives either grant. The agent
-does not advertise the operation.
+preview consumers. Both functions are reserved for Game-managed access. The effect function is
+private to the migration owner and has no service grant. Agent advertisement
+is disabled.
 
 ## 12.2 Canonical Game ledger provenance
 
@@ -30,7 +31,7 @@ direction (`CREDIT` or `DEBIT`), the verified maximum in whole gold coins
 with at least one non-whitespace character) to
 `game_register_gold_discrepancy(uuid, text, bigint, text)`.
 
-Game assigns the discrepancy UUID and revision `"1"`. The source row
+Game assigns the discrepancy UUID and revision `"1"`. A compensating entry cannot open another discrepancy. The source row
 determines the account and World. The mapping is unique by source entry,
 independent of case and correction line. Matching repeats return the
 retained UUID and preserve the first recorded evidence, database principal,
@@ -98,35 +99,70 @@ write (`IssuedUnknown`), and a committed receipt (`Committed`) distinct.
 
 A new preview request uses a fresh operation ID. Retryability describes
 whether Platform may initiate a new request after reconciliation or
-resolution. The immutable fixture pin is the Game commit that introduces
-this directory, `docs/contracts/admin-control/v1/fixtures/gpo-12/`. The
-fixtures are owner bodies and request fields. Platform copies them as
-contract evidence, with the resulting signed ADM envelope separately
-pinned during integration.
+resolution. Pin the exact Game commit and the Git fixture tree for
+`docs/contracts/admin-control/v1/fixtures/gpo-12/`. These fixtures contain
+owner bodies and request fields. The signed ADM envelope will be pinned
+during integration.
 
-## 12.5 ADM effect and hand-off
+## 12.5 Durable owner execution v1
 
-The pending R4 profile requires `game.economy.gold.correct`, a case
-reference, requester step-up within five minutes, a Game-issued impact
-preview, and a separate scoped admin who approves the exact intent and
-preview digest with fresh step-up. Approval must be under 30 minutes old at the effect boundary. GPO-0 must supply signed evidence, disjoint environment trust,
-typed preview and digest, both current scoped grants and approval
-revocation under the commit fence, effect receipts, and delivery recovery.
-A caller-supplied digest cannot stand in for a Game preview.
+[Owner request schema](fixtures/gpo-12/request.execute.schema.json) ·
+[Sample execution request](fixtures/gpo-12/request.execute.json) ·
+[Owner execution result schema](fixtures/gpo-12/result.execute.schema.json) ·
+[Sample committed result](fixtures/gpo-12/result.committed.json)
 
-The pending effect must lock the bank and discrepancy, recompute impact,
-compare the bound digest, check the expiry and current scoped authority of
-both actors, and atomically append a compensating bank ledger entry,
-advance the bank and discrepancy revisions, consume allowance, and persist
-the receipt. A consumed line presented under another operation requires
-`CORRECTION_ALREADY_APPLIED`. Exact replay matches the issuer, logical
-operation ID and intent digest and returns the prior receipt. Conflicting
-reuse returns `ADM_IDEMPOTENCY_CONFLICT`. Different lines, cases, and
-operation IDs share the discrepancy allowance. The result body will carry
-prior and resulting bank revisions, applied delta, restricted balance
-evidence, and the compensating ledger entry reference. Activation and the
-signed ADM result schema are pending that implementation. The owner
-preview schema published here stays closed.
+`game_apply_authorized_gold_correction` is the private Account/World Bank
+transaction entry point. Its arguments are the stable issuer, logical ADM
+operation ID, 32-byte intent digest, authorization decision reference, then
+the §12.3 arguments and the exact owner impact object from the approved
+preview. The authorization reference identifies the Game-verified decision
+for audit. The caller must already hold the shared authority locks in this
+same transaction. The supplied digest and reference have no authority on
+their own. Only the migration owner can call this entry point until a
+shared verified caller is integrated.
+
+The executor serializes issuer/operation and correction line, locks the
+current account lifecycle and the Bank authority row, then recomputes
+impact and compares it to the approved snapshot. A new effect needs a
+current window, an open account, the expected revisions and a matching
+impact. The caller supplies the earliest applicable execution deadline.
+The commit-time receipt guard enforces that deadline again.
+
+In one transaction the effect appends a compensating entry to the bank
+chain, advances the balance and discrepancy revisions, consumes the
+allowance, and records an immutable receipt. The retained evidence links
+the source and compensating entries, operation, decision, revisions, and
+before/after allowance. There is no Character actor on the bank entry.
+Different cases, operations, and lines share the canonical allowance.
+The SQL function returns a staged `committed` body. The caller can emit
+that outcome after COMMIT succeeds. It must reconcile ambiguous COMMIT
+errors against the retained receipt.
+
+Exact replay of issuer, operation ID, digest, target, typed terms, and
+approved impact returns the original durable receipt. A repeat lookup can
+outlive the original execution window. A fresh effect always requires a
+valid window. On conflicting reuse the executor returns
+`ADM_IDEMPOTENCY_CONFLICT`. A line already consumed by another operation
+returns `CORRECTION_ALREADY_APPLIED`. An account under closure returns
+`ADM_PRECONDITION_FAILED`. These refusals are non-retryable and use the
+closed refusal body. The expiry guard can fail COMMIT with SQLSTATE
+`OTG12`, rolling back all correction writes. The remaining refusal codes
+follow §12.4.
+
+## 12.6 ADM authority and hand-off
+
+The R4 profile requires `game.economy.gold.correct`, a case reference,
+requester step-up within five minutes, a Game-issued impact preview, and a
+separate scoped admin who approves that intent and preview digest with
+fresh step-up. Approval must be under 30 minutes old at the effect boundary.
+
+GPO-0 must supply the authenticated environment-bound route, verified
+typed digest, issuer binding, and the independently current requester and
+approver grants and approval revision under the commit-time fence. Wire
+activation also needs immutable command and delivery-attempt reconciliation,
+a signed result adapter, and end-to-end agent and socket tests for the
+verified caller. The owner APIs and their fixtures are ready for that
+integration, with the private execution grant closed.
 
 Platform references are §12 of
 [Panel proposed Game operations](https://github.com/Oteryn/Oteryn-Platform/blob/324919d1f98c1c196cbc005a18e6566ffabc6268/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#12-game-economy-operations)
