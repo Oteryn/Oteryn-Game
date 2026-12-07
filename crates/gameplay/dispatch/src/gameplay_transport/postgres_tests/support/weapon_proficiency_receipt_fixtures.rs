@@ -382,14 +382,10 @@ async fn send(
 
 pub(super) async fn named_house(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
-    mut admitted: AdmittedSession,
+    admitted: AdmittedSession,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("House actor")?;
     assert!(owner.runtime.lock().await.house_actor_state(actor, admitted.game_session_id).is_ok());
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-        BUNDLE_WORLD_OFFERED_CAPABILITIES,
-        &[4, 6, 195, 448, wire::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1],
-    ).ok_or("House receipt capabilities")?;
     assert!(admitted.continuity.selected_capabilities.command_selected(wire::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT));
     let request = Request {
         actor_placement: actor.placement_identity(),

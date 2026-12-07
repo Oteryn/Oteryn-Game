@@ -1,5 +1,7 @@
 use super::*;
 
+const PROFICIENCY_RECEIPT_SELECTION: &[u32] = &[4, 6, 86, 195, 448, 736];
+
 pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     super::super::reset();
     let recovering_move = matches!(
@@ -216,6 +218,14 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let (required, offers): (&[u32], &'static [OfferedCapability]) =
         if placed || matches!(case, Case::BedKit(_)) {
             (&[11, 18], MAP_OFFERS)
+        } else if case == Case::ResidentProficiencyReceipt {
+            let offers = crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
+                .iter()
+                .copied()
+                .filter(|offer| PROFICIENCY_RECEIPT_SELECTION.contains(&offer.id))
+                .collect::<Vec<_>>()
+                .leak();
+            (&[], offers)
         } else {
             (&[], INVENTORY_OFFERS)
         };
@@ -423,7 +433,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::ResidentEquip(_) | Case::ResidentTimedEquip(_) => &[4, 6, 12, 15, 86],
         Case::ResidentMount | Case::ResidentAppearanceRevoked => &[6, 13, 25, 49, 86, 502],
         Case::ResidentQuest => &[6, 49, 86, 500],
-        Case::ResidentProficiencyReceipt => &[4, 6, 86],
+        Case::ResidentProficiencyReceipt => PROFICIENCY_RECEIPT_SELECTION,
         Case::Carried | Case::Foreign | Case::Lantern { .. } => &[4, 6, 15, 49, 86],
     };
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -436,7 +446,10 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let offered = crate::gameplay_transport::server_info::offered(&offered, true);
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(&offered, capabilities).ok_or("House USE offers")?;
-    if matches!(case, Case::ContainerAccess(..) | Case::ContainerMove(..)) {
+    if matches!(
+        case,
+        Case::ContainerAccess(..) | Case::ContainerMove(..) | Case::ResidentProficiencyReceipt
+    ) {
         assert_eq!(
             admitted.continuity.selected_capabilities.as_slice(),
             capabilities

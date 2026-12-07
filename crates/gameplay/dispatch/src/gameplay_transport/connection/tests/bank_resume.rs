@@ -73,7 +73,13 @@ impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
 fn pending_bank_ordinal_must_settle_before_a_replacement_stream_opens()
 -> Result<(), Box<dyn Error>> {
     use crate::foundation::{CommandId, CommandRef};
-    use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream, UseReceipt, WriteState};
+    use crate::gameplay_transport::session_ingress::{
+        CommandAction, SessionCommandStream, UseReceipt, WriteState,
+    };
+    use oteryn_protocol_oteryn::npc_service::{
+        CAPABILITY_NPC_SERVICE_V1, NpcTalkIntent, encode_npc_talk_intent,
+    };
+    use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
     run_connection_test(|| async {
         let authority = RetainedBankOutcomeFixture {
@@ -85,20 +91,30 @@ fn pending_bank_ordinal_must_settle_before_a_replacement_stream_opens()
             guard_deferred: false,
         };
         let mut admitted = positioned()?;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            &[OfferedCapability { id: CAPABILITY_NPC_SERVICE_V1, requires: &[] }],
+            &[CAPABILITY_NPC_SERVICE_V1],
+        )
+        .ok_or("Bank capability")?;
+        let payload = encode_npc_talk_intent(&NpcTalkIntent {
+            npc_actor: EntityRef { identity: [7; 16], generation: 1 },
+            text: "yes".into(),
+        })
+        .map_err(|error| format!("{error:?}"))?;
         let mut stream = SessionCommandStream::open(Some(&authority.ledger), &admitted)
             .ok_or("original command stream")?;
         assert!(matches!(stream.begin_command(
             oteryn_protocol_oteryn::ClientCommandView {
                 command_id: 1,
                 command_type: COMMAND_TYPE_NPC_TALK_INTENT,
-                payload: b"yes",
+                payload: &payload,
             },
             &admitted,
             0,
             false,
         ), Ok(CommandAction::Execute)));
         let original = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
-        authority.ledger.remember_use_wire(original, b"yes").ok_or("original Bank wire")?;
+        authority.ledger.remember_use_wire(original, &payload).ok_or("original Bank wire")?;
         authority.ledger.set_use_receipt(original, Some(UseReceipt::BankTalk));
         authority.ledger.record_write(original, WriteState::IssuedUnknown);
         drop(stream);

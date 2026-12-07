@@ -6,7 +6,8 @@ use super::{
 use crate::durability::weapon_proficiency_state::{
     ProficiencySubmission, ProficiencySubmissionReceipt,
 };
-use crate::foundation::GameSessionId;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::{ChannelId, GameSessionId};
 use oteryn_protocol_oteryn::weapon_proficiency::{
     ModificationReply, ModificationResult, SelectPerkReply, SelectPerkResult,
 };
@@ -76,11 +77,13 @@ async fn receipt_controller_current(
 
 fn house_origin(
     admitted: AdmittedSession,
-    fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
-) -> Option<crate::foundation::ChannelId> {
-    admitted.runtime_actor
-        .filter(|actor| actor.runtime_scope() != fence.runtime_scope)
-        .map(|_| admitted.channel_id)
+    fence: &CurrentCharacterItemFence,
+) -> Option<ChannelId> {
+    // The origin Channel still hosts the actor while the named House owns item custody.
+    admitted
+        .runtime_actor
+        .is_some_and(|actor| actor.runtime_scope() != fence.runtime_scope)
+        .then_some(admitted.channel_id)
 }
 
 pub(super) async fn authorize_replay(
@@ -90,9 +93,17 @@ pub(super) async fn authorize_replay(
     let Some(fence) = admitted.item_fence else {
         return false;
     };
-    owner.root.authorize_weapon_proficiency_receipt(
-        owner.character, owner.holder, fence, house_origin(admitted, &fence),
-    ).await.unwrap_or(false) && receipt_controller_current(owner, admitted).await
+    let current = owner
+        .root
+        .authorize_weapon_proficiency_receipt(
+            owner.character,
+            owner.holder,
+            fence,
+            house_origin(admitted, &fence),
+        )
+        .await
+        .unwrap_or(false);
+    current && receipt_controller_current(owner, admitted).await
 }
 
 pub(super) async fn execute(

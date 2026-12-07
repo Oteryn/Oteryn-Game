@@ -7,6 +7,7 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::weapon_proficiency::ProficiencyModifiedPerk;
+use crate::foundation::ChannelId;
 use sqlx::Row;
 pub struct CommittedProficiencyState {
     pub revision: u64,
@@ -80,7 +81,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
-        house_origin: Option<crate::foundation::ChannelId>,
+        house_origin: Option<ChannelId>,
         occurrence: super::character_proficiency::ProficiencyOccurrence,
         submission: ProficiencySubmission,
     ) -> Result<Option<ProficiencySubmissionReceipt>, CharacterAuthorityError> {
@@ -156,16 +157,14 @@ impl DurabilityRoot {
             })
             .await?
     }
-}
 
-impl DurabilityRoot {
     /// Reauthorize retained receipt delivery under the same durable custody as a fresh lookup.
     pub async fn authorize_weapon_proficiency_receipt(
         &self,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
-        house_origin: Option<crate::foundation::ChannelId>,
+        house_origin: Option<ChannelId>,
     ) -> Result<bool, CharacterAuthorityError> {
         let recovery = authority.record_for(self)?;
         let node = node.clone();
@@ -189,7 +188,7 @@ async fn proficiency_receipt_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
-    house_origin: Option<crate::foundation::ChannelId>,
+    house_origin: Option<ChannelId>,
 ) -> Result<bool, DurabilityError> {
     lock_admission_relations(tx).await?;
     if let Some(channel) = house_origin {
