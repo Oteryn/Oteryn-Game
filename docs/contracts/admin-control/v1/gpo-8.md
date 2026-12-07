@@ -61,6 +61,8 @@ The socket resolves the issuer and canonical digest through the shared GPO-0 att
 
 GameNode seals the five Character Appearance refusals under the same shared attempt lock. The GPO-0 agent seals generic ADM no-effect results and publishes the shared proof for both sets of refusals. It recovers lost responses or changed ownership through the authenticated effect ledger. Use the GPO-0 delivery protocol and shared migration with the GameNode opt-in before advertising this operation in any environment.
 
+The deployment controller establishes the route owner and epoch for `world/<world-id>`. The current Game grant names the administrator, operation version 1, permission, and exact target with `node_id`, `world_id`, `channel_id`, `account_ref` and `character_id`. The shared attempt, grant and reconciliation interfaces were checked against [Game GPO-0 commit b5dbc6542c74](https://github.com/Oteryn/Oteryn-Game/tree/b5dbc6542c741751d1e86e6172def94f598a41cb).
+
 Copy the request, success, refusal envelopes and fixture public keys from [fixtures/gpo-8/](fixtures/gpo-8/). The Game commit containing this contract pins those files in tree `762ff9aef048fd02b3931c5a1f3d73f25a00728a`.
 
 The [params schema](character.outfit.correct.params.schema.json) and [result schema](character.outfit.correct.result.schema.json) are pinned with the fixtures. The result schema version is **1**. Existing v1 operation result bodies retain their existing members.
