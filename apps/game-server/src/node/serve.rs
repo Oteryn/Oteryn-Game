@@ -31,6 +31,7 @@ use super::operator_files::{
 use super::secure_file::{self, FileClass, FileError, effective_uid};
 use super::{StartupError, connect_root, read_file, uuid_text};
 use crate::character_recovery_fence::CharacterRecoveryStore;
+use crate::content::native_gameplay::NativeGameplayInput;
 use crate::content::{
     ContentActivationController, NativeEntryActivationError, NativeEntryActivationIssuance,
     NativeEntryContentPin, NodeBootQuiescence, activate_native_entry_room,
@@ -2578,6 +2579,25 @@ async fn activate_content(
     channel: ChannelId,
     reset_epoch: u64,
 ) -> Result<(ContentActivationController, NativeEntryContentPin), BootError> {
+    activate_content_with_gameplay_input(root, world, channel, || {
+        let manifest = (reset_epoch > 0)
+            .then(|| std::env::var_os("OTERYN_WORLD_RESET_TARGET_MANIFEST"))
+            .flatten()
+            .or_else(|| std::env::var_os("OTERYN_NATIVE_GAMEPLAY_MANIFEST"));
+        manifest
+            .map(|path| NativeGameplayInput::from_manifest(Path::new(&path)))
+            .transpose()
+            .map_err(|_| BootError::ContentActivation("native gameplay manifest"))
+    })
+    .await
+}
+
+pub(crate) async fn activate_content_with_gameplay_input(
+    root: &DurabilityRoot,
+    world: WorldId,
+    channel: ChannelId,
+    gameplay: impl FnOnce() -> Result<Option<NativeGameplayInput>, BootError>,
+) -> Result<(ContentActivationController, NativeEntryContentPin), BootError> {
     let record = root
         .read_current_content_activation(world, channel)
         .await
@@ -2591,18 +2611,7 @@ async fn activate_content(
         frame_binding_digest: record.frame_binding_digest,
     };
     let mut controller = ContentActivationController::new();
-    let manifest = (reset_epoch > 0)
-        .then(|| std::env::var_os("OTERYN_WORLD_RESET_TARGET_MANIFEST"))
-        .flatten()
-        .or_else(|| std::env::var_os("OTERYN_NATIVE_GAMEPLAY_MANIFEST"));
-    let gameplay = manifest
-        .map(|path| {
-            crate::content::native_gameplay::NativeGameplayInput::from_manifest(
-                std::path::Path::new(&path),
-            )
-        })
-        .transpose()
-        .map_err(|_| BootError::ContentActivation("native gameplay manifest"))?;
+    let gameplay = gameplay()?;
     let quiescence = NodeBootQuiescence::before_channel_runtime();
     let pin = match &gameplay {
         Some(input) => crate::content::activate_native_entry_room_with_gameplay(

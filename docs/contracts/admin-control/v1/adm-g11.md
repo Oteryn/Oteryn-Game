@@ -160,7 +160,8 @@ data from the newly issued generation and keep other Channels on their own
 issuances.
 
 [Channel boot consumer](../../../../apps/game-server/src/node/serve/channel_boot.rs) ·
-[Native activation](../../../../crates/gameplay/content/src/content/activation.rs)
+[Native activation](../../../../crates/gameplay/content/src/content/activation.rs) ·
+[Boot and movement tests](../../../../apps/game-server/src/lifted_tests/auto/adm_g11_content_activation.rs)
 
 The scheduled-event catalogue supplies concrete multipliers to kill rewards,
 combat training and spawn, with time-bound settlement for training. It has no
