@@ -75,8 +75,10 @@ Account ban and unban, including the ADM-01 aliases, record a handoff in
 the same Enforcement relation and return a signed in-progress receipt.
 `progress` carries `step=1`, `of=2` and the closed
 `Platform account enforcement applies` code. `result`, `error`,
-`dry_run_preview` and `completed_at` are null. Platform owns the terminal
-account decision and issues the security-revocation event on ban. New
+`dry_run_preview` and `completed_at` are null. The signed
+`game_ledger_id` is a UUIDv7 and supplies the pending receipt's result-key
+validity time. Platform owns the terminal account decision and issues the
+security-revocation event on ban. New
 writes through the ADM-01 aliases require this negotiated response.
 Migration 3671 removes old Game-owned account bans from admission and
 retains their historical rows and original ADM receipts.
