@@ -123,6 +123,7 @@ fn scenario_case(
         super::super::classic_quest_parity_fixtures::ICE_DELIVERY.contains(&access.name)
     });
     let engenc_asura = name.starts_with("engenc-asura-native-");
+    let full_asura = name == super::super::engenc_asura_dispatch_fixtures::FULL_JOURNEY;
     let carrot = name.starts_with("m07-carrot-");
     let ring_offering = name == "m07-ring-offering"
         || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
@@ -2184,7 +2185,7 @@ fn scenario_case(
                 5
             } else if monk {
                 4
-            } else if callback.effects.encounter.is_some() {
+            } else if full_asura || callback.effects.encounter.is_some() {
                 16
             } else {
                 2
@@ -2365,6 +2366,7 @@ fn scenario_case(
             || (frontier && !recover_bait)
             || make_believe
             || lantern_standard
+            || full_asura
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -2378,7 +2380,7 @@ fn scenario_case(
                 &callback, name,
             )?);
         }
-        if engenc_asura {
+        if engenc_asura && !full_asura {
             owner.quest_catalogue = Some(std::sync::Arc::new(
                 super::super::engenc_asura_dispatch_fixtures::catalogue(name)?,
             ));

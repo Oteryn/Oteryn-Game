@@ -24,7 +24,11 @@ fn bindings() -> TestResult<Bindings> {
 }
 
 pub(super) fn callback(name: &str) -> TestResult<Callback> {
-    let key = format!("oteryn:quest-callback/engenc/asura/{}/entry", stage(name)?);
+    let key = if name == FULL_JOURNEY {
+        "oteryn:quest-callback/m01b/asura-palace/s1/entry".to_owned()
+    } else {
+        format!("oteryn:quest-callback/engenc/asura/{}/entry", stage(name)?)
+    };
     bindings()?
         .world_callbacks()
         .find(|c| c.key == key)
@@ -33,6 +37,9 @@ pub(super) fn callback(name: &str) -> TestResult<Callback> {
 }
 
 pub(super) fn start(name: &str) -> TestResult<Position> {
+    if name == FULL_JOURNEY {
+        return Ok(PALACE_START);
+    }
     if name.ends_with("-fire-side-orchid") {
         let door = callback(name)?.selector.native.ok_or("native door")?.position;
         return Ok(Position { x: door.x - 1, ..door });
@@ -133,6 +140,18 @@ pub(super) fn world(
     native: &NativeGameplayState,
     name: &str,
 ) -> TestResult<crate::map::boot::BundleWorld> {
+    if name == FULL_JOURNEY {
+        let mut cells = Vec::new();
+        for callback in bindings()?.world_callbacks() {
+            cells.extend(callback.selector.native.iter().map(|site| site.position));
+            if let Some(encounter) = &callback.effects.encounter {
+                cells.extend([encounter.room_min, encounter.room_max]);
+                cells.extend(encounter.players.iter().flat_map(|player| [player.from, player.to]));
+                cells.extend(encounter.monsters.iter().map(|monster| monster.position));
+            }
+        }
+        return super::qc_pinned_world::crop(native, PALACE_START, &cells);
+    }
     use super::l6_world_pickups_fixtures::{ExpectedTile, NativeCrop, native_scene_with_appearances};
     let cb = callback(name)?;
     let at = cb.selector.native.as_ref().ok_or("entry position")?.position;
@@ -239,8 +258,6 @@ pub(super) async fn exercise(
     h: &Harness,
     name: &str,
 ) -> TestResult {
-    let cb = callback(name)?;
-    let encounter = cb.effects.encounter.as_ref().ok_or("encounter")?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await
@@ -274,6 +291,25 @@ pub(super) async fn exercise(
         .await
         .install_companion_policies(native.policies().clone())
         .map_err(debug)?;
+    if name == FULL_JOURNEY {
+        return full_journey(owner, admitted, h).await;
+    }
+    exercise_chamber(owner, admitted, h, name).await
+}
+
+async fn exercise_chamber(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    name: &str,
+) -> TestResult {
+    let cb = callback(name)?;
+    let encounter = cb.effects.encounter.as_ref().ok_or("encounter")?;
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
     let selector = cb.selector.native.as_ref().ok_or("native selector")?;
     let key = oteryn_world_bundle::bundle::placement_key(
         selector.position.floor,
@@ -947,4 +983,205 @@ async fn walk(
         })
     );
     Ok(next_command)
+}
+
+pub(super) const FULL_JOURNEY: &str = "engenc-asura-native-full";
+const PALACE_START: Position = Position {
+    x: 32952,
+    y: 32685,
+    floor: -7,
+};
+
+async fn full_journey(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::m39_bone_journey_fixtures::{carried, stage as stored_stage};
+    use super::quest_world_callbacks_fixtures::native_journal_description;
+    use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
+    use super::questpc8_mystery_geometry_fixtures::arrive;
+    use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+    use crate::map::overlay::TilePos;
+    use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+    let at = |pos: Position| TilePos {
+        x: pos.x,
+        y: pos.y,
+        floor: pos.floor,
+    };
+    let session = admitted.game_session_id;
+    super::l6_paradox_native_fixtures::step(owner, admitted, 1, 0).await?;
+    assert_eq!(
+        stored_stage(h, "oteryn:quest-progress/authored/asura_palace_quest/s1").await?,
+        Some(1),
+    );
+
+    for name in [
+        "engenc-asura-native-s2",
+        "engenc-asura-native-s3",
+        "engenc-asura-native-s4",
+    ] {
+        arrive(owner, admitted, at(start(name)?)).await?;
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("Asura world action clock")?;
+        exercise_chamber(owner, admitted, h, name).await?;
+    }
+
+    for (room, count) in [("hydra", 3), ("orchid", 1)] {
+        let name = format!("engenc-asura-native-{room}");
+        let entry = callback(&name)?;
+        let encounter = entry.effects.encounter.as_ref().ok_or("Asura encounter")?;
+        let site = entry.selector.native.as_ref().ok_or("Asura entry")?;
+        let player = &encounter.players[0];
+        if room == "hydra" {
+            arrive(
+                owner,
+                admitted,
+                TilePos {
+                    x: player.from.x - 1,
+                    ..at(player.from)
+                },
+            )
+            .await?;
+            super::l6_paradox_native_fixtures::step(owner, admitted, 1, 0).await?;
+        } else {
+            arrive(owner, admitted, at(player.from)).await?;
+            owner.clock_origin = owner
+                .clock_origin
+                .checked_sub(std::time::Duration::from_secs(2))
+                .ok_or("Asura door clock")?;
+            let target = object_target(owner, at(site.position), site.ordinal)?;
+            let command = admitted.continuity.next_command_id;
+            assert_eq!(
+                use_target(owner, admitted, command, &target).await?,
+                UseDisposition::Committed
+            );
+        }
+        let roster = {
+            let runtime = owner.runtime.lock().await;
+            assert_eq!(
+                runtime
+                    .read_actor_position(admitted.runtime_actor.ok_or("Asura actor")?)
+                    .map_err(debug)?
+                    .position(),
+                super::quest_world_callbacks_fixtures::local(player.to),
+            );
+            runtime.visible_entities().creatures
+        };
+        assert_eq!(roster.len(), count);
+        for (index, (defender, actor)) in encounter.monsters.iter().zip(roster).enumerate() {
+            let command = admitted.continuity.next_command_id;
+            super::grizzly_npc_fixtures::questpc8_campaign::lethal(
+                owner,
+                admitted,
+                actor.actor,
+                &defender.creature,
+                command,
+                u16::try_from(index + 1)?,
+            )
+            .await?;
+        }
+        assert_eq!(
+            stored_stage(
+                h,
+                &format!("oteryn:quest-progress/engenc/asura/{room}/count")
+            )
+            .await?,
+            Some(i64::try_from(count)?),
+        );
+    }
+
+    let character = admitted.item_fence.ok_or("Asura authority")?.character_id;
+    let completed = || {
+        sqlx::query_scalar::<_, bool>(
+            "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states
+             WHERE character_id=encode($1,'hex')::uuid
+             AND quest_key='oteryn:quest.authored.asura_palace_quest'",
+        )
+        .bind(character.as_bytes().as_slice())
+        .fetch_one(&h.pool)
+    };
+    assert!(!completed().await?);
+
+    for (cell, approach, item) in [
+        (
+            TilePos {
+                x: 32944,
+                y: 32678,
+                floor: -1,
+            },
+            TilePos {
+                x: 32945,
+                y: 32678,
+                floor: -1,
+            },
+            3029,
+        ),
+        (
+            TilePos {
+                x: 32957,
+                y: 32681,
+                floor: -1,
+            },
+            TilePos {
+                x: 32956,
+                y: 32681,
+                floor: -1,
+            },
+            3030,
+        ),
+    ] {
+        arrive(owner, admitted, approach).await?;
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("Asura treasure clock")?;
+        let target = object_target(owner, cell, 1)?;
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            use_target(owner, admitted, command, &target).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(completed().await?, item == 3030);
+        assert_eq!(carried(h, item).await?, 3);
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("Asura treasure replay clock")?;
+        let replay = object_target(owner, cell, 1)?;
+        let command = admitted.continuity.next_command_id;
+        assert_eq!(
+            use_target(owner, admitted, command, &replay).await?,
+            UseDisposition::Rejected
+        );
+        assert_eq!(carried(h, item).await?, 3);
+    }
+    owner.refresh_quest_session(session, false).await;
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    capabilities.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &capabilities,
+        )
+        .ok_or("Asura Quest Log capability")?;
+    let journal = native_journal_description(
+        owner,
+        *admitted,
+        "Asura Palace Quest",
+        "Palace treasure",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("1/1"), "{journal}");
+    Ok(())
 }

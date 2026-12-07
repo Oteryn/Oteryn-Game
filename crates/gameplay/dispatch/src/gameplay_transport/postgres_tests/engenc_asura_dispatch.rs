@@ -88,3 +88,11 @@ fn engenc_postgres_reenters_cleared_chambers() -> TestResult {
 fn engenc_postgres_reopens_fire_door_from_inside() -> TestResult {
     run_at_authored_trigger("engenc-asura-native-fire-side-orchid")
 }
+
+#[test]
+fn asura_palace_runs_from_entry_to_treasure_and_presents_completion() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    run_at_authored_trigger(super::engenc_asura_dispatch_fixtures::FULL_JOURNEY)
+}

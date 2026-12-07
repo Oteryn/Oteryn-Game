@@ -193,14 +193,14 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     }
     entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
     entries.push(super::super::kill_objectives::journal());
+    if let Some(journal) = asura_palace_journal(lowered) {
+        entries.push(journal);
+    }
     if let Some(journal) = blind_the_enemy_journal(lowered) {
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
     entries.extend(courtyard_sightline_journal(lowered));
-    if let Some(journal) = asura_palace_journal(lowered) {
-        entries.push(journal);
-    }
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);
     }

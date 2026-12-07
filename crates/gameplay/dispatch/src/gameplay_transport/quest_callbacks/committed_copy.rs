@@ -17,10 +17,16 @@ pub(super) fn hoard_message(item: &str) -> Option<String> {
     ))
 }
 
+/// Encounter publication immediately captures the committed entry for scoped death credit.
+pub(super) fn requires_encounter_copy(callback: &Callback) -> bool {
+    callback.key == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY
+        || (callback.requires_durable_commit() && callback.effects.encounter.is_some())
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// A death can advance the Character revision without changing its quest tracks.
-    /// Encounter credit needs a coherent predecessor before the tomb receipt is applied.
-    pub(super) async fn prepare_tomb_quest_copy(
+    /// Encounter credit needs a coherent predecessor before applying an entry receipt.
+    pub(super) async fn prepare_encounter_quest_copy(
         &self,
         fence: CurrentCharacterGameplayFence,
     ) -> bool {

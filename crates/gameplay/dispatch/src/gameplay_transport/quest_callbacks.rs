@@ -10,6 +10,7 @@ mod conditional_cells;
 use admission::{character_fence_required, stateless_observation_required};
 mod clear_area;
 mod committed_copy;
+use committed_copy::requires_encounter_copy;
 mod condition;
 mod court_warlock;
 mod creature_removal;
@@ -1512,7 +1513,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return false;
             };
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-            if pending.tomb.is_some() && !self.prepare_tomb_quest_copy(fence).await {
+            if requires_encounter_copy(callback) && !self.prepare_encounter_quest_copy(fence).await
+            {
                 return false;
             }
             let observation = self
@@ -2193,9 +2195,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     Ok(true) | Err(_) => return UseDisposition::Rejected,
                 }
             }
-            if callback.key == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
+            if requires_encounter_copy(callback) {
                 let Some(fence) = fence else { return UseDisposition::Rejected; };
-                if !self.prepare_tomb_quest_copy(fence).await {
+                if !self.prepare_encounter_quest_copy(fence).await {
                     return UseDisposition::Rejected;
                 }
             }
@@ -2793,6 +2795,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
                 None => None,
             };
+            if requires_encounter_copy(callback) {
+                let Some(fence) = fence else {
+                    return (UseDisposition::Rejected, None, None);
+                };
+                if !self.prepare_encounter_quest_copy(fence).await {
+                    return (UseDisposition::Rejected, None, None);
+                }
+            }
             let read_only_gate = if callback.is_read_only() {
                 if let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) {
                     let context = {
