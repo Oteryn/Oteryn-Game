@@ -166,6 +166,7 @@ def refresh_registered_loot(root: Path, generated: dict[str, bytes]) -> None:
 
 
 def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
+    import phosphorus_radiant_loot
     import questpc7_hot_corpse_loot
     import questpc7_marsh_loot
     import questpc7_slug_loot
@@ -174,6 +175,7 @@ def refine_loot_inputs(root: Path, generated: dict[str, bytes]) -> None:
 
     item_path = spell_import.PROVIDER_DESTINATIONS["item_profiles"]
     for overlay in (
+        phosphorus_radiant_loot,
         world_change_loot_inputs,
         questpc7_marsh_loot,
         questpc7_slug_loot,

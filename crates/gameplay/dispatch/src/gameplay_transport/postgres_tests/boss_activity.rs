@@ -265,6 +265,17 @@ fn w16_radiant_scraps_require_difficulty_five_on_real_boss_reward_collection() -
     Ok(())
 }
 
+#[test]
+fn phosphorus_radiant_scraps_require_difficulty_five_on_native_reward_collection() -> TestResult {
+    for level in [4, 5] {
+        run_scenario(Case::RadiantScraps(summer_scraps::Fight {
+            creature: "oteryn:creature.phosphorus",
+            level,
+        }))?;
+    }
+    Ok(())
+}
+
 const ENDGAME_PROGRESSION_WITHOUT_PERSONAL_LOOT: &[&str] = &[
     "oteryn:creature.goshnar_s_spite",
     "oteryn:creature.goshnar_s_megalomania_green",
