@@ -200,10 +200,13 @@ pub(crate) async fn submit_with_context(
         .filter(|_| request.is_valid())
         .ok_or(Failure::NotIssued(Refusal::InvalidRequest))?;
     let deadline = tokio::time::Instant::now() + BUDGET;
-    let mut tx = tokio::time::timeout_at(deadline, connection.begin())
-        .await
-        .map_err(|_| Failure::NotIssued(Refusal::PreparationTimedOut))?
-        .map_err(read_failed)?;
+    let mut tx = tokio::time::timeout_at(
+        deadline,
+        connection.begin_with("BEGIN ISOLATION LEVEL READ COMMITTED"),
+    )
+    .await
+    .map_err(|_| Failure::NotIssued(Refusal::PreparationTimedOut))?
+    .map_err(read_failed)?;
     let prepared =
         tokio::time::timeout_at(deadline, prepare(&mut tx, request, world, root, context))
             .await

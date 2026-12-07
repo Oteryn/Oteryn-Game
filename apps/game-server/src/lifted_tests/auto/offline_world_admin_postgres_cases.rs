@@ -1,5 +1,8 @@
 use crate::bestiary_postgres_harness::{
-    CHANNEL, Harness, TestResult, WORLD, configured_admin, debug, id, runtime,
+    CHANNEL, Harness, TestResult, WORLD, configured_admin, debug, id, register, runtime, scope,
+};
+use crate::durability::runtime_scope_assignment::{
+    AssignmentCommand, AssignmentOutcome, AssignmentRequest, ControlActor, OperationKey,
 };
 use crate::node::{
     offline_admin::{Committed, Failure, Refusal, WorldAction, WorldRequest, submit_on},
@@ -94,19 +97,23 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
     )))
     .execute(&h.pool)
     .await?;
-    let error = sqlx::query("UPDATE admin_world_admission SET state=DEFAULT WHERE false")
+    let Err(error) = sqlx::query("UPDATE admin_world_admission SET state=DEFAULT WHERE false")
         .execute(&mut connection)
         .await
-        .expect_err("the offline login must write World state through the procedure");
+    else {
+        return Err("the offline login must write World state through the procedure".into());
+    };
     assert_eq!(
         error.as_database_error().and_then(|error| error.code()).as_deref(),
         Some("42501")
     );
-    let error = sqlx::query("SELECT game_admin_offline_maintenance($1)")
+    let Err(error) = sqlx::query("SELECT game_admin_offline_maintenance($1)")
         .bind(oteryn_admin_contracts::canonical(&set).map_err(debug)?)
         .execute(&mut connection)
         .await
-        .expect_err("calling the procedure directly must still respect World custody");
+    else {
+        return Err("calling the procedure directly must still respect World custody".into());
+    };
     assert_eq!(
         error.as_database_error().and_then(|error| error.code()).as_deref(),
         Some("OA004")
@@ -140,6 +147,56 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
         .revoke_node_registration(h.node.fact())
         .await
         .map_err(debug)?;
+
+    // Register the successor before the snapshot. Changing the assignment
+    // afterward leaves the registration high-water unchanged.
+    let next = register(&h.root, 2).await?;
+    let scope = scope()?;
+    let predecessor = h.root.read_runtime_scope_predecessor(scope).await
+        .map_err(debug)?.ok_or("existing World assignment")?;
+    let mut stale = connection.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ").await?;
+    sqlx::query("SELECT pg_current_snapshot()").execute(&mut *stale).await?;
+    let assignment = h.writer.submit(&AssignmentRequest {
+        operation_key: OperationKey::from_bytes([8; 32]),
+        actor: ControlActor::new("oteryn_test_admin").map_err(debug)?,
+        command: AssignmentCommand::Replace { scope, predecessor, target: next.fact() },
+    }).await.map_err(debug)?;
+    let AssignmentOutcome::Committed(assignment) = assignment else {
+        return Err(format!("test assignment did not commit: {assignment:?}").into());
+    };
+    assert_eq!(assignment.assignment.ownership_generation, 2);
+    let result = sqlx::query("SELECT game_admin_offline_maintenance($1)")
+        .bind(oteryn_admin_contracts::canonical(&set).map_err(debug)?)
+        .execute(&mut *stale).await;
+    stale.rollback().await?;
+    let error = result.err().ok_or("stale snapshot admitted offline maintenance")?;
+    assert_eq!(error.as_database_error().and_then(|error| error.code()).as_deref(), Some("25001"));
+    assert_eq!(h.count("admin_world_admission").await?, 0);
+    assert_eq!(h.count("admin_command_ledger").await?, 0);
+    assert_eq!(h.count("admin_node_receipts").await?, 0);
+    let clear = request(82, WorldAction::Maintenance {
+        enabled: false, expected_revision: absent_revision.into(),
+    });
+    for (statement, request) in [
+        ("SELECT game_admin_offline_status($1)", &status),
+        ("SELECT game_admin_offline_maintenance($1)", &clear),
+    ] {
+        let mut tx = connection.begin_with("BEGIN ISOLATION LEVEL REPEATABLE READ").await?;
+        let result = sqlx::query(sqlx::AssertSqlSafe(statement))
+            .bind(oteryn_admin_contracts::canonical(request).map_err(debug)?)
+            .execute(&mut *tx).await;
+        tx.rollback().await?;
+        let error = result.err().ok_or("offline World procedure accepted repeatable read")?;
+        assert_eq!(error.as_database_error().and_then(|error| error.code()).as_deref(), Some("25001"));
+    }
+
+    sqlx::query("SET default_transaction_isolation = 'repeatable read'")
+        .execute(&mut connection).await?;
+    // The CLI still sees the real holder even when the login defaults to
+    // repeatable read. Once custody ends, the existing CLI checks succeed.
+    assert!(matches!(submit_on(&mut connection, &set).await,
+        Err(Failure::NotIssued(Refusal::HeldWorld))));
+    h.root.revoke_node_registration(next.fact()).await.map_err(debug)?;
     let mut blocking = h.pool.begin().await?;
     sqlx::query("LOCK TABLE game_runtime_scope_assignments IN ROW EXCLUSIVE MODE")
         .execute(&mut *blocking)

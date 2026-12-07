@@ -4,12 +4,15 @@
 -- holds the World. The caller keeps these locks until its transaction ends.
 CREATE FUNCTION game_admin_offline_lock_world(p_world uuid)
 RETURNS void
-LANGUAGE plpgsql SECURITY DEFINER
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
     IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
         RAISE EXCEPTION 'offline World custody requires the offline role' USING ERRCODE = '42501';
+    END IF;
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'offline World custody requires READ COMMITTED' USING ERRCODE = '25001';
     END IF;
     IF NOT pg_try_advisory_xact_lock(hashtextextended('admin-world:' || p_world::text, 0)) THEN
         RAISE EXCEPTION 'world maintenance is busy' USING ERRCODE = '55P03';
@@ -33,6 +36,7 @@ BEGIN
                public.game_durability_session_use_memberships,
                public.game_durability_transport_ref_reservations IN EXCLUSIVE MODE NOWAIT;
     LOCK TABLE public.game_runtime_scope_assignments IN SHARE MODE NOWAIT;
+    -- The deciding reads need fresh snapshots taken after the relation locks.
     IF NOT public.game_node_registration_history_valid() THEN
         RAISE EXCEPTION 'invalid registration history' USING ERRCODE = 'OA002';
     END IF;
@@ -227,14 +231,18 @@ RETURNS TABLE (
     issued_at text,
     issuer_identity text
 )
-LANGUAGE plpgsql SECURITY DEFINER
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
     IF NOT pg_has_role(session_user, 'oteryn_game_offline_admin', 'USAGE') THEN
         RAISE EXCEPTION 'offline recovery fence requires the offline role' USING ERRCODE = '42501';
     END IF;
+    IF current_setting('transaction_isolation') <> 'read committed' THEN
+        RAISE EXCEPTION 'offline recovery fence requires READ COMMITTED' USING ERRCODE = '25001';
+    END IF;
     PERFORM pg_advisory_xact_lock_shared(hashtextextended('oteryn:character-recovery-admission', 0));
+    -- Read the latest recovery event after synchronizing with its writer.
     RETURN QUERY
         SELECT r.authority_scope_id, r.recovery_generation::text, r.recovery_event_id::text,
                r.predecessor_generation::text, r.predecessor_digest, r.issued_at::text, r.issuer_identity
