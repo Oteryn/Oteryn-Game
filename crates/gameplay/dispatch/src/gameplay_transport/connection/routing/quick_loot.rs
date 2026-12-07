@@ -93,29 +93,3 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         encode_quick_loot_result(&result).ok()?,
     ))
 }
-
-#[cfg(test)]
-impl transport::ComposedFreshAdmission<'_, '_, '_> {
-    pub(in crate::gameplay_transport) async fn test_dispatch_quick_loot_click(
-        &self,
-        admitted: &AdmittedSession,
-        command_id: u64,
-        payload: &[u8],
-        items: &SessionItemView,
-    ) -> Option<(CommandStatus, Vec<u8>)> {
-        let command = ClientCommandView {
-            command_id,
-            command_type: wire::COMMAND_TYPE_QUICK_LOOT,
-            payload,
-        };
-        let dispatch = match super::receipt::replay(self, admitted, command).await.route_if_not_issued() {
-            Some(dispatch) => dispatch,
-            None => super::receipt::after_probe(admitted.game_session_id, command,
-                route(self, admitted, command, Some(items))).await?,
-        };
-        match dispatch {
-            Dispatch::Reply(status, payload) => Some((status, payload)),
-            _ => None,
-        }
-    }
-}
