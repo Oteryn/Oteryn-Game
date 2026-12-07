@@ -82,6 +82,8 @@ pub async fn serve_gameplay(
         .map_err(|_| GameplayServeError::InvalidReconnectSigningKey)?
         .map(std::sync::Arc::new);
     let authority = ComposedFreshAdmission {
+        #[cfg(unix)]
+        analytics_spool: analytics_spool::AnalyticsSpool::start(),
         server_motd: &config.server_motd,
         reset_epoch: drain.epoch(),
         emit: owners.emit,

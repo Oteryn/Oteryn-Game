@@ -18,6 +18,8 @@ mod activity_terminal_release;
 pub mod actor_spell;
 mod admission_queue;
 mod analyser;
+#[cfg(unix)]
+mod analytics_spool;
 pub mod atelier;
 mod attack;
 mod automatic_spell_progression;
@@ -624,6 +626,8 @@ impl ConnectionIdentifiers for SecureIdentifiers {
 /// revalidates all of them.
 #[derive(Clone)]
 pub struct ComposedFreshAdmission<'a, 'f, 's> {
+    #[cfg(unix)]
+    analytics_spool: Option<analytics_spool::AnalyticsSpool>,
     pub server_motd: &'a str,
     /// The diagnostic writer supplied with the composed gameplay owners.
     pub emit: fn(&str, &oteryn_error_codes::Line<'_>),

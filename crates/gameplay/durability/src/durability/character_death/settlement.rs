@@ -33,6 +33,7 @@ impl DurabilityRoot {
             &mut slot, authority, node, fence, request, original, None, None, None,
         )
         .await
+        .map(receipt)
     }
 
     /// A13 §4.6: settle an owner-prepared training checkpoint in its own build
@@ -62,6 +63,7 @@ impl DurabilityRoot {
             sequencer, authority, node, fence, request, training, None, None, None,
         )
         .await
+        .map(receipt)
     }
 
     /// One sequencer slot covers the prior training receipt and the build-aware
@@ -92,6 +94,7 @@ impl DurabilityRoot {
             None,
         )
         .await
+        .map(receipt)
     }
 
     /// The runtime owner's death settlement. A current training formula validates
@@ -134,6 +137,29 @@ impl DurabilityRoot {
         premium: Option<&dyn promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
     ) -> Result<CommittedCharacterDeath> {
+        self.settle_runtime_player_death_outcome(
+            sequencer, authority, node, fence, request, formula, premium, selection_root,
+        )
+        .await
+        .map(receipt)
+    }
+
+    /// Preserve the fresh commit/replay distinction for best-effort observations.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "existing death inputs plus the owner decision root"
+    )]
+    pub async fn settle_runtime_player_death_outcome<const N: usize>(
+        &self,
+        sequencer: &CharacterRevisionSequencer,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterGameplayFence,
+        request: CharacterDeathRequest<N>,
+        formula: Option<&dyn BuildFormula>,
+        premium: Option<&dyn promotion::DeathPremiumOwner>,
+        selection_root: Option<[u8; 32]>,
+    ) -> Result<CharacterDeathOutcome> {
         let formula =
             formula.filter(|formula| formula.content_revision() == request.context.content);
         self.settle_player_death_with_training_inner(
@@ -165,7 +191,7 @@ impl DurabilityRoot {
         formula: Option<&dyn BuildFormula>,
         premium: Option<&dyn promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
-    ) -> Result<CommittedCharacterDeath> {
+    ) -> Result<CharacterDeathOutcome> {
         validate_request(&fence, &request)?;
         let mut slot = sequencer.acquire(fence.character_id).await;
         let retained = self
@@ -256,8 +282,8 @@ impl DurabilityRoot {
         formula: Option<&dyn BuildFormula>,
         premium: Option<&dyn promotion::DeathPremiumOwner>,
         selection_root: Option<[u8; 32]>,
-    ) -> Result<CommittedCharacterDeath> {
-        let outcome = match self
+    ) -> Result<CharacterDeathOutcome> {
+        match self
             .commit_death_in_slot(
                 slot,
                 authority,
@@ -299,7 +325,7 @@ impl DurabilityRoot {
                     premium,
                     selection_root,
                 )
-                .await?
+                .await
             }
             // An earlier death's respawn was never consumed (its admission's consumption
             // failed), yet this actor is alive and placed: that respawn has happened.
@@ -326,13 +352,10 @@ impl DurabilityRoot {
                     premium,
                     selection_root,
                 )
-                .await?
+                .await
             }
-            outcome => outcome?,
-        };
-        let (CharacterDeathOutcome::Committed(committed)
-        | CharacterDeathOutcome::AlreadyCommitted(committed)) = outcome;
-        Ok(committed)
+            outcome => outcome,
+        }
     }
 
     #[allow(
@@ -364,4 +387,10 @@ impl DurabilityRoot {
         )
         .await
     }
+}
+
+fn receipt(outcome: CharacterDeathOutcome) -> CommittedCharacterDeath {
+    let (CharacterDeathOutcome::Committed(death) | CharacterDeathOutcome::AlreadyCommitted(death)) =
+        outcome;
+    death
 }
