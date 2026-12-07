@@ -8,6 +8,8 @@ use oteryn_client_runtime::{
     server_mechanic::{CommandStatus, ServerMechanicCommand, ServerMechanicResponse},
 };
 use oteryn_renderer::TileCoord;
+#[path = "entry_tests.rs"]
+mod entry_tests;
 type ResultTest = Result<(), Box<dyn std::error::Error>>;
 type Receiver = tokio::sync::mpsc::UnboundedReceiver<PlayCommand>;
 fn command(rx: &mut Receiver) -> Result<ServerMechanicCommand, Box<dyn std::error::Error>> {
@@ -139,6 +141,133 @@ fn store_category_selects_products() -> ResultTest {
     assert!(!text(&mut app).contains("Test product"));
     Ok(())
 }
+#[test]
+fn store_refused_category_and_sort_keep_both_paging_directions_bound() -> ResultTest {
+    refused_query_keeps_paging(
+        browse::COMMAND_TYPE,
+        &[
+            (Kind::Category(2), CommandStatus::Rejected),
+            (Kind::Sort(1), CommandStatus::Accepted),
+        ],
+    )
+}
+
+#[test]
+fn store_refused_recent_sort_keeps_both_paging_directions_bound() -> ResultTest {
+    refused_query_keeps_paging(
+        browse::COMMAND_TYPE_RECENT,
+        &[(Kind::Sort(1), CommandStatus::Rejected)],
+    )
+}
+
+#[test]
+fn store_history_hotkey_with_home_keeps_staging_tab() -> ResultTest {
+    use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+
+    for busy in [false, true] {
+        let (link, mut rx, outbox) = play_channel();
+        outbox.bevy_store_home_initialize();
+        if busy {
+            link.store_browse("featured", "", 0, 0);
+            assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+            reply(
+                &outbox,
+                page(250).encode().map_err(|error| format!("{error:?}"))?,
+                CommandStatus::Accepted,
+            );
+            entry_tests::start_checkout_refresh(&link, &mut rx)?;
+        }
+        let mut app = store_app(App::new(), link)?;
+        app.world_mut().non_send_mut::<HostOwner>().route_input(
+            &[NormalizedInputEvent::Key {
+                code: KeyCode::new(11)?,
+                state: ButtonState::Pressed,
+                modifiers: Modifiers::one(Modifier::Control).with(Modifier::Alt),
+                repeat: false,
+            }],
+            false,
+        );
+        if !busy {
+            assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE_RECENT);
+            assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE_BANNERS);
+        }
+        assert_eq!(command(&mut rx)?.command_type, 501);
+        assert!(rx.try_recv().is_err());
+        reply(&outbox, Vec::new(), CommandStatus::Rejected);
+        if !busy {
+            reply(&outbox, Vec::new(), CommandStatus::Rejected);
+        }
+        app.update();
+        assert!(matches!(
+            (busy, app.world().resource::<State>().page),
+            (false, Page::Products) | (true, Page::History)
+        ));
+    }
+    Ok(())
+}
+
+fn refused_query_keeps_paging(command_type: u32, changes: &[(Kind, CommandStatus)]) -> ResultTest {
+    let (link, mut rx, outbox) = play_channel();
+    let recent = command_type == browse::COMMAND_TYPE_RECENT;
+    if recent {
+        outbox.bevy_store_home_initialize();
+    } else {
+        outbox.bevy_store_initialize();
+    }
+    link.store_set_open(true);
+    let mut first = page(250);
+    first.next = "featured-second".into();
+    let initial = command(&mut rx)?;
+    let query = |command: &ServerMechanicCommand| {
+        assert_eq!(command.command_type, command_type);
+        browse::Query::decode(&command.payload).map_err(|error| format!("{error:?}"))
+    };
+    let initial = query(&initial)?;
+    let accept = |page: &browse::Page| -> ResultTest {
+        reply(
+            &outbox,
+            page.encode().map_err(|error| format!("{error:?}"))?,
+            CommandStatus::Accepted,
+        );
+        Ok(())
+    };
+    accept(&first)?;
+    if recent {
+        assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE_BANNERS);
+        reply(&outbox, Vec::new(), CommandStatus::Rejected);
+    }
+    let mut app = store_app(App::new(), link)?;
+    click(&mut app, Kind::Page(1))?;
+    assert_eq!(query(&command(&mut rx)?)?.cursor, first.next);
+    let mut second = first.clone();
+    second.next = "featured-third".into();
+    accept(&second)?;
+    app.update();
+
+    for &(action, status) in changes {
+        click(&mut app, action)?;
+        let proposed = query(&command(&mut rx)?)?;
+        assert!(proposed.cursor.is_empty());
+        assert_ne!(proposed, initial);
+        // An accepted empty payload is a decode failure.
+        reply(&outbox, Vec::new(), status);
+        app.update();
+        for (step, cursor) in [(1, second.next.as_str()), (-1, initial.cursor.as_str())] {
+            click(&mut app, Kind::Page(step))?;
+            assert_eq!(
+                query(&command(&mut rx)?)?,
+                browse::Query {
+                    cursor: cursor.into(),
+                    ..initial.clone()
+                }
+            );
+            reply(&outbox, Vec::new(), CommandStatus::Rejected);
+            app.update();
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn store_buy_disabled_when_short() -> ResultTest {
     let (mut app, mut rx, _) = fixture(99)?;
