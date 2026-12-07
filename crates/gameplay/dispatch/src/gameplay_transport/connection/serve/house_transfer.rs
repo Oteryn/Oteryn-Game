@@ -2,7 +2,7 @@
 use super::*;
 use crate::gameplay_transport::house_podium::Approach;
 use crate::gameplay_transport::raid_notices::ServerMessageConnection;
-use crate::gameplay_transport::{PendingCommand, ReceiptReadFailure, WriteState};
+use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
 use oteryn_protocol_oteryn::house_podium::{COMMAND_QUERY, decode_item};
 use oteryn_protocol_oteryn::house_transfer::{
     COMMAND_TYPE_HOUSE_TRANSFER, HouseTransferRefusal, STATE_DOMAIN_HOUSE_SCOPE,
@@ -325,9 +325,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .and_then(|envelope| envelope.client_command(generation))
                     && command.command_id == commands.next_command_id()
                 {
-                    priority_reply = routing::receipt::replay(authority, &admitted, command)
-                        .await
-                        .route_if_not_issued();
+                    let deadline = Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+                    let receipt = routing::receipt::replay(authority, &admitted, command, deadline)
+                        .await;
+                    priority_reply = Some(receipt)
+                        .filter(|receipt| !matches!(receipt, Ok(ReceiptOutcome::NotIssued)));
                 }
                 if priority_reply.is_some() {
                     // Periodic ticks were already consumed by the queue. A walk stays
@@ -465,12 +467,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 integrity.admit().await
             };
             let new_command = command.command_id == commands.next_command_id();
+            let retry_receipt = park == Some(ParkWake::Turn)
+                && commands.has_buffered_receipt(command.command_id, command.command_type);
             let replayed = if priority_reply.is_some() {
                 priority_reply
-            } else if new_command {
-                routing::receipt::replay(authority, &admitted, command)
-                    .await
-                    .route_if_not_issued()
+            } else if (new_command || retry_receipt) && park != Some(ParkWake::Expired) {
+                let receipt_deadline = if retry_receipt {
+                    deadline
+                } else {
+                    Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                };
+                let receipt = routing::receipt::replay(authority, &admitted, command, receipt_deadline)
+                    .await;
+                Some(receipt).filter(|receipt| !matches!(receipt, Ok(ReceiptOutcome::NotIssued)))
             } else {
                 None
             };
@@ -496,6 +505,27 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 crate::gameplay_transport::session_ingress::CommandAction::Execute => {}
             }
+            let replayed = match replayed {
+                Some(Ok(receipt)) => receipt.route_if_not_issued(),
+                Some(Err(busy)) => {
+                    if write.is_not_issued() {
+                        commands.buffer_receipt(command);
+                    }
+                    queue.park(super::command::park_retry(
+                        &mut commands,
+                        frame,
+                        generation,
+                        received_at,
+                        deadline,
+                        holder_waiter,
+                        write,
+                        authority.item_move_holder_root(),
+                        busy,
+                    )?);
+                    continue;
+                }
+                None => None,
+            };
             #[cfg(test)]
             let replayed =
                 super::wake_exit_matrix::probe(authority, &admitted, command).or(replayed);
@@ -611,7 +641,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     Ok(Err(busy)) if Instant::now() < deadline => {
                         let guarded = write.is_not_issued()
                             && command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-                            && commands.buffer_guard(command.command_id, command.command_type);
+                            && commands.buffer_guard(command);
                         let mut buffered = super::command::park_retry(
                             &mut commands,
                             frame,
@@ -990,7 +1020,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 };
                 if let Dispatch::Retry(busy) = dispatch {
                     let guard_buffered = is_item_move && write.is_not_issued()
-                        && commands.buffer_guard(command.command_id, command.command_type);
+                        && commands.buffer_guard(command);
                     if is_item_move && write.is_not_issued()
                         && let Some(ledger) = authority.session_commands()
                     {

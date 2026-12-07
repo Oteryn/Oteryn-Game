@@ -2,8 +2,7 @@
 mod vip_presence;
 
 use super::*;
-use crate::gameplay_transport::operator_event;
-use crate::gameplay_transport::record_join_progress;
+use crate::gameplay_transport::{ReceiptOutcome, operator_event, record_join_progress};
 
 mod achievement_notices;
 mod activity_transfer;
@@ -619,10 +618,10 @@ where
                 {
                     priority_reply = command::probe_ready_frame(authority, &session, &frame)
                         .await
-                        .filter(|receipt| !receipt.is_not_issued());
+                        .filter(|receipt| !matches!(receipt, Ok(ReceiptOutcome::NotIssued)));
                     if priority_reply.is_some() {
-                        // Give a ready receipt one turn without skipping the
-                        // timer or opening the live mutation path early.
+                        // Give the receipt or its reservation one turn
+                        // without skipping the timer.
                         deferred_timer = Some(next);
                         poll::Next::Frame(Ok(frame))
                     } else {
@@ -681,7 +680,7 @@ where
             if staff_due
                 && !replayed
                     .as_ref()
-                    .is_some_and(|receipt| !receipt.is_not_issued())
+                    .is_some_and(|receipt| !matches!(receipt, Ok(ReceiptOutcome::NotIssued)))
             {
                 match observed(
                     "staff_refresh",

@@ -86,8 +86,9 @@ pub(super) async fn probe_ready_frame(
     authority: &impl FreshAdmissionAuthority,
     session: &ServeState,
     frame: &[u8],
-) -> Option<ReceiptOutcome<Dispatch>> {
-    if session.reconcile_original_bank
+) -> Option<routing::receipt::Replay> {
+    if session.buffered.is_some()
+        || session.reconcile_original_bank
         || !matches!(
             command_session_matches(frame, session.admitted, session.require_session_binding),
             Ok(true)
@@ -104,7 +105,8 @@ pub(super) async fn probe_ready_frame(
     {
         return None;
     }
-    Some(routing::receipt::replay(authority, &session.admitted, command).await)
+    let deadline = tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+    Some(routing::receipt::replay(authority, &session.admitted, command, deadline).await)
 }
 
 pub(super) async fn execute_after_probe<S, A>(
@@ -112,7 +114,7 @@ pub(super) async fn execute_after_probe<S, A>(
     authority: &A,
     session: &mut ServeState,
     input: inbound::Input,
-    replayed: Option<ReceiptOutcome<Dispatch>>,
+    replayed: Option<routing::receipt::Replay>,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -215,7 +217,7 @@ async fn execute_inner<S, A>(
     authority: &A,
     session: &mut ServeState,
     input: inbound::Input,
-    replayed: Option<ReceiptOutcome<Dispatch>>,
+    replayed: Option<routing::receipt::Replay>,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -377,21 +379,42 @@ where
     } else {
         let receipt = match replayed {
             Some(receipt) => receipt,
-            None => match crate::gameplay_transport::within_operation(
-                execution_deadline,
-                Box::pin(routing::receipt::replay(
-                    authority,
-                    &session.admitted,
-                    command,
-                )),
-            )
-            .await
-            {
-                Ok(receipt) => receipt,
-                Err(_) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Deadline),
-            },
+            None if park == Some(ParkWake::Expired) && write.is_not_issued() => {
+                Ok(ReceiptOutcome::not_issued())
+            }
+            None => {
+                let receipt_deadline = if park == Some(ParkWake::Turn) {
+                    deadline.min(execution_deadline)
+                } else {
+                    execution_deadline
+                };
+                routing::receipt::replay(authority, &session.admitted, command, receipt_deadline)
+                    .await
+            }
         };
-        receipt.route_if_not_issued()
+        match receipt {
+            Ok(receipt) => receipt.route_if_not_issued(),
+            Err(busy) if park != Some(ParkWake::Expired) => {
+                if write.is_not_issued() {
+                    session.commands.buffer_receipt(command);
+                }
+                session.buffered = Some(park_retry(
+                    &mut session.commands,
+                    frame,
+                    session.generation,
+                    received_at,
+                    deadline,
+                    holder_waiter,
+                    write,
+                    authority.item_move_holder_root(),
+                    busy,
+                )?);
+                return Ok(());
+            }
+            Err(_) => Some(Dispatch::Interrupted(WriteState::ReceiptReadFailed(
+                ReceiptReadFailure::Deadline,
+            ))),
+        }
     };
     #[cfg(test)]
     let replayed =
@@ -564,9 +587,7 @@ where
             Ok(Err(busy)) => {
                 let guarded = crate::gameplay_transport::current_write().is_not_issued()
                     && command.command_type != COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
-                    && session
-                        .commands
-                        .buffer_guard(command.command_id, command.command_type);
+                    && session.commands.buffer_guard(command);
                 let mut buffered = park_retry(
                     &mut session.commands,
                     frame,

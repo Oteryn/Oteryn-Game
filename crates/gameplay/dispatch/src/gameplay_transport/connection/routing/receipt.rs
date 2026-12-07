@@ -6,9 +6,7 @@ use crate::durability::{
     command_replay::{CommandReceipt, ReceiptKey},
 };
 use crate::foundation::{CommandId, CommandRef, CommandStatus, GameSessionId};
-use crate::gameplay_transport::{
-    AdmissionRetryBudget, COMMAND_HOLDER_WINDOW, ReceiptOutcome, ReceiptReadFailure,
-};
+use crate::gameplay_transport::{HolderBusy, ReceiptOutcome, ReceiptReadFailure, checkout_outcome};
 use oteryn_protocol_oteryn::{
     ClientCommandView, house_rotation, item_forge,
     world_object::{
@@ -71,21 +69,8 @@ pub(in crate::gameplay_transport::connection) async fn after_probe<F: Future>(
     }
 }
 
-/// Retry a busy checkout within the existing read window before resolving the reservation.
-pub(in crate::gameplay_transport::connection) async fn probe(
-    authority: &impl FreshAdmissionAuthority,
-    admitted: AdmittedSession,
-    command: ClientCommandView<'_>,
-) -> Result<Option<CommandReceipt>, DurabilityError> {
-    let budget =
-        AdmissionRetryBudget::for_command_with_optional_root(authority.item_move_holder_root());
-    let read = budget.retry_durability("command_receipt_probe", || {
-        authority.replay_or_fence(admitted, command)
-    });
-    tokio::time::timeout(COMMAND_HOLDER_WINDOW, read)
-        .await
-        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?
-}
+pub(in crate::gameplay_transport::connection) type Replay =
+    Result<ReceiptOutcome<Dispatch>, HolderBusy>;
 
 // Keep the authority's receipt future out of the Channel and House poll frames.
 #[inline(never)]
@@ -93,28 +78,41 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
     authority: &'a impl FreshAdmissionAuthority,
     admitted: &'a AdmittedSession,
     command: ClientCommandView<'a>,
-) -> std::pin::Pin<Box<impl Future<Output = ReceiptOutcome<Dispatch>> + 'a>> {
+    deadline: tokio::time::Instant,
+) -> std::pin::Pin<Box<impl Future<Output = Replay> + 'a>> {
     Box::pin(async move {
         let selected = admitted.continuity.selected_capabilities;
         if !ReceiptKey::covers(command.command_type)
             || !selected.command_selected(command.command_type)
         {
-            return ReceiptOutcome::not_issued();
+            return Ok(ReceiptOutcome::not_issued());
         }
-        let result = probe(authority, *admitted, command).await;
+        // One checkout per turn. The serve loop owns the ordinal and the
+        // holder ticket and can process ACKs before the next attempt.
+        let result = crate::gameplay_transport::within_operation(
+            deadline,
+            authority.replay_or_fence(*admitted, command),
+        )
+        .await
+        .unwrap_or(Err(DurabilityError::RootPassDeadlineExceeded));
+        if let Err(error) = &result
+            && let Some(busy) = checkout_outcome(error)
+        {
+            return Err(busy);
+        }
         if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT {
             use crate::gameplay_transport::stash::{receipt_reply, rejected_reply};
             use oteryn_protocol_oteryn::stash::decode_stash_query;
             let page = decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page);
-            return match result {
+            return Ok(match result {
                 Ok(Some(CommandReceipt::Stash(receipt))) =>
                     ReceiptOutcome::Committed(Dispatch::Stash(receipt_reply(page, receipt))),
                 Ok(Some(_)) => ReceiptOutcome::Committed(Dispatch::Stash(rejected_reply(page))),
                 Ok(None) => ReceiptOutcome::not_issued(),
                 Err(error) => ReceiptOutcome::ReceiptReadFailed(read_failure(&error)),
-            };
+            });
         }
-        match result {
+        Ok(match result {
             Ok(Some(CommandReceipt::Stale)) => match command.command_type {
                 item_forge::COMMAND_TYPE_ITEM_FORGE => ReceiptOutcome::Committed(
                     super::item_forge::refusal(admitted, item_forge::RefusalReason::SessionStale),
@@ -167,7 +165,7 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
             }
             Ok(None) => ReceiptOutcome::not_issued(),
             Err(error) => ReceiptOutcome::ReceiptReadFailed(read_failure(&error)),
-        }
+        })
     })
 }
 

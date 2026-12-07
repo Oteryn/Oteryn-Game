@@ -78,7 +78,17 @@ async fn owner_reply(
     original: AdmittedSession,
     command: ClientCommandView<'_>,
 ) -> Result<Option<Dispatch>, DurabilityError> {
-    let receipt = routing::receipt::probe(authority, original, command).await?;
+    // This read settles a retained original after the writer or during resume.
+    // Its read failure must leave the ordinal pending for the recovery owner.
+    let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command_with_optional_root(
+        authority.item_move_holder_root(),
+    );
+    let read = budget.retry_durability("command_receipt_probe", || {
+        authority.replay_or_fence(original, command)
+    });
+    let receipt = tokio::time::timeout(crate::gameplay_transport::COMMAND_HOLDER_WINDOW, read)
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
     Ok(match (command.command_type, receipt) {
         (stash::COMMAND_TYPE_STASH_INTENT, Some(CommandReceipt::Stash(receipt))) => {
             let (intent, _) = stash::decode_stash_query(command.payload)

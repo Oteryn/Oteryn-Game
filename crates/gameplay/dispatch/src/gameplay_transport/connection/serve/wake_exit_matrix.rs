@@ -58,6 +58,7 @@ struct Authority {
     opaque_write_issued: bool,
     lost_vip_ack: bool,
     door: Option<DoorFixture>,
+    receipt_busy_until: std::cell::Cell<Option<tokio::time::Instant>>,
 }
 
 const ENTRY_DOOR: &[u8] = b"oteryn:cell/entry-door";
@@ -99,6 +100,13 @@ impl FreshAdmissionAuthority for Authority {
         _: AdmittedSession,
         command: ClientCommandView<'_>,
     ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        if let Some(until) = self.receipt_busy_until.get() {
+            return if tokio::time::Instant::now() < until {
+                Err(DurabilityError::RootNotReady)
+            } else {
+                Ok(Some(CommandReceipt::Committed))
+            };
+        }
         if let Some(door) = &self.door {
             assert_eq!(command.command_type, COMMAND_TYPE_USE_INTENT);
             door.reads.set(door.reads.get() + 1);
@@ -558,6 +566,99 @@ async fn read_result(
                 result.status,
                 result.payload.to_vec(),
             )));
+        }
+    }
+}
+
+#[test]
+fn busy_receipt_keeps_liveness_in_channel() -> TestResult {
+    busy_receipt_keeps_liveness(false)
+}
+
+#[test]
+fn busy_receipt_keeps_liveness_in_house() -> TestResult {
+    busy_receipt_keeps_liveness(true)
+}
+
+fn busy_receipt_keeps_liveness(house: bool) -> TestResult {
+    use oteryn_protocol_oteryn::encode_liveness_ack;
+    use std::time::Duration;
+
+    oteryn_task_supervisor::spawn_thread_supervised("busy-receipt-liveness", 64 << 20, move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let admitted = admitted_for_matrix(SessionContinuity::FRESH.selected_capabilities)?;
+            let authority = Authority::default();
+            authority.commands.admit(admitted.game_session_id);
+            let (server, mut client) = tokio::io::duplex(1 << 17);
+            let drive = async {
+                for id in 1..=3 {
+                    assert_eq!(read_probe(&mut client).await?, id);
+                }
+                // Two misses are recorded. The USE bumps into a holder still
+                // busy when the ACK arrives and when probe 4 is due.
+                tokio::time::sleep(IDLE_LIVENESS.interval - Duration::from_millis(100)).await;
+                authority.receipt_busy_until.set(Some(
+                    tokio::time::Instant::now() + Duration::from_millis(150),
+                ));
+                let command = encode_client_command(
+                    1,
+                    &ClientCommandValue {
+                        command_id: 1,
+                        command_type: COMMAND_TYPE_USE_INTENT,
+                        payload: b"retained wire bytes",
+                    },
+                )?;
+                write_frame(&mut client, &command).await?;
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                write_frame(&mut client, &encode_liveness_ack(1, 3, 0)?).await?;
+                assert_eq!(read_probe(&mut client).await?, 4);
+                let (id, status, payload) = read_result(&mut client)
+                    .await?
+                    .ok_or("missing use receipt")?;
+                assert_eq!((id, status), (1, CommandStatus::Accepted));
+                assert_eq!(
+                    oteryn_protocol_oteryn::world_object::decode_use_result(&payload)
+                        .map_err(|error| format!("{error:?}"))?,
+                    UseDisposition::Committed,
+                );
+                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+            };
+            let (end, drove) = tokio::time::timeout(IDLE_LIVENESS.interval * 5, async {
+                tokio::join!(serve_case(server, &authority, admitted, house), drive)
+            })
+            .await?;
+            drove?;
+            end?;
+            Ok(())
+        })
+    })?
+    .join()
+    .map_err(|_| "busy receipt liveness test panicked")?
+}
+
+async fn read_probe(
+    client: &mut tokio::io::DuplexStream,
+) -> Result<u64, Box<dyn std::error::Error + Send + Sync>> {
+    loop {
+        let frame = crate::gameplay_transport::tcp_tls::read_frame(client)
+            .await
+            .map_err(|error| format!("connection ended before liveness probe: {error}"))?;
+        let envelope = decode_wire_envelope(&frame)?;
+        match envelope.message_type() {
+            MessageType::LivenessProbe => {
+                return Ok(oteryn_protocol_oteryn::decode_liveness_probe(
+                    envelope.payload(),
+                )?);
+            }
+            MessageType::CommandResult => {
+                return Err("receipt resolved before liveness probe".into());
+            }
+            _ => {}
         }
     }
 }
