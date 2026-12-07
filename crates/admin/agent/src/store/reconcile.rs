@@ -18,25 +18,27 @@ impl PostgresStore {
         owner_epoch: u64,
         request: &Request,
         binding: &str,
-    ) -> Result<(), E> {
+    ) -> Result<bool, E> {
         let mut tx = self.pool.begin().await.map_err(ack_error)?;
-        let conflict = if request.kind == oteryn_admin_contracts::Kind::Command {
+        let attempt = if request.kind == oteryn_admin_contracts::Kind::Command {
             let envelope = serde_json::to_value(request).map_err(|_| E::AdmInternal)?;
             let intent = oteryn_admin_contracts::effect_command_digest(request)
                 .map_err(|_| E::AdmInvalidParams)?;
-            oteryn_gameplay_durability::admin_effects::register_effect_attempt(
-                &mut tx,
-                &envelope,
-                &intent,
-                agent,
-                i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?,
+            Some(
+                oteryn_gameplay_durability::admin_effects::register_effect_attempt(
+                    &mut tx,
+                    &envelope,
+                    &intent,
+                    agent,
+                    i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?,
+                )
+                .await
+                .map_err(attempt_error)?,
             )
-            .await
-            .map_err(attempt_error)?
-                == Attempt::ConflictRecorded
         } else {
-            false
+            None
         };
+        let conflict = attempt == Some(Attempt::ConflictRecorded);
         let journaled: Option<String> = sqlx::query_scalar(
             "INSERT INTO admin_result_delivery AS d(agent_id,owner_epoch,request_id,request,binding)
              VALUES ($1,$2,$3::uuid,$4,$5)
@@ -68,7 +70,7 @@ impl PostgresStore {
         if conflict {
             Err(E::AdmIdempotencyConflict)
         } else {
-            Ok(())
+            Ok(attempt == Some(Attempt::Legacy))
         }
     }
 
