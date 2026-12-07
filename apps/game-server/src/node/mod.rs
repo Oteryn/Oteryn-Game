@@ -10,6 +10,9 @@ mod runtime_status;
 mod scheduler_diagnostics;
 pub mod serve;
 
+#[cfg(test)]
+pub(crate) use admin_socket::conformance_socket;
+
 pub use oteryn_gameplay_node_files::{operator_files, secure_file};
 
 use crate::durability::{DurabilityError, DurabilityRoot, DurabilityRootConfig};
