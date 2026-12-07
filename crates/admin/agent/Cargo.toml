@@ -19,6 +19,7 @@ serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 oteryn-admin-contracts = { version = "=0.1.0", path = "../contracts" }
+oteryn-gameplay-durability = { version = "=0.1.0", path = "../../gameplay/durability" }
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
 oteryn-task-supervisor = { version = "=0.1.0", path = "../../task-supervisor" }
 reqwest.workspace = true
@@ -27,6 +28,10 @@ time = { version = "=0.3.55", features = ["parsing", "formatting"] }
 tokio = { workspace = true, features = ["macros", "test-util"] }
 toml.workspace = true
 uuid = { version = "=1.29.3", features = ["v7"] }
+
+[dev-dependencies]
+httparse = "=1.10.1"
+tempfile = "=3.27.0"
 
 [lints]
 workspace = true

@@ -363,10 +363,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         self.mark_use_receipt(command, Some(super::session_ingress::UseReceipt::House));
-        let mut writer_result = self
+        let writer_result = self
             .root
             .consume_transform_in_house(self.holder, context, request.clone(), native)
             .await;
+        #[cfg(test)]
+        let mut writer_result = writer_result;
         #[cfg(test)]
         if let Ok(result) = &writer_result
             && result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT

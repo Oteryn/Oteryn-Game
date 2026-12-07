@@ -10,6 +10,8 @@ use serde::Deserialize;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
 
+pub use super::metrics_exporter::MetricsConfig;
+
 /// Registered maxima (`NTRANS-CONNECTIONS`, `NTRANS-HANDSHAKE`).
 pub const MAX_CONNECTIONS: u32 = 256;
 pub const MAX_HANDSHAKE_UNITS: u32 = 64;
@@ -193,6 +195,9 @@ pub struct RuntimeStatusConfig {
     pub client_key_file: PathBuf,
     /// Declared ownership-authority epoch until its Game storage exists (U-RS5).
     pub assignment_epoch: u64,
+    /// GPO-11 event-instance observations are independently opt-in.
+    #[serde(default)]
+    pub event_instances_enabled: bool,
 }
 
 /// The existing intent issuer channel, using its own deployment credential.
@@ -381,6 +386,13 @@ pub struct JournalConfig {
     pub client_key_file: PathBuf,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdminConfig {
+    pub socket_path: PathBuf,
+    pub agent_uid: u32,
+}
+
 /// `oteryn-game-server serve --config <path>`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -396,6 +408,9 @@ pub struct NodeConfig {
     /// Optional message shown once after login in this configured World (NOLOGOUT-RL-01).
     #[serde(default)]
     pub server_motd: String,
+    /// Opt in to periodic reconciliation of retained Store delivery evidence.
+    #[serde(default)]
+    pub store_delivery_status_reconciliation: bool,
     /// Set before booting a stack restored from backup; reconciliation remains enabled.
     #[serde(default)]
     pub store_purchases: crate::gameplay_transport::StorePurchaseMode,
@@ -409,6 +424,11 @@ pub struct NodeConfig {
     pub database: DatabaseConfig,
     pub character: CharacterFenceConfig,
     pub control: ControlConfig,
+    pub admin: Option<AdminConfig>,
+    /// Off unless a loopback scrape address is configured.
+    pub metrics: Option<MetricsConfig>,
+    /// Optional absolute path for the local ADM diagnostic file (1 MiB plus one backup).
+    pub diagnostic_log_file: Option<std::path::PathBuf>,
     pub readiness: ReadinessConfig,
     pub platform: PlatformConfig,
     pub launch: LaunchConfig,
@@ -593,6 +613,13 @@ impl NodeConfig {
     }
 
     fn validate(&self) -> Result<(), ConfigError> {
+        if self
+            .diagnostic_log_file
+            .as_ref()
+            .is_some_and(|path| !absolute(path) || path.file_name().is_none())
+        {
+            return reject("diagnostic_log_file");
+        }
         if self.game_journal_items_export_enabled {
             let Some(journal) = &self.journal else {
                 return reject("journal");
@@ -694,6 +721,20 @@ impl NodeConfig {
         check_character(&self.character)?;
         if !absolute(&self.control.socket_path) {
             return reject("control.socket_path");
+        }
+        if let Some(admin) = &self.admin
+            && (!absolute(&admin.socket_path)
+                || admin.socket_path == self.control.socket_path
+                || admin.agent_uid == 0)
+        {
+            return reject("admin");
+        }
+        if self
+            .metrics
+            .as_ref()
+            .is_some_and(|metrics| !metrics.address.ip().is_loopback())
+        {
+            return reject("metrics.address");
         }
         let readiness = &self.readiness;
         crate::gameplay_transport::world_required_capabilities::validate_declared(
@@ -1608,6 +1649,31 @@ client_key_file = "/etc/oteryn/node/runtime-status.key"
 assignment_epoch = 1
 
 [launch]"#;
+
+    #[test]
+    fn gpo11_event_instances_require_explicit_opt_in() -> Result<(), ConfigError> {
+        let status = NODE.replace("\n[launch]", STATUS);
+        let default = NodeConfig::parse(status.as_bytes())?;
+        assert_eq!(
+            default
+                .platform
+                .runtime_status
+                .map(|v| v.event_instances_enabled),
+            Some(false)
+        );
+        let enabled = status.replace(
+            "assignment_epoch = 1",
+            "assignment_epoch = 1\nevent_instances_enabled = true",
+        );
+        assert_eq!(
+            NodeConfig::parse(enabled.as_bytes())?
+                .platform
+                .runtime_status
+                .map(|v| v.event_instances_enabled),
+            Some(true)
+        );
+        Ok(())
+    }
 
     #[test]
     fn runtime_status_identity_is_separate_and_epoch_positive() {

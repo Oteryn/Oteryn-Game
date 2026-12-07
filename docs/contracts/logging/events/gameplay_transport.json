@@ -135,6 +135,19 @@
       "note": "Node boot diagnostics (NBDIAG, #3057)."
     },
     {
+      "event": "command_guard_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "guard",
+        "kind",
+        "command_type",
+        "command_id"
+      ],
+      "codes": [],
+      "note": "A transfer input guard refused a command before dispatch. Guard identifies the house or activity input guard. Kind is holder_busy, deadline or unavailable. Command type and command ID are wire numbers."
+    },
+    {
       "event": "command_integrity",
       "level": "info",
       "span": false,
@@ -877,6 +890,17 @@
       "fields": [],
       "codes": [],
       "note": "Node boot step rejection evidence (NBROUTE, #3076)."
+    },
+    {
+      "event": "store_delivery_status",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "class",
+        "operation_id"
+      ],
+      "codes": [],
+      "note": "Store delivery reconciliation could not read a page or confirm an operation. Operation ID is present only for operation-level diagnostics."
     },
     {
       "event": "transport_close",

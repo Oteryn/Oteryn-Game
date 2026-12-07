@@ -6,6 +6,7 @@ use crate::foundation::{CommandRef, GameSessionId};
 
 #[derive(Clone)]
 pub(in crate::gameplay_transport) enum UseReceipt {
+    BankTalk,
     Coin,
     Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
     ConsumeTransform(Vec<u8>),
@@ -35,6 +36,10 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         binding: [u8; 32],
     },
     MountTaming,
+    NpcTrade(
+        oteryn_protocol_oteryn::npc_service::NpcTradeIntent,
+        super::super::npc_trade_command::Mode,
+    ),
     PackedNpcTrade,
     PromotionScroll(PromotionScrollReceiptKey),
     QuickLoot {
@@ -69,7 +74,7 @@ pub(in crate::gameplay_transport) enum ItemMutationReceipt {
     /// The original House move parked before its writer ran.
     UnissuedMove,
     MapPickup(crate::durability::map_item_mint::MapItemMintRequest),
-    HouseMove(crate::durability::house_scope_handoff::HouseId),
+    HouseMove(crate::durability::consume_transform::HouseReceiptContext),
     HouseWrap {
         house: crate::durability::house_scope_handoff::HouseId,
         fence: CurrentCharacterItemFence,

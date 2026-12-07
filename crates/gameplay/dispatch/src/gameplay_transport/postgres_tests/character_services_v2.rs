@@ -100,18 +100,18 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let mut revision: u64 = root.try_get::<String,_>("character_revision")?.parse()?;
             if tag.ends_with("oversize") {
                 let oversized=vec![b' ';4097];
-                let first=h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(20)),Input::Intent(&oversized)).await;
-                rejected(first.clone(),"CHAR_CMD_INTENT_INVALID")?;
-                assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(20)),Input::Oversized).await,first);
+                let first=h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(20),20),Input::Intent(&oversized)).await;
+                assert_eq!(first, Decision::Conflict);
+                assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(20),20),Input::Oversized).await,first);
                 assert_eq!(sqlx::query_scalar::<_,String>("SELECT character_revision::text FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?,revision.to_string());
                 return Ok(());
             }
             let raw = intent("rename",1,revision,now,&account,&character,None)?;
             let original_intent=raw.clone();
             stage.set("rename and immutable replay");
-            let first = h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter", &operation(1)),Input::Intent(&raw)).await;
+            let first = h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1),1),Input::Intent(&raw)).await;
             let rename_receipt = committed(first)?;
-            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1)),Input::Intent(&raw)).await,Decision::Publish { receipt: rename_receipt.clone(),result_code:"CHAR_CMD_OK".into() });
+            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1),1),Input::Intent(&raw)).await,Decision::Publish { receipt: rename_receipt.clone(),result_code:"CHAR_CMD_OK".into() });
             if tag.ends_with("clock_rollback") {
                 let written: i64 = sqlx::query_scalar("SELECT revised_at FROM game_character_service_revisions WHERE account_id=$1::uuid")
                     .bind(&account).fetch_one(&h.pool).await?;
@@ -119,20 +119,21 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
                 sqlx::query("UPDATE service_test_clock SET value=$1").bind(now - 1).execute(&h.pool).await?;
                 let raw = intent("schedule", 2, revision + 1, now - 1, &account, &character, None)?;
                 assert_eq!(h.root.decide_character_service(&authority, &h.node, "oteryn:character-authority:primary",
-                    ("ScheduleCharacterDeletion", &operation(2)), Input::Intent(&raw)).await, Decision::Transient);
+                    ("ScheduleCharacterDeletion",&operation(2),2), Input::Intent(&raw)).await, Decision::Transient);
                 assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_service_deletions").fetch_one(&h.pool).await?, 0);
                 return Ok(());
             }
             if tag.ends_with("replay") {
                 source.stop_peer();tokio::task::yield_now().await;
                 assert!(source.evidence.refresh_account(&h.root,&h.node,&account).await.is_err());
-                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),Input::Intent(&raw)).await.map_err(debug)?,Some(Decision::Publish{receipt:rename_receipt.clone(),result_code:"CHAR_CMD_OK".into()}));
+                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),1,Input::Intent(&raw)).await.map_err(debug)?,Some(Decision::Publish{receipt:rename_receipt.clone(),result_code:"CHAR_CMD_OK".into()}));
                 let changed=std::str::from_utf8(&raw)?.replace("Aldric Vale","Aldric View").into_bytes();
-                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),Input::Intent(&changed)).await.map_err(debug)?,Some(Decision::Conflict));
+                assert_eq!(h.root.replay_character_service(&authority,&h.node,"RenameCharacter",&operation(1),1,Input::Intent(&changed)).await.map_err(debug)?,Some(Decision::Conflict));
+                eprintln!("PG_ASSERT character_services_v2_replay_binding ok");
                 return Ok(());
             }
             let changed=std::str::from_utf8(&raw)?.replace("Aldric Vale","Aldric View").into_bytes();
-            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1)),Input::Intent(&changed)).await,Decision::Conflict);
+            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1),1),Input::Intent(&changed)).await,Decision::Conflict);
             stage.set("independent services revision and acknowledgement");
             use crate::native_admission_source::character_services_projection::Store as _;
             let services_revision:i64=sqlx::query_scalar("SELECT revision FROM game_character_service_revisions WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
@@ -234,20 +235,21 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let other_account=operation(200);
             source.evidence.refresh_account(&h.root,&h.node,&other_account).await.map_err(debug)?;
             let foreign=intent("rename",13,revision+1,now,&other_account,&character,None)?;
-            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(13)),Input::Intent(&foreign)).await,"CHAR_CMD_OWNER_MISMATCH")?;
+            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(13),13),Input::Intent(&foreign)).await,"CHAR_CMD_OWNER_MISMATCH")?;
             let create=create_intent(201,now,&other_account,&world,&original_name)?;
             rejected(h.root.decide_character_command(&authority,&h.node,"oteryn:character-authority:primary","CreateCharacter",&operation(201),Input::Intent(&create)).await,"CHAR_CMD_NAME_UNAVAILABLE")?;
             let collision=std::str::from_utf8(&create_intent(203,now,&other_account,&world,&original_name)?)?.replace(&operation(203),&operation(1)).into_bytes();
             assert_eq!(h.root.decide_character_command(&authority,&h.node,"oteryn:character-authority:primary","CreateCharacter",&operation(1),Input::Intent(&collision)).await,Decision::Conflict);
             let collision=std::str::from_utf8(&intent("rename",12,revision+1,now,&account,&character,None)?)?.replace(&operation(12),&operation(201)).into_bytes();
-            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(201)),Input::Intent(&collision)).await,Decision::Conflict);
+            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(201),201),Input::Intent(&collision)).await,Decision::Conflict);
             let noop = intent("rename",2,revision+1,now,&account,&character,None)?;
-            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(2)),Input::Intent(&noop)).await,"CHAR_CMD_NAME_UNAVAILABLE")?;
+            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(2),2),Input::Intent(&noop)).await,"CHAR_CMD_NAME_UNAVAILABLE")?;
             let second = std::str::from_utf8(&intent("rename",3,revision+1,now,&account,&character,None)?)?.replace("Aldric Vale","Aldric Moor").into_bytes();
-            committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(3)),Input::Intent(&second)).await)?;
+            committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(3),3),Input::Intent(&second)).await)?;
             let lcfa_before: String = sqlx::query_scalar("SELECT projection_revision::text FROM game_character_account_projections WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
             let service_before: i64 = sqlx::query_scalar("SELECT revision FROM game_character_service_revisions WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
-            let sex_before: i16 = sqlx::query_scalar("SELECT sex FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
+            let character_before: (String, i16, String) = sqlx::query_as("SELECT world_id::text,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
+            let sex_before = character_before.1;
             let sex_after = 3 - sex_before;
             assert_eq!(
                 sqlx::query("UPDATE game_character_roots SET sex=$2,character_revision=character_revision+1 WHERE character_id=$1::uuid")
@@ -258,36 +260,18 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let raw = intent("sex",4,revision+2,now,&account,&character,None)?;
             let raw = std::str::from_utf8(&raw)?.replace("\"requested_sex\":1", &format!("\"requested_sex\":{sex_after}")).into_bytes();
             let sex_operation = operation(4);
-            let decide_sex = || h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ChangeCharacterSex",&sex_operation),Input::Intent(&raw));
-            let receipt = committed(decide_sex().await)?;
-            assert_eq!(committed(decide_sex().await)?, receipt);
-            let contradictory = std::str::from_utf8(&raw)?.replace(
-                &format!("\"requested_sex\":{sex_after}"),
-                &format!("\"requested_sex\":{sex_before}"),
-            );
-            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ChangeCharacterSex",&sex_operation),Input::Intent(contradictory.as_bytes())).await,Decision::Conflict);
-            let body: Value = serde_json::from_slice(&receipt)?;
-            assert_eq!(body["previous_sex"], json!(sex_before));
-            assert_eq!(body["sex"], json!(sex_after));
-            assert_eq!(body["character_revision"], json!((revision+3).to_string()));
-            let no_op = intent("sex",14,revision+3,now,&account,&character,None)?;
-            let no_op = std::str::from_utf8(&no_op)?.replace("\"requested_sex\":1", &format!("\"requested_sex\":{sex_after}"));
-            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ChangeCharacterSex",&operation(14)),Input::Intent(no_op.as_bytes())).await,"CHAR_CMD_SEX_CHANGE_NOT_ALLOWED")?;
-            let (stored_sex, stored_revision): (i16, String) = sqlx::query_as("SELECT sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
-            assert_eq!((stored_sex, stored_revision), (sex_after, (revision+3).to_string()));
+            let decide_sex = || h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ChangeCharacterSex",&sex_operation,4),Input::Intent(&raw));
+            rejected(decide_sex().await,"CHAR_CMD_UNSUPPORTED")?;
+            rejected(decide_sex().await,"CHAR_CMD_UNSUPPORTED")?;
+            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ChangeCharacterSex",&operation(14),14),Input::Intent(b"not-json")).await, Decision::Conflict);
+            let character_after_sex: (String, i16, String) = sqlx::query_as("SELECT world_id::text,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
+            assert_eq!(character_after_sex, character_before);
             assert_eq!(sqlx::query_scalar::<_,String>("SELECT projection_revision::text FROM game_character_account_projections WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?,lcfa_before);
-            assert_eq!(sqlx::query_scalar::<_,i64>("SELECT revision FROM game_character_service_revisions WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?,service_before+1);
-            assert_eq!(sqlx::query_scalar::<_,Value>("SELECT snapshot->'sex' FROM game_character_service_outbox WHERE account_id=$1::uuid AND character_id=$2::uuid").bind(&account).bind(&character).fetch_one(&h.pool).await?,json!(sex_after));
-            let reopened = h.root.open_character_authority(&seal).await.map_err(debug)?;
-            let expected_sex = if sex_after == 1 {
-                crate::domain::appearance::Sex::Female
-            } else {
-                crate::domain::appearance::Sex::Male
-            };
-            assert_eq!(h.root.read_character_sex(&reopened, crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?).await.map_err(debug)?, expected_sex);
-            revision += 1;
+            assert_eq!(sqlx::query_scalar::<_,i64>("SELECT revision FROM game_character_service_revisions WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?,service_before);
             let raw = intent("world",5,revision+2,now,&account,&character,None)?;
-            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("TransferCharacterWorld",&operation(5)),Input::Intent(&raw)).await,"CHAR_CMD_STALE_PRECONDITION")?;
+            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("TransferCharacterWorld",&operation(5),5),Input::Intent(&raw)).await,"CHAR_CMD_UNSUPPORTED")?;
+            let character_after_world: (String, i16, String) = sqlx::query_as("SELECT world_id::text,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
+            assert_eq!(character_after_world, character_before);
             let admission=super::fresh_fixture::fresh::Source::new(now)?;
             let mut runtime=super::fresh_fixture::fresh::Source::new(now)?;
             runtime.rows.retain(|r|matches!(r.key,crate::foundation::admission_authority_publication::AdmissionAuthorityGuardKeyV1::Runtime(_)));
@@ -334,7 +318,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             }
             stage.set("schedule and offline cancel");
             let raw = intent("schedule",6,revision+2,now,&account,&character,None)?;
-            committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(6)),Input::Intent(&raw)).await)?;
+            committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(6),6),Input::Intent(&raw)).await)?;
             assert!(matches!(crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone()).commit(&admission.request()?).await.map_err(debug)?,crate::foundation::fresh_admission_durability::FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority));
             if tag.ends_with("finalizer") {
                 stage.set("busy oldest deletion cannot block a later offline deadline");
@@ -344,7 +328,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
                 sqlx::query("INSERT INTO game_character_progression_state SELECT $1::uuid,1,level,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision FROM game_character_progression_state WHERE character_id=$2::uuid").bind(second).bind(&character).execute(&h.pool).await?;
                 sqlx::query("UPDATE service_test_clock SET value=value+1").execute(&h.pool).await?;
                 let schedule=intent("schedule",22,1,now+1,&account,second,None)?;
-                committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(22)),Input::Intent(&schedule)).await)?;
+                committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(22),22),Input::Intent(&schedule)).await)?;
                 // A retained terminal session can still have a presence holder awaiting release.
                 sqlx::query("UPDATE game_durability_admission_account_guards SET presence_character_id=$2::uuid,holder_game_session_id=$3::uuid WHERE account_id=$1::uuid").bind(&account).bind(&character).bind(operation(24)).execute(&h.pool).await?;
                 let deadline:i64=sqlx::query_scalar("SELECT max(effective_at) FROM game_character_service_deletions").fetch_one(&h.pool).await?;
@@ -358,7 +342,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             }
             let pending: i16 = sqlx::query_scalar("SELECT lifecycle FROM game_character_roots WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?; assert_eq!(pending,3);
             let raw = intent("schedule",7,revision+3,now,&account,&character,None)?;
-            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(7)),Input::Intent(&raw)).await,"CHAR_CMD_LIFECYCLE_CONFLICT")?;
+            rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(7),7),Input::Intent(&raw)).await,"CHAR_CMD_LIFECYCLE_CONFLICT")?;
             let lcfa_pending: String = sqlx::query_scalar("SELECT projection_revision::text FROM game_character_account_projections WHERE account_id=$1::uuid").bind(&account).fetch_one(&h.pool).await?;
             assert_ne!(lcfa_before,lcfa_pending);
             // Updating only the deadline is a services-only mutation and cannot advance LCFA.
@@ -373,13 +357,13 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             if projection_only {return Ok(());}
             let raw = intent("cancel",8,revision+3,now,&account,&character,Some(6))?;
             sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql VOLATILE AS 'SELECT NULL::bigint'").execute(&h.pool).await?;
-            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(8)),Input::Intent(&raw)).await,Decision::Transient);
+            assert_eq!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(8),8),Input::Intent(&raw)).await,Decision::Transient);
             assert!(!h.root.finalize_character_service_deletion(&authority,&h.node).await.map_err(debug)?);
             assert_eq!(sqlx::query_scalar::<_,i64>("SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid").bind(operation(8)).fetch_one(&h.pool).await?,0);
             sqlx::query("CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT LANGUAGE sql VOLATILE SET search_path=pg_catalog,public AS 'SELECT value FROM service_test_clock'").execute(&h.pool).await?;
-            committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(8)),Input::Intent(&raw)).await)?;
+            committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(8),8),Input::Intent(&raw)).await)?;
             let raw = intent("schedule",9,revision+4,now,&account,&character,None)?;
-            committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(9)),Input::Intent(&raw)).await)?;
+            committed(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("ScheduleCharacterDeletion",&operation(9),9),Input::Intent(&raw)).await)?;
             let deadline: i64 = sqlx::query_scalar("SELECT effective_at FROM game_character_service_deletions WHERE character_id=$1::uuid").bind(&character).fetch_one(&h.pool).await?;
             assert_eq!(deadline-now,60*86400);
             // Expiry/unsafe clock cannot shorten the deletion policy. At the boundary,
@@ -396,11 +380,11 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
                 assert!(other.maintain_ready_once().await?);
                 let other_authority=other.open_character_authority(&seal).await.map_err(debug)?;
                 let cancel_operation=operation(10);
-                let (cancel,finalize)=tokio::join!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&cancel_operation),Input::Intent(&cancel_at_deadline)),other.finalize_character_service_deletion(&other_authority,&h.node));
+                let (cancel,finalize)=tokio::join!(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&cancel_operation,10),Input::Intent(&cancel_at_deadline)),other.finalize_character_service_deletion(&other_authority,&h.node));
                 rejected(cancel,"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
                 assert!(finalize.map_err(debug)?);
             } else {
-                rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(10)),Input::Intent(&cancel_at_deadline)).await,"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
+                rejected(h.root.decide_character_service(&authority,&h.node,"oteryn:character-authority:primary",("CancelCharacterDeletion",&operation(10),10),Input::Intent(&cancel_at_deadline)).await,"CHAR_CMD_DELETION_WINDOW_CLOSED")?;
                 assert!(h.root.finalize_character_service_deletion(&authority,&h.node).await.map_err(debug)?);
             }
             assert!(!h.root.finalize_character_service_deletion(&authority,&h.node).await.map_err(debug)?);
@@ -465,7 +449,7 @@ fn scenario(race: bool, tag: &'static str, projection_only: bool) -> TestResult 
             let restarted=h.independent_root()?;
             assert!(restarted.maintain_ready_once().await?);
             let restarted_authority=restarted.open_character_authority(&seal).await.map_err(debug)?;
-            assert_eq!(restarted.decide_character_service(&restarted_authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1)),Input::Intent(&original_intent)).await,Decision::Conflict);
+            assert_eq!(restarted.decide_character_service(&restarted_authority,&h.node,"oteryn:character-authority:primary",("RenameCharacter",&operation(1),1),Input::Intent(&original_intent)).await,Decision::Conflict);
             Ok(())
         }.await;
             stage.set("cleanup");

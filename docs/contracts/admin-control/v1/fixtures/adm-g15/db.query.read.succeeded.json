@@ -1,0 +1,24 @@
+{
+  "request_id": "019a5620-0000-7000-8000-00000000012a",
+  "admin_operation_id": "019a5620-0000-7000-8000-00000000012a",
+  "status": "succeeded",
+  "error": null,
+  "result": {
+    "records": [
+      {
+        "character_id": "019a5620-0000-7000-8000-000000000031",
+        "name": "Oteryn Reader",
+        "level": null
+      }
+    ]
+  },
+  "dry_run_preview": null,
+  "game_ledger_id": "019a5620-0000-7000-8000-000000000201",
+  "audit_event_ids": [],
+  "effective_revision": null,
+  "progress": null,
+  "completed_at": "2026-11-05T12:00:00Z",
+  "agent_id": "test-agent",
+  "agent_build": "test-build",
+  "signature": "ioWkv4Y7syaTcKA4masTgVoiTvTBBRLUr91nZQACy_bDKcrP2VDaEl8Mqbxzwc93W1Z9hgHm8goBuwXkmtKBDA"
+}

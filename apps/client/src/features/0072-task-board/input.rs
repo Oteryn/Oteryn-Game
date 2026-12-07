@@ -189,7 +189,7 @@ impl PlayLink {
             return;
         }
         if let Some(command) =
-            oteryn_client_ui::store::browse(&mut mailbox.store, "featured", "Task", 0, 0)
+            oteryn_client_ui::store::browse_shortcut(&mut mailbox.store, "featured", "Task")
         {
             if self
                 .commands
@@ -199,7 +199,7 @@ impl PlayLink {
                 mailbox.store.open = true;
                 mailbox.close_task_board();
             } else {
-                mailbox.store.pending = false;
+                mailbox.store.abandon_browse();
                 mailbox.task_board.status = TaskBoardStatus::SessionEnded;
             }
         }

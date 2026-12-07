@@ -111,12 +111,15 @@ For a fresh decision, refusal precedence for a cancel, in the order Game decides
    publication stop returns conflict rather than publishing it
    (`crates/gameplay/durability/src/durability/character_services.rs:87-105,203-226`);
 2. an operation already occupied by a v1, creation/bootstrap, Bazaar or account
-   deletion decision, or a readable operation/command binding mismatch, is an
+   deletion decision, or a command, operation-id or listed-revision binding
+   mismatch, is an
    existing-operation conflict (`character_services.rs:227-248`);
-3. an undecodable intent stores `CHAR_CMD_INTENT_INVALID`; a decodable intent
-   checks the stored `(variant, source_revision)`
-   uniqueness and returns `CHAR_CMD_OPERATION_CONFLICT` for a prior decided
-   pair; this is a stored refusal, distinct from the conflicts above
+3. canonical JSON with a unique matching command, operation id, source revision
+   and command variant stores `CHAR_CMD_INTENT_INVALID` when its remaining
+   payload is invalid. Opaque, oversized, non-canonical or ambiguous input
+   remains non-terminal. A fully decoded intent checks the stored
+   `(variant, source_revision)` uniqueness and leaves a contradictory prior
+   pair non-terminal
    (`character_services.rs:249-279`);
 4. intent time and account-closure checks produce `CHAR_CMD_INTENT_INVALID`,
    `CHAR_CMD_INTENT_EXPIRED` or `CHAR_CMD_ACCOUNT_NOT_ELIGIBLE`;
@@ -141,8 +144,9 @@ dependencies do not enter `execute` or create a durable refusal.
 ### Terminal finalization
 
 After the current process/incarnation and recovery fences, stored-receipt lookup
-precedes every fresh-decision check. When the same operation, command and exact
-intent has a stored receipt, Game returns that receipt byte-for-byte unless the
+precedes every fresh-decision check. When the same operation, command, listed
+source revision and exact intent has a stored receipt, Game returns that receipt
+byte-for-byte unless the
 durable publication-stop row applies; a stopped receipt or contradictory
 binding returns conflict (`crates/gameplay/durability/src/durability/character_services.rs:87-105,203-226`).
 
@@ -153,14 +157,21 @@ can reactivate or otherwise mutate the character. `CancelCharacterDeletion`
 cancel precedence above and before the revision check, the same
 code a cancel receives when the deadline is reached or finalization wins a race
 (`crates/gameplay/durability/src/durability/character_services.rs`, `execute`).
-Every other character service command is refused with
-`CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check.
+Every other enabled character service command is refused with
+`CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check. A command outside the
+activation allowlist is refused with `CHAR_CMD_UNSUPPORTED` only after canonical
+decoding and an exact command, operation-id and source-revision match to the
+listed key. The refusal claims the same variant/revision occupancy and uses the
+same account-scoped clock rollback check as an enabled command.
 
 Automatic finalization is not a command and has no command receipt: Game
-records a `FINALIZE` change without an operation id and emits a private
-`DELETED` tombstone on the services feed
-(`apps/game-server/migrations/2833_character_service_projection.sql`). LCFA
-omits the finalized character; the private services feed keeps the tombstone.
+records a `FINALIZE` change without an operation id
+(`crates/gameplay/durability/src/durability/character_services.rs:133-166`) and emits a
+private `DELETED` tombstone on the services feed
+(`apps/game-server/migrations/2833_character_service_projection.sql:31-49`). LCFA
+omits the finalized character
+(`crates/gameplay/durability/src/durability/account_characters_projection.rs:32-47`);
+the private services feed keeps the tombstone.
 A refused cancel after finalization stores its REJECTED receipt like any other
 decision. Subject to the process/incarnation and recovery fences, that stored
 receipt is replayed byte-for-byte unless its durable publication stop applies.
@@ -202,16 +213,15 @@ remain Platform concerns.
 closed v2 vocabulary and its validation/refusal shape do not authorize serving
 or enabling sex changes.
 
-Activation prerequisite: the current v2 consumer has one shared switch
-(`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` / `platform.services_v2_enabled`) and,
-when it is on, dispatches every v2 command to the decider
-(`crates/gameplay/native-admission-source/src/character_commands.rs`,
-`decide_services`), which can commit a sex change or a World transfer
-(`crates/gameplay/durability/src/durability/character_services.rs`). Before
-the switch is turned on in any environment, Game must gate fresh execution to
-`ScheduleCharacterDeletion`, `CancelCharacterDeletion` and `RenameCharacter`
-and refuse the other v2 commands, while keeping exact replay of already stored
-receipts. Until that gate exists the switch stays off.
+The shared v2 consumer switch (`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` /
+`platform.services_v2_enabled`) dispatches the closed v2 vocabulary, but fresh
+execution is always limited by the durability allowlist to
+`ScheduleCharacterDeletion`, `CancelCharacterDeletion` and `RenameCharacter`.
+`ChangeCharacterSex` and `TransferCharacterWorld` receive
+`CHAR_CMD_UNSUPPORTED`. Before that gate, Game first returns conflict for a
+readable command or operation-id contradiction or an operation id occupied by
+another command profile. An existing receipt replays only when its command and
+intent bytes match exactly and no applicable durable publication stop exists.
 
 `TransferCharacterWorld` keeps the Game behaviour recorded under *Standard
 World transfer* above, but its activation is a follow-up tracked by
@@ -288,6 +298,9 @@ bound to immutable receipt bytes and recovery generation, including restart.
 
 ## Conservative readings and activation prerequisites
 
+The activation rule and replay conditions are defined under *Commands outside
+this activation slice* above and apply in every environment.
+
 The proposal says, verbatim:
 
 > backoff on 429/503 at most 10 s
@@ -311,7 +324,9 @@ An absent initialized progression baseline therefore keeps a service pending;
 this path does not fabricate gameplay initialization metadata or an admitted
 session to obtain it. Existing gameplay initialization must establish that
 owning dependency first. Same-key contradictory heads remain conflicts even
-when another malformed member prevents full decoding.
+when another malformed member prevents full decoding. A canonical, unique and
+matching identity with an invalid payload is instead attributable and settles
+deterministically as `CHAR_CMD_INTENT_INVALID`.
 
 For retention the proposal says:
 
@@ -377,9 +392,17 @@ Terminal lifecycle-4 roots remain immutable history but do not occupy portfolio
 slots or enter a new CloseAccount manifest. The existing account-wide closure
 fence still covers their account; lifecycle 4 independently denies admission.
 Bazaar capacity uses the same live-root view. Receipt replay checks the original
-binding, process and recovery fences before any account-security refresh.
-Oversized reads reuse v1's bounded oversized-command binding and store a terminal
-invalid-intent receipt; a corrected intent cannot reuse that operation.
+command, operation id, listed revision and intent-byte binding, process and
+recovery fences before any account-security refresh. An oversized, non-JSON,
+non-canonical, ambiguous or listed-key contradictory intent returns conflict
+without execution or a terminal receipt; historical command-only oversized
+markers are never replay bindings. Canonical JSON with a unique matching
+identity but an invalid payload receives terminal `CHAR_CMD_INTENT_INVALID`.
+Exact stored-receipt replay remains byte-bound and precedes fresh eligibility
+checks only after the listed revision matches. A disabled command receives
+`CHAR_CMD_UNSUPPORTED` only for a canonical matching intent. A pending page
+containing two operations for one command variant and source revision is
+rejected as a whole before either operation is decided.
 
 Resync rereads ownership under the portfolio and root locks and preserves
 same-epoch quarantine. Phase one pages by the existing CharacterId primary key,

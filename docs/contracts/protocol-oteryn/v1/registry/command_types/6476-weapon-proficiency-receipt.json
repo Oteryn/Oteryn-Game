@@ -1,0 +1,10 @@
+{
+  "id": 6476,
+  "name": "WEAPON_PROFICIENCY_RECEIPT",
+  "owner_decision": "Weapon proficiency submission outcome recovery (s6ns3r2)",
+  "capability": 736,
+  "payload_schema": "weapon-proficiency-receipt-v1.md",
+  "result_schema": "weapon-proficiency-receipt-v1.md",
+  "max_payload_bytes": 41,
+  "max_result_payload_bytes": 10
+}

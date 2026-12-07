@@ -154,12 +154,7 @@ pub(super) fn perform(
             state.page = Page::Products;
             state.fields = Default::default();
             state.fields[3] = panel.browser.search.clone();
-            link.store_browse(
-                &panel.browser.category,
-                &panel.browser.search,
-                panel.browser.sort,
-                0,
-            );
+            link.store_refresh_products();
             true
         }
         Kind::RetryPurchase => link.store_retry_purchase_bound(panel),

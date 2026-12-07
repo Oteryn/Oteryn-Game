@@ -3,6 +3,61 @@ use crate::foundation::{ChannelId, WorldId};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, SessionContinuity};
 use oteryn_protocol_oteryn::{CommandStatus, encode_command_result};
 
+#[tokio::test]
+async fn guard_refusal_keeps_an_issued_ordinal_pending() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::gameplay_transport::connection::serve::outbound::reject_parked_or_unavailable;
+    for write in [
+        WriteState::NotIssued,
+        WriteState::IssuedUnknown,
+        WriteState::Committed,
+    ] {
+        let owner = SessionCommands::default();
+        let mut admitted = session()?;
+        let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+        assert!(matches!(
+            stream.begin(1, 1, 0, false),
+            Ok(CommandAction::Execute)
+        ));
+        let original =
+            crate::foundation::CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        owner.record_write(original, write);
+        let (mut socket, mut peer) = tokio::io::duplex(256);
+        let result = reject_parked_or_unavailable(
+            &mut socket,
+            &mut admitted,
+            &mut stream,
+            1,
+            &[],
+            CommandStatus::Rejected,
+        )
+        .await;
+        drop(socket);
+        let mut wire = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut peer, &mut wire).await?;
+        drop(stream);
+        if write == WriteState::NotIssued {
+            assert!(result.is_ok());
+            assert!(!wire.is_empty());
+            assert!(owner.resumable(&admitted));
+        } else {
+            assert!(result.is_err());
+            assert!(
+                wire.is_empty(),
+                "a guard cannot settle a possibly committed write"
+            );
+            assert!(owner.pending_reconciliation(original));
+            owner
+                .complete_reconciled(original, false, &[1])
+                .ok_or("settle original receipt")?;
+            owner
+                .recover_trade_continuity(&mut admitted)
+                .ok_or("recover continuity")?;
+            assert!(owner.resumable(&admitted));
+        }
+    }
+    Ok(())
+}
+
 #[test]
 fn activity_recovery_excludes_late_stream_open_and_releases_on_drop()
 -> Result<(), Box<dyn std::error::Error>> {
@@ -59,7 +114,7 @@ fn activity_recovery_never_erases_command_or_result_truth() -> Result<(), Box<dy
     let mut resumed = SessionCommandStream::open(Some(&owner), &admitted).ok_or("resume")?;
     assert!(matches!(
         resumed.begin(1, 2, 1, false),
-        Ok(CommandAction::Replay(_))
+        Ok(CommandAction::Replay(..))
     ));
     Ok(())
 }
@@ -250,7 +305,7 @@ fn session_ingress_reserves_terminalizes_evicts_and_recovers()
     let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("recover")?;
     assert!(matches!(
         stream.begin(1, 2, 9, false),
-        Ok(CommandAction::Replay(_))
+        Ok(CommandAction::Replay(..))
     ));
     assert!(matches!(
         stream.begin(2, 2, 10, false),
@@ -264,7 +319,7 @@ fn session_ingress_reserves_terminalizes_evicts_and_recovers()
     ));
     assert!(matches!(
         stream.begin(2, 2, 11, false),
-        Ok(CommandAction::Replay(_))
+        Ok(CommandAction::Replay(..))
     ));
     drop(stream);
     admitted.continuity.next_command_id = 3;
@@ -460,7 +515,7 @@ fn session_ingress_npc_recovery_requires_the_original_inactive_reservation()
         admitted.continuity.connection_generation = 2;
         let mut resumed =
             SessionCommandStream::open(Some(&owner), &admitted).ok_or("resumed stream")?;
-        let CommandAction::Replay(frame) = resumed
+        let CommandAction::Replay(frame, _) = resumed
             .begin(1, 2, 1, false)
             .map_err(|_| "original replay")?
         else {
@@ -560,7 +615,7 @@ fn consumable_issued_unknown_keeps_its_wire_and_replays_only_the_proven_result()
     assert!(owner.resumable(&admitted));
     let mut resumed = SessionCommandStream::open(Some(&owner), &admitted).ok_or("resume")?;
     let sequence = admitted.continuity.server_sequence;
-    let Ok(CommandAction::Replay(frame)) = resumed.begin(1, 2, sequence, false) else {
+    let Ok(CommandAction::Replay(frame, _)) = resumed.begin(1, 2, sequence, false) else {
         return Err("did not replay the original ordinal".into());
     };
     let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;

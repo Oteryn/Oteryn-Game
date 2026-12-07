@@ -349,6 +349,7 @@ pub async fn run(
     }
 }
 
+mod metrics;
 #[cfg(test)]
 mod tests;
 

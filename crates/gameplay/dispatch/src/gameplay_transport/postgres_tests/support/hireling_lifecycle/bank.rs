@@ -335,9 +335,12 @@ async fn continue_after_resume(h: &Harness, owner: &ComposedFreshAdmission<'_, '
     let missing: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_bank_operations WHERE transaction_id=encode($1,'hex')::uuid")
         .bind(pending.transaction.as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(missing,0,"stale pending retries cannot produce a money receipt");
-    let completion = owner.root.resume_npc_bank(owner.character,owner.holder,current,pending.command)
-        .await.map_err(debug)?.ok_or("accepted native continuation")?;
-    assert!(matches!(completion.outcome,BankOperationOutcome::Committed(_)));
+    let (outcome, committed) = crate::durability::with_stalled_commit_response(
+        owner.root.resume_npc_bank(owner.character, owner.holder, current, pending.command),
+    ).await;
+    assert!(committed, "PostgreSQL must commit the accepted Bank invocation before ack loss");
+    assert!(matches!(outcome, Err(BankError::Unavailable(crate::durability::DurabilityError::CommitOutcomeUnknown))));
+    super::super::maintain_ready(owner.root).await?;
     assert_eq!(balance(h).await?,4);
     let proof: (String,String) = sqlx::query_as("SELECT c.origin_connection_generation::text,o.source_connection_generation::text \
         FROM game_npc_bank_confirmations c JOIN game_account_bank_operations o USING(operation_occurrence_id) \

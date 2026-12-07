@@ -5,17 +5,18 @@
 //!
 //! Each enabled stream has one task: it reads the durable cursor, requests the next page after
 //! it, checks the page and projects it with the cursor in one transaction
-//! ([`DurabilityRoot::apply_platform_stream_page`]). A full page is followed at once; a short one
-//! waits [`IDLE_POLL`]; a failure backs off like the Premium pull. All streams are off unless
-//! their variable is `true`, and an enabled stream needs its own identity.
+//! ([`DurabilityRoot::apply_platform_stream_page`]). A full page is followed at once. The
+//! revocation puller also follows short nonempty pages immediately until it reads an empty page.
+//! Failures back off like the Premium pull. All streams are off unless their variable is `true`,
+//! and an enabled stream needs its own identity.
 pub mod enforcement;
 pub mod profile_b;
 
-use crate::durability::DurabilityRoot;
 use crate::durability::platform_streams::{
     LoyaltySnapshot, PageCounts, PageOutcome, PlatformStream, SanctionDecision, SecurityRevocation,
-    StreamPage,
+    SecurityRevocationAck, StreamPage, security_revocation_cursor_position,
 };
+use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::premium::client::{
     ClientConfigError, IDENTITY_VAR, PLATFORM_CA_VAR, PULL_TIMEOUT, PremiumClientConfig,
     PullFailure, URL_VAR, platform_http, post_json,
@@ -66,7 +67,7 @@ pub fn request_body(stream: PlatformStream, after: Option<&str>, limit: usize) -
         return None;
     }
     if stream == PlatformStream::SecurityRevocations {
-        if after.is_some_and(|cursor| !security_cursor(cursor)) {
+        if after.is_some_and(|cursor| security_revocation_cursor_position(cursor).is_none()) {
             return None;
         }
         #[derive(Serialize)]
@@ -160,12 +161,6 @@ struct SecurityItemJson {
     cause: i16,
     effective_at_ms: i64,
 }
-fn security_cursor(cursor: &str) -> bool {
-    cursor
-        .strip_prefix("v1:")
-        .and_then(|n| n.parse::<u64>().ok().map(|value| value.to_string() == n))
-        .unwrap_or(false)
-}
 fn uuid_v7(text: &str) -> Option<[u8; 16]> {
     let id = uuid(text)?;
     (id[6] >> 4 == 7 && id[8] & 0xc0 == 0x80).then_some(id)
@@ -185,11 +180,14 @@ pub fn decode_page(stream: PlatformStream, raw: &[u8], limit: usize) -> Option<P
                 || page
                     .next_cursor
                     .as_deref()
-                    .is_some_and(|cursor| !security_cursor(cursor))
+                    .is_some_and(|cursor| security_revocation_cursor_position(cursor).is_none())
             {
                 return None;
             }
             let count = page.items.len();
+            if (count == 0) != page.next_cursor.is_none() {
+                return None;
+            }
             let items = page
                 .items
                 .into_iter()
@@ -608,9 +606,13 @@ impl StreamPuller {
 /// Why one pull did not advance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Failure {
-    Store,
+    NotIssued,
+    CursorRead,
     Pull(PullFailure),
     Malformed,
+    ApplyRejected,
+    Conflict,
+    IssuedUnknown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -627,8 +629,9 @@ async fn pull_once(
     let after = root
         .platform_stream_cursor(puller.stream)
         .await
-        .map_err(|_| Failure::Store)?;
-    let body = request_body(puller.stream, after.as_deref(), PAGE_LIMIT).ok_or(Failure::Store)?;
+        .map_err(|_| Failure::CursorRead)?;
+    let body =
+        request_body(puller.stream, after.as_deref(), PAGE_LIMIT).ok_or(Failure::NotIssued)?;
     let raw = tokio::time::timeout(
         PULL_TIMEOUT,
         post_json(&puller.http, &puller.endpoint, body, MAX_PAGE_BYTES),
@@ -640,20 +643,10 @@ async fn pull_once(
     match root
         .apply_platform_stream_page(after, page.records, page.next_cursor)
         .await
-        .map_err(|_| Failure::Store)?
+        .map_err(classify_apply_failure)?
     {
         PageOutcome::Advanced(counts) => {
-            if puller.stream == PlatformStream::SecurityRevocations {
-                oteryn_error_codes::emit(
-                    "oteryn-game-server",
-                    &oteryn_error_codes::Line::new(
-                        oteryn_error_codes::Level::Info,
-                        "social",
-                        "security_revocation_stream_page",
-                    )
-                    .field("result", oteryn_error_codes::FieldValue::Token("applied")),
-                );
-            } else if counts != PageCounts::default() {
+            if counts != PageCounts::default() {
                 event(&format!(
                     "event=platform_stream_page stream={} applied={} replayed={} stale={} skipped={}",
                     puller.name(),
@@ -665,8 +658,83 @@ async fn pull_once(
             }
             Ok(if page.full { Step::More } else { Step::Wait })
         }
+        PageOutcome::SecurityRevocationsCommitted(ack) => {
+            oteryn_error_codes::emit(
+                "oteryn-game-server",
+                &oteryn_error_codes::Line::new(
+                    oteryn_error_codes::Level::Info,
+                    "social",
+                    "security_revocation_stream_page",
+                )
+                .field("result", oteryn_error_codes::FieldValue::Token("applied")),
+            );
+            oteryn_error_codes::emit("oteryn-game-server", &revocation_ack_line(&ack));
+            // The byte budget can shorten a nonempty page. Only empty proves catch-up.
+            Ok(if ack.caught_up() {
+                Step::Wait
+            } else {
+                Step::More
+            })
+        }
+        PageOutcome::SecurityRevocationConflict => Err(Failure::Conflict),
+        PageOutcome::SecurityRevocationNotIssued => Err(Failure::NotIssued),
+        PageOutcome::InvalidSecurityRevocationPage => Err(Failure::Malformed),
         PageOutcome::Superseded => Ok(Step::Wait),
     }
+}
+
+fn classify_apply_failure(error: DurabilityError) -> Failure {
+    match error {
+        DurabilityError::Unavailable
+        | DurabilityError::RootNotReady
+        | DurabilityError::HolderBusy(_) => Failure::NotIssued,
+        DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed => {
+            Failure::IssuedUnknown
+        }
+        _ => Failure::ApplyRejected,
+    }
+}
+
+fn revocation_ack_line(ack: &SecurityRevocationAck) -> oteryn_error_codes::Line<'_> {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+
+    Line::new(Level::Info, "social", "security_revocation_stream_ack")
+        .field(
+            "result",
+            FieldValue::Token(if ack.caught_up() {
+                "caught_up"
+            } else {
+                "committed"
+            }),
+        )
+        .field(
+            "cursor",
+            FieldValue::Token(ack.cursor.as_deref().unwrap_or("none")),
+        )
+        .field("page", FieldValue::U64(ack.page as u64))
+        .field("read_at_ms", FieldValue::U64(ack.read_at_ms as u64))
+        .field("applied", FieldValue::U64(ack.applied as u64))
+        .field("replayed", FieldValue::U64(ack.replayed as u64))
+        .field(
+            "lag_ms",
+            ack.lag_ms()
+                .map_or(FieldValue::Token("none"), |ms| FieldValue::U64(ms as u64)),
+        )
+}
+
+fn revocation_failure_line(failure: Failure) -> oteryn_error_codes::Line<'static> {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+
+    let result = match failure {
+        Failure::NotIssued => "not_issued",
+        Failure::CursorRead | Failure::Pull(_) => "read_failed",
+        Failure::Malformed => "invalid_page",
+        Failure::ApplyRejected => "apply_rejected",
+        Failure::Conflict => "idempotency_conflict",
+        Failure::IssuedUnknown => "issued_unknown",
+    };
+    Line::new(Level::Warn, "social", "security_revocation_stream_failed")
+        .field("result", FieldValue::Token(result))
 }
 
 async fn run(
@@ -695,12 +763,7 @@ async fn run(
                 if puller.stream == PlatformStream::SecurityRevocations {
                     oteryn_error_codes::emit(
                         "oteryn-game-server",
-                        &oteryn_error_codes::Line::new(
-                            oteryn_error_codes::Level::Warn,
-                            "social",
-                            "security_revocation_stream_failed",
-                        )
-                        .field("result", oteryn_error_codes::FieldValue::Token("failed")),
+                        &revocation_failure_line(failure),
                     );
                 } else {
                     event(&format!(
@@ -710,7 +773,7 @@ async fn run(
                 }
                 let retry_after = match failure {
                     Failure::Pull(pull) => pull.retry_after(),
-                    Failure::Store | Failure::Malformed => None,
+                    _ => None,
                 };
                 let delay = crate::premium::refresh::after_failure(
                     attempt,

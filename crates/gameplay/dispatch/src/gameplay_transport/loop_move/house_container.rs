@@ -207,7 +207,7 @@ pub(super) async fn move_item(
     let command_ref = crate::foundation::CommandRef::new(command.game_session_id, id);
     admission.mark_item_mutation(
         command_ref,
-        super::super::session_ingress::ItemMutationReceipt::HouseMove(context.house().clone()),
+        super::super::session_ingress::ItemMutationReceipt::HouseMove(context.receipt_context()),
     );
     let weights = super::super::item_ref_admission::NativeItemWeights(native)
         .for_pickup(admission, fence.game_session_id);
@@ -251,8 +251,13 @@ pub(super) async fn move_item(
         }
     };
     let result = write.await.checkout_outcome();
+    use super::super::session_ingress::WriteState;
     if matches!(result, CheckoutOutcome::Acquired(Ok(_))) {
         super::super::record_committed();
+        admission
+            .states
+            .command_ingress
+            .record_write(command_ref, WriteState::Committed);
         admission
             .states
             .attack
@@ -265,6 +270,16 @@ pub(super) async fn move_item(
         CheckoutOutcome::Acquired(Err(error)) => refused(error),
         CheckoutOutcome::Busy(busy) => LoopMoveResult::HolderBusy(busy),
         CheckoutOutcome::Failed(error) => {
+            if matches!(
+                error,
+                crate::durability::DurabilityError::CommitOutcomeUnknown
+            ) {
+                admission
+                    .states
+                    .command_ingress
+                    .record_write(command_ref, WriteState::IssuedUnknown);
+            }
+
             crate::gameplay_transport::report_checkout_failure(&error);
             LoopMoveResult::Unknown
         }
