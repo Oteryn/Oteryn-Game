@@ -503,7 +503,7 @@ fn finish_filter(
     else {
         return;
     };
-    if fields.iter().count() != 4
+    if fields.iter().count() != 4 + usize::from(panel.details.presentation_selected)
         || depot.0 != key
         || !guard.allows(depot_id)
         || !guard.allows(search_id)
@@ -524,6 +524,9 @@ fn finish_filter(
         pending.0 = Some((key, source));
         return;
     }
+    let Some(play) = &owner.play else {
+        return;
+    };
     let mut filter = panel.details.filter;
     filter.search = search.value().to_string();
     filter.depot_only = checked;
@@ -554,11 +557,17 @@ fn finish_filter(
                 };
                 filter.forge_class = value;
             }
+            FilterKind::Tier => {
+                let Some(value) = optional_number(&value) else {
+                    play.link
+                        .market_filter_error("Enter a forge tier from 0 to 255 or leave it blank.");
+                    return;
+                };
+                filter.forge_tier = value;
+            }
         }
     }
-    if filter.valid()
-        && let Some(play) = &owner.play
-    {
+    if filter.valid() {
         play.link
             .market_query(MarketQuery::Catalogue { filter, page: 0 });
     }

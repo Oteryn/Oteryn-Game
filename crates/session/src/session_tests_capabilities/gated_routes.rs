@@ -31,6 +31,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (99, &[115], &[]),
         (60, &[78], &[26]),
         (62, &[79], &[27]),
+        // Capability 588 changes the catalogue payload on the existing Market route.
         (63, &[80, 6126, 6128], &[28]),
         (64, &[81], &[]),
         (68, &[85], &[]),
