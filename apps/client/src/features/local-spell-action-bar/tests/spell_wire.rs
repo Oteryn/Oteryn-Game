@@ -16,7 +16,7 @@ use std::time::Duration;
 use tokio::io::DuplexStream;
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
-type Peer = tokio::task::JoinHandle<Result<(), Error>>;
+type Peer = tokio::task::JoinHandle<Result<DuplexStream, Error>>;
 
 use oteryn_session::spell_catalog::{
     CAPABILITY_ACTOR_SPELL_CATALOG_DIRECTION_V1, CAPABILITY_ACTOR_SPELL_CATALOG_V1,
@@ -35,7 +35,8 @@ async fn peer(
     targeted: bool,
     expected: SpellCastIntent,
     catalog: Option<(Vec<u8>, bool)>,
-) -> Result<(), Error> {
+    reply: (CommandStatus, Vec<u8>),
+) -> Result<DuplexStream, Error> {
     let bootstrap = read_frame(&mut stream).await?;
     let mut capabilities = vec![6, 17];
     if let Some((_, selected)) = &catalog {
@@ -180,18 +181,32 @@ async fn peer(
             1,
             11,
             command.command_id,
-            CommandStatus::Accepted,
-            &actor_spell::encode_spell_cast_result(SpellCastDisposition::TargetIllegal),
+            reply.0,
+            &reply.1,
         )?,
     )
     .await?;
-    Ok(())
+    Ok(stream)
 }
 
 pub(crate) async fn open_spell_peer(
     targeted: bool,
     expected: SpellCastIntent,
     catalog: Option<(Vec<u8>, bool)>,
+) -> Result<(Session<DuplexStream>, Peer), Error> {
+    open_spell_peer_with_reply(
+        targeted,
+        expected,
+        catalog,
+        (CommandStatus::Accepted, actor_spell::encode_spell_cast_result(SpellCastDisposition::TargetIllegal)),
+    ).await
+}
+
+pub(crate) async fn open_spell_peer_with_reply(
+    targeted: bool,
+    expected: SpellCastIntent,
+    catalog: Option<(Vec<u8>, bool)>,
+    reply: (CommandStatus, Vec<u8>),
 ) -> Result<(Session<DuplexStream>, Peer), Error> {
     let (client, server) = tokio::io::duplex(64 * 1024);
     let mut needed = vec![6, 17];
@@ -207,7 +222,7 @@ pub(crate) async fn open_spell_peer(
         .copied()
         .filter(|id| needed.contains(id))
         .collect();
-    let peer = tokio::spawn(peer(server, targeted, expected, catalog));
+    let peer = tokio::spawn(peer(server, targeted, expected, catalog, reply));
     let session = Session::admit(
         client,
         Admission {

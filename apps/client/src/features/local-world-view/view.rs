@@ -246,7 +246,7 @@ impl PlayView {
             self.visuals.clear();
             self.sounds.clear();
             self.combat_line = None;
-            self.target_walk_feedback = None;
+            self.movement = Default::default();
         }
         if let Some(scope) = &pushed.activity_scope {
             self.apply_activity_scope(scope)?;

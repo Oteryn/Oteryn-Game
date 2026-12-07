@@ -28,7 +28,7 @@ impl PlayView {
             creature_drag: Default::default(),
             world_context_feedback: None,
             death: Default::default(),
-            target_walk_feedback: None,
+            movement: Default::default(),
             world_clock: None,
             served_channel: None,
             world_weather: None,

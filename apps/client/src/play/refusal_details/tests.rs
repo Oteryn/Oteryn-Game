@@ -15,7 +15,7 @@ use std::time::Duration;
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
 struct Peer {
-    steps: VecDeque<Option<RefusalDetail>>,
+    steps: VecDeque<(StepDisposition, Option<RefusalDetail>)>,
     uses: VecDeque<String>,
     detail: Option<RefusalDetail>,
 }
@@ -25,20 +25,21 @@ impl Stepper for Peer {
         self.detail
     }
 
-    async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
-        self.detail = self
+    async fn step(&mut self, direction: StepDirection) -> Result<StepOutcome, SessionError> {
+        assert_eq!(direction, StepDirection::North);
+        let (disposition, detail) = self
             .steps
             .pop_front()
             .ok_or(SessionError::SessionUnusable)?;
+        self.detail = detail;
         Ok(StepOutcome {
             step_wait_ms: 0,
             command_id: 1,
-            status: CommandStatus::Accepted,
-            disposition: if self.detail.is_some() {
-                StepDisposition::Blocked
-            } else {
-                StepDisposition::Moved
+            status: match disposition {
+                StepDisposition::Rejected | StepDisposition::TooEarly => CommandStatus::Rejected,
+                StepDisposition::Moved | StepDisposition::Blocked => CommandStatus::Accepted,
             },
+            disposition,
             result_server_sequence: 1,
             world_spatial_delta: None,
             world_object_overlay_delta: None,
@@ -95,8 +96,11 @@ fn clhud_step_and_use_driver_present_every_detail_and_clear_success() -> Result<
                 .map_err(|error| format!("{error:?}"))?
                 .block_on(async {
                     let (link, commands, outbox) = play_channel();
-                    let mut steps: VecDeque<_> = RefusalDetail::ALL.into_iter().map(Some).collect();
-                    steps.push_back(None);
+                    let mut steps: VecDeque<_> = RefusalDetail::ALL
+                        .into_iter()
+                        .map(|detail| (StepDisposition::Blocked, Some(detail)))
+                        .collect();
+                    steps.push_back((StepDisposition::Moved, None));
                     let mut uses: VecDeque<_> = RefusalDetail::ALL
                         .into_iter()
                         .map(|detail| detail.reference_message().to_owned())
@@ -151,6 +155,55 @@ fn clhud_step_and_use_driver_present_every_detail_and_clear_success() -> Result<
         })?
         .join()
         .map_err(|_| "refusal detail driver thread failed")?
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn native_arrow_displays_step_refusals_without_server_detail() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), Error> {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            runtime.block_on(async {
+                let cases = [
+                    (StepDisposition::Rejected, "Movement refused."),
+                    (StepDisposition::TooEarly, "Wait before moving again."),
+                    (StepDisposition::Blocked, "The way is blocked."),
+                ];
+                let (link, commands, outbox) = play_channel();
+                let task = tokio::spawn(run_session(
+                    Peer {
+                        steps: cases
+                            .into_iter()
+                            .map(|(disposition, _)| (disposition, None))
+                            .collect(),
+                        uses: VecDeque::new(),
+                        detail: None,
+                    },
+                    commands,
+                    outbox,
+                ));
+                let mut view = crate::play::tests::view()?;
+                let origin = view.own();
+                for (index, (_, expected)) in cases.into_iter().enumerate() {
+                    view.arrow(StepDir::North);
+                    rendered(&mut view, &link, |view| {
+                        view.step_receipt()
+                            .is_some_and(|step| step.reply_count == index as u64 + 1)
+                    })
+                    .await?;
+                    assert_eq!(view.own(), origin);
+                    assert_eq!(view.combat_status(), format!("spells 1-4 {expected}"));
+                }
+                link.request_logout();
+                tokio::time::timeout(Duration::from_secs(3), task).await??;
+                Ok(())
+            })
+        })?
+        .join()
+        .map_err(|_| "step refusal driver thread failed")?
 }
 
 #[test]

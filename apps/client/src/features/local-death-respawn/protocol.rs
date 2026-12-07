@@ -292,7 +292,7 @@ impl PlayView {
             self.cursor_spell = None;
             self.in_flight = false;
             self.scene.clear_target()?;
-            self.target_walk_feedback = None;
+            self.movement = Default::default();
             self.combat_line = None;
         }
         if blocked {
