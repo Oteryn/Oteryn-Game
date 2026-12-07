@@ -172,6 +172,23 @@ pub(super) async fn exercise(
         .install_companion_policies(&mut *owner.runtime.lock().await)
         .map_err(debug)?;
     let mitmah = "oteryn:creature.mitmah_vanguard";
+    if name.ends_with("-ancient-aucar") {
+        let grants = || sqlx::query_as::<_, (i64, i64)>(
+            "SELECT count(*) FILTER (WHERE unlock_key='oteryn:outfit.ancient_aucar/quest-grant/2'),
+                    count(*) FILTER (WHERE unlock_key IN ('oteryn:outfit.ancient_aucar/quest-grant/0',
+                                                          'oteryn:outfit.ancient_aucar/quest-grant/1'))
+             FROM game_account_appearance_unlock_receipts",
+        ).fetch_one(&h.pool);
+        death(owner, admitted, mitmah, 60000).await?;
+        assert_eq!(grants().await?, (0, 0), "the unqualified death earns no outfit grant");
+        predecessor(owner, admitted, "s7", 60001).await?;
+        death(owner, admitted, mitmah, 60002).await?;
+        assert_eq!(value(h, "s8").await?, 1);
+        assert_eq!(grants().await?, (1, 0), "only the second addon is earned");
+        death(owner, admitted, mitmah, 60003).await?;
+        assert_eq!(grants().await?, (1, 0), "a later death keeps the original receipt");
+        return Ok(());
+    }
     if name.ends_with("-xp") || name.ends_with("-departed") {
         return assert_mitmah_award_after_reward_settlement(
             owner,

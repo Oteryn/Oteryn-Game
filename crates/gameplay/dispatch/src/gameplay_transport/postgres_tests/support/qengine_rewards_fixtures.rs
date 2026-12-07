@@ -128,6 +128,7 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
             | super::s06_ripptor_fixtures::NAME
             | "qengine-rewards-frosty-sleighs"
             | "qengine-rewards-frosty-sleighs-legacy-dialogue"
+            | "qengine-rewards-m25-galthen-native-deaths-ancient-aucar"
     ) {
         // These composed PostgreSQL fixtures overflowed the 128 MiB scenario thread in
         // debug builds. Keep their deeply nested reward and item-dispatch futures bounded
