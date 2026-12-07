@@ -1,0 +1,19 @@
+{
+  "status": "previewed",
+  "error": null,
+  "result": {
+    "bank_revision": "68020304-0506-7008-800a-0b0c0d0e0f68",
+    "discrepancy_id": "69020304-0506-7008-800a-0b0c0d0e0f69",
+    "discrepancy_revision": "1",
+    "source_ledger_entry_ref": "68020304-0506-7008-800a-0b0c0d0e0f68",
+    "correction_line_id": "6a020304-0506-7008-800a-0b0c0d0e0f6a",
+    "classification": "CORRECTION_CREDIT",
+    "delta_gold": 12,
+    "balance_before": 100,
+    "balance_after": 112,
+    "held_gold": 0,
+    "credit_headroom": 8999999999999900,
+    "remaining_allowance_before": 40,
+    "remaining_allowance_after": 28
+  }
+}

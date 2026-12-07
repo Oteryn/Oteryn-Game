@@ -1,0 +1,8 @@
+{
+  "status": "expired",
+  "error": {
+    "code": "ADM_EXPIRED",
+    "retryable": false
+  },
+  "result": null
+}

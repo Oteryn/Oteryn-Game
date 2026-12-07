@@ -1,0 +1,215 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "error",
+        "result"
+      ],
+      "properties": {
+        "status": {
+          "const": "previewed"
+        },
+        "error": {
+          "type": "null"
+        },
+        "result": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "bank_revision",
+            "discrepancy_id",
+            "discrepancy_revision",
+            "source_ledger_entry_ref",
+            "correction_line_id",
+            "classification",
+            "delta_gold",
+            "balance_before",
+            "balance_after",
+            "held_gold",
+            "credit_headroom",
+            "remaining_allowance_before",
+            "remaining_allowance_after"
+          ],
+          "properties": {
+            "bank_revision": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "discrepancy_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "discrepancy_revision": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,18}$"
+            },
+            "source_ledger_entry_ref": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "correction_line_id": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+            },
+            "classification": {
+              "enum": [
+                "CORRECTION_CREDIT",
+                "CORRECTION_DEBIT"
+              ]
+            },
+            "delta_gold": {
+              "type": "integer",
+              "minimum": -999999999999,
+              "maximum": 999999999999,
+              "not": {
+                "const": 0
+              }
+            },
+            "balance_before": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9000000000000000
+            },
+            "balance_after": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9000000000000000
+            },
+            "held_gold": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9000000000000000
+            },
+            "credit_headroom": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9000000000000000
+            },
+            "remaining_allowance_before": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9000000000000000
+            },
+            "remaining_allowance_after": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9000000000000000
+            }
+          }
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "error",
+        "result"
+      ],
+      "properties": {
+        "status": {
+          "const": "expired"
+        },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "retryable"
+          ],
+          "properties": {
+            "code": {
+              "const": "ADM_EXPIRED"
+            },
+            "retryable": {
+              "const": false
+            }
+          }
+        },
+        "result": {
+          "type": "null"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "error",
+        "result"
+      ],
+      "properties": {
+        "status": {
+          "const": "rejected"
+        },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "retryable"
+          ],
+          "properties": {
+            "code": {
+              "const": "ADM_BUSY"
+            },
+            "retryable": {
+              "const": true
+            }
+          }
+        },
+        "result": {
+          "type": "null"
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "status",
+        "error",
+        "result"
+      ],
+      "properties": {
+        "status": {
+          "const": "rejected"
+        },
+        "error": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "code",
+            "retryable"
+          ],
+          "properties": {
+            "code": {
+              "enum": [
+                "ADM_INVALID_PARAMS",
+                "ADM_PREVIEW_STALE",
+                "BANK_HEADROOM_INSUFFICIENT",
+                "CORRECTION_LIMIT",
+                "CURRENCY_UNSUPPORTED",
+                "DISCREPANCY_ALLOWANCE_EXCEEDED",
+                "LEDGER_PROVENANCE_UNVERIFIED",
+                "UNHELD_BALANCE_INSUFFICIENT"
+              ]
+            },
+            "retryable": {
+              "const": false
+            }
+          }
+        },
+        "result": {
+          "type": "null"
+        }
+      }
+    }
+  ]
+}

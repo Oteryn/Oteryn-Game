@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "LEDGER_PROVENANCE_UNVERIFIED",
+    "retryable": false
+  },
+  "result": null
+}

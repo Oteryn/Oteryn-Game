@@ -1,0 +1,8 @@
+{
+  "status": "rejected",
+  "error": {
+    "code": "ADM_PREVIEW_STALE",
+    "retryable": false
+  },
+  "result": null
+}
