@@ -1,5 +1,9 @@
 //! Host-owned restore staging evidence. ADM supplies the digest and selection;
 //! the host resolves the candidate through its pinned staging directory.
+mod stopped_host;
+
+pub use stopped_host::{HostStopFenceError, StoppedHost, verify_stopped_host};
+
 use oteryn_admin_contracts::{canonical, parse_json};
 use oteryn_gameplay_node_files::secure_file::{FileClass, FileError, read_checked};
 use serde::{Deserialize, Serialize};

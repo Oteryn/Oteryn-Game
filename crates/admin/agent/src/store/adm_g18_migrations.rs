@@ -15,26 +15,6 @@ use serde_json::{Value, json};
 use std::fmt::Write;
 
 impl PostgresStore {
-    pub(super) async fn migration_delivery_conflict(
-        &self,
-        request: &Request,
-        agent: &str,
-        epoch: u64,
-        body: &Value,
-    ) -> Result<Option<Value>, E> {
-        let binding = oteryn_admin_contracts::effect_command_digest(request)
-            .map_err(|_| E::AdmInvalidParams)?;
-        sqlx::query_scalar("SELECT game_admin_g18_migration_conflict($1,$2,$3,$4,$5)")
-            .bind(sqlx::types::Json(request))
-            .bind(agent)
-            .bind(i64::try_from(epoch).map_err(|_| E::AdmInvalidParams)?)
-            .bind(binding)
-            .bind(body)
-            .fetch_one(&self.pool)
-            .await
-            .map_err(ack_error)
-    }
-
     pub(super) async fn prepare_g18_migrations(
         &self,
         route: &MigrationRoute,
@@ -80,6 +60,7 @@ impl PostgresStore {
             Attempt::Registered => {}
             Attempt::Recorded => return recorded_response(batch.connection(), commit).await,
             Attempt::Legacy => return Err(E::AdmForbidden),
+            Attempt::ConflictRecorded => return Err(E::AdmIdempotencyConflict),
         }
         let targets = [json!({"database_id": database, "maintenance_window_id": window_id})];
         authorize_effect(batch.connection(), &request_json, &targets)

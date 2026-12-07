@@ -1,4 +1,6 @@
 use super::*;
+mod adm_g18_migrations;
+
 use crate::{
     channel::{Agent, Clock, Transport},
     config::Config,

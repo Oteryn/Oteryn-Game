@@ -1,4 +1,6 @@
 //! Offline Character authority shared by restore preview and the mutation owner.
+mod custody;
+
 use super::{
     DurabilityError, DurabilityRoot,
     character_authority::{
@@ -20,6 +22,7 @@ pub struct CharacterRestoreFence {
     pub recovery_generation: u64,
     pub session_generation: Option<u64>,
     pub progress: CharacterRestoreProgress,
+    pub custody_digest: [u8; 32],
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -154,6 +157,7 @@ async fn lock_offline_character(
         recovery_generation: recovery.recovery_generation,
         session_generation,
         progress: read_progress(tx, character, expected_revision).await?,
+        custody_digest: custody::read(tx, character, world).await?,
     })
 }
 

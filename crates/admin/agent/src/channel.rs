@@ -539,10 +539,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ) => Err(E::AdmTargetUnavailable),
             Err(FinishError::Rejected(E::AdmAgentSuperseded)) => Err(E::AdmAgentSuperseded),
             Err(FinishError::Rejected(error)) => {
-                if request.kind == Kind::Command
-                    && !(request.operation == Operation::DbMigrationsApply.name()
-                        && error == E::AdmIdempotencyConflict)
-                {
+                if request.kind == Kind::Command {
                     match self.reconcile_local_effect(request, Some(error)).await? {
                         StoredEffect::Legacy => {}
                         StoredEffect::Unknown => return Err(E::AdmTargetUnavailable),
@@ -638,30 +635,20 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             return Ok(());
         }
         let request_id = &request.request_id;
-        let migration_conflict = adm_g18_migrations::is_conflicting_migration(request, body);
-        let stored = if migration_conflict {
-            let Some(stored) = self.retain_migration_conflict(request, body).await? else {
-                return Ok(());
-            };
-            stored
-        } else {
-            let stored = tokio::time::timeout(
-                DATABASE_REPLY_BUDGET,
-                self.store
-                    .save_delivery(&self.config.agent_id, request_id, body),
-            )
-            .await;
-            let Ok(Ok(stored)) = stored else {
-                return Ok(());
-            };
-            stored
+        let stored = tokio::time::timeout(
+            DATABASE_REPLY_BUDGET,
+            self.store
+                .save_delivery(&self.config.agent_id, request_id, body),
+        )
+        .await;
+        let Ok(Ok(stored)) = stored else {
+            return Ok(());
         };
         // The journal may already hold a different envelope. Verify what we send.
         if !self.result_can_be_published(request, &stored) {
             return Ok(());
         }
         if request.kind == Kind::Command
-            && !migration_conflict
             && !matches!(
                 tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,

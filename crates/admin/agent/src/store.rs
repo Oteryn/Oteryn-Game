@@ -87,16 +87,6 @@ pub trait IdempotencyStore {
     ) -> impl Future<Output = Result<Response, FinishError>> + Send {
         std::future::ready(Err(E::AdmTargetUnavailable.into()))
     }
-    fn retain_g18_migration_conflict(
-        &self,
-        _request: &Request,
-        _agent: &str,
-        _epoch: u64,
-        _body: &serde_json::Value,
-    ) -> impl Future<Output = Result<Option<serde_json::Value>, E>> + Send {
-        std::future::ready(Ok(None))
-    }
-
     fn finish_sanction(
         &mut self,
         _commit: CommandCommit<'_>,
@@ -230,7 +220,12 @@ impl IdempotencyStore for PostgresStore {
         route: &MigrationRoute,
         commit: CommandCommit<'_>,
     ) -> Result<Response, FinishError> {
-        finish_prepared(commit.deadline, self.prepare_g18_migrations(route, &commit)).await
+        let result =
+            finish_prepared(commit.deadline, self.prepare_g18_migrations(route, &commit)).await;
+        match result {
+            Err(FinishError::Rejected(E::AdmTargetUnavailable)) => Err(FinishError::ReadFailed),
+            result => result,
+        }
     }
 
     async fn finish_sanction(
@@ -312,16 +307,6 @@ impl IdempotencyStore for PostgresStore {
             &[],
         )
         .await
-    }
-    async fn retain_g18_migration_conflict(
-        &self,
-        request: &Request,
-        agent: &str,
-        epoch: u64,
-        body: &serde_json::Value,
-    ) -> Result<Option<serde_json::Value>, E> {
-        self.migration_delivery_conflict(request, agent, epoch, body)
-            .await
     }
     async fn lookup(&mut self, operation_id: &str) -> Result<Option<(String, Response)>, E> {
         let row = sqlx::query(

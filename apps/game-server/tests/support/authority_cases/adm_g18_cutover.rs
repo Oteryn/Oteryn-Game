@@ -6,8 +6,9 @@ use oteryn_gameplay_durability::{
         lookup_cutover, preview_cutover, stage_cutover,
     },
 };
+use oteryn_gameplay_native_admission_source::restore_notice::{RestoreNotice, encode};
 use sqlx::{AssertSqlSafe, PgPool};
-use std::{num::NonZeroU64, time::Duration};
+use std::time::Duration;
 use tokio::time::Instant;
 
 #[test]
@@ -103,9 +104,15 @@ async fn exercise(
     let approved = preview_cutover(pool, inventory, deadline()).await?;
     let operation_id = id(1);
     let intent_digest = [2; 32];
-    let event_id = id(3);
-    let generation = NonZeroU64::new(2).ok_or("invalid recovery generation")?;
-    let binding = CutoverBinding::new(operation_id, intent_digest, event_id, generation)?;
+    let notice = RestoreNotice {
+        source_authority: "game-eu1".into(),
+        restore_event_id: id(3),
+        restored_generation: 1,
+        new_recovery_generation: 2,
+        restore_point: 1_790_000_000,
+        backup_label: "eu1-daily".into(),
+    };
+    let binding = CutoverBinding::new(operation_id, intent_digest, &notice)?;
     let StagedCutover::Prepared {
         transaction,
         receipt,
@@ -142,6 +149,17 @@ async fn exercise(
     };
     assert_eq!(receipt, retry_receipt);
     transaction.commit().await?;
+    let retained_notice: String = sqlx::query_scalar(
+        "SELECT restore_notice FROM public.adm_game_cutover_receipts
+         WHERE operation_id = encode($1, 'hex')::uuid",
+    )
+    .bind(operation_id.as_slice())
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(
+        retained_notice,
+        encode(&notice).map_err(|error| format!("{error:?}"))?
+    );
     for (name, expected_oid) in [
         (active, approved.candidate_oid()),
         (retired, approved.active_oid()),
@@ -155,14 +173,25 @@ async fn exercise(
         assert_eq!(row, (expected_oid, false));
     }
     assert_eq!(
-        lookup_cutover(pool, &operation_id, &intent_digest, deadline()).await?,
-        Some(receipt)
+        lookup_cutover(pool, &operation_id, &intent_digest, deadline())
+            .await?
+            .as_ref(),
+        Some(&receipt)
     );
     match stage_cutover(pool, &approved, &binding, deadline()).await? {
         StagedCutover::Recorded(replay) => assert_eq!(replay, receipt),
         StagedCutover::Prepared { .. } => return Err("committed cutover was staged twice".into()),
     }
-    let conflict = CutoverBinding::new(operation_id, [5; 32], event_id, generation)?;
+    let conflict = CutoverBinding::new(operation_id, [5; 32], &notice)?;
+    assert!(matches!(
+        stage_cutover(pool, &approved, &conflict, deadline()).await,
+        Err(CutoverError::IdempotencyConflict)
+    ));
+    let altered_notice = RestoreNotice {
+        restore_point: notice.restore_point + 1,
+        ..notice
+    };
+    let conflict = CutoverBinding::new(operation_id, intent_digest, &altered_notice)?;
     assert!(matches!(
         stage_cutover(pool, &approved, &conflict, deadline()).await,
         Err(CutoverError::IdempotencyConflict)

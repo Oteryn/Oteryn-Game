@@ -26,7 +26,10 @@ struct Results(Arc<Mutex<Vec<Value>>>);
 impl Transport for Results {
     async fn post(&self, endpoint: &str, body: Value) -> Result<Value, ErrorCode> {
         assert_eq!(endpoint, "results");
-        self.0.lock().map_err(|_| ErrorCode::AdmInternal)?.push(body);
+        self.0
+            .lock()
+            .map_err(|_| ErrorCode::AdmInternal)?
+            .push(body);
         Ok(json!({"status":"recorded"}))
     }
 }
@@ -130,7 +133,9 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         .create_new(true)
         .mode(0o600)
         .open(&file)?
-        .write_all(&serde_json::to_vec(&json!({"username": role, "password": password.to_string()}))?)?;
+        .write_all(&serde_json::to_vec(
+            &json!({"username": role, "password": password.to_string()}),
+        )?)?;
     let result = async {
         sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
             "CREATE ROLE {role} LOGIN PASSWORD '{password}' VALID UNTIL '{expiration}';
@@ -150,9 +155,11 @@ async fn cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
     .await;
     std::fs::remove_file(file)?;
     std::fs::remove_dir(directory)?;
-    sqlx::raw_sql(sqlx::AssertSqlSafe(format!("DROP OWNED BY {role} CASCADE; DROP ROLE {role};")))
-        .execute(pool)
-        .await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(format!(
+        "DROP OWNED BY {role} CASCADE; DROP ROLE {role};"
+    )))
+    .execute(pool)
+    .await?;
     result
 }
 
@@ -196,6 +203,10 @@ async fn commands(pool: &sqlx::PgPool, credential_file: PathBuf) -> Result<(), W
     });
     let mut policy = baseline.policy;
     policy.environment = Some(Environment::Test);
+    let clock = OffsetDateTime::now_utc();
+    let signer = policy.signers.first_mut().ok_or("missing test signer")?;
+    signer.not_before = (clock - time::Duration::minutes(1)).format(&Rfc3339)?;
+    signer.not_after = (clock + time::Duration::minutes(30)).format(&Rfc3339)?;
     policy.operations.insert(
         preview.operation.clone(),
         OperationPolicy {
@@ -304,6 +315,9 @@ async fn commands(pool: &sqlx::PgPool, credential_file: PathBuf) -> Result<(), W
     assert_eq!(delivered.len(), 1);
     let delivered = delivered.pop().ok_or("missing conflict response")?;
     assert_eq!(delivered["request_id"], conflicting.request_id);
-    refusal(serde_json::from_value(delivered)?, ErrorCode::AdmIdempotencyConflict);
+    refusal(
+        serde_json::from_value(delivered)?,
+        ErrorCode::AdmIdempotencyConflict,
+    );
     Ok(())
 }

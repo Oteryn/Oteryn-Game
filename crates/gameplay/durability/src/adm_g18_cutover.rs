@@ -1,7 +1,9 @@
 //! Transactional publication of an already verified, disconnected PostgreSQL candidate.
 mod receipts;
+mod reconciliation;
 
 pub use receipts::{CUTOVER_RECEIPT_SCHEMA, CutoverBinding, CutoverReceipt, lookup_cutover};
+pub use reconciliation::{CutoverNoticeError, publish_reconciled_cutover_notice};
 
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use std::{error::Error, fmt};
@@ -193,6 +195,18 @@ pub async fn stage_cutover(
     }
     timeout_at(deadline, async {
         let mut transaction = control.begin().await?;
+        let remaining_ms = i64::try_from(
+            deadline
+                .saturating_duration_since(Instant::now())
+                .as_millis(),
+        )
+        .map_err(|_| CutoverError::Expired)?;
+        let effect_deadline: String = sqlx::query_scalar(
+            "SELECT (clock_timestamp() + $1::bigint * interval '1 millisecond')::text",
+        )
+        .bind(remaining_ms)
+        .fetch_one(&mut *transaction)
+        .await?;
         sqlx::query("SET LOCAL lock_timeout = '100ms'")
             .execute(&mut *transaction)
             .await?;
@@ -226,7 +240,8 @@ pub async fn stage_cutover(
         if Instant::now() >= deadline {
             return Err(CutoverError::Expired);
         }
-        let receipt = receipts::record_receipt(&mut transaction, binding, approved).await?;
+        let receipt =
+            receipts::record_receipt(&mut transaction, binding, approved, &effect_deadline).await?;
         if Instant::now() >= deadline {
             return Err(CutoverError::Expired);
         }
