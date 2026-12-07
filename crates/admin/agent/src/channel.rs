@@ -1,7 +1,7 @@
 use crate::{
     config::Config,
     policy::Policy,
-    store::{DATABASE_REPLY_BUDGET, FinishError, IdempotencyStore, NonceStore},
+    store::{DATABASE_REPLY_BUDGET, FinishError, IdempotencyStore, NonceStore, StoredEffect},
     verifier::{self, Evidence},
 };
 use ed25519_dalek::SigningKey;
@@ -50,11 +50,15 @@ impl HttpsTransport {
         let ca = reqwest::Certificate::from_pem(&std::fs::read(&config.mtls_ca_path)?)?;
         let client = reqwest::Client::builder()
             .identity(identity)
-            .add_root_certificate(ca)
             .https_only(true)
             .redirect(reqwest::redirect::Policy::none())
-            .timeout(Duration::from_secs(30))
-            .build()?;
+            .timeout(Duration::from_secs(30));
+        let client = if config.environment_trust.is_some() {
+            client.tls_certs_only([ca])
+        } else {
+            client.add_root_certificate(ca)
+        }
+        .build()?;
         Ok(Self {
             client,
             origin: config.platform_endpoint.trim_end_matches('/').into(),
@@ -120,6 +124,15 @@ pub fn advertised() -> BTreeSet<String> {
         .collect()
 }
 
+/// The first implemented version is the one sent in the legacy hello.
+fn executor_versions(operation: &str) -> &'static [u32] {
+    if operation == Operation::PlayerKick.name() {
+        &[2]
+    } else {
+        &[1]
+    }
+}
+
 pub struct Agent<T, S, C> {
     pub config: Config,
     pub policy: Policy,
@@ -128,8 +141,50 @@ pub struct Agent<T, S, C> {
     pub store: S,
     pub clock: C,
     pub signing_key: SigningKey,
+    negotiated: Option<NegotiatedWireVersions>,
+}
+impl<T, S, C> Agent<T, S, C> {
+    pub fn new(
+        config: Config,
+        policy: Policy,
+        transport: T,
+        read_pool: Option<sqlx::PgPool>,
+        store: S,
+        clock: C,
+        signing_key: SigningKey,
+    ) -> Self {
+        Self {
+            config,
+            policy,
+            transport,
+            read_pool,
+            store,
+            clock,
+            signing_key,
+            negotiated: None,
+        }
+    }
 }
 impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> Agent<T, S, C> {
+    fn check_environment_trust(&self) -> Result<(), E> {
+        match &self.config.environment_trust {
+            None if self.policy.environment.is_none() => Ok(()),
+            Some(trust)
+                if self.policy.environment == Some(trust.environment)
+                    && trust.contains(self.clock.now())
+                    && trust.public_key == self.signing_key.verifying_key()
+                    && !self
+                        .policy
+                        .signers
+                        .iter()
+                        .any(|s| s.key() == Some(trust.public_key)) =>
+            {
+                Ok(())
+            }
+            _ => Err(E::AdmSignerUntrusted),
+        }
+    }
+
     fn clock_text(&self) -> Result<String, E> {
         OffsetDateTime::from_unix_timestamp(self.clock.now())
             .map_err(|_| E::AdmInternal)?
@@ -154,18 +209,62 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         operations
     }
 
-    pub async fn hello(&self) -> Result<(), E> {
+    pub async fn hello(&mut self) -> Result<(), E> {
+        self.negotiated = None;
+        self.check_environment_trust()?;
         let operations = self.operations();
-        self.transport.post("hello", json!({
+        let legacy = WireVersions {
+            operations: operations
+                .iter()
+                .map(|operation| OperationVersion {
+                    operation: operation.clone(),
+                    version: executor_versions(operation)[0],
+                })
+                .collect(),
+            result_schema_revisions: [ResultSchemaRevision::V1.number()].into(),
+        };
+        let mut body = json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
             "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
-            "operations":operations.iter().map(|op| {
-                json!({"operation":op,"version":if op == Operation::PlayerKick.name() { 2 } else { 1 }})
-            }).collect::<Vec<_>>(),
+            "operations":legacy.operations,
             "worlds":self.config.worlds,"nodes":self.config.nodes,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?
-        })).await?;
+        });
+        if !self.config.negotiate_wire_versions {
+            self.transport.post("hello", body).await?;
+            return Ok(());
+        }
+
+        let offer = WireVersions {
+            operations: operations
+                .iter()
+                .flat_map(|operation| {
+                    executor_versions(operation)
+                        .iter()
+                        .map(|&version| OperationVersion {
+                            operation: operation.clone(),
+                            version,
+                        })
+                })
+                .collect(),
+            result_schema_revisions: ResultSchemaRevision::ALL
+                .iter()
+                .map(|r| r.number())
+                .collect(),
+        };
+        body["operations"] = json!(offer.operations);
+        body["result_schema_revisions"] = json!(offer.result_schema_revisions);
+        let reply = self.transport.post("hello", body).await?;
+        let negotiated = if reply.is_null() {
+            legacy.clone().negotiate(&legacy)
+        } else {
+            let peer: WireVersions =
+                serde_json::from_value(reply).map_err(|_| E::AdmInvalidParams)?;
+            offer.negotiate(&peer)
+        };
+        self.negotiated = Some(negotiated.map_err(|_| E::AdmInvalidParams)?);
         Ok(())
     }
+
     pub async fn heartbeat(&self) -> Result<(), E> {
         self.transport.post("heartbeat", json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?})).await?;
         Ok(())
@@ -214,22 +313,31 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
         Ok(response)
     }
-    async fn process_inner(&mut self, r: &Request) -> Result<Response, FinishError> {
-        let now = self.clock.now();
-        let op = verifier::authenticate(r, &self.policy, &self.operations(), now)?;
+    async fn process_inner(
+        &mut self,
+        r: &Request,
+        op: Operation,
+        now: i64,
+    ) -> Result<Response, FinishError> {
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
         let nonce_seen =
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
                 .await
                 .map_err(|_| E::AdmTargetUnavailable)??;
+        let preview_digest = if !nonce_seen && r.risk_class == RiskClass::R4 && !r.dry_run {
+            tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.trusted_effect_preview(r))
+                .await
+                .map_err(|_| FinishError::ReadFailed)?
+                .map_err(|_| FinishError::ReadFailed)?
+        } else {
+            None
+        };
         let evidence = Evidence {
             nonce_seen,
+            preview_digest,
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
-        if op == Operation::PlayerKick && r.operation_version != 2 {
-            return Err(E::AdmPreconditionFailed.into());
-        }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
         // Keep policy-only records from previous agents readable.
@@ -274,12 +382,20 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .world_id
             .as_ref()
             .is_some_and(|world| !self.config.worlds.contains(world))
+            || (self.config.environment_trust.is_some()
+                && r.target
+                    .node_id
+                    .as_ref()
+                    .is_some_and(|node| !self.config.nodes.contains(node)))
         {
             return Err(E::AdmTargetNotFound.into());
         }
 
         let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
         let deadline = tokio::time::Instant::now() + self.clock.until(expires);
+        if r.kind == Kind::Command {
+            self.journal(r, &replay_digest, deadline).await?;
+        }
         let retained = tokio::time::timeout_at(
             deadline,
             self.store
@@ -289,7 +405,6 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         .map_err(|_| E::AdmExpired)??;
         crate::read::check_deadline(deadline)?;
         if node_command {
-            self.journal(r, &replay_digest, deadline).await?;
             return self.process_node(op, r).await;
         }
         let response = tokio::time::timeout_at(deadline, async {
@@ -334,7 +449,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         if !retain {
             return Ok(response);
         }
-        self.journal(r, &replay_digest, deadline).await?;
+        if r.kind == Kind::Query {
+            self.journal(r, &replay_digest, deadline).await?;
+        }
         let params_digest = replay_digest;
         let finished = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
             let worlds = crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?;
@@ -358,19 +475,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .finish(r, &params_digest, &response, now, deadline)
                 .await
         };
-        if matches!(finished, Err(FinishError::CommitUnknown)) {
-            // Recovery gets its own budget. The request was valid before COMMIT,
-            // and an absent row can still belong to a transaction in flight.
-            let retained = tokio::time::timeout(
-                DATABASE_REPLY_BUDGET,
-                self.store.lookup(&r.admin_operation_id),
-            )
-            .await;
-            if let Ok(Ok(Some((binding, retained)))) = retained
-                && binding == params_digest
-            {
-                return Ok(retained);
-            }
+        if matches!(finished, Err(FinishError::CommitUnknown))
+            && let Ok(Some(response)) =
+                tokio::time::timeout(DATABASE_REPLY_BUDGET, self.recover(r, &params_digest)).await
+        {
+            return Ok(response);
         }
         finished
     }
@@ -382,7 +491,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<(), E> {
         tokio::time::timeout_at(
             deadline.min(tokio::time::Instant::now() + DATABASE_REPLY_BUDGET),
-            self.store.journal(&self.config.agent_id, request, binding),
+            self.store.journal(
+                &self.config.agent_id,
+                self.config.owner_epoch,
+                request,
+                binding,
+            ),
         )
         .await
         .map_err(|_| E::AdmTargetUnavailable)??;
@@ -461,13 +575,35 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
 
     pub async fn process(&mut self, request: &Request) -> Result<Response, E> {
-        match self.process_inner(request).await {
+        self.check_environment_trust()?;
+        if self.config.negotiate_wire_versions && self.negotiated.is_none() {
+            return Err(E::AdmTargetUnavailable);
+        }
+        let now = self.clock.now();
+        let authentication = verifier::authenticate(request, &self.policy, &self.operations(), now);
+        let outcome = match authentication
+            .and_then(|op| self.require_operation_version(op, request.operation_version))
+        {
+            Ok(op) => self.process_inner(request, op, now).await,
+            Err(code) => Err(code.into()),
+        };
+        match outcome {
             Ok(response) => Ok(response),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
             Err(
                 FinishError::CommitUnknown | FinishError::IssuedUnknown | FinishError::ReadFailed,
             ) => Err(E::AdmTargetUnavailable),
+            Err(FinishError::Rejected(E::AdmAgentSuperseded)) => Err(E::AdmAgentSuperseded),
             Err(FinishError::Rejected(error)) => {
+                if request.kind == Kind::Command {
+                    match self.reconcile_local_effect(request, Some(error)).await? {
+                        StoredEffect::Legacy => {}
+                        StoredEffect::Unknown => return Err(E::AdmTargetUnavailable),
+                        StoredEffect::Evidence(proof) => {
+                            return self.proof_response(request, &proof);
+                        }
+                    }
+                }
                 let mut response = self.response(request, Err(error))?;
                 // A failure is audited without retaining an idempotent result.
                 // If the DB itself is unavailable, report no ledger id rather than
@@ -490,6 +626,16 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             }
         }
     }
+
+    fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
+        match &self.negotiated {
+            Some(versions) if versions.allows_operation(op.name(), version) => Ok(op),
+            None if Some(&version) == executor_versions(op.name()).first() => Ok(op),
+            None if op == Operation::PlayerKick => Err(E::AdmPreconditionFailed),
+            _ => Err(E::AdmUnknownOperation),
+        }
+    }
+
     pub async fn deliver(&mut self, batch: Value) -> Result<(), E> {
         let requests = batch.as_array().ok_or(E::AdmInvalidParams)?;
         if requests.len() > 32 {
@@ -504,11 +650,44 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 Err(error) => return Err(error),
             };
             if let Ok(body) = self.wire(&request, response).await {
-                self.publish(&request.request_id, &body).await?;
+                self.publish(&request, &body).await?;
             }
         }
         Ok(())
     }
+    /// Build a signed pending delivery for an admitted account command.
+    /// The executor owns its delivery and terminal receipt lifecycle.
+    pub fn pending_account_result(
+        &self,
+        request: &Request,
+        pending: PendingAccountResult,
+        game_ledger_id: Option<String>,
+    ) -> Result<Value, E> {
+        self.check_environment_trust()?;
+        let revision = self.result_schema_revision()?;
+        let response = pending
+            .sign(
+                request,
+                &self.config.agent_id,
+                &self.config.build_revision,
+                game_ledger_id,
+                &self.signing_key,
+            )
+            .map_err(|_| E::AdmInvalidParams)?;
+        let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
+        revision
+            .encode(body, &self.signing_key)
+            .map_err(|_| E::AdmInvalidParams)
+    }
+
+    fn result_schema_revision(&self) -> Result<ResultSchemaRevision, E> {
+        match &self.negotiated {
+            Some(versions) => Ok(versions.result_schema_revision()),
+            None if !self.config.negotiate_wire_versions => Ok(ResultSchemaRevision::V1),
+            None => Err(E::AdmTargetUnavailable),
+        }
+    }
+
     async fn wire(&self, request: &Request, response: Response) -> Result<Value, E> {
         let op = Operation::parse(&request.operation);
         let original = if response.game_ledger_id.is_some()
@@ -524,13 +703,53 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             Some(body) => body,
             None => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
         };
+        let revision = self.result_schema_revision()?;
         if close_read_body(op, &mut body) {
+            if self.config.environment_trust.is_some() || revision == ResultSchemaRevision::V2 {
+                return Err(E::AdmInvalidParams);
+            }
             body["signature"] = json!(sign(&body, &self.signing_key).map_err(|_| E::AdmInternal)?);
         }
-        Ok(body)
+        revision
+            .encode(body, &self.signing_key)
+            .map_err(|_| E::AdmInvalidParams)
     }
 
-    async fn publish(&mut self, request_id: &str, body: &Value) -> Result<(), E> {
+    fn result_can_be_published(&self, request: &Request, body: &Value) -> bool {
+        let Ok(revision) = ResultSchemaRevision::from_envelope(body) else {
+            return false;
+        };
+        let shared = match &self.negotiated {
+            Some(versions) => versions.allows_result_schema(revision),
+            None => !self.config.negotiate_wire_versions && revision == ResultSchemaRevision::V1,
+        };
+        if !shared {
+            return false;
+        }
+        let Some(trust) = &self.config.environment_trust else {
+            return revision == ResultSchemaRevision::V1
+                || body["signature"].as_str().is_some_and(|sig| {
+                    verify_signature(body, sig, &self.signing_key.verifying_key()).is_ok()
+                });
+        };
+        trust.contains(self.clock.now())
+            && body["agent_id"] == self.config.agent_id
+            && body["request_id"] == request.request_id
+            && body["admin_operation_id"] == request.admin_operation_id
+            && body["completed_at"]
+                .as_str()
+                .and_then(crate::policy::timestamp)
+                .is_some_and(|completed| trust.contains(completed))
+            && body["signature"]
+                .as_str()
+                .is_some_and(|sig| verify_signature(body, sig, &trust.public_key).is_ok())
+    }
+
+    async fn publish(&mut self, request: &Request, body: &Value) -> Result<(), E> {
+        if !self.result_can_be_published(request, body) {
+            return Ok(());
+        }
+        let request_id = &request.request_id;
         let stored = tokio::time::timeout(
             DATABASE_REPLY_BUDGET,
             self.store
@@ -540,8 +759,28 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let Ok(Ok(stored)) = stored else {
             return Ok(());
         };
+        // The journal may already hold a different envelope. Verify what we send.
+        if !self.result_can_be_published(request, &stored) {
+            return Ok(());
+        }
+        if request.kind == Kind::Command
+            && !matches!(
+                tokio::time::timeout(
+                    DATABASE_REPLY_BUDGET,
+                    self.store.can_publish_attempt(
+                        request,
+                        &self.config.agent_id,
+                        self.config.owner_epoch
+                    ),
+                )
+                .await,
+                Ok(Ok(true))
+            )
+        {
+            return Ok(());
+        }
         match self.transport.post("results", stored).await {
-            Ok(_) => {
+            Ok(ack) if ack == json!({"status":"recorded"}) => {
                 let _ = tokio::time::timeout(
                     DATABASE_REPLY_BUDGET,
                     self.store.acknowledge(&self.config.agent_id, request_id),
@@ -549,12 +788,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .await;
             }
             Err(E::AdmAgentSuperseded) => return Err(E::AdmAgentSuperseded),
-            Err(_) => {} // Leave the signed body in the journal for another delivery attempt.
+            Ok(_) | Err(_) => {} // Keep the signed body until the peer records it.
         }
         Ok(())
     }
 
     pub(crate) async fn reconcile(&mut self) -> Result<(), E> {
+        self.check_environment_trust()?;
         let due =
             tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.due(&self.config.agent_id))
                 .await;
@@ -579,12 +819,73 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 };
                 body
             };
-            self.publish(&request.request_id, &body).await?;
+            self.publish(&request, &body).await?;
         }
         Ok(())
     }
 
+    async fn reconcile_local_effect(
+        &self,
+        request: &Request,
+        close: Option<E>,
+    ) -> Result<StoredEffect, E> {
+        tokio::time::timeout(
+            DATABASE_REPLY_BUDGET,
+            self.store.reconcile_local_effect(
+                request,
+                &self.config.agent_id,
+                self.config.owner_epoch,
+                close,
+            ),
+        )
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)?
+    }
+
+    fn proof_response(
+        &self,
+        request: &Request,
+        proof: &EffectLedgerEvidence,
+    ) -> Result<Response, E> {
+        if proof.request_id != request.request_id
+            || proof.admin_operation_id != request.admin_operation_id
+            || proof.original_agent_id != self.config.agent_id
+            || proof.original_owner_epoch != self.config.owner_epoch
+            || proof.current_agent_id != self.config.agent_id
+            || proof.current_owner_epoch != self.config.owner_epoch
+        {
+            return Err(E::AdmTargetUnavailable);
+        }
+        match (proof.status, &proof.receipt) {
+            (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Agent(receipt))) => {
+                Ok((**receipt).clone())
+            }
+            (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Node(receipt))) => {
+                let op = Operation::parse(&request.operation).ok_or(E::AdmUnknownOperation)?;
+                self.node_response(op, request, (**receipt).clone())
+                    .map_err(|_| E::AdmTargetUnavailable)
+            }
+            (EffectLedgerStatus::NoEffect, Some(EffectLedgerReceipt::NoEffect(receipt))) => {
+                let mut response = self.response(request, Err(receipt.reason))?;
+                response.game_ledger_id = Some(receipt.ledger_id.clone());
+                response.completed_at = Some(receipt.closed_at.clone());
+                response.signature =
+                    sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                Ok(response)
+            }
+            _ => Err(E::AdmTargetUnavailable),
+        }
+    }
+
     async fn recover(&mut self, request: &Request, binding: &str) -> Option<Response> {
+        if request.kind == Kind::Command {
+            match self.reconcile_local_effect(request, None).await.ok()? {
+                StoredEffect::Legacy => {}
+                StoredEffect::Unknown => return None,
+                StoredEffect::Evidence(proof) => return self.proof_response(request, &proof).ok(),
+            }
+        }
+
         let op = Operation::parse(&request.operation)?;
         if ACTIVE_NODE_OPERATIONS.contains(&op) {
             let receipt = self.store.node_receipt(request, binding).await.ok()??;
@@ -637,6 +938,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             let mut retry = tokio::time::interval(Duration::from_secs(5));
             retry.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
+                self.check_environment_trust()?;
                 let body = json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"wait_seconds":25,"limit":32});
                 let mut poll = std::pin::pin!(transport.post("channel", body));
                 let batch = loop {

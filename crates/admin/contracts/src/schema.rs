@@ -1,5 +1,6 @@
-use crate::{Operation, Request, Response, WireError};
+use crate::{Operation, Request, Response, ResultSchemaRevision, WireError};
 use schemars::{JsonSchema, schema_for};
+use serde_json::json;
 use std::collections::BTreeMap;
 
 type Schemas = BTreeMap<String, String>;
@@ -28,4 +29,16 @@ pub fn schemas() -> Result<BTreeMap<String, String>, WireError> {
     insert_pair::<crate::KickV2Params, crate::KickResult>(&mut out, "player.kick.v2")?;
     Operation::insert_schemas(&mut out)?;
     Ok(out)
+}
+
+/// The revision 2 envelope is outside the v1 catalog and its digest.
+pub fn result_schema_v2() -> Result<String, WireError> {
+    let mut schema = serde_json::to_value(schema_for!(Response))?;
+    let revision = ResultSchemaRevision::V2.number();
+    schema["properties"][ResultSchemaRevision::FIELD] = json!({"type":"integer","const":revision});
+    schema["required"]
+        .as_array_mut()
+        .ok_or("missing required envelope properties")?
+        .push(json!(ResultSchemaRevision::FIELD));
+    Ok(serde_json::to_string_pretty(&schema)? + "\n")
 }

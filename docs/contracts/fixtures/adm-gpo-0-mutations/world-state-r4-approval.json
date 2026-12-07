@@ -1,0 +1,12 @@
+{
+  "contract": "oteryn.admin-effect-approval.v1",
+  "approval_id": "019a5620-0000-7000-8000-000000000024",
+  "operation_id": "019a5620-0000-7000-8000-000000000022",
+  "requester": "a-17",
+  "approver": "second-admin",
+  "approved_at": "2026-11-05T12:00:00Z",
+  "approver_step_up_at": "2026-11-05T11:59:00Z",
+  "authority_revision": 4,
+  "approval_revision": 1,
+  "preview_digest": "eakHBV6OGABVkOrBJaWEx76cOxZ9vasxSWzvLJVj3eM"
+}
