@@ -18,11 +18,10 @@ window until the switch or its own end. A live effect starts with durable
 ACCEPTED_PENDING. A bounded current-owner consumer reconciles that operation
 without another Platform submission. It shares the existing admission relation
 lock order and checks the current incarnation, account, character, World,
-Channel, lease and connection generation. The current actor owner commits the
-physical move and records its acknowledgement with the durable position. The
-publisher uses that acknowledgement to advance the same operation to
-ONLINE_APPLIED. Lost acknowledgements resume the operation and replay
-terminal bytes. A configured offline restriction may return ON_NEXT_ADMISSION.
+Channel, lease and connection generation. After the actor owner accepts the
+physical placement, its last position and the terminal ONLINE_APPLIED receipt
+commit in one transaction with the existing outbox. A lost response replays
+the terminal bytes. A configured offline restriction may return ON_NEXT_ADMISSION.
 
 S2 installs a confinement guard on the exact actor while relocating it under
 the Channel owner. The carrier position commit checks the guard for normal,

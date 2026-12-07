@@ -1052,7 +1052,7 @@ pub struct ChannelActorCarrier {
     /// HOUSE-TRANSFER-1 custody metadata only; all actor state stays in `slots`.
     house_custody: Vec<house_custody::HouseResident>,
     activity_transfers: Vec<activity_transfer::ActivityFrozenPlayer>,
-    jail_cells: Vec<(ActorRef, LocalPosition)>,
+    jail_cells: Vec<jail::JailGuard>,
     cloak_blood_events: Vec<soul_war_native_health_events::CommittedCloakBloodEvent>,
     movement_latest: Vec<native_translation_events::CommittedMovementOccurrence>,
     movement_observed_us: u64,
@@ -2241,7 +2241,7 @@ impl ChannelActorCarrier {
         // here (SPAWN-CEILINGS-1: that would cost every removal O(spawn points)); every reader
         // of `SpawnCellState::live` checks the exact generation (`creature_alive`, `remove`),
         // so the stale reference reads as gone.
-        self.jail_cells.retain(|(held, _)| *held != actor_ref);
+        self.jail_cells.retain(|guard| guard.actor != actor_ref);
         Ok((actor, index))
     }
 

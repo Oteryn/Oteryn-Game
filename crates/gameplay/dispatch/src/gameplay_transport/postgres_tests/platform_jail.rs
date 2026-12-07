@@ -4,9 +4,11 @@ use super::{
 };
 use crate::content::{CollisionClass, LogicalCell, qualify_native_entry_room};
 use crate::durability::platform_streams::enforcement_wire::{
-    Code, Command, EnforcementResult, Intent, Profile, RuntimeEffect, State,
+    Code, Command, EnforcementResult, Intent, Profile, RuntimeEffect, State, StreamState,
 };
-use crate::foundation::{ChannelContentPin, CharacterLease, MovementLocalPosition};
+use crate::foundation::{
+    ChannelContentPin, CharacterLease, ConnectionGeneration, MovementLocalPosition,
+};
 use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 
@@ -61,14 +63,15 @@ async fn lifecycle(h: &Harness) -> TestResult {
         floor: entry.floor,
     };
     let cells = room.movement_cells();
-    let (jail, exit) = [
-        (-1, 0, StepDirection::East),
-        (1, 0, StepDirection::West),
-        (0, -1, StepDirection::South),
-        (0, 1, StepDirection::North),
+    let (jail, exit, enter) = [
+        (StepDirection::West, StepDirection::East),
+        (StepDirection::East, StepDirection::West),
+        (StepDirection::North, StepDirection::South),
+        (StepDirection::South, StepDirection::North),
     ]
     .into_iter()
-    .find_map(|(dx, dy, exit)| {
+    .find_map(|(enter, exit)| {
+        let (dx, dy) = enter.delta();
         let jail = MovementLocalPosition {
             x: temple.x + dx,
             y: temple.y + dy,
@@ -81,7 +84,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
         };
         (cells.index().lookup(cells.scope(), cell).ok() == Some(CollisionClass::Walkable)
             && !crate::map::floor::is_teleport(cells, cell))
-        .then_some((jail, exit))
+        .then_some((jail, exit, enter))
     })
     .ok_or("walkable adjacent fixture jail cell")?;
     let pin = ChannelContentPin::from_activation(
@@ -119,11 +122,45 @@ async fn lifecycle(h: &Harness) -> TestResult {
     .bind(temple.floor)
     .execute(&h.pool)
     .await?;
+    let mut offline_revoke = command.clone();
+    offline_revoke.operation_id = uuid(810);
+    offline_revoke.sanction_stream_id = uuid(811);
+    assert_eq!(
+        decide(h, &authority, &offline_revoke).await?.runtime_effect,
+        RuntimeEffect::OnNextAdmission
+    );
+    offline_revoke.operation_id = uuid(812);
+    offline_revoke.intent = Intent::Revoke;
+    offline_revoke.decision_revision = 2;
+    offline_revoke.prior_decision_revision = Some(1);
+    offline_revoke.effective_at_ms = None;
+    offline_revoke.expires_at_ms = None;
+    let offline_revoked = decide(h, &authority, &offline_revoke).await?;
+    assert_eq!(
+        (offline_revoked.state, offline_revoked.runtime_effect),
+        (State::Revoked, RuntimeEffect::None)
+    );
+    assert_eq!(
+        decide(h, &authority, &offline_revoke).await?,
+        offline_revoked
+    );
+
     let offline = decide(h, &authority, &command).await?;
     assert_eq!(
         (offline.state, offline.runtime_effect),
         (State::Applied, RuntimeEffect::OnNextAdmission)
     );
+    let mut conflict = command.clone();
+    conflict.reason_code = Some(9);
+    assert_eq!(decide(h, &authority, &conflict).await?, offline);
+    let recorded_conflict: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT FROM game_platform_enforcement_conflicts
+         WHERE operation_id = $1::uuid AND result_code = 'OPERATION_CONFLICT')",
+    )
+    .bind(&conflict.operation_id)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(recorded_conflict);
 
     prepare_current_session(h).await?;
     {
@@ -153,7 +190,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
         .platform_jail_enabled = true;
     deps.initialize(&owner).await;
     maintain_ready(&h.root).await?;
-    assert!(owner.reconcile_jail(deps.admitted).await);
+    assert!(owner.reconcile_jail(deps.admitted, true).await);
     assert_eq!(
         deps.runtime
             .lock()
@@ -164,7 +201,11 @@ async fn lifecycle(h: &Harness) -> TestResult {
         jail
     );
     assert_ne!(
-        owner.step(deps.actor, exit).await.disposition,
+        owner
+            .paced_step(deps.actor, deps.admitted.game_session_id, exit)
+            .await
+            .0
+            .disposition,
         StepDisposition::Moved
     );
 
@@ -177,7 +218,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
         State::AcceptedPending
     );
     maintain_ready(&h.root).await?;
-    assert!(owner.reconcile_jail(deps.admitted).await);
+    assert!(owner.reconcile_jail(deps.admitted, false).await);
     let replaced = decide(h, &authority, &command).await?;
     assert_eq!(
         (replaced.state, replaced.runtime_effect),
@@ -197,7 +238,15 @@ async fn lifecycle(h: &Harness) -> TestResult {
         State::AcceptedPending
     );
     maintain_ready(&h.root).await?;
-    assert!(owner.reconcile_jail(deps.admitted).await);
+    let mut stale_session = deps.admitted;
+    let mut stale_fence = stale_session.item_fence.ok_or("current fence")?;
+    stale_fence.connection_generation =
+        ConnectionGeneration::new(stale_fence.connection_generation.get() + 1).map_err(debug)?;
+    stale_session.item_fence = Some(stale_fence);
+    stale_session.continuity.connection_generation = stale_fence.connection_generation.get();
+    assert!(!owner.reconcile_jail(stale_session, false).await);
+    assert_eq!(published(h, &revoke).await?.state, State::AcceptedPending);
+    assert!(owner.reconcile_jail(deps.admitted, false).await);
     assert_eq!(
         deps.runtime
             .lock()
@@ -207,10 +256,19 @@ async fn lifecycle(h: &Harness) -> TestResult {
             .position(),
         temple
     );
-    let revoked = decide(h, &authority, &revoke).await?;
+    let revoked = published(h, &revoke).await?;
     assert_eq!(
         (revoked.state, revoked.runtime_effect),
         (State::Revoked, RuntimeEffect::OnlineApplied)
+    );
+    assert_eq!(decide(h, &authority, &revoke).await?, revoked);
+    assert_eq!(
+        owner
+            .paced_step(deps.actor, deps.admitted.game_session_id, enter)
+            .await
+            .0
+            .disposition,
+        StepDisposition::Moved
     );
 
     command.operation_id = uuid(804);
@@ -221,7 +279,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
         State::AcceptedPending
     );
     maintain_ready(&h.root).await?;
-    assert!(owner.reconcile_jail(deps.admitted).await);
+    assert!(owner.reconcile_jail(deps.admitted, false).await);
     let online = decide(h, &authority, &command).await?;
     assert_eq!(online.runtime_effect, RuntimeEffect::OnlineApplied);
     clock(h, until).await?;
@@ -236,7 +294,7 @@ async fn lifecycle(h: &Harness) -> TestResult {
         State::AcceptedPending
     );
     maintain_ready(&h.root).await?;
-    assert!(owner.reconcile_jail(deps.admitted).await);
+    assert!(owner.reconcile_jail(deps.admitted, false).await);
     assert_eq!(
         deps.runtime
             .lock()
@@ -246,12 +304,54 @@ async fn lifecycle(h: &Harness) -> TestResult {
             .position(),
         temple
     );
-    let expired = decide(h, &authority, &command).await?;
+    let expired = published(h, &command).await?;
     assert_eq!(
-        (expired.state, expired.runtime_effect),
-        (State::Expired, RuntimeEffect::OnlineApplied)
+        (expired.state, expired.stream_state, expired.runtime_effect),
+        (
+            State::Expired,
+            StreamState::Expired,
+            RuntimeEffect::OnlineApplied
+        )
+    );
+
+    command.operation_id = uuid(806);
+    command.decision_revision = 5;
+    command.prior_decision_revision = Some(4);
+    command.intent = Intent::Replace;
+    command.effective_at_ms = Some(until);
+    command.expires_at_ms = Some(until + 1000);
+    command.reason_code = Some(7);
+    assert_eq!(
+        decide(h, &authority, &command).await?.state,
+        State::AcceptedPending
+    );
+    maintain_ready(&h.root).await?;
+    assert!(owner.reconcile_jail(deps.admitted, false).await);
+    assert_eq!(published(h, &command).await?.state, State::Replaced);
+    clock(h, until + 1000).await?;
+    maintain_ready(&h.root).await?;
+    assert!(owner.reconcile_jail(deps.admitted, false).await);
+    assert_eq!(
+        deps.runtime
+            .lock()
+            .await
+            .read_actor_position(deps.actor)
+            .map_err(debug)?
+            .position(),
+        temple
     );
     Ok(())
+}
+
+async fn published(h: &Harness, command: &Command) -> TestResult<EnforcementResult> {
+    let bytes: Vec<u8> = sqlx::query_scalar(
+        "SELECT result_bytes FROM game_platform_enforcement_result_outbox
+         WHERE operation_id = $1::uuid ORDER BY receipt_revision DESC LIMIT 1",
+    )
+    .bind(&command.operation_id)
+    .fetch_one(&h.pool)
+    .await?;
+    EnforcementResult::parse(&bytes).ok_or("canonical published JAIL receipt".into())
 }
 
 fn uuid(n: u16) -> String {

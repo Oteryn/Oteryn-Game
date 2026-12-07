@@ -1,7 +1,8 @@
 //! Authoritative jail windows and channel-owner receipts.
 use super::*;
 use crate::durability::character_last_position::{
-    FinalLastPosition, LastPositionCell, LastPositionKey, LastPositionWrite, upsert_last_position,
+    FinalLastPosition, LastPositionCell, LastPositionKey, LastPositionWrite, load_last_position,
+    upsert_last_position,
 };
 use crate::durability::character_progression::assert_session_fence;
 use crate::durability::db::{commit_semantic_read, lock_admission_relations};
@@ -9,7 +10,10 @@ use crate::durability::item_transfer::CurrentCharacterItemFence;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum JailPlacement {
-    Confine(LastPositionCell),
+    Confine {
+        cell: LastPositionCell,
+        position_persisted: bool,
+    },
     Release(LastPositionCell),
 }
 
@@ -17,6 +21,14 @@ pub enum JailPlacement {
 pub enum JailPlacementResult {
     Present,
     Relocated(FinalLastPosition),
+    Deferred,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JailReconciliation {
+    Confined,
+    Unrestricted,
+    NoWork,
     Deferred,
 }
 
@@ -49,10 +61,11 @@ pub(super) async fn decide(
         return Ok(());
     }
     let now = result.decided_at_ms;
-    let session: Option<(i16, i16)> = sqlx::query_as(
-        "SELECT runtime_scope_kind, session_state FROM game_durability_reconnect_sessions
-         WHERE character_id = $1::uuid AND account_id = $2::uuid AND session_state IN (1, 2)
-           AND NOT security_revoked",
+    let session: Option<(i16, bool)> = sqlx::query_as(
+        "SELECT s.runtime_scope_kind, s.session_state = 2 AND s.current_transport_ref IS NOT NULL
+         FROM game_durability_reconnect_sessions s JOIN game_character_roots r USING (character_id)
+         WHERE s.character_id = $1::uuid AND s.account_id = $2::uuid AND s.session_state IN (1, 2)
+           AND s.world_id = r.world_id AND NOT s.security_revoked",
     )
     .bind(&command.character_id)
     .bind(&command.account_id)
@@ -111,16 +124,6 @@ pub(super) async fn decide(
     if active {
         remember_release(tx, &command.character_id, &command.account_id).await?;
     }
-    let acknowledged: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT FROM game_platform_enforcement_jail_acks WHERE operation_id = $1::uuid)",
-    )
-    .bind(&command.operation_id)
-    .fetch_one(&mut **tx)
-    .await?;
-    if acknowledged {
-        result.runtime_effect = RuntimeEffect::OnlineApplied;
-        return Ok(());
-    }
     let release: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT FROM game_platform_enforcement_jail_releases
          WHERE character_id = $1::uuid AND account_id = $2::uuid)",
@@ -129,7 +132,8 @@ pub(super) async fn decide(
     .bind(&command.account_id)
     .fetch_one(&mut **tx)
     .await?;
-    if future || (release && session.is_some_and(|(_, state)| state == 2)) {
+    let needs_owner = active || (release && command.intent != Intent::Apply);
+    if future || (needs_owner && session.is_some_and(|(_, live)| live)) {
         result.state = State::AcceptedPending;
         result.result_code = Code::PendingRuntime;
     } else if active {
@@ -191,8 +195,9 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
+        require_fence: bool,
         place: impl FnOnce(JailPlacement) -> JailPlacementResult + Send,
-    ) -> Result<bool, DurabilityError> {
+    ) -> Result<JailReconciliation, DurabilityError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
@@ -202,29 +207,55 @@ impl DurabilityRoot {
             .run_with_context(&mut place, move |holder, deadline, place| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    if !require_fence && !has_obligation(&mut tx, fence).await? {
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(JailReconciliation::NoWork);
+                    }
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_admission_relations(&mut tx).await?;
                     let Ok(account) = assert_session_fence(&mut tx, &fence, &node).await? else {
-                        return Ok(false);
+                        return Ok(JailReconciliation::Deferred);
                     };
                     let place = place.take().ok_or(DurabilityError::InvalidStoredState)?;
-                    if !reconcile(&mut tx, fence, &account, place).await? {
-                        return Ok(false);
+                    let generation = i64::try_from(recovery.recovery_generation)
+                        .map_err(|_| DurabilityError::InvalidStoredState)?;
+                    let outcome = reconcile(&mut tx, fence, &account, generation, place).await?;
+                    if outcome == JailReconciliation::Deferred {
+                        return Ok(outcome);
                     }
                     commit_semantic_transaction(tx, deadline).await?;
-                    Ok(true)
+                    Ok(outcome)
                 })
             })
             .await
     }
 }
 
+async fn has_obligation(
+    tx: &mut Tx<'_>,
+    fence: CurrentCharacterItemFence,
+) -> Result<bool, DurabilityError> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+           SELECT FROM game_character_roots r WHERE r.character_id = encode($1,'hex')::uuid
+           AND (game_platform_enforcement_jail_active(
+                  r.character_id, r.account_id, game_platform_enforcement_now_ms())
+                OR EXISTS (SELECT FROM game_platform_enforcement_jail_releases j
+                           WHERE j.character_id = r.character_id AND j.account_id = r.account_id))
+         )",
+    )
+    .bind(fence.character_id.as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?)
+}
+
 async fn reconcile(
     tx: &mut Tx<'_>,
     fence: CurrentCharacterItemFence,
     account: &str,
+    generation: i64,
     place: impl FnOnce(JailPlacement) -> JailPlacementResult,
-) -> Result<bool, DurabilityError> {
+) -> Result<JailReconciliation, DurabilityError> {
     let character = fence.character_id.as_bytes().as_slice();
     let current_live: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT FROM game_durability_reconnect_sessions
@@ -235,7 +266,7 @@ async fn reconcile(
     .fetch_one(&mut **tx)
     .await?;
     if !current_live {
-        return Ok(false);
+        return Ok(JailReconciliation::Deferred);
     }
     let world = fence.runtime_scope.world_id();
     let now: i64 = sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()")
@@ -255,8 +286,9 @@ async fn reconcile(
     .fetch_one(&mut **tx)
     .await?;
     if !active && !release {
-        return Ok(true);
+        return Ok(JailReconciliation::Unrestricted);
     }
+    let pending = pending_completions(tx, character, account, now, !active).await?;
     let (x, y, floor): (i32, i32, i16) = sqlx::query_as(
         "SELECT CASE WHEN $2 THEN jail_x ELSE temple_x END,
                 CASE WHEN $2 THEN jail_y ELSE temple_y END,
@@ -269,13 +301,34 @@ async fn reconcile(
     .await?;
     let cell = LastPositionCell { x, y, floor };
     let placement = if active {
-        JailPlacement::Confine(cell)
+        let position_persisted = load_last_position(tx, fence.character_id)
+            .await?
+            .is_some_and(|stored| {
+                stored.record.world_id == world
+                    && stored.record.cell == cell
+                    && stored.key.character_lease_generation == fence.character_lease_generation
+            });
+        JailPlacement::Confine {
+            cell,
+            position_persisted,
+        }
     } else {
         JailPlacement::Release(cell)
     };
     let placed = match place(placement) {
-        JailPlacementResult::Deferred => return Ok(false),
-        JailPlacementResult::Present => None,
+        JailPlacementResult::Deferred => return Ok(JailReconciliation::Deferred),
+        JailPlacementResult::Present => {
+            if !matches!(
+                placement,
+                JailPlacement::Confine {
+                    position_persisted: true,
+                    ..
+                }
+            ) {
+                return Err(DurabilityError::InvalidStoredState);
+            }
+            None
+        }
         JailPlacementResult::Relocated(placed) => Some(placed),
     };
     if let Some(placed) = placed {
@@ -294,7 +347,7 @@ async fn reconcile(
         .await?
             != LastPositionWrite::Written
         {
-            return Ok(false);
+            return Ok(JailReconciliation::Deferred);
         }
     }
     if active && !release {
@@ -308,57 +361,119 @@ async fn reconcile(
             .bind(character).bind(account).execute(&mut **tx).await?;
     }
 
-    let pending: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT r.command_bytes FROM game_platform_enforcement_receipts r
+    for completion in pending {
+        let current = stream(tx, &completion.command.sanction_stream_id)
+            .await?
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        let mut terminal = result(
+            &completion.identity,
+            &completion.previous.command_digest,
+            generation,
+            now,
+            Some(&current),
+            Code::Ok,
+        );
+        terminal.receipt_revision = completion
+            .previous
+            .receipt_revision
+            .checked_add(1)
+            .ok_or(DurabilityError::InvalidStoredState)?;
+        apply(
+            tx,
+            &completion.command.as_decision(),
+            Some(&current),
+            &mut terminal,
+        )
+        .await?;
+        if terminal.state == State::AcceptedPending {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        terminal.runtime_effect = RuntimeEffect::OnlineApplied;
+        persist(tx, &completion.identity, &completion.raw, &terminal, false).await?;
+    }
+    Ok(if active {
+        JailReconciliation::Confined
+    } else {
+        JailReconciliation::Unrestricted
+    })
+}
+
+struct PendingCompletion {
+    raw: Vec<u8>,
+    command: Command,
+    identity: CommandIdentity,
+    previous: EnforcementResult,
+}
+
+async fn pending_completions(
+    tx: &mut Tx<'_>,
+    character: &[u8],
+    account: &str,
+    now: i64,
+    releasing: bool,
+) -> Result<Vec<PendingCompletion>, DurabilityError> {
+    let pending = sqlx::query(
+        "SELECT r.command_bytes, r.result_bytes, s.decision_revision, s.state, s.expires_at_ms
+         FROM game_platform_enforcement_receipts r
          JOIN game_platform_enforcement_streams s USING (sanction_stream_id)
          WHERE s.character_id = encode($1,'hex')::uuid AND s.account_id = $2::uuid
            AND s.profile = 'JAIL' AND r.pending_retry_at_ms IS NOT NULL
            AND NOT r.publication_stopped
-           AND NOT EXISTS (SELECT FROM game_platform_enforcement_jail_acks a
-                           WHERE a.operation_id = r.operation_id)
-         ORDER BY r.pending_retry_at_ms, r.operation_id LIMIT 32",
+         ORDER BY r.pending_retry_at_ms, r.operation_id",
     )
     .bind(character)
     .bind(account)
     .fetch_all(&mut **tx)
     .await?;
-    for raw in pending {
+    let mut completions = Vec::new();
+    for row in pending {
+        let raw: Vec<u8> = row.try_get("command_bytes")?;
         let command =
             Command::parse_for_decision(&raw).ok_or(DurabilityError::InvalidStoredState)?;
+        if command.decision_revision != row.try_get::<i64, _>("decision_revision")? {
+            continue;
+        }
+        let stream_state: &str = row.try_get("state")?;
         let due = match command.intent {
-            Intent::Apply | Intent::Replace => command
-                .effective_at_ms
-                .zip(command.expires_at_ms)
-                .is_some_and(|(start, end)| active && start <= now && now < end),
+            Intent::Apply | Intent::Replace => {
+                let expired_replacement = command.intent == Intent::Replace
+                    && releasing
+                    && command.expires_at_ms.is_some_and(|end| end <= now);
+                expired_replacement
+                    || command
+                        .effective_at_ms
+                        .zip(command.expires_at_ms)
+                        .is_some_and(|(start, end)| {
+                            matches!(stream_state, "PENDING" | "ACTIVE")
+                                && start <= now
+                                && now < end
+                        })
+            }
             Intent::Revoke => true,
             Intent::Expire => {
-                sqlx::query_scalar(
-                    "SELECT expires_at_ms <= $2 OR state = 'REVOKED'
-                 FROM game_platform_enforcement_streams WHERE sanction_stream_id = $1::uuid",
-                )
-                .bind(&command.sanction_stream_id)
-                .bind(now)
-                .fetch_one(&mut **tx)
-                .await?
+                matches!(stream_state, "EXPIRED" | "REVOKED")
+                    || row
+                        .try_get::<Option<i64>, _>("expires_at_ms")?
+                        .is_some_and(|end| end <= now)
             }
         };
         if due {
-            sqlx::query(
-                "INSERT INTO game_platform_enforcement_jail_acks
-                    (operation_id, game_session_id, connection_generation)
-                 SELECT $1::uuid, encode($2,'hex')::uuid, $3::text::numeric
-                 FROM game_platform_enforcement_streams WHERE sanction_stream_id = $4::uuid
-                    AND decision_revision = $5
-                 ON CONFLICT DO NOTHING",
-            )
-            .bind(&command.operation_id)
-            .bind(fence.game_session_id.as_bytes().as_slice())
-            .bind(fence.connection_generation.get().to_string())
-            .bind(&command.sanction_stream_id)
-            .bind(command.decision_revision)
-            .execute(&mut **tx)
-            .await?;
+            let identity =
+                CommandIdentity::parse(&raw).ok_or(DurabilityError::InvalidStoredState)?;
+            // The stream consumer takes these locks before admission. Try them
+            // here so a racing consumer can finish without a lock-order cycle.
+            if !lock_decision(tx, &identity, true).await? {
+                return Err(DurabilityError::Unavailable);
+            }
+            let previous = EnforcementResult::parse(row.try_get("result_bytes")?)
+                .ok_or(DurabilityError::InvalidStoredState)?;
+            completions.push(PendingCompletion {
+                raw,
+                command,
+                identity,
+                previous,
+            });
         }
     }
-    Ok(true)
+    Ok(completions)
 }

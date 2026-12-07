@@ -2,11 +2,13 @@
 //! used by admission, ordinary movement and map projection.
 use super::*;
 use crate::durability::character_last_position::{LastPositionCell, LastVitals};
-use crate::durability::platform_streams::enforcement::{JailPlacement, JailPlacementResult};
-use crate::foundation::MovementLocalPosition;
+use crate::durability::platform_streams::enforcement::{
+    JailPlacement, JailPlacementResult, JailReconciliation,
+};
+use crate::foundation::{CharacterLease, MovementLocalPosition};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn sync_jail(&self, admitted: AdmittedSession) -> bool {
+    pub(super) async fn sync_jail(&self, admitted: AdmittedSession, joining: bool) -> bool {
         if !self.states.platform_jail_enabled {
             return true;
         }
@@ -27,39 +29,82 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
-        let Ok(retry) = AdmissionRetryBudget::for_foreground_command(self.root) else {
+        let Ok(lease) = CharacterLease::new(fence.character_id, fence.character_lease_generation)
+        else {
             return false;
         };
-        retry
-            .retry_unavailable(async || {
-                self.root
-                    .reconcile_platform_jail(self.character, self.holder, fence, |placement| {
-                        self.place_jail_actor(actor, admitted.game_session_id, placement)
-                    })
-                    .await
-                    .map_err(|_| connection::AdmissionRefusal::Unavailable)
-            })
-            .await
-            .unwrap_or(false)
+        let require_fence = joining
+            || self
+                .runtime
+                .try_lock()
+                .map_or(true, |runtime| runtime.jail_cell(actor).is_some());
+        let sync = || {
+            self.root.reconcile_platform_jail(
+                self.character,
+                self.holder,
+                fence,
+                require_fence,
+                |placement| {
+                    self.place_jail_actor(actor, admitted.game_session_id, lease, placement)
+                },
+            )
+        };
+        let outcome = if joining {
+            let Ok(retry) = AdmissionRetryBudget::for_foreground_command(self.root) else {
+                return false;
+            };
+            retry
+                .retry_unavailable(async || {
+                    sync()
+                        .await
+                        .map_err(|_| connection::AdmissionRefusal::Unavailable)
+                })
+                .await
+                .ok()
+        } else {
+            sync().await.ok()
+        };
+        match outcome {
+            Some(JailReconciliation::Confined | JailReconciliation::NoWork) => true,
+            Some(JailReconciliation::Unrestricted) => {
+                let mut runtime = self.runtime.lock().await;
+                runtime.jail_cell(actor).is_none()
+                    || (runtime.player_slot_matches_lease(actor, admitted.game_session_id, lease)
+                        && runtime
+                            .finish_jail_release(actor, admitted.game_session_id)
+                            .is_ok())
+            }
+            Some(JailReconciliation::Deferred) | None => false,
+        }
     }
 
     fn place_jail_actor(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
+        lease: CharacterLease,
         placement: JailPlacement,
     ) -> JailPlacementResult {
         let Ok(mut runtime) = self.runtime.try_lock() else {
             return JailPlacementResult::Deferred;
         };
+        if runtime.unfenced_player_lease(actor, session) != Ok(Some(lease)) {
+            return JailPlacementResult::Deferred;
+        }
         let Ok(expected) = runtime.read_actor_position(actor) else {
             return JailPlacementResult::Deferred;
         };
-        let (cell, confined) = match placement {
-            JailPlacement::Confine(cell) => (movement_cell(cell), true),
-            JailPlacement::Release(cell) => (movement_cell(cell), false),
+        let (cell, confined, position_persisted) = match placement {
+            JailPlacement::Confine {
+                cell,
+                position_persisted,
+            } => (movement_cell(cell), true, position_persisted),
+            JailPlacement::Release(cell) => (movement_cell(cell), false, false),
         };
-        if confined && runtime.jail_cell(actor) == Some(cell) && expected.position() == cell {
+        if position_persisted
+            && runtime.has_jail_confinement(actor, cell)
+            && expected.position() == cell
+        {
             return JailPlacementResult::Present;
         }
         if self.source_boss_publishing(session)

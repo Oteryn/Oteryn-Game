@@ -2,11 +2,18 @@
 use super::*;
 use crate::SourceStepCommitProof;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct JailGuard {
+    pub(super) actor: ActorRef,
+    cell: LocalPosition,
+    releasing: bool,
+}
+
 impl ChannelActorCarrier {
     pub(super) fn jail_cell(&self, actor: ActorRef) -> Option<LocalPosition> {
         self.jail_cells
             .iter()
-            .find_map(|&(held, cell)| (held == actor).then_some(cell))
+            .find_map(|guard| (guard.actor == actor).then_some(guard.cell))
     }
 }
 
@@ -19,6 +26,14 @@ impl ChannelRuntimeV1 {
                 y: cell.y,
                 floor: cell.floor,
             })
+    }
+
+    pub fn has_jail_confinement(&self, actor: ExactActorRef, cell: MovementLocalPosition) -> bool {
+        self.carrier.jail_cells.iter().any(|guard| {
+            guard.actor == actor.0
+                && !guard.releasing
+                && (guard.cell.x, guard.cell.y, guard.cell.floor) == (cell.x, cell.y, cell.floor)
+        })
     }
 
     /// The caller independently fences the durable session and qualifies the
@@ -46,22 +61,51 @@ impl ChannelRuntimeV1 {
             .jail_cells
             .try_reserve(1)
             .map_err(|_| CarrierError::AllocationFailed)?;
-        let previous = self.carrier.jail_cell(actor.0);
-        self.carrier.jail_cells.retain(|(held, _)| *held != actor.0);
+        let previous = self
+            .carrier
+            .jail_cells
+            .iter()
+            .find(|guard| guard.actor == actor.0)
+            .copied();
+        self.carrier
+            .jail_cells
+            .retain(|guard| guard.actor != actor.0);
         let result = self.commit_source_step(proof);
         let restriction = match &result {
-            Ok(_) if confined => Some(LocalPosition {
-                x: cell.x,
-                y: cell.y,
-                floor: cell.floor,
+            Ok(_) => Some(JailGuard {
+                actor: actor.0,
+                cell: LocalPosition {
+                    x: cell.x,
+                    y: cell.y,
+                    floor: cell.floor,
+                },
+                releasing: !confined,
             }),
-            Ok(_) => None,
             Err(_) => previous,
         };
         if let Some(restriction) = restriction {
-            self.carrier.jail_cells.push((actor.0, restriction));
+            self.carrier.jail_cells.push(restriction);
         }
         result
+    }
+
+    /// Lift a temple landing guard after durable release has settled.
+    pub fn finish_jail_release(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Result<(), CarrierError> {
+        if self
+            .player_control_facts(actor, session)?
+            .control_loss
+            .is_some()
+        {
+            return Err(CarrierError::PlayerReservationMismatch);
+        }
+        self.carrier
+            .jail_cells
+            .retain(|guard| guard.actor != actor.0 || !guard.releasing);
+        Ok(())
     }
 }
 
@@ -156,6 +200,13 @@ mod tests {
         )?;
         assert_eq!(released.position(), temple);
         let step = MovementLocalPosition { x: 2, ..temple };
+        assert!(
+            runtime
+                .borrow_movement_position()
+                .commit_grid_step(released, step)
+                .is_err()
+        );
+        runtime.finish_jail_release(actor, session)?;
         assert_eq!(
             runtime
                 .borrow_movement_position()

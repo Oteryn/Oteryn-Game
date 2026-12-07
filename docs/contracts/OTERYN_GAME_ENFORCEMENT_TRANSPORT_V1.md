@@ -104,8 +104,8 @@ The Channel owner confines the actor to that cell until expiry or revocation.
 Revoke and expiry move the Character to the temple once the last active JAIL
 ends. An occupied House or Activity Instance returns `LIFECYCLE_CONFLICT`.
 
-Live effects begin with a pending receipt. The fenced actor owner records
-completion after the move, and the existing publisher advances the same
-operation to its terminal receipt. An effective offline restriction reports
+Live effects begin with a pending receipt. After the fenced actor owner
+places the character, the terminal receipt commits with the durable position
+and enters the existing outbox. An effective offline restriction reports
 `ON_NEXT_ADMISSION`. Pausing Platform delivery preserves current jail
 obligations.

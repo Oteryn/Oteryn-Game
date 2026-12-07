@@ -10,7 +10,7 @@ mod admin;
 mod jail;
 mod mute;
 pub use admin::{AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement};
-pub use jail::{JailPlacement, JailPlacementResult};
+pub use jail::{JailPlacement, JailPlacementResult, JailReconciliation};
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 
 struct Stream {

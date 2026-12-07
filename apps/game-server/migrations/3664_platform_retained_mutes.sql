@@ -40,13 +40,6 @@ CREATE TABLE game_platform_enforcement_jail_releases (
     account_id UUID NOT NULL CHECK (game_character_is_uuid_v7(account_id))
 );
 
--- An exact command acknowledgement from the current physical owner.
-CREATE TABLE game_platform_enforcement_jail_acks (
-    operation_id UUID PRIMARY KEY CHECK (game_character_is_uuid_v7(operation_id)),
-    game_session_id UUID NOT NULL CHECK (game_character_is_uuid_v7(game_session_id)),
-    connection_generation NUMERIC(20, 0) NOT NULL CHECK (connection_generation > 0)
-);
-
 CREATE INDEX game_platform_enforcement_jail_character
     ON game_platform_enforcement_streams(character_id, decision_revision)
     WHERE profile = 'JAIL';
@@ -97,12 +90,12 @@ CREATE TRIGGER game_platform_enforcement_jail_scope_guard
     FOR EACH ROW EXECUTE FUNCTION game_platform_enforcement_jail_scope_guard();
 
 REVOKE ALL ON game_platform_enforcement_jail_worlds, game_platform_enforcement_retained_jails,
-    game_platform_enforcement_jail_releases, game_platform_enforcement_jail_acks FROM PUBLIC, oteryn_game_control;
+    game_platform_enforcement_jail_releases FROM PUBLIC, oteryn_game_control;
 GRANT SELECT ON game_platform_enforcement_jail_worlds TO oteryn_game_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON game_platform_enforcement_retained_jails,
-    game_platform_enforcement_jail_releases, game_platform_enforcement_jail_acks TO oteryn_game_runtime;
+    game_platform_enforcement_jail_releases TO oteryn_game_runtime;
 GRANT SELECT ON game_platform_enforcement_jail_worlds, game_platform_enforcement_retained_jails,
-    game_platform_enforcement_jail_releases, game_platform_enforcement_jail_acks TO oteryn_game_control;
+    game_platform_enforcement_jail_releases TO oteryn_game_control;
 REVOKE ALL ON FUNCTION game_platform_enforcement_jail_active(UUID, UUID, BIGINT),
     game_platform_enforcement_jail_scope_guard() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION game_platform_enforcement_jail_active(UUID, UUID, BIGINT),
