@@ -7,7 +7,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | Path | SHA-256 |
 |---|---|
 | `README.md` | `b795b75a42d127344019bee4ff53d63315135a4a4f10a188747b94003e30c824` |
-| `adm-g12.md` | `4daa862639166022afd57032666ad51ec13c599dedd35c7fcfd06cb4032d9589` |
+| `adm-g12.md` | `f1bda01bf904f166e6ecab2c17cf9f1c37962f1d757011adc15e52492ce10cef` |
 | `admin.agent.list.params.schema.json` | `e2a7031fd2a1954eb9e907701c1abb5f3ea72e8a18f1f4cb34682eaec878f8a2` |
 | `admin.agent.list.result.schema.json` | `c2696a3da5f45a138a0f36175416bf351beb2f8d94c31f8f9d013aad06804435` |
 | `admin.ledger.query.params.schema.json` | `efaf06f999e689640f71940385d253a8e277d486a26011cfdd3ab9d855a7efec` |
@@ -37,13 +37,17 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `db.migrations.list.result.schema.json` | `24a07eed478d5b47da8043a5952323be7100722e885685151df7d3725cd2e92e` |
 | `db.status.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `db.status.result.schema.json` | `d5d9fe475150a94bcce45b0ed31e3574505c47cd423060b5aa789080eebee64d` |
+| `fixtures/adm-g12/guild.rename.request.json` | `0cb5d0118e24a32277db59d5b97b4c2724aa6ff58670626924f3cc52d0367529` |
+| `fixtures/adm-g12/guild.rename.result.json` | `0ab98e361ae115608c019f13919e7f44492c65431df8ae1342f5dc473b207011` |
 | `fixtures/adm-g12/market.offer.cancel.request.json` | `f03f63c89f091302cde547f0bb987df3f5b6269983a84e9982f48e345d9750d7` |
 | `fixtures/adm-g12/market.offer.cancel.results.json` | `8943564706e22f826d630820694c5b3156220b742974f4333d439b3c6eed6f70` |
 | `gpo-0.md` | `d8e19d5af3c20f5462dd728c17957974d1217bcab204b0a51d0a3707abb32efa` |
+| `guild.rename.params.schema.json` | `511e5b4860666a83663c37800760e0d4a2c37f3caabb30257178d601ccb8208e` |
+| `guild.rename.result.schema.json` | `27e15c2e69fd58eecb94ee617bbce931f6039659c00d9e9cb02f4a5332fc251c` |
 | `market.offer.cancel.params.schema.json` | `5c7b709d55e5164115c15dbe3bbe08740b96a57ec710fae3ad19426069c64f61` |
 | `market.offer.cancel.result.schema.json` | `186e9f3fb8ef13bd47aac74d24f5fdbedf0b10a5719e66578eb9617809f5396a` |
-| `node-admin.command.schema.json` | `753001acc313272cf157fb2e80194e0913c8f552aace01a6ea3599316bfde8fc` |
-| `node-admin.reply.schema.json` | `08ee98ec55741df38b678dc242a568e8695a24670b5a84e4e78ad611a5b545ce` |
+| `node-admin.command.schema.json` | `f858883f1f31df0af15904ad4766e0bbd96c25d6fbbe9241ff71297ce7910a45` |
+| `node-admin.reply.schema.json` | `fcabddbce8dcd467af227a078d8ba7ba5cc0a300543b00dd99db5768a3103484` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
 | `node.drain.params.schema.json` | `9d1560bc438b4e29985c3576e8ccf35c6185fea5191ef8d5f589f132046255a4` |
 | `node.drain.result.schema.json` | `444dae05a11d19e8f1aaeeb12dcfbbd4c0be7e96049ece1d52d5fb6acb5270b9` |
@@ -77,7 +81,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `player.teleport.result.schema.json` | `253fa30f73c8664b4c6af6ce26c1811885b5ab9fb36bba8061ae14c654925dc3` |
 | `policy.example.toml` | `181c94169fe986b1975c3494659b6622dfeb0a594ea483b3e71612a0f4eb74aa` |
 | `request.schema.json` | `2100361d374acecf58512a2c064fe278c74aa8feccf5a6dd0caad7cf606766ae` |
-| `result.schema.json` | `6ca7970e0eb65bccc306a31adfde6cfa1386401929906364ff40904b4c8ec574` |
+| `result.schema.json` | `648b3f8453ac93ede86703c9c23d64f4f1af7d9effad58fb4e43a5d7ab0c7173` |
 | `sanction.ban.account.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |
 | `sanction.ban.account.result.schema.json` | `db1ccfd7b14ad506d116c87986f83a1840bb39e8a353ee90bc7729f16e2b8850` |
 | `sanction.ban.character.params.schema.json` | `e92216d75443132f60fbaa5a3ed25a3e97d79c7b0f98bea94d1bbe3172da5ca8` |

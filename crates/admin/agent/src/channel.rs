@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, future::Future, time::Duration};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+mod market_cancel;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 pub trait Transport {
     fn post(&self, endpoint: &str, body: Value) -> impl Future<Output = Result<Value, E>> + Send;
@@ -166,10 +168,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 ACTIVE_NODE_OPERATIONS
                     .iter()
                     .filter(|op| {
-                        self.policy
-                            .operations
-                            .get(op.name())
-                            .is_some_and(|rule| rule.worlds.contains(&route.world_id))
+                        (!matches!(op, Operation::GuildRename | Operation::MarketOfferCancel)
+                            || self.config.environment_trust.is_some())
+                            && self
+                                .policy
+                                .operations
+                                .get(op.name())
+                                .is_some_and(|rule| rule.worlds.contains(&route.world_id))
                     })
                     .map(|op| op.name().into()),
             );
@@ -472,6 +477,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                         sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
                     return Ok(response);
                 }
+                Outcome::MarketCancelPreview(receipt) => {
+                    return self
+                        .market_preview_response(request, *receipt)
+                        .map_err(Into::into);
+                }
                 Outcome::NotIssued(code) => return Err(code.into()),
                 Outcome::ReadFailed => return Err(FinishError::ReadFailed),
                 Outcome::IssuedUnknown => return Err(FinishError::IssuedUnknown),
@@ -715,6 +725,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Agent(receipt))) => {
                 Ok((**receipt).clone())
             }
+            (
+                EffectLedgerStatus::Committed,
+                Some(EffectLedgerReceipt::MarketCancelPreview(receipt)),
+            ) => self.market_preview_response(request, (**receipt).clone()),
             (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Node(receipt))) => {
                 let op = Operation::parse(&request.operation).ok_or(E::AdmUnknownOperation)?;
                 self.node_response(op, request, (**receipt).clone())

@@ -457,3 +457,117 @@ END
 $$;
 REVOKE ALL ON FUNCTION game_house_staff_disposition_snapshot(uuid,text,numeric)
 FROM PUBLIC, oteryn_game_runtime, oteryn_game_control, oteryn_game_admin_agent, oteryn_game_admin_read;
+
+-- Resolve a stored preview from the original committed planning attempt.
+-- Match the exact signed scope, actor, and intent apart from delivery metadata.
+CREATE FUNCTION game_adm_g12_preview_impact(r jsonb)
+RETURNS jsonb LANGUAGE sql SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT p.preview->'impact'
+    FROM admin_effect_previews p JOIN admin_effect_attempts original USING(request_id)
+    WHERE p.preview_digest=r #>> '{params,preview_digest}' AND p.valid_until>clock_timestamp()
+      AND original.state='committed'
+      AND original.envelope->>'operation'=r->>'operation'
+      AND original.envelope->'operation_version'=r->'operation_version'
+      AND original.envelope->'target'=r->'target'
+      AND original.envelope #>> '{actor,admin_id}'=r #>> '{actor,admin_id}'
+      AND original.envelope #>> '{actor,permission}'=r #>> '{actor,permission}'
+      AND original.envelope->'reason'=r->'reason'
+      AND original.envelope->'risk_class'=r->'risk_class'
+      AND (original.envelope->'params')-'preview_digest'=(r->'params')-'preview_digest'
+    FOR SHARE OF p, original
+$$;
+REVOKE ALL ON FUNCTION game_adm_g12_preview_impact(jsonb) FROM PUBLIC;
+
+-- Runtime entry for an authenticated, journaled Guild rename. The existing
+-- GPO-0 fence keeps the grants and delivery owner current until commit.
+CREATE FUNCTION game_guild_admin_rename(r jsonb, agent text, plan_only boolean)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    disposition text;
+    approved_impact jsonb;
+    observed_impact jsonb;
+    w uuid := (r #>> '{target,world_id}')::uuid;
+    g uuid := (r #>> '{params,guild_id}')::uuid;
+BEGIN
+    IF r->>'operation' IS DISTINCT FROM 'guild.rename' OR r->'operation_version' IS DISTINCT FROM '1'::jsonb
+        OR (r #>> '{actor,permission}') IS DISTINCT FROM 'game.player.manage'
+        OR r->>'risk_class' IS NULL OR r->>'risk_class' NOT IN ('R3','R4')
+        OR jsonb_typeof(r->'dry_run') IS DISTINCT FROM 'boolean'
+        OR plan_only IS NULL OR (r->>'dry_run'='true' AND NOT plan_only)
+        OR jsonb_strip_nulls(r->'target') IS DISTINCT FROM jsonb_build_object('world_id',w)
+        OR w IS NULL OR g IS NULL THEN
+        RAISE EXCEPTION 'invalid staff Guild command' USING ERRCODE='22023';
+    END IF;
+    disposition := game_admin_lock_effect_attempt(r,agent);
+    IF disposition='conflict' THEN RAISE EXCEPTION 'conflicting Guild delivery' USING ERRCODE='OG903'; END IF;
+    IF disposition='superseded' THEN RAISE EXCEPTION 'Guild delivery owner changed' USING ERRCODE='OG906'; END IF;
+    IF disposition<>'registered' THEN RAISE EXCEPTION 'Guild delivery is not executable' USING ERRCODE='OG907'; END IF;
+    disposition := game_admin_authorize_effect(r,jsonb_build_array(jsonb_build_object('world_id',w,'guild_id',g)),true);
+    IF disposition='expired' THEN RAISE EXCEPTION 'staff Guild window ended' USING ERRCODE='OG902'; END IF;
+    IF disposition<>'authorized' THEN RAISE EXCEPTION 'staff Guild authority missing' USING ERRCODE='OG907'; END IF;
+    IF NOT plan_only AND (r #>> '{params,preview_digest}' IS NOT NULL OR r->>'risk_class'='R4') THEN
+        approved_impact := game_adm_g12_preview_impact(r);
+        IF approved_impact->>'kind' IS DISTINCT FROM 'guild_rename' THEN
+            RAISE EXCEPTION 'Guild preview unavailable' USING ERRCODE='OG905';
+        END IF;
+        observed_impact := game_guild_staff_rename(
+            w,g,(r->>'admin_operation_id')::uuid,sha256(convert_to(r::text,'UTF8')),
+            (r #>> '{params,expected_revision}')::numeric,r #>> '{params,name}',
+            (r->>'expires_at')::timestamptz,true);
+        IF observed_impact IS DISTINCT FROM approved_impact-'kind' THEN
+            RAISE EXCEPTION 'Guild preview changed' USING ERRCODE='OG905';
+        END IF;
+    END IF;
+    RETURN game_guild_staff_rename(
+        w,g,(r->>'admin_operation_id')::uuid,sha256(convert_to(r::text,'UTF8')),
+        (r #>> '{params,expected_revision}')::numeric,r #>> '{params,name}',
+        (r->>'expires_at')::timestamptz,plan_only);
+END
+$$;
+REVOKE ALL ON FUNCTION game_guild_admin_rename(jsonb,text,boolean)
+FROM PUBLIC, oteryn_game_runtime, oteryn_game_control, oteryn_game_admin_agent, oteryn_game_admin_read;
+GRANT EXECUTE ON FUNCTION game_guild_admin_rename(jsonb,text,boolean) TO oteryn_game_runtime;
+
+-- Market execution accepts the authenticated intent, never a caller-supplied
+-- World, offer owner or preview plan. The durable Game preview is compared to
+-- the actual settlement facts again under the Market locks.
+CREATE FUNCTION game_market_admin_cancel(r jsonb, agent text, plan_only boolean)
+RETURNS jsonb
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    decision text;
+    w uuid := (r #>> '{target,world_id}')::uuid;
+    o uuid := (r #>> '{params,offer_id}')::uuid;
+    selected_preview text := r #>> '{params,preview_digest}';
+    expected jsonb;
+BEGIN
+    IF r->>'operation' IS DISTINCT FROM 'market.offer.cancel' OR r->'operation_version' IS DISTINCT FROM '1'::jsonb
+        OR (r #>> '{actor,permission}') IS DISTINCT FROM 'game.economy.moderate'
+        OR r->>'risk_class' IS NULL OR r->>'risk_class' NOT IN ('R2','R3','R4')
+        OR jsonb_typeof(r->'dry_run') IS DISTINCT FROM 'boolean'
+        OR plan_only IS NULL OR (r->>'dry_run'='true' AND NOT plan_only)
+        OR jsonb_strip_nulls(r->'target') IS DISTINCT FROM jsonb_build_object('world_id',w)
+        OR w IS NULL OR o IS NULL THEN
+        RAISE EXCEPTION 'invalid staff Market command' USING ERRCODE='22023';
+    END IF;
+    decision := game_admin_lock_effect_attempt(r,agent);
+    IF decision='conflict' THEN RAISE EXCEPTION 'conflicting Market delivery' USING ERRCODE='OM903'; END IF;
+    IF decision='superseded' THEN RAISE EXCEPTION 'Market delivery owner changed' USING ERRCODE='OM906'; END IF;
+    IF decision<>'registered' THEN RAISE EXCEPTION 'Market delivery is not executable' USING ERRCODE='OM907'; END IF;
+    decision := game_admin_authorize_effect(r,jsonb_build_array(jsonb_build_object('world_id',w,'offer_id',o)),true);
+    IF decision='expired' THEN RAISE EXCEPTION 'staff Market window ended' USING ERRCODE='OM902'; END IF;
+    IF decision<>'authorized' THEN RAISE EXCEPTION 'staff Market authority missing' USING ERRCODE='OM907'; END IF;
+    IF NOT plan_only AND (selected_preview IS NOT NULL OR r->>'risk_class'='R4') THEN
+        expected := game_adm_g12_preview_impact(r)->'plan';
+        IF jsonb_typeof(expected) IS DISTINCT FROM 'object' THEN
+            RAISE EXCEPTION 'Market preview unavailable' USING ERRCODE='OM905';
+        END IF;
+    END IF;
+    RETURN game_market_staff_cancel(w,o,(r->>'admin_operation_id')::uuid,
+        sha256(convert_to(r::text,'UTF8')),(r->>'expires_at')::timestamptz,plan_only,expected);
+END
+$$;
+REVOKE ALL ON FUNCTION game_market_admin_cancel(jsonb,text,boolean)
+FROM PUBLIC, oteryn_game_runtime, oteryn_game_control, oteryn_game_admin_agent, oteryn_game_admin_read;
+GRANT EXECUTE ON FUNCTION game_market_admin_cancel(jsonb,text,boolean) TO oteryn_game_runtime;

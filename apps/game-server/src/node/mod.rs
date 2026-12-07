@@ -3,6 +3,8 @@
 //! shared by `oteryn-game-server serve` and `oteryn-game-ops`.
 
 mod admin_socket;
+#[cfg(test)]
+pub(crate) use admin_socket::execute_adm_g12_case;
 pub mod config;
 pub mod descriptor_facts;
 mod quest_log_content;

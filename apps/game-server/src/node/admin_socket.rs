@@ -32,6 +32,13 @@ use tokio::{
     time::timeout,
 };
 
+#[cfg(test)]
+mod adm_g12_test;
+#[cfg(test)]
+pub(crate) use adm_g12_test::execute_adm_g12_case;
+mod guild_rename;
+mod market_cancel;
+
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -240,6 +247,11 @@ async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminReques
     };
     match prepare(&mut holder, scope, input).await {
         Ok(Prepared::Replied(reply)) => reply,
+        Ok(Prepared::MarketPreview(tx, receipt)) => match tx.commit().await {
+            Ok(()) => Reply::MarketCancelPreview { receipt },
+            Err(error) if authority_deadline_elapsed(&error) => refused(E::AdmExpired),
+            Err(_) => Reply::IssuedUnknown,
+        },
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
             Ok(()) => Reply::Completed { receipt },
             Err(error) if authority_deadline_elapsed(&error) => refused(E::AdmExpired),
@@ -252,6 +264,10 @@ async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminReques
 enum Prepared<'a> {
     Replied(Reply),
     Commit(PgTransaction<'a>, Box<NodeReceipt>),
+    MarketPreview(
+        PgTransaction<'a>,
+        Box<oteryn_admin_contracts::MarketCancelPreviewReceipt>,
+    ),
 }
 
 async fn prepare<'a>(
@@ -290,6 +306,14 @@ async fn prepare<'a>(
     .await
     .map_err(read_error)?;
     if let [(binding, receipt)] = retained.as_slice() {
+        if request.dry_run && matches!(input.command, NodeCommand::MarketOfferCancel(_)) {
+            if binding != &input.binding {
+                return Err(refused(E::AdmIdempotencyConflict));
+            }
+            return Ok(Prepared::Replied(market_cancel::retained_preview(
+                request, receipt,
+            )?));
+        }
         let receipt: NodeReceipt =
             serde_json::from_value(receipt.clone()).map_err(|_| Reply::ReadFailed)?;
         return if binding == &input.binding
@@ -336,15 +360,35 @@ async fn prepare<'a>(
         target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
         target["channel_id"] = json!(scope.channel);
     }
-    authorize_legacy_effect(&mut tx, &request_json, &[target])
-        .await
-        .map_err(|error| match error {
-            AuthorityError::Forbidden => refused(E::AdmForbidden),
-            AuthorityError::Expired => refused(E::AdmExpired),
-            AuthorityError::Database(error) => read_error(error),
-        })?;
+    match input.command {
+        NodeCommand::GuildRename(_) | NodeCommand::MarketOfferCancel(_) => {}
+        _ => authorize_legacy_effect(&mut tx, &request_json, &[target])
+            .await
+            .map_err(|error| match error {
+                AuthorityError::Forbidden => refused(E::AdmForbidden),
+                AuthorityError::Expired => refused(E::AdmExpired),
+                AuthorityError::Database(error) => read_error(error),
+            })?,
+    }
     let canonical_preview = attempt != Attempt::Legacy;
     let (result, preview) = match input.command {
+        NodeCommand::GuildRename(_) => guild_rename::handle(&mut tx, &input.envelope).await?,
+        NodeCommand::MarketOfferCancel(_) => {
+            match market_cancel::handle(&mut tx, &input.envelope).await? {
+                market_cancel::MarketDispatch::Effect(result) => {
+                    (NodeResult::MarketOfferCancel(result), None)
+                }
+                market_cancel::MarketDispatch::Preview(preview) => {
+                    return market_cancel::finish_preview(
+                        tx,
+                        &input.envelope,
+                        input.binding,
+                        preview,
+                    )
+                    .await;
+                }
+            }
+        }
         NodeCommand::PlayerKick(mut params) => {
             if canonical_preview {
                 params.preview_digest = None;

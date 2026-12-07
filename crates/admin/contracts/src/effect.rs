@@ -44,6 +44,10 @@ pub struct PreviewSession {
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PreviewImpact {
+    GuildRename(crate::GuildRenameResult),
+    MarketOfferCancel {
+        plan: crate::MarketCancelImpact,
+    },
     PlayerKick {
         node_id: String,
         channel_id: String,
@@ -74,6 +78,8 @@ pub struct EffectPreview {
 impl EffectPreview {
     pub fn new(request: &Request, impact: PreviewImpact) -> Result<Self, WireError> {
         let operation = match &impact {
+            PreviewImpact::GuildRename(_) => crate::Operation::GuildRename,
+            PreviewImpact::MarketOfferCancel { .. } => crate::Operation::MarketOfferCancel,
             PreviewImpact::PlayerKick { .. } => crate::Operation::PlayerKick,
             PreviewImpact::WorldState { .. } => crate::Operation::WorldStateSet,
         };
@@ -187,6 +193,7 @@ pub struct NoEffectReceipt {
 #[serde(untagged)]
 pub enum EffectLedgerReceipt {
     Agent(Box<crate::Response>),
+    MarketCancelPreview(Box<crate::MarketCancelPreviewReceipt>),
     Node(Box<crate::NodeReceipt>),
     NoEffect(NoEffectReceipt),
 }
@@ -245,6 +252,9 @@ impl SignedEffectLedger {
                     && r.agent_id == e.original_agent_id
             }
             (S::Committed, Some(R::Node(r))) => {
+                r.request_id == e.request_id && r.operation_id == e.admin_operation_id
+            }
+            (S::Committed, Some(R::MarketCancelPreview(r))) => {
                 r.request_id == e.request_id && r.operation_id == e.admin_operation_id
             }
             _ => false,

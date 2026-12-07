@@ -43,6 +43,23 @@
     {
       "type": "object",
       "properties": {
+        "outcome": {
+          "type": "string",
+          "const": "market_cancel_preview"
+        },
+        "receipt": {
+          "$ref": "#/$defs/MarketCancelPreviewReceipt"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outcome",
+        "receipt"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
         "code": {
           "$ref": "#/$defs/ErrorCode"
         },
@@ -176,6 +193,34 @@
         "ADM_INTERNAL"
       ]
     },
+    "GuildRenameResult": {
+      "type": "object",
+      "properties": {
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "previous_name": {
+          "type": "string"
+        },
+        "previous_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "previous_name",
+        "name",
+        "previous_revision",
+        "revision"
+      ]
+    },
     "KickResult": {
       "type": "object",
       "properties": {
@@ -186,6 +231,35 @@
       "additionalProperties": false,
       "required": [
         "fenced_session_generation"
+      ]
+    },
+    "MarketCancelPreviewReceipt": {
+      "description": "A Market dry run has a durable receipt and no settlement identifier.",
+      "type": "object",
+      "properties": {
+        "completed_at": {
+          "type": "string"
+        },
+        "ledger_id": {
+          "type": "string"
+        },
+        "operation_id": {
+          "type": "string"
+        },
+        "preview": {
+          "$ref": "#/$defs/Preview"
+        },
+        "request_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "ledger_id",
+        "request_id",
+        "operation_id",
+        "completed_at",
+        "preview"
       ]
     },
     "MarketCancelResult": {
@@ -333,6 +407,23 @@
     },
     "NodeResult": {
       "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "guild.rename"
+            },
+            "result": {
+              "$ref": "#/$defs/GuildRenameResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
         {
           "type": "object",
           "properties": {

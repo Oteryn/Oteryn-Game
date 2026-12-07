@@ -72,6 +72,7 @@ macro_rules! commands {
 }
 
 commands! {
+    GuildRename("guild.rename"): GuildRenameParams => GuildRenameResult,
     MarketOfferCancel("market.offer.cancel"): MarketCancelParams => MarketCancelResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerKick("player.kick"): KickParams => KickResult,
@@ -105,6 +106,9 @@ pub enum NodeAdminReply {
         result: KickResult,
         preview: Preview,
     },
+    MarketCancelPreview {
+        receipt: Box<MarketCancelPreviewReceipt>,
+    },
     NotIssued {
         code: ErrorCode,
     },
@@ -113,4 +117,9 @@ pub enum NodeAdminReply {
 }
 
 /// Operations with a runtime owner wired on this build.
-pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[Operation::PlayerKick, Operation::WorldStateSet];
+pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::GuildRename,
+    Operation::MarketOfferCancel,
+    Operation::PlayerKick,
+    Operation::WorldStateSet,
+];

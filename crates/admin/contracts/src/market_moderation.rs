@@ -16,7 +16,7 @@ pub struct MarketCancelParams {
     pub preview_digest: Option<String>,
 }
 
-fn decode_preview_digest<'de, D: Deserializer<'de>>(
+pub(crate) fn decode_preview_digest<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<String>, D::Error> {
     let value = Option::<String>::deserialize(deserializer)?;
@@ -84,4 +84,36 @@ pub(crate) fn valid_target(target: &Target) -> bool {
         && target.node_id.is_none()
         && target.character_id.is_none()
         && target.account_ref.is_none()
+}
+
+/// The locked inputs from the native Market settlement owner.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarketCancelImpact {
+    pub world_id: EnforcementId,
+    pub offer_id: EnforcementId,
+    pub side: u16,
+    pub remaining: NonZeroU32,
+    pub expires_at_us: i64,
+    pub gold_returned: u64,
+    pub gold_held: u64,
+    pub items: Vec<MarketEscrowItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MarketEscrowItem {
+    pub item_id: EnforcementId,
+    pub units: NonZeroU32,
+}
+
+/// A Market dry run has a durable receipt and no settlement identifier.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct MarketCancelPreviewReceipt {
+    pub ledger_id: String,
+    pub request_id: String,
+    pub operation_id: String,
+    pub completed_at: String,
+    pub preview: crate::Preview,
 }

@@ -957,6 +957,34 @@
         "day"
       ]
     },
+    "GuildRenameResult": {
+      "type": "object",
+      "properties": {
+        "guild_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "name": {
+          "type": "string"
+        },
+        "previous_name": {
+          "type": "string"
+        },
+        "previous_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "guild_id",
+        "previous_name",
+        "name",
+        "previous_revision",
+        "revision"
+      ]
+    },
     "Inventory": {
       "type": "object",
       "properties": {
@@ -1987,6 +2015,9 @@
         },
         {
           "$ref": "#/$defs/WorldStateResult"
+        },
+        {
+          "$ref": "#/$defs/GuildRenameResult"
         },
         {
           "$ref": "#/$defs/MarketCancelResult"

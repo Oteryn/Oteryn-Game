@@ -1,8 +1,7 @@
 # ADM-G12 moderation profiles
 
-This branch defines the `market.offer.cancel` v1 wire profile and a private
-Market cancellation entry point. The agent can advertise the operation
-after the socket supplies the GPO-0 commit-time authorization.
+This branch defines the `market.offer.cancel` and `guild.rename` v1 wire
+profiles and their GPO-0 fenced node executors.
 The ADM-01 catalog and ADR-0023 govern the profile. Cancellation uses the
 Game effect authorization boundary. ADM-03 governs host lifecycle commands.
 
@@ -103,27 +102,49 @@ after the enclosing transaction establishes that no effect committed.
 
 ## Activation and remaining profiles
 
-Keep the operation off by default. The published GPO-0 revision covers
-environment trust, result framing and key rotation. Activation also requires
-GPO-0 node-side verification, the commit-time permission, scope and revocation
-fence, preview digest and raised-tier approval evidence, the effect ledger
-and delivery attempts. A socket adapter must authorize the request and
-append the ADM receipt in the same transaction as the Market owner call.
-The migration keeps this call private to its database owner.
-Game and Platform must ratify the operation's version and payloads before
-environment policy enables it for explicitly allowed Worlds.
-[Game wire ratification](https://github.com/Oteryn/Oteryn-Game/blob/93af12f7eb64e447d3363afd650d732a1935e59b/docs/contracts/ADMIN_CONTROL_AGENT_WIRE_RATIFICATION.md)
+Both operations default off. Game advertises them when environment trust is
+configured, the node route is present and the operation's Game policy
+allows the routed World. Game control provisions the GPO-0 current owner and
+effect grants. The resolved grant target is `{world_id, offer_id}` for Market
+cancellation or `{world_id, guild_id}` for Guild rename. The owner checks the
+registered signed attempt, grant and approval revision in the effect
+transaction. The node writes the ADM ledger and receipt before committing
+that transaction. Platform enables the operation after accepting the
+versioned payload. [GPO-0 mutation prerequisites](gpo-0.md)
 
-### Guild rename owner
+## guild.rename v1
 
-Migration 3657 also installs the private `game_guild_staff_rename` executor.
-It checks the World, live Guild, expected revision and name against the
-existing Guild owner and unique name index. It binds the exact name and
-revision transition to an immutable staff receipt and one `ADMIN` event in
-the native Guild outbox. The preview uses the same locked selection. The
-receipt permits exact historical replay without using a member's session
-or changing any membership. The ADM socket and versioned Guild profile
-remain pending.
+The minimum tier is R3 and the permission is `game.player.manage`. Use
+the shared reason and step-up controls. The signed target uses the same
+World-only form as Market cancellation.
+
+| Member | Type | Required |
+|---|---|---|
+| `guild_id` | Canonical lowercase Guild UUIDv7 | Yes |
+| `expected_revision` | Positive decimal revision encoded as a string | Yes |
+| `name` | Native Guild name with 2–29 ASCII letters and single spaces between words | Yes |
+| `preview_digest` | Unpadded base64url SHA-256 digest or null | No. Required for R4 execution |
+
+The closed success object contains `guild_id`, `previous_name`, `name`,
+`previous_revision` and `revision`. The revision advances by one. The dry
+run returns `result: null`, and binds those same predicted fields in the
+typed Game preview artifact. Execution reads the current Guild under lock
+and verifies that the selected preview still describes the change.
+
+An absent Guild in the selected World returns `ADM_TARGET_NOT_FOUND`.
+A changed revision or impact returns `ADM_PREVIEW_STALE`. An inactive Guild,
+duplicate or identical name returns `ADM_PRECONDITION_FAILED`. The shared
+refusals and retryability above apply to the Guild command as well.
+
+The native executor uses the existing name index, revision and Guild outbox.
+It binds the exact transition to an immutable staff receipt and one
+`ADMIN` event. Exact historical replay returns the recorded transition.
+
+For both operations, a committed preview has its own operation ID and typed
+Game artifact. The Market preview uses a dedicated internal receipt with
+no settlement identifier. The outer ADM v1 dry-run response has a null
+result. Effect reconciliation recovers the original preview or settlement
+receipt through the GPO-0 ledger.
 
 ### House disposition read
 
