@@ -887,6 +887,7 @@ BEGIN
                CASE WHEN object_kind='FUNCTION' THEN object_name::regprocedure::oid ELSE object_name::regclass::oid END AS objid,
                COALESCE(attnum, 0) AS objsubid
         FROM (VALUES
+            ('_sqlx_migrations', NULL, 'TABLE', 'SELECT'),
             ('admin_command_claims', NULL, 'TABLE', 'SELECT'),
             ('admin_command_ledger', NULL, 'TABLE', 'SELECT'),
             ('admin_node_receipts', NULL, 'TABLE', 'SELECT'),
