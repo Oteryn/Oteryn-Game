@@ -337,7 +337,7 @@ impl Transport for Platform {
             "channel" => state.0.take().ok_or(ErrorCode::AdmAgentSuperseded),
             "results" if state.1.is_none() => {
                 state.1 = Some(body);
-                Ok(Value::Null)
+                Ok(json!({"status":"recorded"}))
             }
             "hello" | "heartbeat" => Ok(Value::Null),
             _ => Err(ErrorCode::AdmInvalidParams),

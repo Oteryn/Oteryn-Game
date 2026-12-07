@@ -1,7 +1,8 @@
 # ADM-02 first console slice conformance
 
 These cases exercise the ratified ADM-01 poll and result bodies using the ADM-X1
-signed envelopes. The Platform transport fixture sends each request once. Game
+signed envelopes. The Platform transport fixture sends each request once and
+acknowledges results with the ratified `{"status":"recorded"}` body. Game
 verifies the request and signs the result with a separate agent key. The
 PostgreSQL cases require the repository's isolated PostgreSQL 18.6 test route.
 

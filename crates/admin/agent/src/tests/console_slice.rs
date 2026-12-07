@@ -42,7 +42,8 @@ impl Transport for Platform {
                 .requests
                 .pop_front()
                 .ok_or(ErrorCode::AdmAgentSuperseded),
-            "hello" | "heartbeat" | "results" => Ok(Value::Null),
+            "results" => Ok(json!({"status":"recorded"})),
+            "hello" | "heartbeat" => Ok(Value::Null),
             _ => Err(ErrorCode::AdmInvalidParams),
         }
     }
