@@ -1381,6 +1381,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
+            self.finish_resumed_drink(&runtime, &mut states, actor, session_id);
             if house_resume {
                 let _ = states.resume_house(&runtime, actor, session_id, self.owner_now());
                 false

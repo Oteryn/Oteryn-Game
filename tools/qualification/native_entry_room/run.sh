@@ -77,7 +77,7 @@ if [[ -n "${OTERYN_NATIVE_ENTRY_PREBUILT+x}" ]]; then
   cd "$REPO_ROOT/apps/game-server"
   OTERYN_NATIVE_ENTRY_TOPOLOGY_RECEIPT="$receipt" "$native_entry_test" --include-ignored
 else
-  OTERYN_NATIVE_ENTRY_TOPOLOGY_RECEIPT="$receipt" cargo +1.100.0 test --locked -p oteryn-game-server \
+  OTERYN_NATIVE_ENTRY_TOPOLOGY_RECEIPT="$receipt" cargo +1.100.1 test --locked -p oteryn-game-server \
     --test content_native_entry_room -- --include-ignored
 fi
 echo "NATIVE_ENTRY_ROOM_RESULT=PASS"

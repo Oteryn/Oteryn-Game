@@ -7,6 +7,7 @@ use crate::foundation::{CommandRef, GameSessionId};
 #[derive(Clone)]
 pub(in crate::gameplay_transport) enum UseReceipt {
     Drome,
+    Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
     Craft,
@@ -200,7 +201,15 @@ impl SessionCommands {
                 .is_some_and(|entry| {
                     entry.lock().is_ok_and(|state| {
                         state.pending_use.as_ref().is_some_and(|pending| {
-                            pending.command == command && pending.awaiting_receipt
+                            if pending.command != command {
+                                return false;
+                            }
+                            match &pending.receipt {
+                                Some(UseReceipt::Consumable(_)) => state
+                                    .pending_delivery
+                                    .is_some_and(|delivery| delivery.proven_native.is_none()),
+                                _ => pending.awaiting_receipt,
+                            }
                         })
                     })
                 })

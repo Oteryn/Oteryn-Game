@@ -334,6 +334,16 @@ pub(super) fn build(
         .insert(TextLayout::default())
         .id();
     commands.entity(root).add_child(status);
+    if key.tab == Tab::Spells {
+        let validation = commands
+            .spawn((
+                source::text("", source::font(skin.font.clone(), false)),
+                Validation,
+            ))
+            .insert(TextLayout::default())
+            .id();
+        commands.entity(root).add_child(validation);
+    }
     let footer = row(commands, root);
     action(commands, skin, footer, key, Kind::Previous, "Previous", 90.);
     action(commands, skin, footer, key, Kind::Next, "Next", 90.);

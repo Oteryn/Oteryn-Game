@@ -1,5 +1,6 @@
+use super::input::{self, ReplyFor};
 use crate::play::{Outbox, mailbox::lock};
-use oteryn_client_runtime::raw_feature::GatedCommandResult;
+use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
 impl Outbox {
     pub(in crate::play) fn blessings_details_initialize(&self, selected: bool) {
         lock(&self.0)
@@ -9,14 +10,10 @@ impl Outbox {
     }
 
     pub(in crate::play) fn blessing_holdings_initialize(&self, selected: bool) {
-        lock(&self.0).cyclopedia_character.blessings.holdings_selected = selected;
-    }
-
-    pub(in crate::play) fn blessing_holdings_result(&self, result: &GatedCommandResult) {
-        oteryn_client_ui::cyclopedia_character::apply_blessing_holdings(
-            &mut lock(&self.0).cyclopedia_character.blessings,
-            result,
-        );
+        lock(&self.0)
+            .cyclopedia_character
+            .blessings
+            .holdings_selected = selected;
     }
 
     #[cfg(test)]
@@ -30,9 +27,13 @@ impl Outbox {
         owned_selected: bool,
     ) {
         let mut mailbox = lock(&self.0);
+        // A bound scope carries its opening into destination initialization.
+        let blessings_open =
+            mailbox.scope_session.is_some() && mailbox.cyclopedia_character.blessings.open;
         let panel = &mut mailbox.cyclopedia_character;
         panel.selected = selected;
         panel.blessings = Default::default();
+        panel.blessings.open = blessings_open;
         panel.gallery = Default::default();
         panel.gallery.owned_selected = owned_selected;
     }
@@ -58,23 +59,30 @@ impl Outbox {
     pub(in crate::play) fn holdings_initialize(&self, selected: bool) {
         lock(&self.0).cyclopedia_character.holdings_selected = selected;
     }
+    pub(in crate::play) fn start_cyclopedia_exchange(
+        &self,
+        command: &FeatureCommand,
+    ) -> Option<ReplyFor> {
+        input::start_exchange(&mut lock(&self.0), command)
+    }
+
+    pub(in crate::play) fn cyclopedia_reply(&self, reply: ReplyFor, result: &GatedCommandResult) {
+        input::resolve_reply(&mut lock(&self.0), reply, result);
+    }
+
+    // Fixtures that feed replies directly still advance the production dispatch phase.
+    #[cfg(test)]
+    pub(crate) fn poll_cyclopedia_command(
+        &self,
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    ) -> Result<crate::combat_input::PlayCommand, tokio::sync::mpsc::error::TryRecvError> {
+        input::drain_cyclopedia_intents(&mut lock(&self.0));
+        commands.try_recv()
+    }
+
+    #[cfg(test)]
     pub(in crate::play) fn cyclopedia_character_result(&self, result: &GatedCommandResult) {
-        let mut mailbox = lock(&self.0);
-        if mailbox.store_inbox_refresh_pending
-            && mailbox
-                .cyclopedia_character
-                .items
-                .pending_offset
-                .take()
-                .is_some()
-        {
-            mailbox.cyclopedia_character.pending = false;
-            return;
-        }
-        oteryn_client_ui::cyclopedia_character::apply_result(
-            &mut mailbox.cyclopedia_character,
-            result,
-        );
+        input::test_reply(&mut lock(&self.0), None, false, result);
     }
 }
 impl Outbox {
@@ -95,6 +103,10 @@ impl Outbox {
         self.cyclopedia_character_initialize(selected);
         self.cyclopedia_character_extensions(vocation, deaths);
     }
+    pub(crate) fn bevy_kill_credits_initialize(&self) {
+        self.kill_credits_initialize(true);
+    }
+
     pub(crate) fn bevy_holdings_initialize(&self) {
         self.holdings_initialize(true);
     }
@@ -105,9 +117,23 @@ impl Outbox {
         self.blessing_holdings_initialize(true);
     }
     pub(crate) fn bevy_blessing_holdings_result(&self, result: &GatedCommandResult) {
-        self.blessing_holdings_result(result);
+        input::test_reply(&mut lock(&self.0), None, true, result);
     }
+    pub(crate) fn bevy_start_cyclopedia_exchange(&self, command: &FeatureCommand) -> bool {
+        self.start_cyclopedia_exchange(command).is_some()
+    }
+
     pub(crate) fn bevy_cyclopedia_result(&self, result: &GatedCommandResult) {
         self.cyclopedia_character_result(result);
+    }
+    pub(crate) fn bevy_own_statistics_request_id(&self, command: &FeatureCommand) -> Option<u64> {
+        input::test_request_id(&lock(&self.0), command)
+    }
+    pub(crate) fn bevy_cyclopedia_result_for_request(
+        &self,
+        request_id: u64,
+        result: &GatedCommandResult,
+    ) {
+        input::test_reply(&mut lock(&self.0), Some(request_id), false, result);
     }
 }

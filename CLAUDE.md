@@ -17,3 +17,10 @@ delta-only review of that repair, round after round, until one finds no P0/P1. T
 on rounds. Only the approved SHA goes to the PR, so CI runs once, on fully reviewed code.
 Cosmetic or metadata-only repairs get no delta review. P0/P1 are fixed at once; P2/P3 go to the
 backlog and never start a round.
+
+Pre-review on the PC (owner decision 2026-12-06): before a lane sends a head for the official
+Codex review, it may and should run a read-only pre-review on the Molehill PC with `codex exec -s
+read-only` over the PR delta (effort high for a risk class, medium otherwise), fix what it finds
+and rerun its tests. This is an allowed, owner-authorized action. It does not replace the official
+Codex Cloud review, is never a receipt and posts nothing to GitHub; the rule "never `codex exec` on
+the PC" applies only to the official review.

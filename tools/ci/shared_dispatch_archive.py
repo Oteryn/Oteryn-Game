@@ -47,7 +47,7 @@ class Unavailable(RuntimeError):
 def recipe(role):
     if not re.fullmatch(r"dispatch-[123]", role):
         raise ValueError("invalid Dispatch archive role")
-    return {"version": 2, "toolchain": "1.100.0", "nextest": "0.9.146", "mold": "2.42.1",
+    return {"version": 2, "toolchain": "1.100.1", "nextest": "0.9.146", "mold": "2.42.1",
             "cargo_args": list(CARGO_ARGS), "shard": f"{role[-1]}/3", "mode": "dedicated",
             "jobs": 2, "incremental": False, "linker_proof": "archived-elf-comment-mold-2.42.1"}
 
@@ -121,7 +121,7 @@ def build_environment(env, role, root):
              "CARGO_BUILD_JOBS": "2", "CARGO_INCREMENTAL": "0"}
     if any(env.get(name, value) != value for name, value in fixed.items()):
         raise ValueError("conflicting canonical build configuration")
-    if env.get("RUSTUP_TOOLCHAIN", "1.100.0") not in ("1.100.0", "1.100.0-x86_64-unknown-linux-gnu"):
+    if env.get("RUSTUP_TOOLCHAIN", "1.100.1") not in ("1.100.1", "1.100.1-x86_64-unknown-linux-gnu"):
         raise ValueError("conflicting toolchain configuration")
     target = Path(env.get("CARGO_TARGET_DIR", "target"))
     if not target.is_absolute():
@@ -239,12 +239,12 @@ def build(directory, role, *, root=ROOT, env=None):
         raise ValueError("pinned mold is required")
     directory.mkdir(parents=True, exist_ok=True)
     archive = directory / "unit-tests.tar.zst"
-    subprocess.run(["cargo", "+1.100.0", *CARGO_ARGS, "--archive-file", str(archive)],
+    subprocess.run(["cargo", "+1.100.1", *CARGO_ARGS, "--archive-file", str(archive)],
                    cwd=root, env=child_env, stdin=subprocess.DEVNULL, check=True)
     with tempfile.TemporaryDirectory(prefix="shared-dispatch-linker-") as temporary:
         extracted = Path(temporary)
         listing = subprocess.check_output(
-            ["cargo", "+1.100.0", "nextest", "list", "--archive-file", str(archive),
+            ["cargo", "+1.100.1", "nextest", "list", "--archive-file", str(archive),
              "--workspace-remap", str(root), "--extract-to", str(extracted), "--message-format", "json"],
             cwd=root, env=child_env, stdin=subprocess.DEVNULL,
         )

@@ -18,7 +18,7 @@ class WorldPrebuilt(unittest.TestCase):
         self.output = self.root / "bundle"
         self.output.mkdir()
         self.identity = {"head": "1" * 40, "workspace": str(self.root),
-                         "variant": prebuilt.VARIANT, "toolchain": "1.100.0",
+                         "variant": prebuilt.VARIANT, "toolchain": "1.100.1",
                          "profile": "dev"}
         self.manifest = dict(self.identity, executables={})
         for name, target in prebuilt.TARGETS.items():

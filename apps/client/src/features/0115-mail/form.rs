@@ -44,6 +44,8 @@ pub struct FormView {
     pub pending: bool,
     pub fields: Vec<String>,
     pub text: String,
+    #[cfg(bevy_shell)]
+    pub(crate) cooldown_cursor: Option<String>,
 }
 
 /// One trimmed field value; a missing field reads as empty.
@@ -186,6 +188,7 @@ impl FeatureForm {
 
     pub(crate) const CHARACTER_TITLES: Self =
         entry(crate::play::feature_0097_character_info::view::titles_form, None);
+    pub(crate) const COOLDOWN_TRACKER_TITLE: &str = "Boss cooldown tracker";
 
     /// Every form the generic window presents.
     #[must_use]
@@ -207,6 +210,13 @@ impl PlayLink {
         let mailbox = lock(&self.mailbox);
         let (open, pending, fields, text) = (built.snapshot)(&mailbox);
         let suspended = open && form.is_suspended(&mailbox);
+        #[cfg(bevy_shell)]
+        let cooldown_cursor = if open && built.title == FeatureForm::COOLDOWN_TRACKER_TITLE {
+            crate::play::feature_0117_boss_encounter::input::cooldown_cursor(&mailbox.boss_encounter)
+                .map(str::to_owned)
+        } else {
+            None
+        };
         FormView {
             title: built.title,
             labels: built.labels,
@@ -216,6 +226,8 @@ impl PlayLink {
             pending,
             fields,
             text,
+            #[cfg(bevy_shell)]
+            cooldown_cursor,
         }
     }
 
