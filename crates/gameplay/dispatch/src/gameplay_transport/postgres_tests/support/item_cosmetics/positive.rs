@@ -18,7 +18,9 @@ pub(in super::super) enum Case {
     ProductionMount,
     Pegasus,
     AlphaBox,
+    HellBox,
     Gloothomotive,
+    NimbusBottle,
     RandomOutfit,
     Glider { missing: bool },
 }
@@ -360,7 +362,7 @@ pub(in super::super) async fn execute(
                 .ok_or("earned outfit")?;
             assert_eq!(outfit.permitted_addons, 3);
         }
-        Case::AlphaBox | Case::Gloothomotive => {
+        Case::AlphaBox | Case::HellBox | Case::Gloothomotive | Case::NimbusBottle => {
             super::world_mount::execute(owner, h, admitted, case, reference).await?;
         }
         Case::ProductionMount | Case::Pegasus => {

@@ -11,18 +11,28 @@ pub(super) async fn execute(
     reference: impl Fn(&str) -> Option<NonZeroU32>,
 ) -> TestResult {
     let glooth = matches!(case, positive::Case::Gloothomotive);
-    let (source, mount, achievement) = if glooth {
-        (
+    let (source, mount, achievement) = match case {
+        positive::Case::Gloothomotive => (
             "oteryn:item.tibia.i37397",
             "oteryn:content.mount.wind_up_loco",
             "oteryn:achievement/engine_driver",
-        )
-    } else {
-        (
+        ),
+        positive::Case::AlphaBox => (
             "oteryn:item.tibia.i50063",
             "oteryn:content.mount.ancient_demonosaur",
             "oteryn:achievement/alpha_rider",
-        )
+        ),
+        positive::Case::HellBox => (
+            "oteryn:item.tibia.i50062",
+            "oteryn:content.mount.hellish_demonosaur",
+            "oteryn:achievement/hell_rider",
+        ),
+        positive::Case::NimbusBottle => (
+            "oteryn:item.tibia.i54651",
+            "oteryn:content.mount.radiant_nimbus",
+            "oteryn:achievement/radiant_nimbus",
+        ),
+        _ => return Err("not a world mount acquisition case".into()),
     };
     let index = reference(source).ok_or("production item definition")?;
     let native = owner
@@ -103,10 +113,16 @@ pub(super) async fn execute(
     admitted = next;
     assert_eq!(positive::receipt_count(harness).await?, 1);
     assert_eq!(positive::grant_count(harness).await?, 1);
-    let expected_source_remaining = i64::from(!glooth);
+    let source_quantity = async || -> TestResult<i64> {
+        let first = positive::item_quantity(harness, 71).await?;
+        if matches!(case, positive::Case::NimbusBottle) {
+            return Ok(first + positive::item_quantity(harness, 72).await?);
+        }
+        Ok(first)
+    };
     assert_eq!(
-        positive::item_quantity(harness, 71).await?,
-        expected_source_remaining
+        source_quantity().await?,
+        i64::from(!glooth)
     );
     if glooth {
         assert_eq!(positive::item_quantity(harness, 72).await?, 1);
@@ -122,7 +138,7 @@ pub(super) async fn execute(
         )
         .await?;
         assert_eq!(repeat, UseDisposition::Committed);
-        assert_eq!(positive::item_quantity(harness, 71).await?, 1);
+        assert_eq!(source_quantity().await?, 1);
         assert_eq!(positive::grant_count(harness).await?, 1);
         admitted = next;
     }
