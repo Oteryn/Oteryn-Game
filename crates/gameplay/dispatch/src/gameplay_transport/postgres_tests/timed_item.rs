@@ -380,6 +380,15 @@ fn scenario_with_lost_ack(lost_ack: bool) -> TestResult {
                 1
             );
             assert_eq!(
+                sqlx::query_as::<_, (Option<i32>, String)>(
+                    "SELECT charges,state_revision::text FROM game_item_timed_states WHERE item_instance_id=encode($1,'hex')::uuid"
+                )
+                .bind(id(100).as_slice())
+                .fetch_one(&h.pool)
+                .await?,
+                (Some(4), "1".into())
+            );
+            assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_fee_burns")
                     .fetch_one(&h.pool)
                     .await?,
