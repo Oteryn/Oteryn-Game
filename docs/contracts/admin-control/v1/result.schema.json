@@ -730,7 +730,12 @@
         "ADM_BUSY",
         "ADM_AGENT_SUPERSEDED",
         "ADM_LIMIT_EXCEEDED",
-        "ADM_INTERNAL"
+        "ADM_INTERNAL",
+        "CHAR_CMD_CHARACTER_IN_SESSION",
+        "CHAR_CMD_NAME_INVALID",
+        "CHAR_CMD_NAME_UNAVAILABLE",
+        "CHAR_CMD_OWNER_MISMATCH",
+        "CHAR_CMD_STALE_PRECONDITION"
       ]
     },
     "ErrorDetail": {
@@ -1856,6 +1861,9 @@
           "$ref": "#/$defs/AnalyticsQueryResult"
         },
         {
+          "$ref": "#/$defs/StaffRenameResult"
+        },
+        {
           "$ref": "#/$defs/DrainResult"
         },
         {
@@ -2476,6 +2484,34 @@
         "name",
         "level",
         "progress"
+      ]
+    },
+    "StaffRenameResult": {
+      "type": "object",
+      "properties": {
+        "character_revision": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "previous_name": {
+          "type": "string"
+        },
+        "projection_epoch": {
+          "type": "string"
+        },
+        "projection_revision": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "previous_name",
+        "name",
+        "character_revision",
+        "projection_epoch",
+        "projection_revision"
       ]
     },
     "StashBalance": {

@@ -106,6 +106,11 @@ pub enum ErrorCode {
     AdmAgentSuperseded,
     AdmLimitExceeded,
     AdmInternal,
+    CharCmdCharacterInSession,
+    CharCmdNameInvalid,
+    CharCmdNameUnavailable,
+    CharCmdOwnerMismatch,
+    CharCmdStalePrecondition,
 }
 impl ErrorCode {
     pub fn retryable(self) -> bool {

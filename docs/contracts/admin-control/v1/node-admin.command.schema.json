@@ -7,6 +7,23 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "character.rename.staff"
+        },
+        "params": {
+          "$ref": "#/$defs/StaffRenameParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "node.drain"
         },
         "params": {
@@ -263,6 +280,22 @@
       "maxLength": 255,
       "minLength": 0
     },
+    "NamelockRef": {
+      "type": "object",
+      "properties": {
+        "decision_revision": {
+          "type": "string"
+        },
+        "sanction_stream_id": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "sanction_stream_id",
+        "decision_revision"
+      ]
+    },
     "Position": {
       "type": "object",
       "properties": {
@@ -321,6 +354,42 @@
       "type": "string",
       "maxLength": 20,
       "pattern": "^[1-9][0-9]*$"
+    },
+    "StaffRenameParams": {
+      "type": "object",
+      "properties": {
+        "evidence_ref": {
+          "type": "string"
+        },
+        "expected_character_revision": {
+          "type": "string"
+        },
+        "namelock_ref": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NamelockRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "requested_name": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "expected_character_revision",
+        "requested_name",
+        "evidence_ref"
+      ]
     },
     "TeleportDestination": {
       "anyOf": [
