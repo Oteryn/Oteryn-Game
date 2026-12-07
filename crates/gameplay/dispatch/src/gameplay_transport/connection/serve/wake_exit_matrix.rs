@@ -1,8 +1,12 @@
 //! Inject receipt facts after production ingress reserves the original wire command.
 use super::*;
+use crate::durability::{DurabilityError, command_replay::CommandReceipt};
 use crate::gameplay_transport::session_ingress::{SessionCommands, UseReceipt};
 use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
-use oteryn_protocol_oteryn::{ClientCommandValue, ClientCommandView, encode_client_command};
+use oteryn_protocol_oteryn::{
+    ClientCommandValue, ClientCommandView, encode_client_command,
+    world_object::COMMAND_TYPE_USE_INTENT,
+};
 
 #[derive(Clone, Copy, Debug)]
 enum Fault {
@@ -53,6 +57,31 @@ struct Authority {
     busy_item_receipt: Option<tokio::sync::Notify>,
     opaque_write_issued: bool,
     lost_vip_ack: bool,
+    door: Option<DoorFixture>,
+}
+
+const ENTRY_DOOR: &[u8] = b"oteryn:cell/entry-door";
+
+struct DoorFixture {
+    first_read_error: std::cell::Cell<Option<DurabilityError>>,
+    reads: std::cell::Cell<usize>,
+    closed: std::cell::Cell<bool>,
+}
+
+impl DoorFixture {
+    fn overlay(&self) -> WorldObjectOverlayEntry {
+        let (state, revision) = if self.closed.get() {
+            ("oteryn:reference.state.closed", 2)
+        } else {
+            ("oteryn:reference.state.open", 1)
+        };
+        WorldObjectOverlayEntry {
+            content_generation: [1; 32],
+            placement: ENTRY_DOOR.to_vec(),
+            state: state.as_bytes().to_vec(),
+            revision,
+        }
+    }
 }
 
 impl Authority {
@@ -65,6 +94,44 @@ impl Authority {
 }
 
 impl FreshAdmissionAuthority for Authority {
+    async fn replay_or_fence(
+        &self,
+        _: AdmittedSession,
+        command: ClientCommandView<'_>,
+    ) -> Result<Option<CommandReceipt>, DurabilityError> {
+        if let Some(door) = &self.door {
+            assert_eq!(command.command_type, COMMAND_TYPE_USE_INTENT);
+            door.reads.set(door.reads.get() + 1);
+            if let Some(error) = door.first_read_error.take() {
+                return Err(error);
+            }
+        }
+        Ok(None)
+    }
+
+    async fn observe_world_object_overlay(&self) -> Option<WorldObjectOverlayEntry> {
+        self.door.as_ref().map(DoorFixture::overlay)
+    }
+
+    async fn use_object(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        target: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    ) -> UseOutcome {
+        let Some(door) = &self.door else {
+            return UseOutcome::rejected();
+        };
+        assert_eq!(target.placement, ENTRY_DOOR);
+        assert_eq!(target.expected_revision, 1);
+        assert!(!door.closed.replace(true));
+        UseOutcome {
+            disposition: UseDisposition::Committed,
+            committed: Some(door.overlay()),
+            ..UseOutcome::rejected()
+        }
+    }
+
     async fn admit(
         &self,
         _: FreshAdmissionAttempt<'_>,
@@ -417,6 +484,14 @@ async fn matrix_case(
             integrity::refusal(&selected, id)
         };
         match staged_refusal {
+            _ if id == COMMAND_TYPE_USE_INTENT && !selected.contains(CAPABILITY_ITEM_USE_V1) => {
+                assert_eq!(status, CommandStatus::Rejected);
+                assert_eq!(
+                    payload,
+                    encode_use_result(UseDisposition::Rejected)
+                        .map_err(|error| format!("{error:?}"))?
+                );
+            }
             Dispatch::Reply(CommandStatus::Accepted, expected_payload)
                 if is_forge || crate::durability::command_replay::ReceiptKey::covers(id) =>
             {
@@ -485,6 +560,90 @@ async fn read_result(
             )));
         }
     }
+}
+
+#[test]
+fn door_close_retries_busy_receipt_before_dispatch() -> TestResult {
+    use oteryn_protocol_oteryn::{
+        decode_state_delta,
+        logout::CAPABILITY_LOGOUT_V1,
+        world_object::{WorldObjectTarget, decode_use_result, encode_use_intent},
+    };
+    oteryn_task_supervisor::spawn_thread_supervised("door-close-receipt", 64 << 20, || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .start_paused(true)
+            .build()?;
+        runtime.block_on(async {
+            let selected = SelectedCapabilities::select(
+                PRODUCTION_OFFERED_CAPABILITIES,
+                &[CAPABILITY_LOGOUT_V1],
+            )
+            .ok_or("logout capability")?;
+            let admitted = admitted_for_matrix(selected)?;
+            let authority = Authority {
+                door: Some(DoorFixture {
+                    first_read_error: std::cell::Cell::new(Some(DurabilityError::RootNotReady)),
+                    reads: std::cell::Cell::new(0),
+                    closed: std::cell::Cell::new(false),
+                }),
+                ..Authority::default()
+            };
+            authority.commands.admit(admitted.game_session_id);
+            let door = authority.door.as_ref().ok_or("door fixture")?;
+            let payload = encode_use_intent(&WorldObjectTarget {
+                placement: ENTRY_DOOR.to_vec(),
+                expected_revision: 1,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            let command = encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: COMMAND_TYPE_USE_INTENT,
+                    payload: &payload,
+                },
+            )?;
+            let (server, mut client) = tokio::io::duplex(1 << 17);
+            let drive = async {
+                write_frame(&mut client, &command).await?;
+                let (id, status, payload) =
+                    read_result(&mut client).await?.ok_or("missing use reply")?;
+                let disposition =
+                    decode_use_result(&payload).map_err(|error| format!("{error:?}"))?;
+                assert_eq!(
+                    disposition,
+                    UseDisposition::Committed,
+                    "USE_INTENT must close the entry door"
+                );
+                assert_eq!((id, status), (1, CommandStatus::Accepted));
+                let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame)?;
+                assert_eq!(envelope.message_type(), MessageType::StateDelta);
+                let delta = decode_state_delta(envelope.payload())?;
+                assert_eq!(
+                    (delta.domain_id, delta.base_revision, delta.new_revision),
+                    (STATE_DOMAIN_WORLD_OBJECT_OVERLAY, 1, 2)
+                );
+                let committed = encode_world_object_overlay_delta(&door.overlay())
+                    .map_err(|error| format!("{error:?}"))?;
+                assert_eq!(delta.payload, committed);
+                assert_eq!(door.reads.get(), 2);
+                assert!(door.closed.get());
+                tokio::io::AsyncWriteExt::shutdown(&mut client).await?;
+                Ok::<_, Box<dyn std::error::Error + Send + Sync>>(())
+            };
+            let (end, drove) = tokio::time::timeout(std::time::Duration::from_secs(3), async {
+                tokio::join!(serve_case(server, &authority, admitted, false), drive)
+            })
+            .await?;
+            drove?;
+            end?;
+            Ok(())
+        })
+    })?
+    .join()
+    .map_err(|_| "door close receipt test panicked")?
 }
 
 #[test]

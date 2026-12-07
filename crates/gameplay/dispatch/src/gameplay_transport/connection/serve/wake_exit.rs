@@ -10,6 +10,7 @@ use oteryn_protocol_oteryn::{
     item_view::COMMAND_TYPE_ITEM_MOVE_INTENT,
     logout::COMMAND_TYPE_LOGOUT_INTENT,
     pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+    world_object::COMMAND_TYPE_USE_INTENT,
 };
 
 pub(crate) enum ParkedCommandExit {
@@ -116,6 +117,12 @@ fn unissued_refusal(
         ),
         COMMAND_QUERY | COMMAND_PROJECTION => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
+        }
+        COMMAND_TYPE_USE_INTENT if !selected.contains(CAPABILITY_ITEM_USE_V1) => {
+            ParkedCommandExit::Reply(
+                CommandStatus::Rejected,
+                encode_use_result(UseDisposition::Rejected).map_err(|_| "use_refusal_encoding")?,
+            )
         }
         command_type
             if crate::durability::command_replay::ReceiptKey::covers(command_type)

@@ -1,9 +1,14 @@
 //! The first step shared by the Channel and House command routers.
 use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
-use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
+use crate::durability::{
+    DurabilityError,
+    command_replay::{CommandReceipt, ReceiptKey},
+};
 use crate::foundation::{CommandId, CommandRef, CommandStatus, GameSessionId};
-use crate::gameplay_transport::{ReceiptOutcome, ReceiptReadFailure};
+use crate::gameplay_transport::{
+    AdmissionRetryBudget, COMMAND_HOLDER_WINDOW, ReceiptOutcome, ReceiptReadFailure,
+};
 use oteryn_protocol_oteryn::{
     ClientCommandView, house_rotation, item_forge,
     world_object::{
@@ -66,18 +71,20 @@ pub(in crate::gameplay_transport::connection) async fn after_probe<F: Future>(
     }
 }
 
-/// Probe without deciding what an unavailable read means for the reservation.
+/// Retry a busy checkout within the existing read window before resolving the reservation.
 pub(in crate::gameplay_transport::connection) async fn probe(
     authority: &impl FreshAdmissionAuthority,
     admitted: AdmittedSession,
     command: ClientCommandView<'_>,
-) -> Result<Option<CommandReceipt>, crate::durability::DurabilityError> {
-    tokio::time::timeout(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-        authority.replay_or_fence(admitted, command),
-    )
-    .await
-    .map_err(|_| crate::durability::DurabilityError::RootPassDeadlineExceeded)?
+) -> Result<Option<CommandReceipt>, DurabilityError> {
+    let budget =
+        AdmissionRetryBudget::for_command_with_optional_root(authority.item_move_holder_root());
+    let read = budget.retry_durability("command_receipt_probe", || {
+        authority.replay_or_fence(admitted, command)
+    });
+    tokio::time::timeout(COMMAND_HOLDER_WINDOW, read)
+        .await
+        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?
 }
 
 // Keep the authority's receipt future out of the Channel and House poll frames.
@@ -164,9 +171,9 @@ pub(in crate::gameplay_transport::connection) fn replay<'a>(
     })
 }
 
-fn read_failure(error: &crate::durability::DurabilityError) -> ReceiptReadFailure {
+fn read_failure(error: &DurabilityError) -> ReceiptReadFailure {
     match error {
-        crate::durability::DurabilityError::RootPassDeadlineExceeded => ReceiptReadFailure::Deadline,
+        DurabilityError::RootPassDeadlineExceeded => ReceiptReadFailure::Deadline,
         _ => ReceiptReadFailure::Unavailable,
     }
 }
@@ -187,7 +194,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         command_type: u32,
         payload: &[u8],
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Result<Option<CommandReceipt>, crate::durability::DurabilityError> {
+    ) -> Result<Option<CommandReceipt>, DurabilityError> {
         if probed(reference) {
             return Ok(None);
         }
