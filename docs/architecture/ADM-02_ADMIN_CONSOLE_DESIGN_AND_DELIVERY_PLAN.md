@@ -1,6 +1,6 @@
 # ADM-02: Admin console design, analytics catalog and delivery plan
 
-- Status: Candidate plan under ADR-0023; `ImplementationStatus: NOT_STARTED`
+- Status: Candidate plan under ADR-0023; `ImplementationStatus: IN_PROGRESS` (ADM-G1..G3 and G5 in #3836; the other packets are in progress, see §10)
 - Date: 2026-11-05
 - Related: ADR-0023, ADM-01, ADR-0006, ANL-01, ANL-02, ANL-03
 
@@ -156,5 +156,42 @@ ADM-G16 world create/retire with Platform Registry orchestration; ADM-G17 node e
 ## 9. Open decisions for the owner
 
 1. Backup tooling: keep `pg_dump` (current scripts) or adopt pgBackRest with point-in-time recovery (recommended before Phase 4).
-2. Whether account-level bans are decided in Platform (account owner) and mirrored to Game, or issued from Game sanctions (recommended: Platform decides account bans, Game decides character bans; both through Enforcement Command semantics).
+2. Decided 2026-12-07 (§10, decision 1).
 3. Production enablement order of phases.
+
+## 10. Owner decisions of 2026-12-07 and the gap register
+
+Owner, 2026-12-07: "tak, akceptuje 1 2 3".
+
+1. **Ban source of truth.**
+   - Account bans are decided in Platform and reach Game through the enforcement stream.
+   - Character bans, mute, jail and namelock live in the Game Enforcement store.
+   - Every entry point writes to one of those two stores: the panel `staff.*` profile, ADM `sanction.*`, the Platform enforcement stream and the in-game staff action.
+   - Login admission reads only those two stores.
+2. **ADM-03 host lifecycle** is accepted for test, pre-production and staging. Production stays refused until a separate owner decision.
+3. **Offline path.** There are no `game_admin` security-definer SQL procedures. Offline emergency actions are subcommands of the root CLI `oteryn-game-ops`, reusing the online durable owners and receipts. This replaces the offline path in §2.
+
+Production enablement of any ADM operation follows a separate owner decision. It comes after the browser-to-receipt conformance tests pass on staging and a security review.
+
+Gaps found on 2026-12-07, with the packet that closes each:
+
+| Gap | Packet |
+| --- | --- |
+| Node exposes no metrics endpoint, so the agent scrape (ADM-G6) returns nothing | adm-met |
+| No queryable boot report, scheduler/worker status or log file for `ops.logs.tail`; some load paths fail without an error code | adm-boot |
+| No browser-to-receipt conformance; `ops.overview.get` lacks online-per-channel and scheduler status | adm-e2e |
+| No agent service unit, service user, trust configuration or start-up self-check | adm-enable |
+| ADM-G8 analytics foundation (worker, pseudonymiser, facts, rollups, Activity queries) and the telemetry spool contract | adm-g8 |
+| ADM-01 §10 abuse tests and envelope fuzzing | adm-fuzz |
+| `staff.*` executors (Platform GPO-15) | adm-staff |
+| ADM-03 executor | adm-host |
+| Offline emergency subcommands | adm-offline |
+| MUTE and JAIL Game runtime | adm-mj |
+| Remaining node socket handlers (ADM-G4) | adm-g4r |
+| Packets ADM-G7, G9..G18 | adm-g7, adm-g9..adm-g18 |
+| Panel operations from Platform `PANEL_PROPOSED_GAME_OPERATIONS.md` | gpo-0..gpo-14b |
+
+Rules for these packets:
+- The legacy ADM operations and the new GPO operations for one game effect call one shared Game effect function.
+- Every runtime lever an operation changes, such as rates or raid triggers, must exist at runtime.
+

@@ -7,6 +7,8 @@ four eyes; deploy is R3 for test and R4 for production; the closed verb enum
 uses nested `action: {verb, arguments}`. These decisions are accepted contract
 policy, not open questions. The remaining candidate and executor gates below
 still apply.
+Owner, 2026-12-07 ("tak, akceptuje 1 2 3"): this contract is accepted for test,
+pre-production and staging; production stays refused until a separate owner decision.
 
 No verb is advertised or enabled by this contract's publication. Production
 activation requires separate owner acceptance and rollout authorization.
