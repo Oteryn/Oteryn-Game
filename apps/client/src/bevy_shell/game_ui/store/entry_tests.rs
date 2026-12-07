@@ -213,6 +213,17 @@ fn store_refused_shortcut_preserves_active_tab_filter_quote_and_cursor_chain() -
     ] {
         let (mut app, mut rx, outbox) = fixture(250)?;
         outbox.bevy_quick_loot_selected(true);
+        shortcut.open(link(&app)?);
+        let shortcut_query = query(&mut rx)?;
+        assert_eq!(
+            (
+                shortcut_query.category.as_str(),
+                shortcut_query.search.as_str()
+            ),
+            (category, search)
+        );
+        accept(&outbox, &page(250))?;
+        app.update();
         link(&app)?.store_browse("cosmetics", "outfit", 2, 0);
         let initial = query(&mut rx)?;
         let mut offers = page(250);
@@ -229,10 +240,7 @@ fn store_refused_shortcut_preserves_active_tab_filter_quote_and_cursor_chain() -
         show_tab(&mut app, Page::Ledger);
         shortcut.open(link(&app)?);
         let proposed = query(&mut rx)?;
-        assert_eq!(
-            (proposed.category.as_str(), proposed.search.as_str()),
-            (category, search)
-        );
+        assert_eq!(proposed, shortcut_query);
         assert!(proposed.cursor.is_empty());
         assert_ne!(proposed, initial);
         reply(&outbox, Vec::new(), CommandStatus::Rejected);
@@ -402,6 +410,34 @@ fn store_products_and_checkout_refresh_use_attempted_filter_after_refusal() -> R
         let proposed =
             browse::Query::decode(&request.payload).map_err(|error| format!("{error:?}"))?;
         assert_eq!(proposed.search, "Shield", "checkout={checkout}");
+    }
+    Ok(())
+}
+
+#[test]
+fn store_abandoned_browse_drops_pending_query() -> ResultTest {
+    let (control, mut rx, outbox) = play_channel();
+    outbox.bevy_store_initialize();
+    control.store_browse("featured", "Shield", 0, 0);
+    query(&mut rx)?;
+    reply(&outbox, Vec::new(), CommandStatus::Rejected);
+    let expected = control.store_panel().browser;
+    for closed in [false, true] {
+        let (play, rx, outbox) = play_channel();
+        outbox.bevy_store_initialize();
+        let open_rx = if closed {
+            drop(rx);
+            None
+        } else {
+            Some(rx)
+        };
+        play.store_browse("featured", "Shield", 0, 0);
+        if open_rx.is_some() {
+            outbox.bevy_store_cancel_activity();
+        }
+        let panel = play.store_panel();
+        assert!(!panel.pending);
+        assert_eq!(panel.browser, expected, "closed={closed}");
     }
     Ok(())
 }

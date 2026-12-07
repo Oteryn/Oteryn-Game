@@ -199,7 +199,7 @@ impl PlayLink {
                 mailbox.store.open = true;
                 mailbox.close_task_board();
             } else {
-                mailbox.store.pending = false;
+                mailbox.store.abandon_browse();
                 mailbox.task_board.status = TaskBoardStatus::SessionEnded;
             }
         }

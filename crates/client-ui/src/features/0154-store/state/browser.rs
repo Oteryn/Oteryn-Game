@@ -37,6 +37,14 @@ impl Browser {
     }
 }
 
+impl StorePanel {
+    pub fn abandon_browse(&mut self) {
+        self.browser.pending = None;
+        self.home_banners_pending = false;
+        self.pending = false;
+    }
+}
+
 impl Default for Browser {
     fn default() -> Self {
         Self {

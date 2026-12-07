@@ -137,7 +137,7 @@ impl PlayLink {
         }
         let Some(command) = oteryn_client_ui::store::browse_shortcut(&mut mailbox.store, "consumables", "potion") else { return false; };
         if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
-            mailbox.store.pending = false;
+            mailbox.store.abandon_browse();
             return false;
         }
         mailbox.market.open = false;

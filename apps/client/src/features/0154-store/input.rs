@@ -30,8 +30,7 @@ impl PlayLink {
         for command in commands {
             if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
                 let store = &mut mailbox.store;
-                store.pending = false;
-                store.home_banners_pending = false;
+                store.abandon_browse();
                 store.feedback = Some(tr!("The session has ended").into());
                 return false;
             }
@@ -45,7 +44,7 @@ impl PlayLink {
         if let Some(command) = oteryn_client_ui::store::browse_recent(&mut mailbox.store, search, sort, step)
             && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
         {
-            mailbox.store.pending = false;
+            mailbox.store.abandon_browse();
             mailbox.store.feedback = Some(tr!("The session has ended").into());
         }
     }
@@ -95,7 +94,7 @@ impl PlayLink {
             .send(PlayCommand::ServerMechanic(command))
             .is_err()
         {
-            store.pending = false;
+            store.abandon_browse();
             return Err(tr!("The session has ended"));
         }
         store.open = true;
@@ -111,7 +110,7 @@ impl PlayLink {
         if let Some(command) = oteryn_client_ui::store::open_blessings(store)
             && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
         {
-            store.pending = false;
+            store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
         }
     }
@@ -129,7 +128,7 @@ impl PlayLink {
                 .send(PlayCommand::ServerMechanic(command))
                 .is_err()
         {
-            mailbox.store.pending = false;
+            mailbox.store.abandon_browse();
             mailbox.store.feedback = Some("The session has ended".into());
         }
     }
@@ -145,7 +144,7 @@ impl PlayLink {
         if let Some(command) = oteryn_client_ui::store::browse_products(store, &category, &search, sort)
             && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
         {
-            store.pending = false;
+            store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
         }
     }
@@ -157,7 +156,7 @@ impl PlayLink {
         if let Some(command) = oteryn_client_ui::store::browse_shortcut(store, "featured", "XP Boost")
             && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
         {
-            store.pending = false;
+            store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
         }
         drop(mailbox);
@@ -191,7 +190,7 @@ impl PlayLink {
         };
         let Some(command) = command else { return false; };
         if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
-            store.pending = false;
+            store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
             return false;
         }
@@ -484,6 +483,9 @@ impl crate::play::Outbox {
     pub(crate) fn bevy_store_initialize(&self) {
         self.store_initialize(true, false);
         lock(&self.0).discovery.history.selected = true;
+    }
+    pub(crate) fn bevy_store_cancel_activity(&self) {
+        lock(&self.0).cancel_activity_requests();
     }
     pub(crate) fn bevy_store_home_initialize(&self) {
         self.bevy_store_initialize();

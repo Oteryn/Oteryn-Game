@@ -82,8 +82,9 @@ impl PlayLink {
             let b = panel.browser.clone();
             if let Some(command) =
                 oteryn_client_ui::store::browse_products(panel, &b.category, &b.search, b.sort)
+                && commands.send(PlayCommand::ServerMechanic(command)).is_err()
             {
-                let _ = commands.send(PlayCommand::ServerMechanic(command));
+                panel.abandon_browse();
             }
         });
         lock(&self.mailbox).connection.coin_shop = Some(Launcher::new(
