@@ -1,7 +1,7 @@
 use crate::bestiary_postgres_harness as fixture;
 use oteryn_gameplay_durability::admin_effects::{
-    Attempt, AttemptError, AuthorityError, authorize_effect, lock_effect_attempt,
-    record_effect_attempt, register_effect_attempt, store_effect_preview,
+    Attempt, AttemptError, AuthorityError, EffectLedgerRead, authorize_effect, lock_effect_attempt,
+    read_effect_ledger, record_effect_attempt, register_effect_attempt, store_effect_preview,
 };
 use serde_json::{Value, json};
 use sqlx::types::Json;
@@ -286,5 +286,77 @@ async fn exercise_approval(pool: &sqlx::PgPool) -> fixture::TestResult {
         Err(AuthorityError::Forbidden)
     ));
     tx.rollback().await?;
+    Ok(())
+}
+
+#[test]
+fn fenced_owner_reconciliation_preserves_original_attempt_and_seals_no_effect()
+-> fixture::TestResult {
+    run_case("admin_effect_reconciliation", exercise_reconciliation)
+}
+
+async fn exercise_reconciliation(pool: &sqlx::PgPool) -> fixture::TestResult {
+    let original = "0197b300-8000-7000-8000-000000000041";
+    let operation = "0197b300-8000-7000-8000-000000000042";
+    let request = json!({
+        "kind":"command","operation":"world.state.set","operation_version":1,
+        "request_id":original,"admin_operation_id":operation,"target":{}
+    });
+    let digest = "A".repeat(43);
+    install(pool, 1, json!([])).await?;
+    sqlx::query("SELECT game_admin_set_effect_owner('global','old',1)")
+        .execute(pool)
+        .await?;
+    let mut tx = pool.begin().await?;
+    register_effect_attempt(&mut tx, &request, &digest, "old", 1)
+        .await
+        .map_err(fixture::debug)?;
+    tx.commit().await?;
+    sqlx::query("SELECT game_admin_set_effect_owner('global','current',2)")
+        .execute(pool)
+        .await?;
+
+    let old = EffectLedgerRead {
+        issuer: "platform/test",
+        operation_id: operation,
+        intent_digest: &digest,
+        previous_request_id: original,
+        agent_id: "old",
+        owner_epoch: 1,
+    };
+    let current = EffectLedgerRead {
+        agent_id: "current",
+        owner_epoch: 2,
+        ..old
+    };
+    let mut tx = pool.begin().await?;
+    assert!(read_effect_ledger(&mut tx, &old, None).await?.is_none());
+    let unknown = read_effect_ledger(&mut tx, &current, None)
+        .await?
+        .ok_or("missing issued state")?;
+    assert_eq!(unknown["status"], "issued_unknown");
+    let proof = read_effect_ledger(&mut tx, &current, Some("ADM_AGENT_SUPERSEDED"))
+        .await?
+        .ok_or("missing fenced no-effect evidence")?;
+    tx.commit().await?;
+    let mut tx = pool.begin().await?;
+    assert_eq!(
+        Some(&proof),
+        read_effect_ledger(&mut tx, &current, None).await?.as_ref()
+    );
+    assert!(matches!(
+        lock_effect_attempt(&mut tx, &request, "old").await,
+        Err(AttemptError::Superseded)
+    ));
+    tx.rollback().await?;
+    let evidence: oteryn_admin_contracts::EffectLedgerEvidence = serde_json::from_value(proof)?;
+    assert_eq!(
+        evidence.status,
+        oteryn_admin_contracts::EffectLedgerStatus::NoEffect
+    );
+    assert_eq!(
+        (evidence.original_owner_epoch, evidence.current_owner_epoch),
+        (1, 2)
+    );
     Ok(())
 }

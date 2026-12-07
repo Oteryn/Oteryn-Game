@@ -1,7 +1,7 @@
 use crate::{
     config::Config,
     policy::Policy,
-    store::{DATABASE_REPLY_BUDGET, FinishError, IdempotencyStore, NonceStore},
+    store::{DATABASE_REPLY_BUDGET, FinishError, IdempotencyStore, NonceStore, StoredEffect},
     verifier::{self, Evidence},
 };
 use ed25519_dalek::SigningKey;
@@ -400,19 +400,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 .finish(r, &params_digest, &response, now, deadline)
                 .await
         };
-        if matches!(finished, Err(FinishError::CommitUnknown)) {
-            // Recovery gets its own budget. The request was valid before COMMIT,
-            // and an absent row can still belong to a transaction in flight.
-            let retained = tokio::time::timeout(
-                DATABASE_REPLY_BUDGET,
-                self.store.lookup(&r.admin_operation_id),
-            )
-            .await;
-            if let Ok(Ok(Some((binding, retained)))) = retained
-                && binding == params_digest
-            {
-                return Ok(retained);
-            }
+        if matches!(finished, Err(FinishError::CommitUnknown))
+            && let Ok(Some(response)) =
+                tokio::time::timeout(DATABASE_REPLY_BUDGET, self.recover(r, &params_digest)).await
+        {
+            return Ok(response);
         }
         finished
     }
@@ -517,6 +509,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ) => Err(E::AdmTargetUnavailable),
             Err(FinishError::Rejected(E::AdmAgentSuperseded)) => Err(E::AdmAgentSuperseded),
             Err(FinishError::Rejected(error)) => {
+                if request.kind == Kind::Command {
+                    match self.reconcile_local_effect(request, Some(error)).await? {
+                        StoredEffect::Legacy => {}
+                        StoredEffect::Unknown => return Err(E::AdmTargetUnavailable),
+                        StoredEffect::Evidence(proof) => {
+                            return self.proof_response(request, &proof);
+                        }
+                    }
+                }
                 let mut response = self.response(request, Err(error))?;
                 // A failure is audited without retaining an idempotent result.
                 // If the DB itself is unavailable, report no ledger id rather than
@@ -678,7 +679,68 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         Ok(())
     }
 
+    async fn reconcile_local_effect(
+        &self,
+        request: &Request,
+        close: Option<E>,
+    ) -> Result<StoredEffect, E> {
+        tokio::time::timeout(
+            DATABASE_REPLY_BUDGET,
+            self.store.reconcile_local_effect(
+                request,
+                &self.config.agent_id,
+                self.config.owner_epoch,
+                close,
+            ),
+        )
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)?
+    }
+
+    fn proof_response(
+        &self,
+        request: &Request,
+        proof: &EffectLedgerEvidence,
+    ) -> Result<Response, E> {
+        if proof.request_id != request.request_id
+            || proof.admin_operation_id != request.admin_operation_id
+            || proof.original_agent_id != self.config.agent_id
+            || proof.original_owner_epoch != self.config.owner_epoch
+            || proof.current_agent_id != self.config.agent_id
+            || proof.current_owner_epoch != self.config.owner_epoch
+        {
+            return Err(E::AdmTargetUnavailable);
+        }
+        match (proof.status, &proof.receipt) {
+            (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Agent(receipt))) => {
+                Ok((**receipt).clone())
+            }
+            (EffectLedgerStatus::Committed, Some(EffectLedgerReceipt::Node(receipt))) => {
+                let op = Operation::parse(&request.operation).ok_or(E::AdmUnknownOperation)?;
+                self.node_response(op, request, (**receipt).clone())
+                    .map_err(|_| E::AdmTargetUnavailable)
+            }
+            (EffectLedgerStatus::NoEffect, Some(EffectLedgerReceipt::NoEffect(receipt))) => {
+                let mut response = self.response(request, Err(receipt.reason))?;
+                response.game_ledger_id = Some(receipt.ledger_id.clone());
+                response.completed_at = Some(receipt.closed_at.clone());
+                response.signature =
+                    sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+                Ok(response)
+            }
+            _ => Err(E::AdmTargetUnavailable),
+        }
+    }
+
     async fn recover(&mut self, request: &Request, binding: &str) -> Option<Response> {
+        if request.kind == Kind::Command {
+            match self.reconcile_local_effect(request, None).await.ok()? {
+                StoredEffect::Legacy => {}
+                StoredEffect::Unknown => return None,
+                StoredEffect::Evidence(proof) => return self.proof_response(request, &proof).ok(),
+            }
+        }
+
         let op = Operation::parse(&request.operation)?;
         if ACTIVE_NODE_OPERATIONS.contains(&op) {
             let receipt = self.store.node_receipt(request, binding).await.ok()??;
