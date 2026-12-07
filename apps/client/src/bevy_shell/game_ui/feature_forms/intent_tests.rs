@@ -895,6 +895,9 @@ fn hireling_management_buttons_map_to_configuration_purchases() -> TestResult {
     Ok(())
 }
 
+#[path = "guild_bank_feedback_tests.rs"]
+mod guild_bank_feedback_tests;
+
 #[test]
 fn oversized_replacements_reject_the_entire_form_action() -> TestResult {
     use crate::play::PlayLink;

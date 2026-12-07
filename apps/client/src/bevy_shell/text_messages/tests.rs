@@ -206,6 +206,9 @@ fn otc_textmsg_routes_real_server_delivery_and_keeps_chat() -> TestResult {
     Ok(())
 }
 
+#[path = "boss_defeat_tests.rs"]
+mod boss_defeat_tests;
+
 #[test]
 fn otc_textmsg_expiry_replacement_and_identical_new_receipt() -> TestResult {
     let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;

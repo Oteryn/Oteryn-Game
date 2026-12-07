@@ -113,6 +113,10 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
             Some(tr!("The server returned an invalid Prey reply.")),
             |reply| status_text(reply.status),
         )
+    } else if response.status == CommandStatus::DuplicateOutcomeExpired {
+        Some(tr!(
+            "The server no longer has the result of this Prey action. Refresh to check its outcome."
+        ))
     } else {
         Some(tr!(
             "The server refused this action; refresh the list before trying again."
@@ -156,7 +160,7 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
         panel.confirmed = Some(current);
         applied
     } else {
-        if accepted
+        if (accepted || response.status == CommandStatus::DuplicateOutcomeExpired)
             && !matches!(
                 response.request,
                 prey::Request::Query | prey::Request::OfferedToday { .. }
@@ -166,7 +170,7 @@ pub fn apply_result(panel: &mut PreyPanel, response: &PreyResponse) -> bool {
             // Require a current query before enabling another action against that state.
             panel.confirmed = None;
             panel.candidate = [None; 3];
-            panel.feedback = Some(tr!(
+            panel.feedback.get_or_insert(tr!(
                 "Current Prey state is unavailable. Refresh before sending another action."
             ));
         }
