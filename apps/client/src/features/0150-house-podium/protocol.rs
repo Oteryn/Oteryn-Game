@@ -1,6 +1,6 @@
 use crate::play::feature_0115_mail::protocol::{accepted, uuid};
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
-use oteryn_client_ui::house_podium::{Intent, Panel};
+use oteryn_client_ui::house_podium::{Intent, Panel, direction_label, display_kind_label};
 use oteryn_session::property_services::house_podium as wire;
 
 pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
@@ -46,10 +46,31 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
                     .map_err(|_| tr!("Choose direction 0, 1, 2 or 3"))?,
                 key: panel.fields[3].trim().into(),
             };
-            let payload = oteryn_client_ui::house_podium_flags::set_payload(panel, &request)
-                .ok_or(tr!("Enter a display content key of at most 160 bytes"))?;
-            wire::SetRequest::decode_selected(panel.flagged, &payload)
-                .ok_or(tr!("Invalid display kind or direction"))?;
+            let payload = if panel.full
+                && panel
+                    .appearance
+                    .iter()
+                    .any(|field| !field.trim().is_empty())
+            {
+                let appearance = appearance(panel)?;
+                if !appearance.valid_for(request.display_kind) {
+                    return Err(
+                        tr!("This display kind does not support those appearance options").into(),
+                    );
+                }
+                let payload = request
+                    .encode_full(panel.flags, &appearance)
+                    .ok_or(tr!("Enter a display content key of at most 160 bytes"))?;
+                wire::SetRequest::decode_full(&payload)
+                    .ok_or(tr!("Invalid display kind or direction"))?;
+                payload
+            } else {
+                let payload = oteryn_client_ui::house_podium_flags::set_payload(panel, &request)
+                    .ok_or(tr!("Enter a display content key of at most 160 bytes"))?;
+                wire::SetRequest::decode_selected(panel.flagged, &payload)
+                    .ok_or(tr!("Invalid display kind or direction"))?;
+                payload
+            };
             (wire::COMMAND_SET, payload)
         }
     };
@@ -59,6 +80,36 @@ pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureC
         payload,
     })
 }
+fn appearance(panel: &Panel) -> Result<wire::RenownAppearance, String> {
+    let [sex, addons, light, mount] = &panel.appearance;
+    let outfit_sex = match sex.trim() {
+        "" => None,
+        "1" => Some(wire::OutfitSex::Female),
+        "2" => Some(wire::OutfitSex::Male),
+        _ => return Err(tr!("Choose outfit sex 1 or 2").into()),
+    };
+    let addons = match addons.trim() {
+        "" => 0,
+        value => value
+            .parse::<u8>()
+            .ok()
+            .filter(|bits| *bits <= 3)
+            .ok_or(tr!("Choose addon bits from 0 to 3"))?,
+    };
+    let illuminated = match light.trim() {
+        "" | "0" => false,
+        "1" => true,
+        _ => return Err(tr!("Choose illumination 0 or 1").into()),
+    };
+    let mount = mount.trim();
+    Ok(wire::RenownAppearance {
+        outfit_sex,
+        addons,
+        illuminated,
+        mount_key: (!mount.is_empty()).then(|| mount.into()),
+    })
+}
+
 pub(in crate::play) fn apply(
     panel: &mut Panel,
     command: &FeatureCommand,
@@ -68,14 +119,23 @@ pub(in crate::play) fn apply(
         return;
     }
     panel.pending = false;
-    // The approach route refuses a query with no payload. A replay can carry that same reply.
-    let approach_refused = command.kind == wire::COMMAND_QUERY
+    // A replay can carry the same empty payload as the original rejection.
+    let empty_refusal = matches!(command.kind, wire::COMMAND_QUERY | wire::COMMAND_SET)
         && result.payload.is_empty()
         && matches!(
             result.status,
             oteryn_session::CommandStatus::Rejected | oteryn_session::CommandStatus::DuplicateReplay
         );
-    if approach_refused || !accepted(result) {
+    let set_result = (command.kind == wire::COMMAND_SET)
+        .then(|| wire::SetResult::decode(&result.payload))
+        .flatten();
+    if let Some(wire::SetResult::Refused(reason)) = set_result {
+        panel.artwork = None;
+        panel.revision = None;
+        panel.feedback = refusal_feedback(reason).into();
+        return;
+    }
+    if empty_refusal || !accepted(result) {
         panel.artwork = None;
         panel.revision = None;
         if matches!(command.kind, wire::COMMAND_QUERY | wire::COMMAND_PROJECTION) {
@@ -83,10 +143,15 @@ pub(in crate::play) fn apply(
             panel.projection.clear();
             panel.loaded_item.clear();
             panel.fields[1..].fill(String::new());
+            panel.appearance.fill(String::new());
             panel.flags = wire::DisplayFlags::default();
         }
-        panel.feedback = if approach_refused {
+        panel.feedback = if empty_refusal && command.kind == wire::COMMAND_QUERY {
             tr!("No path to that tile")
+        } else if empty_refusal && command.kind == wire::COMMAND_SET {
+            tr!("The server refused the podium edit")
+        } else if result.status == oteryn_session::CommandStatus::DuplicateOutcomeExpired {
+            tr!("The podium result expired. Refresh the projection to check what changed")
         } else {
             tr!("The server refused the podium request")
         }
@@ -105,7 +170,7 @@ pub(in crate::play) fn apply(
     }
     panel.artwork = None;
     if command.kind == wire::COMMAND_SET {
-        match wire::SetResult::decode(&result.payload) {
+        match set_result {
             Some(wire::SetResult::Accepted { revision }) => {
                 panel.revision = Some(revision);
                 panel.summary.clear();
@@ -114,24 +179,39 @@ pub(in crate::play) fn apply(
                     tr!("Display saved. Refresh the projection to view the committed display")
                         .into();
             }
-            Some(wire::SetResult::Refused(reason)) => {
-                panel.revision = None;
-                panel.feedback = lfmt!(
-                    "Podium edit refused: {reason:?}. Refresh before retrying",
-                    reason = reason
-                );
-            }
-            None => {
+            Some(wire::SetResult::Refused(_)) | None => {
                 panel.revision = None;
                 panel.feedback = tr!("Invalid podium reply").into();
             }
         }
         return;
     }
-    match oteryn_client_ui::house_podium_flags::decode_projection(panel, &result.payload) {
+    let decoded = if panel.full {
+        wire::FullProjection::decode(&result.payload)
+            .map(|projection| projection.map(|p| (p.display, Some(p.flags), p.renown)))
+    } else {
+        oteryn_client_ui::house_podium_flags::decode_projection(panel, &result.payload)
+            .map(|projection| projection.map(|(display, flags)| (display, flags, None)))
+    };
+    match decoded {
         Some(projection) => {
-            let flags = projection.as_ref().and_then(|(_, flags)| *flags);
-            let projection = projection.map(|(p, _)| p);
+            let flags = projection.as_ref().and_then(|(_, flags, _)| *flags);
+            panel.appearance = projection
+                .as_ref()
+                .and_then(|(_, _, renown)| renown.as_ref())
+                .map_or_else(Default::default, |appearance| {
+                    [
+                        match appearance.outfit_sex {
+                            Some(wire::OutfitSex::Female) => "1".into(),
+                            Some(wire::OutfitSex::Male) => "2".into(),
+                            None => String::new(),
+                        },
+                        appearance.addons.to_string(),
+                        u8::from(appearance.illuminated).to_string(),
+                        appearance.mount_key.clone().unwrap_or_default(),
+                    ]
+                });
+            let projection = projection.map(|(p, _, _)| p);
             panel.flags = flags.unwrap_or_default();
             panel.loaded_item = panel.fields[0].clone();
             panel.revision = Some(projection.as_ref().map_or(0, |p| p.revision));
@@ -148,12 +228,29 @@ pub(in crate::play) fn apply(
                     lfmt!(
                         "Display: {} | kind {} | facing {} | revision {}",
                         p.key,
-                        p.display_kind,
-                        p.direction,
+                        display_kind_label(&panel.fields[1]).unwrap_or(tr!("unknown")),
+                        direction_label(&panel.fields[2]).unwrap_or(tr!("unknown")),
                         p.revision
                     )
                 },
             );
+            if panel.appearance.iter().any(|field| !field.is_empty()) {
+                let [sex, addons, light, mount] = &panel.appearance;
+                let sex = match sex.as_str() {
+                    "1" => tr!("female"),
+                    "2" => tr!("male"),
+                    _ => tr!("none"),
+                };
+                let light = if light == "1" { tr!("on") } else { tr!("off") };
+                let mount = if mount.is_empty() { tr!("none") } else { mount };
+                panel.projection.push_str(&lfmt!(
+                    " | Outfit sex {} | Addons {} | Illumination {} | Secondary mount {}",
+                    sex,
+                    addons,
+                    light,
+                    mount
+                ));
+            }
             panel.summary = panel.projection.clone();
             panel.feedback = tr!("Projection confirmed by the server").into();
         }
@@ -161,6 +258,20 @@ pub(in crate::play) fn apply(
             panel.revision = None;
             panel.feedback = tr!("Invalid podium projection").into();
         }
+    }
+}
+
+fn refusal_feedback(reason: wire::SetRefusal) -> &'static str {
+    match reason {
+        wire::SetRefusal::StaleSession => tr!("The podium session expired. Sign in again"),
+        wire::SetRefusal::NoAccess => tr!("You cannot edit this house podium"),
+        wire::SetRefusal::NotHouseItem => tr!("This podium is no longer in the house"),
+        wire::SetRefusal::WrongItem => tr!("The selected item is not a podium"),
+        wire::SetRefusal::WrongDisplay => tr!("This podium does not support that display"),
+        wire::SetRefusal::UnknownContent => tr!("The display content key is unknown"),
+        wire::SetRefusal::NotOwned => tr!("You have not unlocked this display"),
+        wire::SetRefusal::Changed => tr!("The podium changed. Refresh before retrying"),
+        wire::SetRefusal::InvalidInput => tr!("The server rejected the podium display options"),
     }
 }
 

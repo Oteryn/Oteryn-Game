@@ -7,6 +7,9 @@ use oteryn_session::{CommandStatus, GatedCommandResult};
 #[path = "boss_difficulty_tests.rs"]
 mod boss_difficulty_tests;
 
+#[path = "podium_tests.rs"]
+mod podium_tests;
+
 /// Types `value` into field `index` of the shown form, once the form shows the latest state.
 fn set(app: &mut App, index: usize, value: &str) {
     app.update();

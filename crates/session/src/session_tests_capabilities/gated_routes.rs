@@ -190,6 +190,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (602, &[6365], &[]),
         // Raid warnings extend command 72 with a separately gated selector.
         (626, &[], &[]),
+        (631, &[], &[]),
         // B03: Container Pages uses the gated seek command.
         (606, &[6375], &[]),
         (607, &[6376, 6377], &[]),
@@ -201,6 +202,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (693, &[6466], &[]),
         (694, &[6467], &[]),
         (733, &[6475], &[]),
+        (737, &[], &[]),
     ];
     let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();
     let derived: std::collections::BTreeSet<_> = gated_routes().collect();

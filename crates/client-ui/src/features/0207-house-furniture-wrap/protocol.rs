@@ -8,7 +8,13 @@ pub fn request(panel: &mut Panel, payload: Vec<u8>) -> bool {
         panel.feedback = tr!("Waiting for the server").into();
         return false;
     }
-    if let Some(action) = oteryn_client_runtime::raw_feature::house_wrap::Request::decode(&payload)
+    use oteryn_client_runtime::raw_feature::house_wrap::Request;
+    let action = if panel.handles_selected {
+        Request::decode_with_handle(&payload).map(|(request, _)| request)
+    } else {
+        Request::decode(&payload)
+    };
+    if let Some(action) = action
         && panel.reviewed_payload.as_ref() != Some(&payload)
     {
         panel.feedback = lfmt!(

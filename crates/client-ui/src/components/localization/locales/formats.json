@@ -242,5 +242,6 @@
  "Item #{item}",
  "{} × {} (equipped backpack)",
  "{} × {}",
- "{} · Levels lost {} · Progress lost {}"
+ "{} · Levels lost {} · Progress lost {}",
+ " | Outfit sex {} | Addons {} | Illumination {} | Secondary mount {}"
 ]
