@@ -128,13 +128,42 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
     request.request_id = native::uuid_text(native::id(91));
     request.admin_operation_id = native::uuid_text(native::id(92));
     request.params["preview_digest"] = json!(preview_digest);
+
+    let mut other_case = request.clone();
+    other_case.request_id = native::uuid_text(native::id(93));
+    other_case.admin_operation_id = native::uuid_text(native::id(94));
+    other_case.reason.as_mut().ok_or("case")?.ticket_ref = Some("GM-4829".into());
+    register_item_execution(pool, &other_case).await?;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL ROLE oteryn_game_runtime")
+        .execute(&mut *tx)
+        .await?;
+    let rejected: Value = sqlx::query_scalar(
+        "SELECT game_admin_dispatch_compensation($1,$2,lease_generation)
+           FROM game_durability_admission_character_guards WHERE character_id=$3",
+    )
+    .bind(sqlx::types::Json(&other_case))
+    .bind(AGENT)
+    .bind(character)
+    .fetch_one(&mut *tx)
+    .await?;
+    assert_eq!(rejected, json!({"error":"ADM_PREVIEW_STALE"}));
+    tx.rollback().await?;
+
     register_item_execution(pool, &request).await?;
     let mut tx = pool.begin().await?;
     let staged = dispatch_compensation(&mut tx, &request, AGENT)
         .await
         .map_err(native::debug)?;
     assert_eq!(staged.quantity, 1);
-    tx.rollback().await?;
+    let error = tx.commit().await.expect_err("grant committed without receipt");
+    assert_eq!(
+        error
+            .as_database_error()
+            .and_then(|error| error.code())
+            .as_deref(),
+        Some("23514")
+    );
     let after_rollback: i64 =
         sqlx::query_scalar("SELECT remaining FROM game_admin_item_losses WHERE loss_id=$1")
             .bind(loss)

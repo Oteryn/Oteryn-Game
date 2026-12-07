@@ -125,9 +125,7 @@ END $migration$;
 REVOKE ALL ON FUNCTION game_admin_item_confiscation_complete(),
     game_admin_confiscated_item_frozen(), game_admin_confiscated_container_frozen() FROM PUBLIC;
 
--- Called in the deciding transaction after the GPO-0 effect authorization
--- fence. Runtime and control roles receive no authority to create this proof
--- until the fence can enforce grants and approval revocation in that transaction.
+-- Called only through the fenced dispatch function in the deciding transaction.
 CREATE FUNCTION game_admin_item_confiscate_effect(
     p_issuer TEXT,p_operation UUID,p_intent TEXT,p_line UUID,p_account UUID,p_character UUID,p_world UUID,
     p_lease NUMERIC,p_item UUID,p_parent UUID,p_placement UUID,p_revision NUMERIC,p_quantity BIGINT,
@@ -525,8 +523,20 @@ BEGIN
     END IF;
     IF NOT EXISTS (
         SELECT 1 FROM admin_effect_previews p JOIN admin_effect_attempts a USING(request_id)
+          JOIN admin_effect_commands preview_command ON preview_command.operation_id=a.operation_id
+          JOIN admin_effect_commands execution ON execution.operation_id=(p_request->>'admin_operation_id')::uuid
           WHERE p.preview_digest=p_request #>> '{params,preview_digest}'
             AND p.valid_until>clock_timestamp() AND a.state='committed'
+            AND preview_command.issuer=execution.issuer
+            AND a.envelope->>'dry_run'='true'
+            AND a.envelope->'operation'=p_request->'operation'
+            AND a.envelope->'operation_version'=p_request->'operation_version'
+            AND a.envelope->'risk_class'=p_request->'risk_class'
+            AND a.envelope #> '{actor,admin_id}'=p_request #> '{actor,admin_id}'
+            AND a.envelope #> '{actor,permission}'=p_request #> '{actor,permission}'
+            AND a.envelope->'reason'=p_request->'reason'
+            AND a.envelope->'target'=p_request->'target'
+            AND a.envelope->'params'=(p_request->'params')-'preview_digest'
     ) THEN RETURN QUERY SELECT 'ADM_PREVIEW_STALE',NULL::TEXT,NULL::TEXT; RETURN; END IF;
     verdict:=game_admin_authorize_effect(p_request,jsonb_build_array(p_request->'target'),true);
     IF verdict<>'authorized' THEN

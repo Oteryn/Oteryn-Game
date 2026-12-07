@@ -67,8 +67,8 @@ the operation name, operation version, requester ID, target, reason, typed
 parameters, current character lease generation, full selected projection row
 and ordered effects. The owner uses the ADM canonical encoder. Transport
 identifiers, approval and execution-only parameters stay outside this digest.
-Platform can use the pinned evidence to verify the expected digest. Publication
-of the rich preview requires GPO-0's signed and negotiated preview variant.
+Platform can use the pinned evidence to verify the owner digest. The signed
+response also carries the canonical GPO-0 approval digest described in §4.
 
 ### Owner refusals
 
@@ -96,19 +96,19 @@ owned by the shared effect path.
 
 ### Pinned fixtures
 
-The fixture set lives in [fixtures/gpo-9](fixtures/gpo-9/). It contains a
-test-key signed ADM request, the closed owner preview, the digest evidence and
-owner refusals. The initial confiscation preview fixtures first appeared in
-Game commit `001ba3aa002178ec6a2f67fbfd25ef8225f99a02`. Verify the co-located
-`SHA256SUMS` manifest when copying the expanded set. The signed Platform-facing preview envelope will be
-pinned in the negotiated GPO-0 result schema revision.
+The fixture set contains signed ADM requests and preview, success and refusal
+responses for both operations, plus canonical preview artifacts, the R4
+approval and the test public key. Game commit
+`e416d276ec5e132e268884beec1ee9ab6694c30b` pins the expanded set. Verify the
+co-located `SHA256SUMS` manifest when copying the files. [fixtures/gpo-9](fixtures/gpo-9/)
 
 ## 3. Game-side effects
 
 The dispatcher stages the Game effect inside its authorized transaction. The
-scope and approval fence, shared operation claim, ledger and receipt belong
-to GPO-0. Migration `3645` grants effect execution and effect proof writes
-only to the schema owner while that integration is pending.
+scope and approval fence, shared operation claim, ledger and receipt use
+GPO-0. Migration `3645` exposes fenced dispatch to Game runtime. The custody
+and grant tables require an authorization audit and a shared committed receipt
+for the same operation, instance and transaction.
 
 Confiscation recomputes the preview under the admission and inventory locks.
 It removes the exact backpack entry and places the existing item in
