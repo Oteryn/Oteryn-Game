@@ -28,6 +28,11 @@ mod standard_use;
 
 struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        self.0.session_commands()
+    }
     async fn admit(
         &self,
         _: FreshAdmissionAttempt<'_>,

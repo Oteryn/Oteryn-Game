@@ -44,6 +44,11 @@ fn mining_pick_refining_commits_and_replays_through_real_wire_on_postgres() -> T
 
 struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        self.0.session_commands()
+    }
     async fn observe(
         &self,
         actor: ExactActorRef,
