@@ -26,6 +26,14 @@ const COUPLE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/missi
 const COUPLE_PROGRESS: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission03/unlikely_couple";
 const NIGHTMARE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders";
+pub const NIGHTMARE_REPORT: &str =
+    "oteryn:quest-transition/threatened-dreams/maelyrra-nightmares-report";
+pub const NIGHTMARE_KILL_COUNTS: [&str; 2] = [
+    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count",
+    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count",
+];
+const KROAZUR_KILL: &str =
+    "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill";
 const FAIRIES: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter";
 const MOON_MIRROR: &str =
@@ -59,6 +67,17 @@ pub(super) fn retains_panpipes(callback: &super::world_callbacks::Callback) -> b
                 && tool.alternatives.is_empty()
                 && tool.ingredients.is_empty()
         })
+}
+
+/// Crystal maelyrra.lua:94–100 sums the two species and requires Kroazur separately.
+pub fn nightmare_report_ready(tracks: &BTreeMap<String, i64>) -> bool {
+    let observed = |key: &str| tracks.get(key).copied().unwrap_or_default();
+    observed(KROAZUR_KILL) >= 1
+        && NIGHTMARE_KILL_COUNTS
+            .iter()
+            .map(|track| i128::from(observed(track)))
+            .sum::<i128>()
+            >= 200
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -343,9 +362,8 @@ pub fn choose(
             }
         }
         "oteryn:npc.maelyrra" => {
-            // Crystal npc/maelyrra.lua:61-170. Deferred sum/item/final reward
-            // predicates require the excluded owners; no success text or flag
-            // substitutes for them (PR2844 ANSWER6589521017, point5).
+            // Crystal npc/maelyrra.lua:61–170. The Character writer rechecks
+            // the combined kill count and Kroazur's flag for the hunt report.
             let nightmare = value(NIGHTMARE);
             if contains(text, "mission") {
                 return Some(match nightmare {
@@ -370,20 +388,8 @@ pub fn choose(
                     if nightmare == 2 {
                         return Some(answer(102, 3, None));
                     }
-                    let enfeebled = value(
-                        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count",
-                    );
-                    let frazzlemaws = value(
-                        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count",
-                    );
-                    let kroazur = value(
-                        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill",
-                    );
-                    if nightmare == 1
-                        && kroazur >= 1
-                        && i128::from(enfeebled) + i128::from(frazzlemaws) >= 200
-                    {
-                        return None;
+                    if nightmare == 1 && nightmare_report_ready(tracks) {
+                        return Some(answer(98, 3, Some(NIGHTMARE_REPORT)));
                     }
                     return Some(answer(105, 0, None));
                 }
@@ -637,6 +643,7 @@ pub(super) fn shared_transitions() -> Result<Vec<super::QuestTransition>, String
                         | "oteryn:quest-transition/threatened-dreams/taegen-start"
                         | "oteryn:quest-transition/threatened-dreams/fairy-spell"
                         | "oteryn:quest-transition/threatened-dreams/cloak-offer"
+                        | NIGHTMARE_REPORT
                 )
         })
         .cloned()
@@ -1023,7 +1030,7 @@ mod tests {
     }
 
     #[test]
-    fn threatened_expansion_does_not_claim_held_inventory_or_sum_kill_completion()
+    fn threatened_expansion_reports_the_nightmare_hunt_and_defers_held_inventory()
     -> Result<(), String> {
         let npc = "oteryn:npc.maelyrra";
         let tracks=BTreeMap::from([
@@ -1032,7 +1039,12 @@ mod tests {
             ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count".into(),50),
             ("oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill".into(),1),
         ]);
-        for step in [2, 7, 8] {
+        let report =
+            choose(npc, "yes", Some(Topic { npc, step: 2 }), &tracks).ok_or("nightmare report")?;
+        assert_eq!(report.branches, [98]);
+        assert_eq!(report.transition, Some(NIGHTMARE_REPORT));
+        assert_eq!(report.topic, Some(Topic { npc, step: 3 }));
+        for step in [7, 8] {
             assert!(
                 choose(npc, "yes", Some(Topic { npc, step }), &tracks).is_none(),
                 "no atomic source guard or inventory owner for this completion"

@@ -108,12 +108,38 @@ fn unlikely_couple_plays_panpipes_and_trades_notes_herb_and_gems_for_light_vesse
     })
 }
 
+#[test]
+fn maelyrra_counts_an_enfeebled_silencer_from_a_native_death() -> TestResult {
+    super::srvenc_source_deaths_fixtures::scenario("maelyrra_enfeebled_silencer", "enfeebled_silencer")
+}
+
+#[test]
+fn maelyrra_counts_a_weakened_frazzlemaw_from_a_native_death() -> TestResult {
+    super::srvenc_source_deaths_fixtures::scenario("maelyrra_weakened_frazzlemaw", "weakened_frazzlemaw")
+}
+
+#[test]
+fn maelyrra_records_kroazur_as_the_boss_objective_from_a_native_death() -> TestResult {
+    super::srvenc_source_deaths_fixtures::scenario("maelyrra_kroazur", "kroazur")
+}
+
+#[test]
+fn maelyrra_accepts_two_hundred_mixed_nightmares_and_kroazur_before_opening_the_fairies_assignment() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("maelyrra-nightmare-report", || {
+        scenario(Journey::NightmareReport)
+    })
+}
+
 #[derive(PartialEq, Eq)]
 enum Journey {
     Assemble,
     EarnFragments,
     CollectTeeth,
     UnlikelyCouple,
+    NightmareReport,
 }
 
 fn scenario(journey: Journey) -> TestResult {
@@ -285,7 +311,7 @@ fn scenario(journey: Journey) -> TestResult {
         let fairy_key = "oteryn:npc.dancing_fairy";
         let wolf_key = "oteryn:npc.ghostly_wolf";
         let tree_key = "oteryn:npc.tired_tree";
-        let [alkestios, aurita, fairy, wolf, tree, stone, tooth_fairy, taegen] = install_with_offsets(
+        let [alkestios, aurita, fairy, wolf, tree, stone, tooth_fairy, taegen, maelyrra] = install_with_offsets(
             &owner,
             &admitted,
             [
@@ -297,8 +323,9 @@ fn scenario(journey: Journey) -> TestResult {
                 "oteryn:npc.grumpy_stone",
                 "oteryn:npc.tooth_fairy",
                 "oteryn:npc.taegen",
+                "oteryn:npc.maelyrra",
             ],
-            Some([(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (1, -1), (2, -1), (3, -1)]),
+            Some([(0, 1), (1, 1), (2, 1), (3, 1), (4, 1), (1, -1), (2, -1), (3, -1), (4, -1)]),
         )
         .await?;
 
@@ -318,6 +345,10 @@ fn scenario(journey: Journey) -> TestResult {
 
         if journey == Journey::UnlikelyCouple {
             return help_the_unlikely_couple(&mut owner, &mut admitted, &h, &authority, [aurita, taegen]).await;
+        }
+
+        if journey == Journey::NightmareReport {
+            return report_the_nightmare_hunt(&mut owner, &admitted, &h, &authority, maelyrra).await;
         }
 
         // Resume at the item-dependent prerequisites so only the NPC
@@ -490,6 +521,57 @@ fn scenario(journey: Journey) -> TestResult {
         );
         Ok(())
     })
+}
+
+async fn report_the_nightmare_hunt(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    maelyrra: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    const NPC: &str = "oteryn:npc.maelyrra";
+    const PHASE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders";
+    const KILLS: [&str; 3] = [
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/enfeebled_count",
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/frazzlemaws_count",
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_kill",
+    ];
+    use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
+
+    talk(owner, admitted, maelyrra, 2600, "hi").await?;
+    talk(owner, admitted, maelyrra, 2601, "mission").await?;
+    talk(owner, admitted, maelyrra, 2602, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority, PHASE).await?, 1);
+
+    // Resume two incomplete saves and one eligible save. Creature credit is
+    // exercised separately through the native death queue.
+    for (index, (counts, phase, reply)) in [
+        ([150, 49, 1], 1, 105),
+        ([150, 50, 0], 1, 105),
+        ([150, 50, 1], 2, 98),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let values = KILLS
+            .into_iter()
+            .zip(counts)
+            .map(|(key, count)| (key.to_owned(), count))
+            .collect::<Vec<_>>();
+        seed_quest_prerequisites(h, owner, admitted, &values, 0xa7 + u8::try_from(index)?).await?;
+        owner.refresh_quest_session(admitted.game_session_id, false).await;
+        let command = 2610 + u64::try_from(index)? * 2;
+        talk(owner, admitted, maelyrra, command, "mission").await?;
+        let response = talk(owner, admitted, maelyrra, command + 1, "yes").await?;
+        assert_eq!(progress(owner, admitted, authority, PHASE).await?, phase,
+                   "Maelyrra may advance only after 200 mixed kills and Kroazur");
+        assert_eq!(response, quest::reply(NPC, reply).ok_or("Maelyrra source reply")?);
+    }
+    talk(owner, admitted, maelyrra, 2620, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority, PHASE).await?, 3,
+               "the successful report opens the captured-fairies assignment");
+    Ok(())
 }
 
 async fn help_the_unlikely_couple(

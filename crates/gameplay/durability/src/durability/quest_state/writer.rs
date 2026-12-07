@@ -1852,6 +1852,9 @@ impl DurabilityRoot {
                         keys.extend(callback.prerequisite_tracks());
                         keys.extend(callback.participants.iter().flat_map(oteryn_gameplay_quests::quest::reward_callbacks::QuestParticipant::tracks));
                     }
+                    if transition.key == oteryn_gameplay_quests::quest::threatened_dreams::NIGHTMARE_REPORT {
+                        keys.extend(oteryn_gameplay_quests::quest::threatened_dreams::NIGHTMARE_KILL_COUNTS);
+                    }
                     if quest == venore_predecessor::QUEST {
                         keys.extend([venore_predecessor::STAGE, venore_predecessor::LAST_REPORT]);
                     }
@@ -1878,6 +1881,13 @@ impl DurabilityRoot {
                             return Err(DurabilityError::InvalidStoredState);
                         }
                         stored.insert(key, row.try_get("value")?);
+                    }
+                    if refusal.is_none()
+                        && transition.key == oteryn_gameplay_quests::quest::threatened_dreams::NIGHTMARE_REPORT
+                        && !oteryn_gameplay_quests::quest::threatened_dreams::nightmare_report_ready(&stored)
+                    {
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
                     if quest == "oteryn:quest.spike_task" {
                         super::storage::restore_spike_visits(&mut tx, character, &mut stored).await?;
