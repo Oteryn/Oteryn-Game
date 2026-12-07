@@ -1,0 +1,31 @@
+{
+  "request_id": "019a5620-0000-7000-8000-000000000035",
+  "admin_operation_id": "019a5620-0000-7000-8001-000000000035",
+  "status": "succeeded",
+  "error": null,
+  "result": {
+    "display_look": {
+      "outfit_key": "citizen",
+      "colours": [
+        1,
+        2,
+        3,
+        4
+      ],
+      "addons": 0,
+      "mount_key": null
+    },
+    "appearance_revision": "18",
+    "character_revision": "18",
+    "projection_revision": "9"
+  },
+  "dry_run_preview": null,
+  "game_ledger_id": "019a5620-0000-7000-8000-000000000840",
+  "audit_event_ids": [],
+  "effective_revision": null,
+  "progress": null,
+  "completed_at": "2026-11-05T12:00:01Z",
+  "agent_id": "agent-staging-01",
+  "agent_build": "0.1.0",
+  "signature": "64Vx0FiQbR4qIOs16jmF7_LIhSmvnJrIT7_K9Ygn8Kl9j4QEoLJiT099ugKRGoHg6lNcW-xyKfeJYpnMNo5LBA"
+}

@@ -44,6 +44,9 @@ macro_rules! commands {
                 op.validate_target(&request.target).map_err(|_| ErrorCode::AdmInvalidParams)?;
                 op.validate_versioned_params(request.operation_version, &request.params)
                     .map_err(|_| ErrorCode::AdmInvalidParams)?;
+                if op == Operation::CharacterOutfitCorrect {
+                    crate::gpo_8::validate_controls(request)?;
+                }
                 let decoded = match op {
                     $(Operation::$variant => serde_json::from_value::<$params>(request.params.clone())
                         .map(Self::$variant),)+
@@ -72,6 +75,7 @@ macro_rules! commands {
 }
 
 commands! {
+    CharacterOutfitCorrect("character.outfit.correct"): OutfitCorrectionParams => OutfitCorrectionResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerKick("player.kick"): KickParams => KickResult,
     PlayerMessage("player.message"): MessageParams => MessageResult,

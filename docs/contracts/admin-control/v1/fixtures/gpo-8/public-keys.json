@@ -1,0 +1,10 @@
+{
+  "request": {
+    "key_id": "platform-admin-signer-1",
+    "public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw"
+  },
+  "result": {
+    "agent_id": "agent-staging-01",
+    "public_key": "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o"
+  }
+}

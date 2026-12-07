@@ -161,6 +161,7 @@ operations! {
     AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
+    CharacterOutfitCorrect => ("character.outfit.correct", 3, Command, R2, "game.player.outfit.correct", crate::OutfitCorrectionParams, crate::OutfitCorrectionResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
     OpsAlertsAck => ("ops.alerts.ack", 2, Command, R2, "game.ops.write", AlertAckParams, AlertAckResult),
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
@@ -222,6 +223,11 @@ impl Operation {
     pub fn validate_target(self, target: &crate::Target) -> Result<(), WireError> {
         let present = |id: &Option<String>| id.as_deref().is_some_and(|s| !s.trim().is_empty());
         let valid = match self {
+            Self::CharacterOutfitCorrect => {
+                present(&target.account_ref)
+                    && present(&target.character_id)
+                    && present(&target.world_id)
+            }
             Self::AnalyticsQuery
             | Self::WorldGet
             | Self::WorldMotdSet
@@ -291,6 +297,10 @@ impl Operation {
     }
 
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {
+        if self == Self::CharacterOutfitCorrect {
+            return serde_json::from_value::<crate::OutfitCorrectionParams>(value.clone())?
+                .validate();
+        }
         self.decode_params(value)?;
         let integer = |key| value.get(key).and_then(Value::as_u64);
         if integer("effective_at_ms")

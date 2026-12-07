@@ -1,0 +1,53 @@
+{
+  "actor": {
+    "admin_id": "a-17",
+    "ip_hash": "test-hash",
+    "mfa_at": "2026-11-05T11:59:00Z",
+    "permission": "game.player.outfit.correct",
+    "roles": [
+      "fixture"
+    ],
+    "session_ref": "test-session",
+    "step_up_at": null
+  },
+  "admin_operation_id": "019a5620-0000-7000-8001-000000000035",
+  "approvals": [],
+  "contract": "oteryn.admin-control.v1",
+  "dry_run": false,
+  "expires_at": "2026-11-05T12:01:00Z",
+  "issued_at": "2026-11-05T12:00:00Z",
+  "kind": "command",
+  "nonce": "IyMjIyMjIyMjIyMjIyMjIw",
+  "operation": "character.outfit.correct",
+  "operation_version": 1,
+  "params": {
+    "outfit_key": "citizen",
+    "colours": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "addons": 0,
+    "mount_key": null,
+    "content_revision": "content-1",
+    "expected_appearance_revision": "17",
+    "expected_entitlement_revision": "sha256:4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+    "evidence_ref": "evidence:GM-840"
+  },
+  "reason": {
+    "code": "OUTFIT_REPAIR",
+    "text": "Restore eligible appearance after a reported display issue.",
+    "ticket_ref": "GM-840"
+  },
+  "request_id": "019a5620-0000-7000-8000-000000000035",
+  "risk_class": "R2",
+  "signature": "Wr41b4HBACbtOL-BvNHCqLAIXVDrIyIxtcw9OHNnPEpSOvOqTwZc6PAtvN8WaDCJMMqlX7ilnuHTKeJmt8EtAg",
+  "signer_key_id": "platform-admin-signer-1",
+  "target": {
+    "account_ref": "019a0000-0000-7000-8000-000000000302",
+    "character_id": "019a0000-0000-7000-8000-000000000301",
+    "node_id": null,
+    "world_id": "019a0000-0000-7000-8000-000000000303"
+  }
+}

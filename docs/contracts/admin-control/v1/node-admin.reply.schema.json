@@ -258,6 +258,23 @@
           "properties": {
             "operation": {
               "type": "string",
+              "const": "character.outfit.correct"
+            },
+            "result": {
+              "$ref": "#/$defs/OutfitCorrectionResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
               "const": "node.drain"
             },
             "result": {
@@ -406,6 +423,67 @@
             "result"
           ]
         }
+      ]
+    },
+    "OutfitCorrectionResult": {
+      "type": "object",
+      "properties": {
+        "appearance_revision": {
+          "type": "string"
+        },
+        "character_revision": {
+          "type": "string"
+        },
+        "display_look": {
+          "$ref": "#/$defs/OutfitDisplayLook"
+        },
+        "projection_revision": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "display_look",
+        "appearance_revision",
+        "character_revision",
+        "projection_revision"
+      ]
+    },
+    "OutfitDisplayLook": {
+      "type": "object",
+      "properties": {
+        "addons": {
+          "type": "integer",
+          "format": "uint8",
+          "maximum": 255,
+          "minimum": 0
+        },
+        "colours": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "format": "uint16",
+            "maximum": 65535,
+            "minimum": 0
+          },
+          "maxItems": 4,
+          "minItems": 4
+        },
+        "mount_key": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outfit_key": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "outfit_key",
+        "colours",
+        "addons"
       ]
     },
     "Position": {
