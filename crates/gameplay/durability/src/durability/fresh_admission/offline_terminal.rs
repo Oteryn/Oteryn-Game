@@ -8,7 +8,6 @@ pub(super) struct TerminalEffect<'a> {
     pub rows: &'a [Option<AdmissionAuthorityPublicationChangeV1>],
     pub encoded_successors: &'a [String],
     pub decided_at: i64,
-    pub offline: bool,
 }
 
 impl FreshAdmissionStore {
@@ -25,7 +24,6 @@ impl FreshAdmissionStore {
             rows,
             encoded_successors,
             decided_at,
-            offline,
         } = effect;
         let session_id = current.current_game_session_id();
         Box::pin(super::super::journal::capture::capture(
@@ -42,12 +40,6 @@ impl FreshAdmissionStore {
         }
         // M51, Crystal201189f svargrond_arena.lua:259-313: terminal cleanup
         // shares the fenced release commit; never clear a newer session.
-        if offline {
-            sqlx::query("SELECT game_admin_offline_release_cleanup(encode($1,'hex')::uuid)")
-                .bind(session_id.as_bytes().as_slice())
-                .execute(&mut **tx)
-                .await?;
-        } else {
             super::super::arena_match::terminal::release_terminal_pit(
                 tx,
                 super::super::item_transfer::CurrentCharacterItemFence {
@@ -63,7 +55,6 @@ impl FreshAdmissionStore {
                 },
             )
             .await?;
-        }
         if let Some(node) = &self.house_release_node {
             super::super::character_last_position::release_terminal_house_entry(
                 tx,
@@ -78,7 +69,7 @@ impl FreshAdmissionStore {
             super::super::world_party::hold_terminal_member_in_transaction(tx, session_id)
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
-        } else if !offline {
+        } else {
             super::super::world_party::remove_terminal_member_in_transaction(tx, session_id)
                 .await
                 .map_err(|_| DurabilityError::Unavailable)?;
@@ -175,6 +166,7 @@ impl FreshAdmissionStore {
         &self,
         tx: &mut Transaction<'_, Postgres>,
         request: OfflineSessionRelease,
+        canonical: &[u8],
     ) -> std::result::Result<i64, super::super::offline_character::OfflineCharacterError> {
         use super::super::offline_character::{OfflineCharacterError::*, lock_offline_world};
         lock_offline_world(tx, request.world).await?;
@@ -189,8 +181,7 @@ impl FreshAdmissionStore {
                AND (s.activity_handoff_id IS NULL OR EXISTS (
                    SELECT 1 FROM game_activity_runtime_returns r
                    WHERE r.handoff_id=s.activity_handoff_id AND r.character_id=s.character_id
-                     AND r.source_game_session_id=s.game_session_id))
-             FOR UPDATE OF s",
+                     AND r.source_game_session_id=s.game_session_id))",
         )
         .bind(request.session.as_bytes().as_slice())
         .bind(request.character.as_bytes().as_slice())
@@ -231,29 +222,19 @@ impl FreshAdmissionStore {
                 .ok_or(StaleTarget)?;
         let evidence = transition.evidence();
         let encoded = encode_lifecycle(evidence).map_err(Read)?;
-        let successors = transition
+        transition
             .validate_locked(&rows, current, decided_at)
             .map_err(|_| StaleTarget)?;
-        let encoded_successors = successors
-            .iter()
-            .map(|row| encode_guard(row, self.guards.maximum_guard_bytes))
-            .collect::<Result<Vec<_>>>()
-            .map_err(Read)?;
-        self.write_terminal_effect(
-            tx,
-            current,
-            TerminalEffect {
-                evidence,
-                encoded: &encoded,
-                successors,
-                rows: &rows,
-                encoded_successors: &encoded_successors,
-                decided_at,
-                offline: true,
-            },
-        )
-        .await
-        .map_err(Write)?;
+        sqlx::query("SELECT game_admin_offline_terminal($1,$2,$3)")
+            .bind(canonical)
+            .bind(decided_at)
+            .bind(encoded)
+            .execute(&mut **tx)
+            .await
+            .map_err(|error| match error.as_database_error().and_then(|db| db.code()).as_deref() {
+                Some("OA005") => StaleTarget,
+                _ => Write(error.into()),
+            })?;
         Ok(decided_at)
     }
 }

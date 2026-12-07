@@ -3,7 +3,7 @@
 Owner decision 2026-12-07, recorded in [docs PR #3841](https://github.com/Oteryn/Oteryn-Game/pull/3841).
 The GameNode emergency path runs through the existing root-only `oteryn-game-ops` tool when the node is down. World maintenance uses the Game admission flag, ADM command ledger, and world-state receipt used by the running node.
 
-The configured database login needs its usual `oteryn_game_control` membership and an explicit grant of `oteryn_game_offline_admin`. Its authenticated login is the operator recorded with the required reason. Pass the WorldId in `--world`. A current assignment anywhere in that World prevents a new operation, including a Channel or Instance that has not published readiness. A stopped node that still has a current registration must first have that registration ended through the existing fenced registration command.
+Configure a dedicated database login with CONNECT and membership in `oteryn_game_offline_admin`. Keep control and runtime credentials separate from this login. Its authenticated login is the operator recorded with the required reason. Pass the WorldId in `--world`. A current assignment anywhere in that World prevents a new operation, including a Channel or Instance that has not published readiness. A stopped node that still has a current registration must first have that registration ended through the existing fenced registration command.
 
 ```text
 oteryn-game-ops --config <path> offline status --world <world-id> --reason <reason> --request <file>
@@ -30,7 +30,8 @@ The same `offline` command accepts these actions. Each invocation also takes
 - `character relocate-temple --character <id> --channel <id> --character-revision <n>
   --lease-generation <n> --write-sequence <n> --node-config <path> --bundle-digest <hex>
   --recovery-event <hex>`
-  resolves the home or default temple from the pinned World bundle. It updates
+  resolves the home or default temple from the pinned World bundle and verifies it
+  against the catalogue published by the current Channel at activation. It updates
   the saved position while preserving vitals and rest. The Character must have
   a matching saved position and be clear of active sessions and pending placement.
   Use the current Character recovery event from the retained recovery request.

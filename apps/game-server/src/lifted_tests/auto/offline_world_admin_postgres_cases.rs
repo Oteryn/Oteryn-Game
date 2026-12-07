@@ -51,7 +51,7 @@ async fn exercise(h: &Harness, login: &str) -> TestResult {
     let database = options.get_database().ok_or("test database name")?;
     let password = format!("{login}_test");
     sqlx::query(sqlx::AssertSqlSafe(format!(
-        "CREATE ROLE {login} LOGIN PASSWORD '{password}' IN ROLE oteryn_game_control"
+        "CREATE ROLE {login} LOGIN PASSWORD '{password}'"
     )))
     .execute(&h.pool)
     .await?;

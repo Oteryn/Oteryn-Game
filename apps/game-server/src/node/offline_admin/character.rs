@@ -8,8 +8,7 @@ use crate::durability::{
     offline_character::{OfflineCharacterError, OfflineTempleReset},
 };
 use crate::foundation::{ChannelId, GameSessionId};
-use crate::map::{BundlePins, boot::bundle_frame_binding_digest, overlay::map_revision};
-use sha2::{Digest, Sha256};
+use crate::map::BundlePins;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -56,25 +55,24 @@ impl RelocateRequest {
 
 pub struct TempleMap {
     digest: String,
-    map_revision: String,
     temples: Vec<(u32, LastPositionCell)>,
     default_town: u32,
 }
 
 impl TempleMap {
     #[cfg(test)]
-    pub(crate) fn fixture(digest: String, map_revision: String, cell: LastPositionCell) -> Self {
+    pub(crate) fn fixture(digest: String, cell: LastPositionCell) -> Self {
         Self {
             digest,
-            map_revision,
             temples: vec![(1, cell)],
             default_town: 1,
         }
     }
 
-    pub fn read(data: &[u8], pins: &BundlePins) -> Result<Self, Refusal> {
-        let map = crate::map::load(data, pins).map_err(|_| Refusal::MissingTemple)?;
-        let default_town = map.subareas.default_town.ok_or(Refusal::MissingTemple)?;
+    pub(crate) fn qualified_temples(
+        map: &crate::map::WorldBase,
+    ) -> Option<(u32, Vec<(u32, LastPositionCell)>)> {
+        let default_town = map.subareas.default_town?;
         let temples = map
             .subareas
             .areas
@@ -98,9 +96,15 @@ impl TempleMap {
                 ))
             })
             .collect();
+        Some((default_town, temples))
+    }
+
+    pub fn read(data: &[u8], pins: &BundlePins) -> Result<Self, Refusal> {
+        let map = crate::map::load(data, pins).map_err(|_| Refusal::MissingTemple)?;
+        let (default_town, temples) =
+            Self::qualified_temples(&map).ok_or(Refusal::MissingTemple)?;
         Ok(Self {
             digest: crate::node::operator_files::hex(&pins.digest),
-            map_revision: map_revision(&map),
             temples,
             default_town,
         })
@@ -112,6 +116,7 @@ pub(super) async fn logout(
     root: &DurabilityRoot,
     world: WorldId,
     request: &LogoutRequest,
+    canonical: &[u8],
 ) -> Result<CharacterEffect, Failure> {
     let character = crate::foundation::CharacterId::decode(&checked_id(&request.character)?)
         .map_err(|_| Failure::NotIssued(Refusal::InvalidRequest))?;
@@ -127,6 +132,7 @@ pub(super) async fn logout(
                 connection_generation: request.generation,
                 require_kick: request.require_kick,
             },
+            canonical,
         )
         .await
         .map_err(owner_failed)?;
@@ -143,6 +149,7 @@ pub(super) async fn relocate(
     map: &TempleMap,
     world: WorldId,
     request: &RelocateRequest,
+    canonical: &[u8],
 ) -> Result<CharacterEffect, Failure> {
     require(map.digest == request.bundle_digest, Refusal::MissingTemple)?;
     require(
@@ -166,11 +173,12 @@ pub(super) async fn relocate(
                 character_lease_generation: request.lease_generation,
                 write_sequence: request.write_sequence,
             },
-            map_revision_digest: Sha256::digest(map.map_revision.as_bytes()).into(),
-            coordinate_frame_digest: bundle_frame_binding_digest(world, &map.map_revision),
+            bundle_digest: crate::node::operator_files::hex_bytes::<32>(&map.digest)
+                .map_err(|_| Failure::NotIssued(Refusal::MissingTemple))?,
             default_town: map.default_town,
             temples: &map.temples,
         },
+        canonical,
     )
     .await
     .map_err(owner_failed)?;

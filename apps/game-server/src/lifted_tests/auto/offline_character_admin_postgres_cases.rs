@@ -100,7 +100,7 @@ async fn exercise(h: &Harness, login: &str, kick: bool, check_privileges: bool) 
     let password = format!("{login}_test");
     for statement in [
         format!(
-            "CREATE ROLE {login} LOGIN PASSWORD '{password}' IN ROLE oteryn_game_control, oteryn_game_offline_admin"
+            "CREATE ROLE {login} LOGIN PASSWORD '{password}' IN ROLE oteryn_game_offline_admin"
         ),
         format!("GRANT CONNECT ON DATABASE {database} TO {login}"),
     ] {
@@ -325,6 +325,16 @@ async fn assert_offline_login_cannot_write(connection: &mut PgConnection) -> Tes
     .fetch_all(&mut *connection)
     .await?;
 
+    let all_writable: Vec<String> = sqlx::query_scalar(
+        "SELECT c.relname::text FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+         WHERE n.nspname='public' AND c.relkind IN ('r','p')
+           AND (has_any_column_privilege(c.oid,'INSERT,UPDATE')
+                OR has_table_privilege(c.oid,'DELETE,TRUNCATE'))
+         ORDER BY c.relname",
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+
     // These statements touch no data regardless of the login's ACLs. They
     // exercise both the table and column privilege paths in PostgreSQL.
     let mut allowed = Vec::new();
@@ -365,9 +375,9 @@ async fn assert_offline_login_cannot_write(connection: &mut PgConnection) -> Tes
             Err(error) => return Err(error.into()),
         }
     }
-    if !exposed.is_empty() || !allowed.is_empty() {
+    if !exposed.is_empty() || !allowed.is_empty() || !all_writable.is_empty() {
         return Err(format!(
-            "offline login has direct writes on {exposed:?}, successful no-op probes {allowed:?}"
+            "offline login has direct writes on {exposed:?}, successful no-op probes {allowed:?}, public table writes {all_writable:?}"
         )
         .into());
     }
@@ -417,7 +427,7 @@ async fn relocate(
         floor: 7,
     };
     let digest = crate::node::operator_files::hex(&[6; 32]);
-    let map = TempleMap::fixture(digest.clone(), map_revision, cell);
+    let map = TempleMap::fixture(digest.clone(), cell);
     let seal = h.recovery.seal_current().map_err(debug)?;
     let context = CharacterContext {
         seal: &seal,
@@ -428,7 +438,7 @@ async fn relocate(
         WorldAction::Relocate {
             request: RelocateRequest {
                 character: character.clone(),
-                channel,
+                channel: channel.clone(),
                 character_revision: h.root_revision().await?.parse()?,
                 lease_generation: lease_generation.parse()?,
                 write_sequence: 1,
@@ -446,6 +456,22 @@ async fn relocate(
         submit_with_context(connection, &stale, Some(&h.root), Some(&context)).await,
         Err(Failure::NotIssued(Refusal::StaleTarget))
     ));
+    assert!(matches!(
+        submit_with_context(connection, &reset, Some(&h.root), Some(&context)).await,
+        Err(Failure::NotIssued(Refusal::MissingTemple))
+    ));
+    sqlx::query(
+        "INSERT INTO game_content_activation_temples
+         VALUES($1::text::uuid,$2::text::uuid,1,$3,$4,$5,1,$6)",
+    )
+    .bind(world)
+    .bind(&channel)
+    .bind(map_digest.as_slice())
+    .bind(frame.as_slice())
+    .bind([6_u8; 32].as_slice())
+    .bind(serde_json::json!({"1": [cell.x, cell.y, cell.floor]}))
+    .execute(&h.pool)
+    .await?;
     // The offline CLI probes for a retained result, then retries with the
     // loaded temple context on the same one-connection current-thread root.
     let offline_root = crate::durability::DurabilityRoot::connect_test_runtime(offline_url)?;

@@ -63,31 +63,6 @@ pub async fn decide_admin_enforcement(
     tx: &mut Tx<'_>,
     input: &AdminDecision<'_>,
 ) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
-    decide(tx, input, ResultDestination::Admin).await
-}
-
-pub async fn decide_offline_enforcement(
-    tx: &mut Tx<'_>,
-    input: &AdminDecision<'_>,
-) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
-    if !matches!(
-        input.profile,
-        AdminProfile::BanCharacter | AdminProfile::Mute
-    ) || input.character.is_none()
-        || input.worlds.len() != 1
-    {
-        return Err(AdminDecisionError::Invalid);
-    }
-    // The offline caller rolls back an operation conflict. Its login needs no
-    // permission to insert the live owner's conflict evidence.
-    decide(tx, input, ResultDestination::Offline).await
-}
-
-async fn decide(
-    tx: &mut Tx<'_>,
-    input: &AdminDecision<'_>,
-    destination: ResultDestination,
-) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
     if !uuid7(input.operation)
         || !uuid7(input.stream)
         || input.revision <= 0
@@ -172,10 +147,8 @@ async fn decide(
         if row.try_get::<Vec<u8>, _>("command_bytes")? != raw
             || row.try_get::<String, _>("command_digest")? != hash
         {
-            if matches!(destination, ResultDestination::Admin) {
-                sqlx::query("INSERT INTO game_platform_enforcement_conflicts(operation_id,command_digest,command_bytes,result_code) VALUES($1::uuid,$2,$3,'OPERATION_CONFLICT') ON CONFLICT DO NOTHING")
-                    .bind(&id.operation_id).bind(&hash).bind(&raw).execute(&mut **tx).await?;
-            }
+            sqlx::query("INSERT INTO game_platform_enforcement_conflicts(operation_id,command_digest,command_bytes,result_code) VALUES($1::uuid,$2,$3,'OPERATION_CONFLICT') ON CONFLICT DO NOTHING")
+                .bind(&id.operation_id).bind(&hash).bind(&raw).execute(&mut **tx).await?;
             prior.result_code = Code::OperationConflict;
             prior.state = State::Rejected;
             prior.runtime_effect = RuntimeEffect::None;
@@ -188,7 +161,7 @@ async fn decide(
     let Some((account, live_session)) = target else {
         let mut r = result(&id, &hash, generation, now, None, Code::TargetNotApplicable);
         r.capability_revision = ADMIN_CAPABILITY.into();
-        persist(tx, &id, &raw, &r, destination).await?;
+        persist(tx, &id, &raw, &r, true).await?;
         return Ok((r, Vec::new()));
     };
     let c = Decision {
@@ -255,22 +228,15 @@ async fn decide(
                 AdminProfile::BanCharacter | AdminProfile::BanAccount
             )
         {
-            let offline = matches!(destination, ResultDestination::Offline);
-            let fence = sqlx::query_scalar(if offline {
-                "SELECT game_admin_offline_fence_character_ban($5::uuid,$1::uuid,$2,$3::uuid,$4::uuid)"
-            } else {
-                "SELECT game_admin_enforcement_fence($1::uuid,$2,$3::uuid,$4::uuid)"
-            })
+            fenced = sqlx::query_scalar(
+                "SELECT game_admin_enforcement_fence($1::uuid,$2,$3::uuid,$4::uuid)",
+            )
             .bind(&id.sanction_stream_id)
             .bind(c.revision)
             .bind(c.account)
-            .bind(c.character);
-            let fence = if offline {
-                fence.bind(input.worlds.first().ok_or(AdminDecisionError::Invalid)?)
-            } else {
-                fence
-            };
-            fenced = fence.fetch_one(&mut **tx).await?;
+            .bind(c.character)
+            .fetch_one(&mut **tx)
+            .await?;
         }
         r.runtime_effect =
             if !fenced.is_empty() || (input.profile == AdminProfile::Mute && live_session) {
@@ -281,6 +247,6 @@ async fn decide(
                 RuntimeEffect::None
             };
     }
-    persist(tx, &id, &raw, &r, destination).await?;
+    persist(tx, &id, &raw, &r, true).await?;
     Ok((r, fenced))
 }

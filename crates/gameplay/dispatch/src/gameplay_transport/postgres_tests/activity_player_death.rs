@@ -157,6 +157,7 @@ async fn assert_offline_release_preserves_activity_source(
                     connection_generation: source.connection_generation.get(),
                     require_kick,
                 },
+                b"", // An ineligible session is refused before recording an ADM request.
             )
             .await;
         tx.rollback().await?;

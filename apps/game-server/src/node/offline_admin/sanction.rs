@@ -1,9 +1,7 @@
 use super::*;
-use crate::durability::platform_streams::{
-    enforcement::{AdminDecision, AdminDecisionError, AdminProfile, decide_offline_enforcement},
-    enforcement_wire::{Code, Command, EnforcementResult, Intent, Profile},
+use crate::durability::platform_streams::enforcement_wire::{
+    Command, EnforcementResult, Intent, Profile,
 };
-use oteryn_admin_contracts::Operation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,82 +60,29 @@ impl SanctionRequest {
                 }
             }
     }
-
-    pub(super) fn operation(&self) -> Operation {
-        match (self.profile, self.prior.is_some()) {
-            (SanctionProfile::Mute, false) => Operation::SanctionMute,
-            (SanctionProfile::Mute, true) => Operation::SanctionUnmute,
-            (_, true) => Operation::SanctionRevoke,
-            (SanctionProfile::BanCharacter, false) => Operation::SanctionBanCharacter,
-        }
-    }
 }
 
 pub(super) async fn decide(
     tx: &mut PgTransaction<'_>,
     request: &WorldRequest,
     sanction: &SanctionRequest,
-    binding: &str,
+    canonical: Vec<u8>,
 ) -> Result<EnforcementResult, Failure> {
-    // The world lock covers the selected World. Also refuse open custody
-    // elsewhere on the account before entering the shared sanction owner.
-    let held_session: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-             SELECT FROM game_durability_reconnect_sessions s
-              WHERE ($1::text IS NULL OR s.character_id = $1::text::uuid)
-                AND ($2::text IS NULL OR s.account_id = $2::text::uuid)
-                AND s.session_state IN (1, 2) AND ($4 OR s.world_id <> $3::text::uuid)
-         )",
-    )
-    .bind(&sanction.character)
-    .bind(&sanction.account)
-    .bind(&request.world_id)
-    .bind(sanction.profile == SanctionProfile::Mute)
-    .fetch_one(&mut **tx)
-    .await
-    .map_err(read_failed)?;
-    require(!held_session, Refusal::HeldWorld)?;
-
-    let profile = match sanction.profile {
-        SanctionProfile::BanCharacter => AdminProfile::BanCharacter,
-        SanctionProfile::Mute => AdminProfile::Mute,
-    };
-    let mute = mute_command(request, sanction)?;
-    let (result, fenced) = decide_offline_enforcement(
-        tx,
-        &AdminDecision {
-            operation: &request.operation_id,
-            stream: &sanction.stream,
-            revision: sanction.revision,
-            prior: sanction.prior,
-            profile,
-            account: sanction.account.as_deref(),
-            character: sanction.character.as_deref(),
-            worlds: std::slice::from_ref(&request.world_id),
-            start: sanction.start,
-            end: sanction.end,
-            mute: mute.as_ref(),
-            binding_digest: binding,
-        },
-    )
-    .await
-    .map_err(|error| match error {
-        AdminDecisionError::Busy => Failure::NotIssued(Refusal::Busy),
-        AdminDecisionError::Invalid => Failure::NotIssued(Refusal::InvalidRequest),
-        AdminDecisionError::Database(_) => Failure::NotIssued(Refusal::WriteFailed),
-    })?;
-    // The shared ban owner can fence stale sessions belonging to the stopped
-    // World. The exact generation and terminal release remain with admission.
-    require(
-        result.operation_id == request.operation_id
-            && result.sanction_stream_id == sanction.stream
-            && result.result_code != Code::OperationConflict,
-        Refusal::OperationConflict,
-    )?;
-    if !fenced.is_empty() && result.result_code != Code::Ok {
-        return Err(Failure::ReadFailed);
-    }
-    Ok(result)
+    let command = mute_command(request, sanction)?
+        .map(|command| {
+            command
+                .encode()
+                .ok_or(Failure::NotIssued(Refusal::InvalidRequest))
+        })
+        .transpose()?;
+    let sqlx::types::Json(receipt) =
+        sqlx::query_scalar("SELECT game_admin_offline_sanction($1,$2)")
+            .bind(canonical)
+            .bind(command)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(maintenance_failed)?;
+    Ok(receipt)
 }
 
 fn mute_command(

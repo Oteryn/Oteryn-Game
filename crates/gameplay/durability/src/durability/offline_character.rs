@@ -1,8 +1,6 @@
 //! Offline Character repairs under the same durable recovery, session and position owners.
 use super::character_authority::assert_offline_recovery_fence;
-use super::character_last_position::{
-    LastPositionCell, LastPositionKey, LastPositionWrite, load_last_position, upsert_last_position,
-};
+use super::character_last_position::{LastPositionCell, LastPositionKey};
 use super::{DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::domain::CharacterId;
@@ -49,8 +47,7 @@ pub struct OfflineTempleReset<'a> {
     pub channel: ChannelId,
     pub expected_character_revision: u64,
     pub expected_position_key: LastPositionKey,
-    pub map_revision_digest: [u8; 32],
-    pub coordinate_frame_digest: [u8; 32],
+    pub bundle_digest: [u8; 32],
     pub default_town: u32,
     pub temples: &'a [(u32, LastPositionCell)],
 }
@@ -62,6 +59,7 @@ impl DurabilityRoot {
         tx: &mut Transaction<'_, Postgres>,
         seal: &SealedCharacterRecoveryFence<'_>,
         request: OfflineTempleReset<'_>,
+        canonical: &[u8],
     ) -> Result<LastPositionCell, OfflineCharacterError> {
         use OfflineCharacterError::*;
         assert_offline_recovery_fence(tx, seal.record())
@@ -94,68 +92,31 @@ impl DurabilityRoot {
             .map(|town| u32::try_from(town).map_err(|_| MissingTemple))
             .transpose()?
             .unwrap_or(request.default_town);
-        let cell = request
-            .temples
-            .iter()
-            .find(|(id, _)| *id == town)
-            .map(|(_, cell)| *cell)
-            .ok_or(MissingTemple)?;
-        let mut previous = load_last_position(tx, request.character)
-            .await
-            .map_err(Read)?
-            .ok_or(StaleTarget)?;
-        if previous.key != request.expected_position_key
-            || previous.record.world_id != request.world
-            || previous.record.coordinate_frame_digest != request.coordinate_frame_digest
-            || previous.record.map_revision_digest != request.map_revision_digest
-        {
-            return Err(StaleTarget);
+        if !request.temples.iter().any(|(id, _)| *id == town) {
+            return Err(MissingTemple);
         }
-
-        // The landing comes from the same checked map as the stored position.
-        // Bind the retained activation to the explicit Channel independently.
-        let activation_locked: bool = sqlx::query_scalar(
-            "SELECT pg_try_advisory_xact_lock(hashtextextended('oteryn:content-activation:'
-                || encode($1,'hex')::uuid::text || ':' || encode($2,'hex')::uuid::text, 0))",
+        let (x, y, floor) = sqlx::query_as(
+            "SELECT x,y,floor FROM game_admin_offline_relocate(
+             encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,
+             $4::text::numeric,$5::text::numeric,$6::text::numeric,$7,encode($8,'hex')::uuid,$9,$10)",
         )
         .bind(request.world.as_bytes().as_slice())
         .bind(request.channel.as_bytes().as_slice())
+        .bind(request.character.as_bytes().as_slice())
+        .bind(request.expected_character_revision.to_string())
+        .bind(request.expected_position_key.character_lease_generation.to_string())
+        .bind(request.expected_position_key.write_sequence.to_string())
+        .bind(request.bundle_digest.as_slice())
+        .bind(seal.record().recovery_event_id.as_slice())
+        .bind(i64::from(town))
+        .bind(canonical)
         .fetch_one(&mut **tx)
         .await
-        .map_err(|error| Read(error.into()))?;
-        if !activation_locked {
-            return Err(StaleTarget);
-        }
-        let active: Option<Vec<u8>> = sqlx::query_scalar(
-            "SELECT server_artifact_digest FROM game_content_activations
-             WHERE world_id=encode($1,'hex')::uuid AND channel_id=encode($2,'hex')::uuid
-             ORDER BY activation_sequence DESC LIMIT 1",
-        )
-        .bind(request.world.as_bytes().as_slice())
-        .bind(request.channel.as_bytes().as_slice())
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(|error| Read(error.into()))?;
-        if active.as_deref() != Some(previous.record.server_artifact_digest.as_slice()) {
-            return Err(StaleTarget);
-        }
-        let write_sequence = previous
-            .key
-            .write_sequence
-            .checked_add(1)
-            .ok_or(StaleTarget)?;
-        previous.record.cell = cell;
-        let key = LastPositionKey {
-            write_sequence,
-            ..previous.key
-        };
-        if upsert_last_position(tx, request.character.as_bytes(), key, &previous.record)
-            .await
-            .map_err(Write)?
-            != LastPositionWrite::Written
-        {
-            return Err(StaleTarget);
-        }
-        Ok(cell)
+        .map_err(|error| match error.as_database_error().and_then(|db| db.code()).as_deref() {
+            Some("OA005") => StaleTarget,
+            Some("OA007") => MissingTemple,
+            _ => Write(error.into()),
+        })?;
+        Ok(LastPositionCell { x, y, floor })
     }
 }
