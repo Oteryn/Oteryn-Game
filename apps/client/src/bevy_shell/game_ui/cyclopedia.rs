@@ -13,7 +13,7 @@ use super::{
 use bevy::{input_focus::InputFocus, prelude::*, ui_widgets::Activate};
 use oteryn_client_runtime::cyclopedia_character::{CharacterTab, items::Location};
 use oteryn_client_ui::cyclopedia_character::{
-    AugmentIntent, BadgeFilter, CyclopediaCharacterPanel, Intent,
+    AugmentIntent, BadgeFilter, CyclopediaCharacterPanel, FeedbackTab, Intent,
 };
 const WINDOW: &str = "0199-cyclopedia-character-open";
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -58,11 +58,15 @@ impl Tab {
             Self::Titles => return None,
         })
     }
-    fn character_tab(self) -> Option<CharacterTab> {
+    fn feedback_tab(self) -> FeedbackTab {
         match self {
-            Self::General => Some(CharacterTab::GeneralStats),
-            Self::Character(tab) => Some(tab),
-            _ => None,
+            Self::General => FeedbackTab::Character(CharacterTab::GeneralStats),
+            Self::Character(tab) => FeedbackTab::Character(tab),
+            Self::Items => FeedbackTab::Items,
+            Self::KillCredits => FeedbackTab::KillCredits,
+            Self::Familiars => FeedbackTab::Familiars,
+            Self::Badges => FeedbackTab::Badges,
+            Self::Titles => FeedbackTab::Titles,
         }
     }
 
@@ -143,13 +147,14 @@ impl Tab {
             Self::Character(tab @ (CharacterTab::RecentDeaths | CharacterTab::RecentPvpKills)) => {
                 let current = panel
                     .displayed_offset
-                    .filter(|_| panel.history_tab == Some(tab))
-                    .unwrap_or(0);
+                    .filter(|_| panel.history_tab == Some(tab))?;
                 let step = u16::from(panel.limit);
-                let offset = if next {
+                let offset = if next && !panel.history.is_empty() {
                     current.checked_add(step)?
-                } else {
+                } else if !next && current > 0 {
                     current.saturating_sub(step)
+                } else {
+                    return None;
                 };
                 Intent::HistoryPage {
                     tab,
@@ -369,7 +374,7 @@ fn project(
         && panel.selected
         && let Some(intent) = state.tab.intent()
     {
-        play.link.cyclopedia_visible_tab(state.tab.character_tab());
+        play.link.cyclopedia_visible_tab(state.tab.feedback_tab());
         state.initial_request_pending = !play.link.cyclopedia_character_request(intent);
         (panel, holdings_input) = play.link.cyclopedia_character_with_holdings_input();
     }
@@ -431,7 +436,9 @@ fn project(
     }
     // Row builders compare reply ownership against the tab being rendered.
     let reserved_tab = panel.tab;
-    panel.tab = tab.character_tab().unwrap_or(reserved_tab);
+    if let FeedbackTab::Character(tab) = tab.feedback_tab() {
+        panel.tab = tab;
+    }
     widgets.content = Some(widgets::render(
         &mut commands,
         &skins,
@@ -515,7 +522,7 @@ fn perform(
             let entering_titles = tab == Tab::Titles && state.tab != Tab::Titles;
             state.initial_request_pending = false;
             state.tab = tab;
-            play.link.cyclopedia_visible_tab(tab.character_tab());
+            play.link.cyclopedia_visible_tab(tab.feedback_tab());
             if entering_titles {
                 play.link.request_own_character_title();
             }
@@ -573,6 +580,9 @@ fn perform(
             intent
         }
         Kind::Previous | Kind::Next => {
+            if state.tab != state.displayed_tab {
+                return;
+            }
             let Some(displayed) = &state.snapshot else {
                 return;
             };

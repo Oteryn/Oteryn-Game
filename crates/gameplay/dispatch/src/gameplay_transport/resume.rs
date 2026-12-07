@@ -603,6 +603,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        // Resolve issued stash mutations from the original owner before checking
+        // whether the replacement can be placed or use the Steward/locker.
+        if !retry
+            .retry_durability("resume_stash_receipt", || {
+                super::connection::serve::stash_recovery::reconcile(
+                    self,
+                    lost,
+                    &self.states.command_ingress,
+                )
+            })
+            .await
+            .map_err(resume_read_refusal)?
+        {
+            return Err(Unavailable);
+        }
         // The Forge receipt belongs to the original fence and needs no live
         // placement, item handles or replacement control.
         Box::pin(super::item_forge::recover_pending(self, &lost))
@@ -1364,6 +1379,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 }
             }
+            self.finish_resumed_drink(&runtime, &mut states, actor, session_id);
             if house_resume {
                 let _ = states.resume_house(&runtime, actor, session_id, self.owner_now());
                 false

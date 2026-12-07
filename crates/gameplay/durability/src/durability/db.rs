@@ -2501,6 +2501,16 @@ impl<T> SemanticPassReturn<T> {
     pub async fn finish(self) -> Result<T, DurabilityError> {
         self.pass.return_result(self.result).await
     }
+
+    pub(super) async fn finish_receipted_write(self) -> Result<T, DurabilityError> {
+        let cleanup_result = match &self.result {
+            Err(DurabilityError::CommitOutcomeUnknown) => Err(DurabilityError::CommitOutcomeUnknown),
+            Err(DurabilityError::RootPassDeadlineExceeded) => Err(DurabilityError::RootPassDeadlineExceeded),
+            _ => Ok(()),
+        };
+        let _ = self.pass.return_result(cleanup_result).await;
+        self.result
+    }
 }
 
 impl IssuedSemanticPass {

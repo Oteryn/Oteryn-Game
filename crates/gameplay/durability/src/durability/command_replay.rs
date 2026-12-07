@@ -23,9 +23,12 @@ pub struct ReceiptKey<'a> {
 pub enum CommandReceipt {
     Stale,
     Committed,
+    KooldownAid,
     HouseItem(ConsumeTransformResult),
     ConditionPotion(PotionCondition),
     Payload(Vec<u8>),
+    Stash(super::character_stash::StashReceipt),
+    DepotStash(stash::StashOutcome, u32),
     Forge(Result<ForgeReply, item_forge::RefusalReason>),
 }
 
@@ -40,6 +43,7 @@ impl ReceiptKey<'_> {
                 | quick_loot::COMMAND_TYPE_QUICK_LOOT_DESTINATIONS
                 | quick_loot::COMMAND_TYPE_QUICK_LOOT_DISTRIBUTE
                 | stash::COMMAND_TYPE_STASH_ROW_ACTION
+                | stash::COMMAND_TYPE_STASH_INTENT
                 | item_forge::COMMAND_TYPE_ITEM_FORGE
         )
     }
@@ -106,6 +110,9 @@ impl DurabilityRoot {
         if !ReceiptKey::covers(key.command_type) {
             return Ok(None);
         }
+        if key.command_type == stash::COMMAND_TYPE_STASH_INTENT {
+            return self.probe_stash_receipt(key, fence).await;
+        }
         let command = key.command;
         let payload = key.payload.to_vec();
         let command_type = key.command_type;
@@ -118,7 +125,10 @@ impl DurabilityRoot {
             let rows = sqlx::query(
                 "SELECT * FROM game_item_route_receipt(encode($1,'hex')::uuid,$2::text::numeric,
                  encode($3,'hex')::uuid,encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,
-                 $7::text::numeric,$8::text::numeric,$9::text::numeric,$10,$11,$12)",
+                 $7::text::numeric,$8::text::numeric,$9::text::numeric,$10,$11,$12)
+                 UNION ALL
+                 SELECT kind,NULL::bytea,NULL::jsonb,NULL::text FROM game_consumable_route_receipt(
+                  encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,$10,$11,$12)",
             )
             .bind(fence.game_session_id.as_bytes().as_slice())
             .bind(command.command_id().get().to_string())
@@ -137,6 +147,7 @@ impl DurabilityRoot {
                 [row] => Some(match row.try_get::<&str, _>("kind")? {
                     "stale" => CommandReceipt::Stale,
                     "use" => CommandReceipt::Committed,
+                    "kooldown_aid" => CommandReceipt::KooldownAid,
                     "house" => CommandReceipt::HouseItem(ConsumeTransformResult {
                         disposition: world_object::UseDisposition::Committed,
                         fresh: false,

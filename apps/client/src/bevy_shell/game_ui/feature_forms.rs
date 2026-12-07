@@ -64,6 +64,7 @@ struct Shown {
     root: Entity,
     text: String,
     pending: bool,
+    cooldown_cursor: Option<String>,
 }
 #[derive(Resource, Default)]
 struct FormWindow {
@@ -186,6 +187,7 @@ fn project(
     if let Some(shown) = &mut state.shown
         && shown.layout == layout
     {
+        shown.cooldown_cursor = view.cooldown_cursor;
         if shown.text != view.text {
             for mut text in &mut shown_widgets.summaries {
                 text.0.clone_from(&view.text);
@@ -220,6 +222,7 @@ fn project(
         root,
         text: view.text,
         pending: view.pending,
+        cooldown_cursor: view.cooldown_cursor,
     });
 }
 
@@ -303,6 +306,12 @@ fn finish(
         return;
     };
     if play.view.gameplay_input_blocked(&play.link) {
+        return;
+    }
+    if shown.layout.title == FeatureForm::COOLDOWN_TRACKER_TITLE && action == 1 {
+        if let Some(cursor) = &shown.cooldown_cursor {
+            play.link.boss_cooldown_tracker_page(cursor);
+        }
         return;
     }
     let mut values = shown.layout.fields.clone();

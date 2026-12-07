@@ -236,6 +236,20 @@ impl Mailbox {
         self.target_walk.pending = false;
         self.target_walk.response = None;
         oteryn_client_ui::target_move::cancel(&mut self.target_walk);
+        // The bound reset already carried these actor reads across the handoff.
+        // Domain 99 also arrives in the destination event batch.
+        let carried_actor_reads = (self.scope_pending
+            && self
+                .activity_scope
+                .as_ref()
+                .is_some_and(|scope| scope.session == receipt.session))
+        .then(|| {
+            (
+                std::mem::take(&mut self.hud_resource),
+                self.cyclopedia_character.own_vocation_id,
+                self.cyclopedia_character.own_statistics,
+            )
+        });
         self.cancel_activity_requests();
         // Destination ChatLog sequences and notices start over at the handoff.
         self.chat.console.reset_extensions();
@@ -247,8 +261,14 @@ impl Mailbox {
             }
             ActivityScope::Channel { .. } => tr!("Returned to the channel."),
         }));
-        self.hud_resource =
-            crate::play::resource_hud::MailboxState::new(self.cyclopedia_character.selected);
+        if let Some((hud, vocation, statistics)) = carried_actor_reads {
+            self.hud_resource = hud;
+            self.cyclopedia_character.own_vocation_id = vocation;
+            self.cyclopedia_character.own_statistics = statistics;
+        } else {
+            self.hud_resource =
+                crate::play::resource_hud::MailboxState::new(self.cyclopedia_character.selected);
+        }
     }
 }
 

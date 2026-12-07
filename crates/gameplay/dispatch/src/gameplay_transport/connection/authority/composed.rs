@@ -15,7 +15,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         Option<crate::durability::command_replay::CommandReceipt>,
         crate::durability::DurabilityError,
     > {
-        use crate::durability::command_replay::ReceiptKey;
+        use crate::durability::command_replay::{CommandReceipt, ReceiptKey};
         let (Some(fence), Ok(id)) = (
             admitted.item_fence,
             crate::foundation::CommandId::new(command.command_id),
@@ -23,8 +23,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let reference = crate::foundation::CommandRef::new(admitted.game_session_id, id);
-        self.root
-            .replay_or_fence(
+        if command.command_type == oteryn_protocol_oteryn::depot_search::COMMAND_TYPE_DEPOT_SEARCH {
+            return depot_search::recover_retrieval(
+                self.root,
                 ReceiptKey {
                     command: reference,
                     command_type: command.command_type,
@@ -33,6 +34,28 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 fence,
             )
             .await
+            .map(|payload| {
+                payload.map(crate::durability::command_replay::CommandReceipt::Payload)
+            });
+        }
+        let receipt = self
+            .root
+            .replay_or_fence(
+                ReceiptKey {
+                    command: reference,
+                    command_type: command.command_type,
+                    payload: command.payload,
+                },
+                fence,
+            )
+            .await?;
+        if let Some(CommandReceipt::KooldownAid) = receipt
+            && let Some(actor) = admitted.runtime_actor
+            && self.pending_kooldown_aid(actor, reference).await
+        {
+            return Ok(None);
+        }
+        Ok(receipt)
     }
 
     async fn repair_pending_spells(&self, admitted: AdmittedSession) -> bool {
@@ -1027,7 +1050,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         item: Option<item_view::ItemKey>,
         row_open: bool,
     ) -> Option<oteryn_protocol_oteryn::stash::StashReply> {
-        stash::execute(self, actor, command, intent, None, item, row_open).await
+        // In-process callers retry on an unavailable turn. The wire route uses stash_filtered.
+        stash::execute(self, actor, command, intent, None, item, row_open)
+            .await
+            .ok()
     }
 
     async fn stash_filtered(
@@ -1038,7 +1064,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         filter: Option<oteryn_protocol_oteryn::stash::StashFilter>,
         item: Option<item_view::ItemKey>,
         row_open: bool,
-    ) -> Option<oteryn_protocol_oteryn::stash::StashReply> {
+    ) -> Result<oteryn_protocol_oteryn::stash::StashReply, crate::durability::DurabilityError> {
         stash::execute(self, actor, command, intent, filter, item, row_open).await
     }
 

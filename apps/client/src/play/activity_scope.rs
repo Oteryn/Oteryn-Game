@@ -167,8 +167,14 @@ fn reset_scope<T: Stepper>(
     };
     #[cfg(bevy_shell)]
     let look_receipt = mailbox.look_receipt;
+    let hud_resource = mailbox.hud_resource.for_destination();
+    let own_vocation_id = mailbox.cyclopedia_character.own_vocation_id;
     retire_source_requests(mailbox);
+    let own_statistics = mailbox.cyclopedia_character.own_statistics;
     mailbox.reset_scope_state();
+    mailbox.hud_resource = hud_resource;
+    mailbox.cyclopedia_character.own_vocation_id = own_vocation_id;
+    mailbox.cyclopedia_character.own_statistics = own_statistics;
     // Seed the destination clock before draining events for the destination.
     if let Some(snapshot) = session.actor_cooldown_snapshot() {
         mailbox.spell_bar.apply_cooldowns(&snapshot);

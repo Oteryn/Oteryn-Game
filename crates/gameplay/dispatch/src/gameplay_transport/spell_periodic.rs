@@ -108,8 +108,8 @@ fn combine_elements(
     }
 }
 impl ChannelSpellStates {
-    /// A preview is read-only. Canonical Creature-origin damage is consumed by
-    /// the existing HP/conditions/death owner, including after its creator dies.
+    /// A preview is read-only. Creature-origin and self-inflicted damage use
+    /// the existing HP, conditions and death owner.
     /// Player/unknown provenance continues through the independent PvP path.
     pub(in crate::gameplay_transport) fn tick_current_creature_field_damage(
         &mut self,
@@ -132,12 +132,11 @@ impl ChannelSpellStates {
         // CONDITIONS-0 §3.5: an agony hit the cycle could not deal (lethal) is a creature hit
         // for this death-capable owner as well.
         let hit = |kind: TickKind| matches!(kind, TickKind::Damage { .. } | TickKind::Agony { .. });
-        // PAR-M10: environment drown damage has no source actor and no PvP legality; this
-        // death-capable owner deals it like Creature-origin damage.
+        // Drowning and self-inflicted damage carry no attack authority.
         let environment = |t: &oteryn_gameplay_foundation::foundation::condition::ConditionTick<
             String,
         >| {
-            t.provenance.is_unattributed() || (matches!(t.kind, TickKind::Damage { .. })
+            t.provenance.is_unattributed() || t.provenance.is_self_inflicted() || (matches!(t.kind, TickKind::Damage { .. })
                 && crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                     &t.provenance,
                 ))

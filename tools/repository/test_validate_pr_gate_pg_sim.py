@@ -268,7 +268,7 @@ sudo() { echo "sudo $*"; }
                     result = subprocess.check_output(["bash", "-c", script], cwd=root, env=env, text=True)
                     archive = root / "rust-fast-archive" / role / "unit-tests.tar.zst"
                     self.assertEqual(result.splitlines(), [
-                        scope, shard, "separate" if separate else "unset", "+1.100.0", "nextest", "archive", "--locked", *packages, *args,
+                        scope, shard, "separate" if separate else "unset", "+1.100.1", "nextest", "archive", "--locked", *packages, *args,
                         "--archive-file", str(archive), "--zstd-level", "1",
                     ])
         for role in ("dispatch-1", "dispatch-2", "dispatch-3"):
@@ -680,7 +680,7 @@ sudo() { echo "sudo $*"; }
                 self.assertTrue(self.validate(mq=self.mq.replace(marker, marker + "    if: false\n", 1)))
 
     def test_mq_cannot_drop_full_tests_or_exact_candidate_checkout(self):
-        for command in ("cargo +1.100.0 test --locked --workspace", "github.event.merge_group.head_sha"):
+        for command in ("cargo +1.100.1 test --locked --workspace", "github.event.merge_group.head_sha"):
             self.assertIn(command, self.mq)
             with self.subTest(command=command):
                 self.assertTrue(self.validate(mq=self.mq.replace(command, "removed", 1)))

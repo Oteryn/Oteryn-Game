@@ -65,6 +65,20 @@ pub(in crate::gameplay_transport::connection) async fn after_probe<F: Future>(
     }
 }
 
+/// Probe without deciding what an unavailable read means for the reservation.
+pub(in crate::gameplay_transport::connection) async fn probe(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    command: ClientCommandView<'_>,
+) -> Result<Option<CommandReceipt>, crate::durability::DurabilityError> {
+    tokio::time::timeout(
+        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        authority.replay_or_fence(admitted, command),
+    )
+    .await
+    .map_err(|_| crate::durability::DurabilityError::Unavailable)?
+}
+
 pub(in crate::gameplay_transport::connection) async fn replay(
     authority: &impl FreshAdmissionAuthority,
     admitted: &AdmittedSession,
@@ -75,13 +89,27 @@ pub(in crate::gameplay_transport::connection) async fn replay(
     {
         return None;
     }
-    let result = tokio::time::timeout(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-        authority.replay_or_fence(*admitted, command),
-    )
-    .await;
+    let result = probe(authority, *admitted, command).await;
+    if command.command_type == oteryn_protocol_oteryn::stash::COMMAND_TYPE_STASH_INTENT {
+        use crate::gameplay_transport::stash::{receipt_reply, rejected_reply};
+        use oteryn_protocol_oteryn::stash::decode_stash_query;
+
+        let page = decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page);
+        // Early replay carries only the immutable conversion, never a live stash page.
+        let reply = match result {
+            Ok(Some(CommandReceipt::Stash(receipt))) => receipt_reply(page, receipt),
+            Ok(Some(_)) => rejected_reply(page),
+            Err(_) => {
+                // This is a fresh probe. Issued commands use the same probe
+                // without converting its read error to a command result.
+                rejected_reply(page)
+            }
+            Ok(None) => return None,
+        };
+        return Some(Dispatch::Stash(reply));
+    }
     match result {
-        Ok(Ok(Some(CommandReceipt::Stale))) => Some(match command.command_type {
+        Ok(Some(CommandReceipt::Stale)) => Some(match command.command_type {
             item_forge::COMMAND_TYPE_ITEM_FORGE =>
                 super::item_forge::refusal(admitted, item_forge::RefusalReason::SessionStale),
             house_rotation::COMMAND => Dispatch::Reply(
@@ -95,22 +123,22 @@ pub(in crate::gameplay_transport::connection) async fn replay(
             ),
             _ => Dispatch::Reply(CommandStatus::Rejected, Vec::new()),
         }),
-        Ok(Ok(Some(CommandReceipt::Forge(result)))) => Some(match result {
+        Ok(Some(CommandReceipt::Forge(result))) => Some(match result {
             Ok(result) => super::item_forge::reply(
                 crate::gameplay_transport::item_forge::result_bytes(admitted, result),
             ),
             Err(reason) => super::item_forge::refusal(admitted, reason),
         }),
-        Ok(Ok(Some(CommandReceipt::Payload(payload)))) => {
+        Ok(Some(CommandReceipt::Payload(payload))) => {
             Some(Dispatch::Reply(CommandStatus::Accepted, payload))
         }
-        Ok(Ok(Some(_))) if command.command_type == house_rotation::COMMAND => {
+        Ok(Some(_)) if command.command_type == house_rotation::COMMAND => {
             Some(Dispatch::Reply(
                 CommandStatus::Accepted,
                 house_rotation::Reply::Applied(UseDisposition::Committed).encode().unwrap_or_default(),
             ))
         }
-        Ok(Ok(Some(receipt))) => {
+        Ok(Some(receipt)) => {
             let utterance = match receipt {
                 CommandReceipt::ConditionPotion(potion)
                     if selected.contains(CAPABILITY_POTION_UTTERANCE_V1) =>
@@ -125,8 +153,8 @@ pub(in crate::gameplay_transport::connection) async fn replay(
                     .unwrap_or_default(),
             ))
         }
-        Ok(Ok(None)) => None,
-        Ok(Err(_)) | Err(_) => Some(super::super::serve::integrity::refusal(
+        Ok(None) => None,
+        Err(_) => Some(super::super::serve::integrity::refusal(
             &selected,
             command.command_type,
         )),

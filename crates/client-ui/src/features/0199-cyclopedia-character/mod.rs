@@ -40,7 +40,7 @@ pub use protocol::{
     request, request_blessings,
 };
 pub use state::{
-    BadgeFilter, BadgeRow, CyclopediaCharacterPanel, HistoryRow, OwnStatistics,
+    BadgeFilter, BadgeRow, CyclopediaCharacterPanel, FeedbackTab, HistoryRow, OwnStatistics,
     OwnStatisticsRefusal, OwnStatisticsStatus, TabExtensions,
 };
 pub use view::{

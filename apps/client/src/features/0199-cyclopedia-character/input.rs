@@ -5,7 +5,7 @@ use crate::play::{
 };
 use oteryn_client_runtime::cyclopedia_character::{CharacterTab, items::Location};
 #[cfg(bevy_shell)]
-use oteryn_client_ui::cyclopedia_character::BadgeFilter;
+use oteryn_client_ui::cyclopedia_character::{BadgeFilter, FeedbackTab};
 use oteryn_client_ui::cyclopedia_character::{CyclopediaCharacterPanel, Intent, PreparedRequest};
 use oteryn_input_actions::NormalizedInputEvent;
 use std::mem::{Discriminant, discriminant};
@@ -21,6 +21,8 @@ enum Kind {
     BadgeVisibility(u8),
     KillCredits(oteryn_client_ui::combat_occurrences::Page),
     SpellAugments(Discriminant<oteryn_client_ui::cyclopedia_character::AugmentIntent>),
+    #[cfg(bevy_shell)]
+    OutfitGalleryPage(Discriminant<Intent>),
     Character(Discriminant<Intent>),
 }
 
@@ -97,18 +99,37 @@ pub(in crate::play) struct PendingRequest {
     kind: Kind,
     target: Option<[u8; 16]>,
     opening: Option<Opening>,
+    #[cfg(bevy_shell)]
+    feedback_tab: Option<FeedbackTab>,
     prepared: PreparedRequest,
 }
 
 impl PendingRequest {
     fn uses_window_queue(&self) -> bool {
-        self.opening.is_some_and(|opening| {
-            matches!(opening.window, Window::Character | Window::Inbox)
+        self.opening.is_some_and(|opening| match opening.window {
+            Window::Character | Window::Inbox => true,
+            #[cfg(bevy_shell)]
+            Window::Outfit => self.prepared.gallery_query().is_some(),
+            _ => false,
         })
     }
 
-    fn same_key(&self, other: &Self) -> bool {
-        self.kind == other.kind && self.target == other.target && self.opening == other.opening
+    #[cfg(bevy_shell)]
+    fn resets_outfit_gallery(&self) -> bool {
+        self.opening.is_some_and(|opening| opening.window == Window::Outfit)
+            && !matches!(self.kind, Kind::OutfitGalleryPage(_))
+            && self.prepared.gallery_query().is_some()
+    }
+
+    fn supersedes(&self, previous: &Self) -> bool {
+        if self.target != previous.target || self.opening != previous.opening {
+            return false;
+        }
+        #[cfg(bevy_shell)]
+        if self.resets_outfit_gallery() && previous.prepared.gallery_query().is_some() {
+            return true;
+        }
+        self.kind == previous.kind
     }
 }
 
@@ -159,7 +180,7 @@ pub(in crate::play) fn start_exchange(
     if entry.uses_window_queue()
         && entry.prepared.command() == command
         && (entry.opening.is_some_and(|opening| !opening.is_current(mailbox))
-            || mailbox.cyclopedia_requests.iter().any(|queued| queued.same_key(entry)))
+            || mailbox.cyclopedia_requests.iter().any(|queued| queued.supersedes(entry)))
     {
         let active = mailbox.cyclopedia_active.take()?;
         active.entry.prepared.retire(&mut mailbox.cyclopedia_character, active.statistics);
@@ -221,6 +242,12 @@ pub(in crate::play) fn resolve_reply(
                     result,
                     active.entry.opening.is_some_and(|opening| opening.window == Window::Character),
                 );
+                #[cfg(bevy_shell)]
+                if let Some(tab) = active.entry.feedback_tab
+                    && mailbox.cyclopedia_character.feedback.is_some()
+                {
+                    mailbox.cyclopedia_character.feedback_tab = Some(tab);
+                }
             } else {
                 active
                     .entry
@@ -240,7 +267,7 @@ pub(in crate::play) fn retire_scope(mailbox: &mut Mailbox) {
     let entry = active.entry;
     if entry.uses_window_queue() {
         if entry.opening.is_some_and(|opening| !opening.is_current(mailbox))
-            || mailbox.cyclopedia_requests.iter().any(|queued| queued.same_key(&entry))
+            || mailbox.cyclopedia_requests.iter().any(|queued| queued.supersedes(&entry))
         {
             return;
         }
@@ -248,7 +275,7 @@ pub(in crate::play) fn retire_scope(mailbox: &mut Mailbox) {
         if !active.started || !matches!(entry.kind, Kind::BadgeVisibility(_)) {
             mailbox.cyclopedia_requests.push_front(entry);
         }
-    } else if !active.started {
+    } else if !active.started || entry.kind == Kind::Vocation {
         mailbox.cyclopedia_requests.push_front(entry);
     }
 }
@@ -339,6 +366,10 @@ fn submit_request(
         kind,
         target: panel.target,
         opening,
+        #[cfg(bevy_shell)]
+        feedback_tab: opening
+            .filter(|opening| opening.window == Window::Character)
+            .and(mailbox.cyclopedia_visible_tab),
         prepared,
     };
     let defer_support = entry.uses_window_queue() && entry.prepared.is_item_summary();
@@ -352,7 +383,7 @@ fn submit_request(
         || mailbox.scope_initialize
         || mailbox.activity_reset_commands
     {
-        mailbox.cyclopedia_requests.retain(|previous| !previous.same_key(&entry));
+        mailbox.cyclopedia_requests.retain(|previous| !entry.supersedes(previous));
         mailbox.cyclopedia_requests.push_back(entry);
         true
     } else {
@@ -375,6 +406,22 @@ fn dispatch(
     let panel = &mut mailbox.cyclopedia_character;
     if window_request && entry.target == panel.target {
         entry.prepared.bind_holdings_format(panel);
+    }
+    if entry.opening.is_some()
+        && entry.target == panel.target
+        && !entry.prepared.bind_gallery_format(panel)
+    {
+        let message = "Appearance source filtering is unavailable in this session.";
+        panel.feedback = Some(message);
+        #[cfg(bevy_shell)]
+        {
+            panel.feedback_tab = entry.feedback_tab;
+            if entry.feedback_tab.is_none() {
+                use crate::play::feature_local_text_messages::view::NoticeKind;
+                mailbox.window_notice(NoticeKind::System, message.into());
+            }
+        }
+        return false;
     }
     if !entry.prepared.supported_by(panel)
         || (!matches!(entry.kind, Kind::Vocation | Kind::Blessings) && entry.target != panel.target)
@@ -424,6 +471,7 @@ pub(in crate::play) fn drain_cyclopedia_intents(mailbox: &mut Mailbox) {
     else {
         return;
     };
+    crate::play::resource_hud::replay_stamina(mailbox, &commands);
     let mut follow_up_checked = false;
     while mailbox.cyclopedia_active.is_none() {
         if let Some(entry) = mailbox.cyclopedia_requests.pop_front() {
@@ -447,7 +495,9 @@ fn reply_follow_up(mailbox: &Mailbox) -> Option<Intent> {
         return None;
     }
     #[cfg(bevy_shell)]
-    if mailbox.shared_frontend && mailbox.cyclopedia_visible_tab != Some(tab) {
+    if mailbox.shared_frontend
+        && mailbox.cyclopedia_visible_tab != Some(FeedbackTab::Character(tab))
+    {
         return None;
     }
     match tab {
@@ -489,7 +539,6 @@ fn submit_inbox(
     };
     // Repeated paging on the same displayed page can select the exact page already in flight.
     if matches!(intent, Intent::ItemsNext | Intent::ItemsPrevious)
-        && mailbox.cyclopedia_requests.is_empty()
         && mailbox
             .cyclopedia_active
             .as_ref()
@@ -504,6 +553,47 @@ fn submit_inbox(
         Some(opening),
         prepared,
     );
+}
+
+pub(in crate::play) fn refresh_inbox_summary_after_claim(mailbox: &mut Mailbox) {
+    let Some(opening) = Window::Inbox.opening(mailbox) else {
+        return;
+    };
+    let panel = &mailbox.cyclopedia_character;
+    if !panel.selected || panel.target.is_some() {
+        return;
+    }
+    // A queued read for this opening will already run after the claim receipt.
+    if mailbox
+        .cyclopedia_requests
+        .iter()
+        .any(|entry| entry.opening == Some(opening) && entry.target == panel.target)
+    {
+        return;
+    }
+    let summary = &panel.inbox_items;
+    let pending_offset = mailbox
+        .cyclopedia_active
+        .as_ref()
+        .filter(|active| active.entry.opening == Some(opening))
+        .and(summary.pending_offset);
+    let offset = pending_offset
+        .or_else(|| summary.page.as_ref().map(|page| page.offset))
+        .unwrap_or(0);
+    if let Some(commands) = mailbox
+        .cyclopedia_commands
+        .as_ref()
+        .and_then(|sender| sender.upgrade())
+        && let Some(prepared) = PreparedRequest::refresh_inbox_page(panel, offset)
+    {
+        submit_request(
+            mailbox,
+            &commands,
+            Kind::StoreInbox(discriminant(&Intent::Items)),
+            Some(opening),
+            prepared,
+        );
+    }
 }
 
 impl PlayLink {
@@ -524,6 +614,50 @@ impl PlayLink {
             &self.commands,
             intent,
             Window::Outfit,
+        );
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn outfit_gallery(&self) -> (oteryn_client_ui::cyclopedia_character::Gallery, Option<u64>) {
+        let mailbox = lock(&self.mailbox);
+        let opening = Window::Outfit.opening(&mailbox).map(|opening| opening.id);
+        (mailbox.cyclopedia_character.gallery.clone(), opening)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn outfit_gallery_page(
+        &self,
+        displayed_opening: u64,
+        displayed: &oteryn_client_ui::cyclopedia_character::Gallery,
+        intent: Intent,
+    ) {
+        use oteryn_client_runtime::cyclopedia_character::gallery::PAGE_SIZE;
+
+        let mut mailbox = lock(&self.mailbox);
+        let live = &mailbox.cyclopedia_character;
+        let Some(opening) = Window::Outfit.opening(&mailbox) else { return; };
+        let Some(page) = displayed.page.as_ref() else { return; };
+        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
+            || opening.id != displayed_opening
+            || live.gallery.owned_selected != displayed.owned_selected
+            || live.gallery.outfit_source != displayed.outfit_source
+            || live.gallery.page.as_ref().is_none_or(|current| current.offset != page.offset)
+            || (intent == Intent::GalleryNext && usize::from(page.offset) + PAGE_SIZE >= usize::from(page.total))
+        {
+            return;
+        }
+        let Some(prepared) = PreparedRequest::character(live, intent) else { return; };
+        if mailbox.cyclopedia_active.as_ref().is_some_and(|active| {
+            active.entry.opening == Some(opening) && active.entry.prepared.command() == prepared.command()
+        }) {
+            return;
+        }
+        submit_request(
+            &mut mailbox,
+            &self.commands,
+            Kind::OutfitGalleryPage(discriminant(&intent)),
+            Some(opening),
+            prepared,
         );
     }
 
@@ -590,6 +724,10 @@ impl PlayLink {
         panel.inbox_items.refused_request = None;
         panel.inbox_items.filtered_unavailable = false;
         submit_inbox(&mut mailbox, &self.commands, Intent::Items, None);
+        #[cfg(bevy_shell)]
+        {
+            mailbox.store_inbox_list_revision = mailbox.store_inbox_list_revision.wrapping_add(1);
+        }
         mailbox.store.inbox = Default::default();
         mailbox.store.inbox_page_cursor = None;
         self.store_inbox_refresh_locked(&mut mailbox);
@@ -664,22 +802,48 @@ impl PlayLink {
         if displayed.target != mailbox.cyclopedia_character.target {
             return;
         }
-        if let Some(opening) = Window::Character.opening(&mailbox)
-            && let Some(prepared) = PreparedRequest::character(displayed, intent)
-        {
-            if matches!(
-                intent,
-                Intent::SpellAugments(AugmentIntent::Next | AugmentIntent::Previous)
-                    | Intent::KillCredits(Page::Next | Page::Previous)
-            ) && mailbox
-                .cyclopedia_active
-                .as_ref()
-                .is_some_and(|active| active.matches_page(opening, &prepared))
-            {
+        let Some(opening) = Window::Character.opening(&mailbox) else {
+            return;
+        };
+        if matches!(intent, Intent::ItemsNext | Intent::ItemsPrevious) {
+            let (search, location) = holdings_input(&mailbox);
+            if search != displayed.items.search || location != displayed.items.location {
                 return;
             }
-            submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
         }
+        if matches!(intent, Intent::GalleryNext | Intent::GalleryPrevious) {
+            let source = mailbox
+                .cyclopedia_requests
+                .iter()
+                .rev()
+                .chain(mailbox.cyclopedia_active.iter().map(|active| &active.entry))
+                .filter(|entry| entry.opening == Some(opening))
+                .find_map(|entry| entry.prepared.gallery_query())
+                .map_or(mailbox.cyclopedia_character.gallery.outfit_source, |query| {
+                    query.outfit_source
+                });
+            if source != displayed.gallery.outfit_source {
+                return;
+            }
+        }
+        let Some(prepared) = PreparedRequest::character(displayed, intent) else {
+            return;
+        };
+        if matches!(
+            intent,
+            Intent::ItemsNext | Intent::ItemsPrevious
+                | Intent::GalleryNext | Intent::GalleryPrevious
+                | Intent::HistoryPage { .. }
+                | Intent::SpellAugments(AugmentIntent::Next | AugmentIntent::Previous)
+                | Intent::KillCredits(Page::Next | Page::Previous)
+        ) && mailbox
+            .cyclopedia_active
+            .as_ref()
+            .is_some_and(|active| active.matches_page(opening, &prepared))
+        {
+            return;
+        }
+        submit_request(&mut mailbox, &self.commands, intent.into(), Some(opening), prepared);
     }
 
     #[cfg(bevy_shell)]
@@ -692,8 +856,8 @@ impl PlayLink {
     }
 
     #[cfg(bevy_shell)]
-    pub(crate) fn cyclopedia_visible_tab(&self, tab: Option<CharacterTab>) {
-        lock(&self.mailbox).cyclopedia_visible_tab = tab;
+    pub(crate) fn cyclopedia_visible_tab(&self, tab: FeedbackTab) {
+        lock(&self.mailbox).cyclopedia_visible_tab = Some(tab);
     }
 
     #[cfg(bevy_shell)]

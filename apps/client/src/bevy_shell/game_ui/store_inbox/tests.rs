@@ -858,3 +858,6 @@ fn store_inbox_paging_model_uses_visible_summary_after_unprojected_reply() -> Te
     assert!(failures.is_empty(), "{failures:#?}");
     Ok(())
 }
+
+#[path = "claim_cases.rs"]
+mod claim_cases;

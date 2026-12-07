@@ -184,6 +184,7 @@ impl DurabilityRoot {
                 let request = StashRequest {
                     command,
                     intent: StashIntent { page: 0, action: StashAction::Stow(target.handle) },
+                    wire: None,
                     source: Some(uuid_text(row.try_get("item")?)?),
                     row_open: true,
                     access_refusal: None,

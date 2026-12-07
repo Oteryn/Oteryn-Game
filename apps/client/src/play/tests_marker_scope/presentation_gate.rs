@@ -12,8 +12,11 @@ struct Destination {
 }
 impl Stepper for Destination {
     fn feature_selected(&self, capability: u32) -> bool {
-        matches!(capability, 199 | 450 | 451 | 487 | 506)
+        matches!(capability, 199 | 449 | 450 | 451 | 487 | 506 | 611)
             && self.scope.selection.contains(&capability)
+    }
+    fn server_mechanic_selected(&self, capability: u32) -> bool {
+        capability == 154 && self.scope.selection.contains(&capability)
     }
     fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
         (domain == 99)
@@ -421,3 +424,7 @@ fn reply_bound_lookup_survives_handoff_before_wire_dispatch() -> Result<(), Erro
 
 #[path = "cyclopedia_lifecycle.rs"]
 mod cyclopedia_lifecycle;
+
+#[cfg(bevy_shell)]
+#[path = "paging_sweep.rs"]
+mod paging_sweep;

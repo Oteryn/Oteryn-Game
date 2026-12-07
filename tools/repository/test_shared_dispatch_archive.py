@@ -609,7 +609,7 @@ class SharedDispatchArchiveTests(unittest.TestCase):
                 self.assertEqual(command[1:3], ["-p", ".comment"])
                 self.assertEqual(Path(command[-1]).read_bytes(), b"the archived executable")
                 return "String dump of section '.comment':\n  [0] mold 2.42.1 (pinned)\n"
-            self.assertEqual(command[:4], ["cargo", "+1.100.0", "nextest", "list"])
+            self.assertEqual(command[:4], ["cargo", "+1.100.1", "nextest", "list"])
             self.assertIn(str(output / "unit-tests.tar.zst"), command)
             extracted = Path(command[command.index("--extract-to") + 1])
             binary = extracted / "target/debug/deps/oteryn_gameplay_dispatch"
@@ -621,7 +621,7 @@ class SharedDispatchArchiveTests(unittest.TestCase):
             return json.dumps(listing).encode()
 
         def compile_archive(command, **kwargs):
-            self.assertEqual(command, ["cargo", "+1.100.0", *shared.CARGO_ARGS,
+            self.assertEqual(command, ["cargo", "+1.100.1", *shared.CARGO_ARGS,
                                        "--archive-file", str(output / "unit-tests.tar.zst")])
             expected = {"OTERYN_DISPATCH_TEST_ARCHIVE": "dedicated", "OTERYN_DISPATCH_PG_SHARD": "2/3",
                         "CARGO_BUILD_JOBS": "2", "CARGO_INCREMENTAL": "0"}
