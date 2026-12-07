@@ -12,6 +12,12 @@ use std::str::FromStr;
 
 #[test]
 fn postgres_ledger_nonce_and_idempotency() -> Result<(), WireError> {
+    run_optional(cases)
+}
+
+fn run_optional(
+    cases: impl AsyncFnOnce(&sqlx::PgPool) -> Result<(), WireError> + Send + 'static,
+) -> Result<(), WireError> {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         if std::env::var_os("REQUIRE_ADMIN_PG").is_some() {
             return Err("PG execution required".into());

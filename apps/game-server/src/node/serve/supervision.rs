@@ -116,6 +116,18 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         premium,
         shutdown,
     )));
+    use super::super::admin_socket;
+    let mut admin = holder_family(Box::pin(admin_socket::serve(
+        config.admin.as_ref(),
+        root,
+        admin_socket::Scope {
+            world: config.scope.world_id.clone(),
+            channel: config.scope.channel_id.clone(),
+            registration: proof.fact(),
+            generation,
+        },
+        &loops_stop,
+    )));
     let mut expiry = holder_family(Box::pin(both(
         both(
             audit_expiry_loop(root, authority, &loops_stop),
@@ -273,6 +285,7 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let mut commands_done = false;
     let mut signal = pin!(signalled.cancelled());
     let mut serve_error = None;
+    let mut admin_done = false;
     // A loop that ended is never polled again.
     let (mut gameplay_done, mut control_done, mut expiry_done) = (false, false, false);
     let reason = poll_fn(|context| {
@@ -283,6 +296,15 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             serve_error = result.err();
             gameplay_done = true;
             return Poll::Ready("gameplay loop ended");
+        }
+        if !admin_done && let Poll::Ready(result) = admin.as_mut().poll(context) {
+            admin_done = true;
+            if let Err(error) = result {
+                event(&format!(
+                    "event=channel_runtime state=admin_socket_disabled reason={:?}",
+                    error.kind()
+                ));
+            }
         }
         if control_task.as_mut().poll(context).is_ready() {
             control_done = true;
@@ -301,6 +323,8 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         Poll::Pending
     })
     .await;
+    // Drop an unfinished admin transaction before flush or withdrawal needs its holder.
+    drop(admin);
     event(&format!("event=shutdown reason=\"{reason}\""));
     if let Some(reporter) = &reporter {
         reporter.stop_heartbeats();

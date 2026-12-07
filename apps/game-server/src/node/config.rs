@@ -381,6 +381,13 @@ pub struct JournalConfig {
     pub client_key_file: PathBuf,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AdminConfig {
+    pub socket_path: PathBuf,
+    pub agent_uid: u32,
+}
+
 /// `oteryn-game-server serve --config <path>`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -409,6 +416,7 @@ pub struct NodeConfig {
     pub database: DatabaseConfig,
     pub character: CharacterFenceConfig,
     pub control: ControlConfig,
+    pub admin: Option<AdminConfig>,
     pub readiness: ReadinessConfig,
     pub platform: PlatformConfig,
     pub launch: LaunchConfig,
@@ -694,6 +702,13 @@ impl NodeConfig {
         check_character(&self.character)?;
         if !absolute(&self.control.socket_path) {
             return reject("control.socket_path");
+        }
+        if let Some(admin) = &self.admin
+            && (!absolute(&admin.socket_path)
+                || admin.socket_path == self.control.socket_path
+                || admin.agent_uid == 0)
+        {
+            return reject("admin");
         }
         let readiness = &self.readiness;
         crate::gameplay_transport::world_required_capabilities::validate_declared(
