@@ -4,7 +4,21 @@ use crate::durability::{DurabilityError, command_replay::CommandReceipt};
 use crate::gameplay_transport::session_ingress::{SessionCommands, UseReceipt};
 use crate::gameplay_transport::{PendingCommand, ReceiptOutcome, ReceiptReadFailure, WriteState};
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, ClientCommandView, encode_client_command,
+    ClientCommandValue, ClientCommandView,
+    cyclopedia_character::{
+        CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+        achievements::{
+            CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
+            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER, Completion, FilteredRequest,
+        },
+    },
+    encode_client_command,
+    item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+    weapon_proficiency::CAPABILITY_WEAPON_PROFICIENCY_V1,
+    weapon_proficiency_receipt::{
+        self, CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1, COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+    },
+    weapon_proficiency_state::CAPABILITY_WEAPON_PROFICIENCY_STATE_V1,
     world_object::COMMAND_TYPE_USE_INTENT,
 };
 
@@ -820,7 +834,24 @@ async fn matrix_case(
     let authority = Authority::default();
     authority.commands.admit(admitted.game_session_id);
     let (server, mut client) = tokio::io::duplex(1 << 17);
-    let wire = [0xA7, 0x18];
+    let receipt_query = weapon_proficiency_receipt::Request {
+        actor_placement: [1; 16],
+        original_session: admitted.game_session_id,
+        original_command_id: std::num::NonZeroU64::MIN,
+        submission: weapon_proficiency_receipt::Submission::Select,
+    }
+    .encode();
+    let achievement_query = FilteredRequest {
+        completion: Completion::All,
+        page: 0,
+        target: None,
+    }
+    .encode();
+    let wire: &[u8] = match id {
+        COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => &receipt_query,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER => &achievement_query,
+        _ => &[0xA7, 0x18],
+    };
     let serving = serve_case(server, &authority, admitted, house);
     let drive = async {
         let encode = |command_id, command_type, payload| {
@@ -833,7 +864,7 @@ async fn matrix_case(
                 },
             )
         };
-        write_frame(&mut client, &encode(1, id, &wire)?).await?;
+        write_frame(&mut client, &encode(1, id, wire)?).await?;
         let first = read_result(&mut client).await?;
         match fault {
             Fault::IssuedUnknown => {
@@ -852,11 +883,23 @@ async fn matrix_case(
         let is_forge =
             id == oteryn_protocol_oteryn::forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN;
         let staged_refusal = if is_forge {
-            routing::forge_world_open::refusal(admitted, &wire)
+            routing::forge_world_open::refusal(admitted, wire)
         } else {
             integrity::refusal(&selected, id)
         };
         match staged_refusal {
+            _ if matches!(
+                id,
+                COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
+                    | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER
+            ) =>
+            {
+                assert_eq!(
+                    (status, payload.as_slice()),
+                    (CommandStatus::Rejected, &[][..]),
+                    "command {id}, House={house}, fault={fault:?}"
+                )
+            }
             _ if id == COMMAND_TYPE_USE_INTENT && !selected.contains(CAPABILITY_ITEM_USE_V1) => {
                 assert_eq!(status, CommandStatus::Rejected);
                 assert_eq!(
@@ -1462,7 +1505,33 @@ fn parked_command_exit_matrix_uses_both_production_serve_loops() -> TestResult {
                 assert!(selected.command_selected(
                     oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
                 ));
+                let selected_reads = SelectedCapabilities::select(
+                    BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                    &[
+                        CAPABILITY_ITEM_VIEW_MOVE_V1,
+                        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                        CAPABILITY_WEAPON_PROFICIENCY_V1,
+                        CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
+                        CAPABILITY_WEAPON_PROFICIENCY_STATE_V1,
+                        CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
+                        CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
+                    ],
+                )
+                .ok_or("read capabilities")?;
                 for id in ids {
+                    let selected = if matches!(
+                        id,
+                        COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
+                            | COMMAND_TYPE_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER
+                    ) {
+                        assert!(
+                            selected_reads.command_selected(id),
+                            "command {id} was not negotiated"
+                        );
+                        selected_reads
+                    } else {
+                        selected
+                    };
                     for house in [false, true] {
                         for fault in [Fault::NotIssued, Fault::ReadFailed, Fault::IssuedUnknown] {
                             tokio::time::timeout(
