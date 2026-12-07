@@ -130,6 +130,11 @@ closed!(KickParams {
     expected_session_generation: SessionGeneration,
     preview_digest: Option<String>
 });
+closed!(KickV2Params {
+    expected_game_session_id: EnforcementId,
+    expected_session_generation: SessionGeneration,
+    preview_digest: Option<String>
+});
 closed!(KickResult {
     fenced_session_generation: SessionGeneration
 });

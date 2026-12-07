@@ -22,8 +22,8 @@ UPDATE_ADMIN_GOLDENS=1 cargo test -p oteryn-admin-contracts -p oteryn-admin-agen
 cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 ```
 
-The 89 schema goldens cover two envelopes, 35 operation pairs, seven
-named-query pairs, and three local node socket schemas. Phase-1 envelope vectors live directly under `vectors/`.
+The 91 schema goldens cover two envelopes, 35 operation pairs, seven
+named-query pairs, three local node socket schemas, and the kick v2 pair. Phase-1 envelope vectors live directly under `vectors/`.
 The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
 describes parameter validation with the operation available. The agent returns
@@ -115,7 +115,9 @@ The agent advertises `sanction.ban.character`, `sanction.ban.account`,
 `sanction.mute`, `sanction.unmute`, `sanction.revoke` and
 `sanction.notation.add`. Enable each operation in the pinned policy. Mute,
 unmute, and notation use R2. Both bans and ban revocation use R3 and require an
-unexpired step-up. Sanction commands reject dry runs and Node selectors.
+unexpired step-up. R3 sanction dry runs return the projected decision and
+session fences, then roll back the decision transaction. Sanction commands
+reject Node selectors.
 
 Character bans bind the Character and its current account. Account bans and
 account-targeted notations require scope over every World in the live
@@ -295,9 +297,11 @@ against the closed `node-admin.command.schema.json` operation union.
 - `player.search` exposes the optional `live_session` selectors used by
   `player.kick`. Send the game session ID as `expected_game_session_id` and
   its connection generation as `expected_session_generation`. The local
-  kick executor requires both. A replacement game session may start at the
-  same numeric connection generation. The selectors carry no transport
-  authentication material.
+  v2 schema requires both. V1 accepts the same pair, or uses the current
+  durable holder for a generation-only request when the character has no
+  other retained session. Once the generation is ambiguous across sessions,
+  a generation-only request fails with `ADM_PRECONDITION_FAILED`. The
+  selectors carry no transport authentication material.
 - `world.state.set` changes World login admission to open, closed or
   maintenance. The gate applies to fresh logins and reconnect commits
   across Channels. Native handoffs and terminal cleanup retain their
@@ -309,8 +313,9 @@ against the closed `node-admin.command.schema.json` operation union.
   and kick count. Their preview digest binds the current admission revision
   and captured session generations.
 - A completed socket reply carries the ledger and request IDs, typed result
-  and completion time. Identical retries return that receipt. Reused request
-  or operation IDs with a changed binding are rejected. An explicit
+  and completion time. Replay with the same operation ID, request ID and
+  binding to recover the receipt. Node and agent transactions share the
+  claim on those IDs. An explicit
   `not_issued` response reports a refusal before effect commit.
   `read_failed` means there was no authoritative read of the outcome.
   `issued_unknown` means the result may have committed. The last two leave

@@ -147,7 +147,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         self.transport.post("hello", json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
             "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
-            "operations":operations.iter().map(|op| json!({"operation":op,"version":1})).collect::<Vec<_>>(),
+            "operations":operations.iter().flat_map(|op| {
+                let versions = if op == Operation::PlayerKick.name() { &[1, 2][..] } else { &[1] };
+                versions.iter().map(move |version| json!({"operation":op,"version":version}))
+            }).collect::<Vec<_>>(),
             "worlds":self.config.worlds,"nodes":self.config.nodes,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?
         })).await?;
         Ok(())
@@ -435,13 +438,27 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         for value in requests {
             let request: Request =
                 serde_json::from_value(value.clone()).map_err(|_| E::AdmInvalidParams)?;
-            let response = self.process(&request).await?;
-            self.transport
-                .post(
-                    "results",
-                    serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
-                )
-                .await?;
+            let response = match self.process(&request).await {
+                Ok(response) => response,
+                Err(E::AdmTargetUnavailable) => continue,
+                Err(error) => return Err(error),
+            };
+            let original = if response.game_ledger_id.is_some()
+                && !Operation::parse(&request.operation)
+                    .is_some_and(|op| ACTIVE_NODE_OPERATIONS.contains(&op))
+            {
+                tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.retained_wire(&response))
+                    .await
+            } else {
+                Ok(Ok(None))
+            };
+            let body = match original {
+                Ok(Ok(Some(body))) => body,
+                Ok(Ok(None)) => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
+                Ok(Err(E::AdmTargetUnavailable)) | Err(_) => continue,
+                Ok(Err(error)) => return Err(error),
+            };
+            self.transport.post("results", body).await?;
         }
         Ok(())
     }

@@ -7,18 +7,12 @@ const SIBLING: &str = "019a5620-0000-7000-8000-000000000032";
 
 #[test]
 fn postgres_admin_bans_preserve_scope_and_revision_order() -> Result<(), WireError> {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    run_on_thread(bans)
+    run_optional(bans)
 }
 
 #[test]
 fn postgres_admin_mute_unmute_and_notation_share_atomic_evidence() -> Result<(), WireError> {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    run_on_thread(mute_and_notation)
+    run_optional(mute_and_notation)
 }
 
 async fn setup(pool: &sqlx::PgPool) -> Result<Agent<crate::tests::channel::FakeTransport, PostgresStore, crate::tests::channel::FixedClock>, WireError> {
@@ -132,14 +126,26 @@ async fn bans(pool: &sqlx::PgPool) -> Result<(), WireError> {
     assert_eq!(denied.as_database_error().map(|e| e.message()), Some("admission fenced by enforcement decision"));
     let sibling_session = session(pool, SIBLING, OTHER_WORLD).await?;
     assert!(!fenced(pool, &sibling_session).await?);
-    let account_params = json!({"sanction_stream_id":account_stream,"decision_revision":1,"effective_at_ms":start,"expires_at_ms":start + 60000});
+    let account_params = json!({"sanction_stream_id":account_stream,"decision_revision":1,"effective_at_ms":start - 60000,"expires_at_ms":start + 60000});
     let too_narrow = command(SanctionBanAccount, account.clone(), account_params.clone())?;
     assert_eq!(agent.process(&too_narrow).await.map_err(code)?.error.map(|e| e.code), Some(ErrorCode::AdmTargetNotFound));
     assert!(!fenced(pool, &sibling_session).await?);
 
-    for op in [SanctionBanAccount, SanctionRevoke] {
+    for op in [SanctionBanAccount, SanctionRevoke, SanctionNotationAdd] {
         agent.policy.operations.get_mut(op.name()).ok_or("missing policy")?.worlds.insert(OTHER_WORLD.into());
     }
+    let mut preview = command(SanctionBanAccount, account.clone(), account_params.clone())?;
+    preview.dry_run = true;
+    resign(&mut preview)?;
+    let projected = agent.process(&preview).await.map_err(code)?;
+    assert_eq!(projected.status, Status::Succeeded, "{:?}", projected.error);
+    let effects = projected.dry_run_preview.ok_or("missing sanction preview")?.effects;
+    assert!(effects.iter().any(|effect| effect.aggregate == "session_fence" && effect.id == sibling_session));
+    assert!(!fenced(pool, &sibling_session).await?);
+    assert_eq!(evidence(pool, &preview).await?, (0, 0, 0, 0));
+    assert!(sqlx::query_scalar::<_, bool>("SELECT NOT EXISTS(SELECT FROM game_platform_enforcement_streams WHERE sanction_stream_id=$1::uuid)")
+        .bind(&account_stream).fetch_one(pool).await?);
+
     let mut account_ban = command(SanctionBanAccount, account.clone(), account_params)?;
     // One request id cannot issue another operation with a fresh nonce.
     account_ban.request_id.clone_from(&ban.request_id);
@@ -151,19 +157,73 @@ async fn bans(pool: &sqlx::PgPool) -> Result<(), WireError> {
     assert_eq!(serde_json::to_value(applied.result)?["runtime_effect"], "online_applied");
     assert!(fenced(pool, &sibling_session).await?);
 
+    sqlx::query("UPDATE game_platform_enforcement_streams SET expires_at_ms=$2 WHERE sanction_stream_id=$1::uuid")
+        .bind(&account_stream).bind(start - 1).execute(pool).await?;
+    sqlx::query("UPDATE game_durability_reconnect_sessions SET session_state=3 WHERE game_session_id=$1::uuid")
+        .bind(&sibling_session).execute(pool).await?;
+    let successor = session(pool, SIBLING, OTHER_WORLD).await?;
+    let mut preview = command(SanctionRevoke, account.clone(), json!({"sanction_stream_id":account_stream,
+        "decision_revision":2,"prior_decision_revision":1,"profile":"ban_account"}))?;
+    preview.dry_run = true;
+    resign(&mut preview)?;
+    let projected = agent.process(&preview).await.map_err(code)?;
+    assert_eq!(projected.status, Status::Succeeded);
+    let preview_effects = projected.dry_run_preview.ok_or("missing revoke preview")?.effects;
+    assert_eq!(preview_effects.len(), 1);
+    assert_eq!(preview_effects[0].aggregate, "sanction_stream");
+    assert_eq!(evidence(pool, &preview).await?, (0, 0, 0, 0));
+
     for (prior, revision, expected) in [(2, 3, Status::Rejected), (1, 2, Status::Succeeded)] {
         let r = command(SanctionRevoke, account.clone(), json!({"sanction_stream_id":account_stream,
             "decision_revision":revision,"prior_decision_revision":prior,"profile":"ban_account"}))?;
         assert_eq!(agent.process(&r).await.map_err(code)?.status, expected);
     }
     assert!(fenced(pool, &sibling_session).await?);
+    assert!(!fenced(pool, &successor).await?);
     let states: (bool,bool) = sqlx::query_as("SELECT game_admin_enforcement_banned($1::uuid,$2::uuid),game_admin_enforcement_banned($1::uuid,$3::uuid)")
         .bind(ACCOUNT).bind(CHARACTER).bind(SIBLING).fetch_one(pool).await?;
     assert_eq!(states, (true, false));
     let revoke = command(SanctionRevoke, character, json!({"sanction_stream_id":character_stream,
         "decision_revision":2,"prior_decision_revision":1,"profile":"ban_character"}))?;
     assert_eq!(agent.process(&revoke).await.map_err(code)?.status, Status::Succeeded);
+    let account_note = command(SanctionNotationAdd, account, json!({"note": "Account history"}))?;
+    assert_eq!(agent.process(&account_note).await.map_err(code)?.status, Status::Succeeded);
+    let fences: Vec<String> = sqlx::query_scalar("SELECT game_admin_enforcement_fence($1::uuid,1,$2::uuid,NULL)")
+        .bind(&account_note.admin_operation_id).bind(ACCOUNT).fetch_one(pool).await?;
+    assert!(fences.is_empty());
+    assert!(!fenced(pool, &successor).await?);
     eprintln!("ADM_G5_PG_EXECUTED character and account bans, scope, replay, revoke");
+    Ok(())
+}
+
+#[test]
+fn postgres_node_and_sanctions_share_transactional_claims() -> Result<(), WireError> {
+    run_optional(shared_claims)
+}
+
+async fn shared_claims(pool: &sqlx::PgPool) -> Result<(), WireError> {
+    let mut agent = setup(pool).await?;
+    let target = json!({"world_id": WORLD, "character_id": CHARACTER});
+    for node_first in [true, false] {
+        let note = command(Operation::SanctionNotationAdd, target.clone(), json!({"note": "claim"}))?;
+        let node_request = uuid::Uuid::now_v7().to_string();
+        let insert_node = || {
+            sqlx::query("INSERT INTO admin_node_receipts(operation_id,request_id,binding,receipt)
+                         VALUES($1::uuid,$2::uuid,'node','{}'::jsonb)")
+                .bind(&note.admin_operation_id).bind(&node_request).execute(pool)
+        };
+        if node_first {
+            insert_node().await?;
+            let refusal = agent.process(&note).await.map_err(code)?;
+            assert_eq!(refusal.error.map(|e| e.code), Some(ErrorCode::AdmIdempotencyConflict));
+            assert_eq!(evidence(pool, &note).await?, (0, 0, 0, 0));
+        } else {
+            assert_eq!(agent.process(&note).await.map_err(code)?.status, Status::Succeeded);
+            let refusal = insert_node().await.err().ok_or("node claim committed after sanction")?;
+            assert_eq!(refusal.as_database_error().and_then(|e| e.constraint()),
+                       Some("admin_command_claims_pkey"));
+        }
+    }
     Ok(())
 }
 
@@ -190,9 +250,11 @@ async fn mute_and_notation(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let mut mute = mute;
     refresh_delivery(&mut mute);
     resign(&mut mute)?;
-    assert_eq!(agent.process(&mute).await.map_err(code)?.status, Status::Succeeded);
+    let muted = agent.process(&mute).await.map_err(code)?;
+    assert_eq!(muted.status, Status::Succeeded);
+    assert_eq!(serde_json::to_value(muted.result)?["runtime_effect"], "online_applied");
     assert_eq!(evidence(pool, &mute).await?, (1, 1, 1, 1));
-    assert!(fenced(pool, &active).await?);
+    assert!(!fenced(pool, &active).await?);
 
     let unmute = command(SanctionUnmute, target.clone(), json!({
         "sanction_stream_id":stream,"decision_revision":2,"effective_at_ms":null,"expires_at_ms":null,
@@ -201,8 +263,11 @@ async fn mute_and_notation(pool: &sqlx::PgPool) -> Result<(), WireError> {
         "audit_ref":audit,"correlation_id":audit
     }))?;
     let release = agent.process(&unmute).await.map_err(code)?;
-    assert_eq!(serde_json::to_value(release.result)?["sanction_state"], "revoked");
+    let release = serde_json::to_value(release.result)?;
+    assert_eq!(release["sanction_state"], "revoked");
+    assert_eq!(release["runtime_effect"], "online_applied");
     assert_eq!(evidence(pool, &unmute).await?, (1, 1, 1, 1));
+    assert!(!fenced(pool, &active).await?);
 
     let note = command(SanctionNotationAdd, target, json!({"note":"Private staff note"}))?;
     pool.execute(sqlx::raw_sql("CREATE FUNCTION test_reject_notation_ledger() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -223,6 +288,7 @@ async fn mute_and_notation(pool: &sqlx::PgPool) -> Result<(), WireError> {
     let recorded = agent.process(&retry).await.map_err(code)?;
     assert_eq!(serde_json::to_value(recorded.result)?, json!({"notation_id":retry.admin_operation_id}));
     assert_eq!(evidence(pool, &retry).await?, (1, 1, 1, 1));
+    assert!(!fenced(pool, &active).await?);
     eprintln!("ADM_G5_PG_EXECUTED mute, unmute, notation and ledger rollback");
     Ok(())
 }

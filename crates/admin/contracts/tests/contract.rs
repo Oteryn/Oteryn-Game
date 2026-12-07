@@ -210,3 +210,36 @@ fn rfc8785_appendix_b_and_invalid_inputs() -> Result<(), WireError> {
     assert!(parse_json(b"{} {}").is_err());
     Ok(())
 }
+
+#[test]
+fn kick_v2_requires_session_id_and_preserves_the_v1_shape() -> Result<(), WireError> {
+    let root = contract_dir().join("vectors");
+    let v1 = parse_json(&fs::read(root.join("phase-2/player.kick-valid.json"))?)?;
+    let mut request: Request = serde_json::from_value(v1["request"].clone())?;
+    assert!(NodeCommand::decode(&request).is_ok());
+    request.operation_version = 2;
+    assert_eq!(
+        NodeCommand::decode(&request).err(),
+        Some(ErrorCode::AdmInvalidParams)
+    );
+
+    let signer = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+    request.params["expected_game_session_id"] = json!("019a0000-0000-7000-8000-000000000302");
+    request.signature = sign(&request, &signer)?;
+    let vector = json!({
+        "request": request,
+        "result": v1["result"],
+        "canonical_signed_utf8": String::from_utf8(signed_bytes(&request)?)?,
+        "public_key": URL_SAFE_NO_PAD.encode(signer.verifying_key().to_bytes()),
+    });
+    let path = root.join("player.kick-v2.json");
+    let encoded = serde_json::to_string_pretty(&vector)? + "\n";
+    if std::env::var_os("UPDATE_ADMIN_GOLDENS").is_some() {
+        fs::write(&path, &encoded)?;
+    }
+    assert_eq!(fs::read_to_string(path)?, encoded);
+    verify_signature(&request, &request.signature, &signer.verifying_key())?;
+    assert!(NodeCommand::decode(&request).is_ok());
+    Operation::PlayerKick.validate_result(&vector["result"])?;
+    Ok(())
+}

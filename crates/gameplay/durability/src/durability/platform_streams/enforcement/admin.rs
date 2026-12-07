@@ -62,7 +62,7 @@ impl From<sqlx::Error> for AdminDecisionError {
 pub async fn decide_admin_enforcement(
     tx: &mut Tx<'_>,
     input: &AdminDecision<'_>,
-) -> Result<EnforcementResult, AdminDecisionError> {
+) -> Result<(EnforcementResult, Vec<String>), AdminDecisionError> {
     if !uuid7(input.operation)
         || !uuid7(input.stream)
         || input.revision <= 0
@@ -121,14 +121,15 @@ pub async fn decide_admin_enforcement(
     if !lock_decision(tx, &id, true).await? {
         return Err(AdminDecisionError::Busy);
     }
-    let account: Option<String> = sqlx::query_scalar(
-        "SELECT game_admin_enforcement_target($1::uuid,$2::uuid,$3::text[]::uuid[],$4)",
+    let target: Option<(String, bool)> = sqlx::query_as(
+        "SELECT target_account, live_session
+         FROM game_admin_enforcement_target($1::uuid,$2::uuid,$3::text[]::uuid[],$4)",
     )
     .bind(input.account)
     .bind(input.character)
     .bind(input.worlds)
     .bind(intent == Intent::Apply && input.profile != AdminProfile::Notation)
-    .fetch_one(&mut **tx)
+    .fetch_optional(&mut **tx)
     .await?;
     let now: i64 = sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()")
         .fetch_one(&mut **tx)
@@ -137,14 +138,10 @@ pub async fn decide_admin_enforcement(
         let bytes: Vec<u8> = row.try_get("result_bytes")?;
         let mut prior =
             EnforcementResult::parse(&bytes).ok_or(DurabilityError::InvalidStoredState)?;
-        if account.is_none() {
-            return Ok(result(
-                &id,
-                &hash,
-                generation,
-                now,
-                None,
-                Code::TargetNotApplicable,
+        if target.is_none() {
+            return Ok((
+                result(&id, &hash, generation, now, None, Code::TargetNotApplicable),
+                Vec::new(),
             ));
         }
         if row.try_get::<Vec<u8>, _>("command_bytes")? != raw
@@ -158,14 +155,14 @@ pub async fn decide_admin_enforcement(
         } else if prior.state == State::AcceptedPending {
             return Err(AdminDecisionError::Busy);
         }
-        return Ok(prior);
+        return Ok((prior, Vec::new()));
     }
     let current = stream(tx, &id.sanction_stream_id).await?;
-    let Some(account) = account else {
+    let Some((account, live_session)) = target else {
         let mut r = result(&id, &hash, generation, now, None, Code::TargetNotApplicable);
         r.capability_revision = ADMIN_CAPABILITY.into();
         persist(tx, &id, &raw, &r, true).await?;
-        return Ok(r);
+        return Ok((r, Vec::new()));
     };
     let c = Decision {
         stream: input.stream,
@@ -222,25 +219,34 @@ pub async fn decide_admin_enforcement(
         rejection.unwrap_or(Code::Ok),
     );
     r.capability_revision = ADMIN_CAPABILITY.into();
+    let mut fenced = Vec::new();
     if rejection.is_none() {
         apply(tx, &c, current.as_ref(), &mut r).await?;
-        let online: bool = sqlx::query_scalar(
-            "SELECT game_admin_enforcement_fence($1::uuid,$2,$3::uuid,$4::uuid)",
-        )
-        .bind(&id.sanction_stream_id)
-        .bind(c.revision)
-        .bind(c.account)
-        .bind(c.character)
-        .fetch_one(&mut **tx)
-        .await?;
-        r.runtime_effect = if online {
-            RuntimeEffect::OnlineApplied
-        } else if intent == Intent::Apply && input.profile != AdminProfile::Notation {
-            RuntimeEffect::OnNextAdmission
-        } else {
-            RuntimeEffect::None
-        };
+        if intent == Intent::Apply
+            && matches!(
+                input.profile,
+                AdminProfile::BanCharacter | AdminProfile::BanAccount
+            )
+        {
+            fenced = sqlx::query_scalar(
+                "SELECT game_admin_enforcement_fence($1::uuid,$2,$3::uuid,$4::uuid)",
+            )
+            .bind(&id.sanction_stream_id)
+            .bind(c.revision)
+            .bind(c.account)
+            .bind(c.character)
+            .fetch_one(&mut **tx)
+            .await?;
+        }
+        r.runtime_effect =
+            if !fenced.is_empty() || (input.profile == AdminProfile::Mute && live_session) {
+                RuntimeEffect::OnlineApplied
+            } else if intent == Intent::Apply && input.profile != AdminProfile::Notation {
+                RuntimeEffect::OnNextAdmission
+            } else {
+                RuntimeEffect::None
+            };
     }
     persist(tx, &id, &raw, &r, true).await?;
-    Ok(r)
+    Ok((r, fenced))
 }

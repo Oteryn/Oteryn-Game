@@ -1,5 +1,7 @@
 use super::*;
-use oteryn_admin_contracts::{ErrorDetail, Operation, OperationResult, Status, sign};
+use oteryn_admin_contracts::{
+    Effect, ErrorDetail, Operation, OperationResult, Preview, RiskClass, Status, sign,
+};
 use oteryn_gameplay_durability::durability::platform_streams::{
     enforcement::{AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement},
     enforcement_wire::{Code, Command, EnforcementResult, RuntimeEffect, StreamState},
@@ -12,12 +14,12 @@ impl PostgresStore {
         commit: &CommandCommit<'_>,
     ) -> Result<(Option<Transaction<'static, Postgres>>, Response), E> {
         let r = commit.request;
-        if r.dry_run {
-            return Err(E::AdmPreconditionFailed);
-        }
         let op = Operation::parse(&r.operation)
             .filter(|op| op.is_sanction_write())
             .ok_or(E::AdmUnknownOperation)?;
+        if r.dry_run && op.minimum() < RiskClass::R3 {
+            return Err(E::AdmPreconditionFailed);
+        }
         let mute = mute_command(op, &r.params)?;
         let decision = decision(op, commit, mute.as_ref())?;
         let mut tx = self.pool.begin().await.map_err(ack_error)?;
@@ -49,25 +51,14 @@ impl PostgresStore {
                 serde_json::from_value(value).map_err(|_| E::AdmInternal)?,
             ));
         }
-        let inserted = sqlx::query(
-            "INSERT INTO admin_sanction_requests(request_id,admin_operation_id)
-             VALUES($1::uuid,$2::uuid) ON CONFLICT DO NOTHING",
-        )
-        .bind(&r.request_id)
-        .bind(&r.admin_operation_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(ack_error)?;
-        if inserted.rows_affected() == 0 {
-            return Err(E::AdmIdempotencyConflict);
-        }
-        let outcome = decide_admin_enforcement(&mut tx, &decision)
-            .await
-            .map_err(|error| match error {
-                AdminDecisionError::Busy => E::AdmBusy,
-                AdminDecisionError::Invalid => E::AdmInvalidParams,
-                AdminDecisionError::Database(_) => E::AdmTargetUnavailable,
-            })?;
+        let (outcome, fenced) =
+            decide_admin_enforcement(&mut tx, &decision)
+                .await
+                .map_err(|error| match error {
+                    AdminDecisionError::Busy => E::AdmBusy,
+                    AdminDecisionError::Invalid => E::AdmInvalidParams,
+                    AdminDecisionError::Database(_) => E::AdmTargetUnavailable,
+                })?;
         let mut response = commit.response.clone();
         match outcome.result_code {
             Code::Ok => response.result = Some(public_result(op, &decision, &outcome)?),
@@ -84,6 +75,32 @@ impl PostgresStore {
                     retryable: code.retryable(),
                 });
             }
+        }
+        if r.dry_run {
+            response.game_ledger_id = None;
+            if let Some(result) = &response.result {
+                let mut effects = vec![Effect {
+                    aggregate: "sanction_stream".into(),
+                    id: decision.stream.into(),
+                    before_revision: decision.prior.map(|revision| revision.to_string()),
+                    after_revision: Some(decision.revision.to_string()),
+                }];
+                effects.extend(fenced.into_iter().map(|id| Effect {
+                    aggregate: "session_fence".into(),
+                    id,
+                    before_revision: None,
+                    after_revision: None,
+                }));
+                let preview_digest = digest(&(&r.target, &r.params, result, &effects))
+                    .map_err(|_| E::AdmInternal)?;
+                response.dry_run_preview = Some(Preview {
+                    effects,
+                    digest: preview_digest,
+                });
+            }
+            tx.rollback().await.map_err(ack_error)?;
+            response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
+            return Ok((None, response));
         }
         response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
         let inserted = sqlx::query(

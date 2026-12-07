@@ -25,11 +25,13 @@ macro_rules! commands {
             pub fn decode(request: &Request) -> Result<Self, ErrorCode> {
                 let op = Operation::parse(&request.operation).ok_or(ErrorCode::AdmUnknownOperation)?;
                 if request.contract != CONTRACT || request.kind != Kind::Command
-                    || request.operation_version != 1 || !Self::OPERATIONS.contains(&op)
+                    || !op.supports_version(request.operation_version) || !Self::OPERATIONS.contains(&op)
                 {
                     return Err(ErrorCode::AdmUnknownOperation);
                 }
                 op.validate_target(&request.target).map_err(|_| ErrorCode::AdmInvalidParams)?;
+                op.validate_versioned_params(request.operation_version, &request.params)
+                    .map_err(|_| ErrorCode::AdmInvalidParams)?;
                 let decoded = match op {
                     $(Operation::$variant => serde_json::from_value::<$params>(request.params.clone())
                         .map(Self::$variant),)+

@@ -29,6 +29,7 @@ pub struct MemoryStore {
     commit_attempted: bool,
     recovery_reads: usize,
     rejected_audits: usize,
+    original_wire: Option<serde_json::Value>,
     stall_nonce: bool,
     stall_audit: bool,
 }
@@ -86,6 +87,14 @@ impl IdempotencyStore for MemoryStore {
         }
         Ok(self.results.get(id).cloned())
     }
+    async fn retained_wire(&self, response: &Response) -> Result<Option<serde_json::Value>, E> {
+        Ok(self
+            .original_wire
+            .as_ref()
+            .filter(|body| body["signature"] == response.signature)
+            .cloned())
+    }
+
     async fn finish(
         &mut self,
         r: &Request,
@@ -514,7 +523,7 @@ async fn unresolved_commit_sends_no_result_and_appends_no_rejection() -> Result<
             } else {
                 request()?
             };
-            assert_eq!(a.deliver(json!([r])).await, Err(E::AdmTargetUnavailable));
+            assert_eq!(a.deliver(json!([r])).await, Ok(()));
             assert!(a.store.commit_attempted);
             assert_eq!(a.store.recovery_reads, 1);
             assert_eq!(a.store.rejected_audits, 0);
@@ -677,6 +686,7 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
         "expected_session_generation":"2"
     });
 
+    r.operation_version = 2;
     let ledger = uuid::Uuid::now_v7().to_string();
     let receipt = NodeReceipt {
         ledger_id: ledger.clone(),
@@ -713,6 +723,31 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
             socket.write_all(&bytes).await?;
             Ok::<_, WireError>(())
         };
+        if nonce == 3 {
+            let mut next = request()?;
+            next.nonce = URL_SAFE_NO_PAD.encode([5; 16]);
+            next.request_id = uuid::Uuid::now_v7().to_string();
+            next.admin_operation_id.clone_from(&next.request_id);
+            resign(&mut next)?;
+            agent
+                .transport
+                .batches
+                .lock()
+                .map_err(|_| "poisoned")?
+                .extend([json!([&r, &next]), serde_json::Value::Null]);
+            let (served, result) = tokio::join!(serve, agent.run());
+            served?;
+            assert_eq!(result, Err(E::AdmInvalidParams));
+            let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+            assert_eq!(
+                calls.iter().filter(|(name, _)| name == "channel").count(),
+                2
+            );
+            let results: Vec<_> = calls.iter().filter(|(name, _)| name == "results").collect();
+            assert_eq!(results.len(), 1);
+            assert_eq!(results[0].1["request_id"], next.request_id);
+            continue;
+        }
         let (served, result) = tokio::join!(serve, agent.process(&r));
         served?;
         match nonce {
@@ -728,7 +763,72 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
             }
         }
     }
-    assert!(agent.store.results.is_empty());
+    assert_eq!(agent.store.results.len(), 1);
     assert_eq!(agent.store.rejected_audits, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn delivery_preserves_retained_signed_world_json() -> Result<(), WireError> {
+    let mut agent = agent()?;
+    let mut r = request()?;
+    r.operation = Operation::WorldGet.name().into();
+    r.actor.permission = Operation::WorldGet.permission().into();
+    r.target.world_id = Some("w-antica".into());
+    let rule = crate::policy::OperationPolicy {
+        min_risk_class: RiskClass::R0,
+        allowed_permissions: [r.actor.permission.clone()].into(),
+        worlds: ["w-antica".into()].into(),
+    };
+    let binding = digest(&(
+        &r.operation,
+        r.operation_version,
+        &r.target,
+        &r.actor.admin_id,
+        &rule.worlds,
+        &agent.config.worlds,
+        &agent.config.nodes,
+        digest(&r.params)?,
+    ))?;
+    agent.policy.operations.insert(r.operation.clone(), rule);
+    resign(&mut r)?;
+
+    for include_null in [false, true] {
+        let mut original = serde_json::to_value(response(&r))?;
+        original["result"] = json!({
+            "world_id": "w-antica", "name": "Antica", "state": "open", "channels": [],
+            "ruleset_revision": "", "content_revision": "", "map_revision": "", "policy_revision": ""
+        });
+        if include_null {
+            original["result"]["admission_revision"] = serde_json::Value::Null;
+        }
+        original["signature"] = json!(sign(&original, &key())?);
+        let typed: Response = serde_json::from_value(original.clone())?;
+        assert!(
+            serde_json::to_value(&typed)?["result"]
+                .get("admission_revision")
+                .is_none()
+        );
+        agent
+            .store
+            .results
+            .insert(r.admin_operation_id.clone(), (binding.clone(), typed));
+        agent.store.original_wire = Some(original.clone());
+        agent
+            .deliver(json!([r]))
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        let mut calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
+        let (endpoint, delivered) = calls.pop().ok_or("missing replay")?;
+        assert_eq!(endpoint, "results");
+        assert_eq!(canonical(&delivered)?, canonical(&original)?);
+        verify_signature(
+            &delivered,
+            delivered["signature"].as_str().ok_or("missing signature")?,
+            &key().verifying_key(),
+        )?;
+        r.nonce = URL_SAFE_NO_PAD.encode([17; 16]);
+        resign(&mut r)?;
+    }
     Ok(())
 }

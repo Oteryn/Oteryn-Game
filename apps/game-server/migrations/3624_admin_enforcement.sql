@@ -61,12 +61,13 @@ $$;
 -- maps overlap with an admission or competing sanction to retryable ADM_BUSY.
 CREATE FUNCTION game_admin_enforcement_target(
     p_account uuid, p_character uuid, p_worlds uuid[], p_protect_staff boolean
-) RETURNS text LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+) RETURNS TABLE(target_account text, live_session boolean)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     v_account uuid;
 BEGIN
     IF cardinality(p_worlds) = 0 THEN
-        RETURN NULL;
+        RETURN;
     END IF;
     IF p_character IS NULL THEN
         v_account := p_account;
@@ -75,13 +76,13 @@ BEGIN
         WHERE character_id = p_character;
     END IF;
     IF v_account IS NULL OR (p_account IS NOT NULL AND v_account <> p_account) THEN
-        RETURN NULL;
+        RETURN;
     END IF;
 
     LOCK TABLE public.game_durability_reconnect_sessions IN EXCLUSIVE MODE NOWAIT;
     PERFORM 1 FROM public.game_character_account_guards WHERE account_id = v_account FOR UPDATE NOWAIT;
     IF NOT FOUND THEN
-        RETURN NULL;
+        RETURN;
     END IF;
     IF NOT EXISTS (
         SELECT FROM public.game_character_roots r WHERE r.account_id = v_account AND r.lifecycle = 1
@@ -99,28 +100,37 @@ BEGIN
         JOIN public.game_character_roots r USING (character_id)
         WHERE r.account_id = v_account AND (p_character IS NULL OR r.character_id = p_character)
     )) THEN
-        RETURN NULL;
+        RETURN;
     END IF;
-    RETURN v_account::text;
+    RETURN QUERY SELECT v_account::text, EXISTS (
+        SELECT FROM public.game_durability_reconnect_sessions s
+        WHERE s.account_id = v_account AND (p_character IS NULL OR s.character_id = p_character)
+          AND s.session_state IN (1, 2) AND NOT s.security_revoked
+    );
 END
 $$;
 
 -- Use the terminal marker already consumed at live, reconnect and activity
 -- return boundaries. It survives a subsequent revoke of the sanction stream.
 CREATE FUNCTION game_admin_enforcement_fence(p_stream uuid, p_revision bigint, p_account uuid, p_character uuid)
-RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
-BEGIN
-    UPDATE public.game_durability_reconnect_sessions s SET security_revoked = true
-    WHERE s.account_id = p_account AND (p_character IS NULL OR s.character_id = p_character)
-      AND s.session_state IN (1, 2)
-      AND EXISTS (
-          SELECT FROM public.game_platform_enforcement_streams e
-          WHERE e.sanction_stream_id = p_stream AND e.decision_revision = p_revision
-            AND e.account_id = p_account AND e.character_id IS NOT DISTINCT FROM p_character
-            AND e.state IN ('ACTIVE', 'REVOKED')
-      );
-    RETURN FOUND;
-END
+RETURNS text[] LANGUAGE sql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+    WITH changed AS (
+        UPDATE public.game_durability_reconnect_sessions s SET security_revoked = true
+        WHERE s.account_id = p_account AND (p_character IS NULL OR s.character_id = p_character)
+        AND s.session_state IN (1, 2) AND NOT s.security_revoked
+        AND EXISTS (
+            SELECT FROM public.game_platform_enforcement_streams e
+            WHERE e.sanction_stream_id = p_stream AND e.decision_revision = p_revision
+              AND e.account_id = p_account AND e.character_id IS NOT DISTINCT FROM p_character
+              AND e.admin_origin AND e.state = 'ACTIVE'
+              AND e.effective_at_ms <= game_platform_enforcement_now_ms()
+              AND (e.expires_at_ms IS NULL OR e.expires_at_ms > game_platform_enforcement_now_ms())
+              AND ((e.profile = 'BAN_CHARACTER' AND p_character IS NOT NULL)
+                   OR (e.profile = 'BAN_ACCOUNT' AND p_character IS NULL))
+        )
+        RETURNING s.game_session_id
+    )
+    SELECT COALESCE(array_agg(game_session_id::text ORDER BY game_session_id), '{}') FROM changed
 $$;
 
 REVOKE ALL ON FUNCTION game_admin_enforcement_banned(uuid, uuid), game_admin_enforcement_admission_guard(),
@@ -166,11 +176,38 @@ FROM public.game_platform_enforcement_streams e
 LEFT JOIN admin_read.character_roots r ON r.character_id = e.character_id AND r.account_id = e.account_id
 WHERE e.admin_origin AND (e.character_id IS NULL OR r.character_id IS NOT NULL);
 
-CREATE TABLE admin_sanction_requests (
-    request_id uuid PRIMARY KEY CHECK (game_character_is_uuid_v7(request_id)),
-    admin_operation_id uuid NOT NULL CHECK (game_character_is_uuid_v7(admin_operation_id))
+-- Both receipt owners reserve the same request and operation identities.
+CREATE TABLE admin_command_claims (
+    operation_id uuid PRIMARY KEY,
+    request_id uuid UNIQUE NOT NULL,
+    binding text NOT NULL
 );
-REVOKE ALL ON admin_sanction_requests FROM PUBLIC;
-GRANT INSERT ON admin_sanction_requests TO oteryn_game_admin_agent;
-GRANT SELECT ON admin_sanction_requests TO oteryn_game_control;
-GRANT EXECUTE ON FUNCTION game_character_is_uuid_v7(uuid) TO oteryn_game_admin_agent;
+REVOKE ALL ON admin_command_claims FROM PUBLIC;
+GRANT SELECT (operation_id, request_id) ON admin_command_claims TO oteryn_game_runtime;
+GRANT SELECT ON admin_command_claims TO oteryn_game_control;
+
+INSERT INTO admin_command_claims(operation_id, request_id, binding)
+SELECT admin_operation_id, (result->>'request_id')::uuid, params_digest
+FROM admin_idempotency
+UNION ALL
+SELECT operation_id, request_id, binding
+FROM admin_node_receipts;
+
+CREATE FUNCTION game_admin_claim_command() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+BEGIN
+    IF TG_TABLE_NAME = 'admin_node_receipts' THEN
+        INSERT INTO public.admin_command_claims(operation_id,request_id,binding)
+        VALUES(NEW.operation_id,NEW.request_id,NEW.binding);
+    ELSE
+        INSERT INTO public.admin_command_claims(operation_id,request_id,binding)
+        VALUES(NEW.admin_operation_id,(NEW.result->>'request_id')::uuid,NEW.params_digest);
+    END IF;
+    RETURN NEW;
+END
+$$;
+REVOKE ALL ON FUNCTION game_admin_claim_command() FROM PUBLIC;
+CREATE TRIGGER game_admin_claim_command AFTER INSERT ON admin_idempotency
+FOR EACH ROW EXECUTE FUNCTION game_admin_claim_command();
+CREATE TRIGGER game_admin_claim_command AFTER INSERT ON admin_node_receipts
+FOR EACH ROW EXECUTE FUNCTION game_admin_claim_command();

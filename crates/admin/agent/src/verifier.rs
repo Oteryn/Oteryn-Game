@@ -27,8 +27,10 @@ pub fn authenticate(
     now: i64,
 ) -> Result<Operation, E> {
     let op = Operation::parse(&r.operation)
-        .filter(|_| {
-            r.contract == CONTRACT && r.operation_version == 1 && advertised.contains(&r.operation)
+        .filter(|op| {
+            r.contract == CONTRACT
+                && op.supports_version(r.operation_version)
+                && advertised.contains(&r.operation)
         })
         .ok_or(E::AdmUnknownOperation)?;
     let key = p
@@ -74,7 +76,7 @@ pub fn authorize(
     {
         return Err(E::AdmInvalidParams);
     }
-    op.validate_params(&r.params)
+    op.validate_versioned_params(r.operation_version, &r.params)
         .map_err(|_| E::AdmInvalidParams)?;
     op.validate_target(&r.target)
         .map_err(|_| E::AdmInvalidParams)?;

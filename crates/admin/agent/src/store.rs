@@ -70,6 +70,13 @@ pub trait IdempotencyStore {
         &mut self,
         operation_id: &str,
     ) -> impl Future<Output = Result<Option<(String, Response)>, E>> + Send;
+    /// Fetch the original signed wire body for outbound delivery.
+    fn retained_wire(
+        &self,
+        _response: &Response,
+    ) -> impl Future<Output = Result<Option<serde_json::Value>, E>> + Send {
+        std::future::ready(Ok(None))
+    }
     /// Atomically retains the result and ledger; concurrent callers receive the winner.
     fn finish(
         &mut self,
@@ -144,6 +151,18 @@ impl IdempotencyStore for PostgresStore {
         })
         .transpose()
     }
+    async fn retained_wire(&self, response: &Response) -> Result<Option<serde_json::Value>, E> {
+        sqlx::query_scalar(
+            "SELECT result FROM admin_idempotency
+             WHERE admin_operation_id=$1::uuid AND result->>'signature'=$2",
+        )
+        .bind(&response.admin_operation_id)
+        .bind(&response.signature)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|_| E::AdmTargetUnavailable)
+    }
+
     async fn finish(
         &mut self,
         request: &Request,
@@ -199,7 +218,7 @@ impl PostgresStore {
             .map_err(|_| E::AdmTargetUnavailable)?;
         let result = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
         let inserted = sqlx::query("INSERT INTO admin_idempotency(admin_operation_id,params_digest,result) VALUES($1::uuid,$2,$3) ON CONFLICT DO NOTHING RETURNING admin_operation_id")
-            .bind(&request.admin_operation_id).bind(replay_digest).bind(result).fetch_optional(&mut *tx).await.map_err(|_| E::AdmInternal)?;
+            .bind(&request.admin_operation_id).bind(replay_digest).bind(result).fetch_optional(&mut *tx).await.map_err(|error| match ack_error(error) { E::AdmIdempotencyConflict => E::AdmIdempotencyConflict, _ => E::AdmInternal })?;
         if inserted.is_none() {
             let row = sqlx::query("SELECT params_digest,result FROM admin_idempotency WHERE admin_operation_id=$1::uuid").bind(&request.admin_operation_id).fetch_one(&mut *tx).await.map_err(|_| E::AdmInternal)?;
             let prior: String = row.try_get("params_digest").map_err(|_| E::AdmInternal)?;
@@ -407,6 +426,15 @@ async fn append_ledger(
 
 fn ack_error(error: sqlx::Error) -> E {
     match error {
+        sqlx::Error::Database(ref db)
+            if db.code().as_deref() == Some("23505")
+                && matches!(
+                    db.constraint(),
+                    Some("admin_command_claims_pkey" | "admin_command_claims_request_id_key")
+                ) =>
+        {
+            E::AdmIdempotencyConflict
+        }
         sqlx::Error::Database(ref db)
             if matches!(db.code().as_deref(), Some("55P03" | "57014")) =>
         {

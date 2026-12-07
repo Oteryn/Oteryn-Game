@@ -117,9 +117,23 @@ pub(super) async fn serve(
     };
     let socket = Socket::bind(config).await?;
     loop {
-        let (mut stream, _) = tokio::select! {
+        let accepted = tokio::select! {
             () = stop.cancelled() => return Ok(()),
-            accepted = socket.listener.accept() => accepted?,
+            accepted = socket.listener.accept() => accepted,
+        };
+        let (mut stream, _) = match accepted {
+            Ok(connection) => connection,
+            Err(error) => {
+                super::serve::event(&format!(
+                    "event=channel_runtime state=admin_socket_accept_retry reason={:?}",
+                    error.kind()
+                ));
+                tokio::select! {
+                    () = stop.cancelled() => return Ok(()),
+                    () = tokio::time::sleep(Duration::from_millis(100)) => {}
+                }
+                continue;
+            }
         };
         if !stream
             .peer_cred()
@@ -278,13 +292,29 @@ async fn prepare<'a>(
     if let [(binding, receipt)] = retained.as_slice() {
         let receipt: NodeReceipt =
             serde_json::from_value(receipt.clone()).map_err(|_| Reply::ReadFailed)?;
-        return if binding == &input.binding && receipt.operation_id == request.admin_operation_id {
+        return if binding == &input.binding
+            && receipt.operation_id == request.admin_operation_id
+            && receipt.request_id == request.request_id
+        {
             Ok(Prepared::Recorded(receipt))
         } else {
             Err(refused(E::AdmIdempotencyConflict))
         };
     }
     if !retained.is_empty() {
+        return Err(refused(E::AdmIdempotencyConflict));
+    }
+
+    let claimed: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM admin_command_claims
+                       WHERE operation_id=$1::text::uuid OR request_id=$2::text::uuid)",
+    )
+    .bind(&request.admin_operation_id)
+    .bind(&request.request_id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(read_error)?;
+    if claimed {
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
@@ -390,7 +420,8 @@ async fn kick(
         .ok_or_else(|| refused(E::AdmInvalidParams))?;
     let session = params
         .expected_game_session_id
-        .ok_or_else(|| refused(E::AdmPreconditionFailed))?;
+        .as_ref()
+        .map(|id| id.as_str());
     let fenced = sqlx::query(
         "UPDATE game_durability_reconnect_sessions s SET security_revoked = true
          FROM game_durability_admission_character_guards c
@@ -399,7 +430,11 @@ async fn kick(
          WHERE c.character_id = $1::text::uuid AND c.world_id = $2::text::uuid
            AND c.holder_game_session_id = s.game_session_id AND c.lease_generation = s.character_lease_generation
            AND c.account_id = s.account_id AND s.character_id = c.character_id AND s.world_id = c.world_id
-           AND s.game_session_id = $3::text::uuid AND s.current_generation = $4::text::numeric
+           AND s.current_generation = $4::text::numeric
+           AND (s.game_session_id = $3::text::uuid OR ($3::text IS NULL AND NOT EXISTS (
+               SELECT 1 FROM game_durability_reconnect_sessions previous
+               WHERE previous.character_id = s.character_id AND previous.game_session_id <> s.game_session_id
+           )))
            AND (s.runtime_scope_kind <> 1 OR s.runtime_scope_channel_id = $5::text::uuid)
            AND s.session_state = 2 AND s.current_transport_ref IS NOT NULL
            AND NOT s.security_revoked
@@ -419,7 +454,7 @@ async fn kick(
                FOR SHARE OF x,g
            )",
     )
-    .bind(character).bind(&scope.world).bind(session.as_str())
+    .bind(character).bind(&scope.world).bind(session)
     .bind(params.expected_session_generation.as_str())
     .bind(&scope.channel)
     .bind(uuid_text(scope.registration.node_id().as_bytes()))
@@ -559,7 +594,7 @@ async fn append_ledger(
              ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,
              canonical_request,signer_key_id,admin_id,risk_class,target,status,effects,
              started_at,finished_at,agent_id)
-         VALUES($12::text::uuid,$1::text::uuid,$2::text::uuid,$3,1,$4,$5,$6,$7,$8,$9,'succeeded',$10,
+         VALUES($12::text::uuid,$1::text::uuid,$2::text::uuid,$3,$14,$4,$5,$6,$7,$8,$9,'succeeded',$10,
                 transaction_timestamp(),$13::text::timestamptz,$11)",
     )
     .bind(&r.request_id)
@@ -575,6 +610,7 @@ async fn append_ledger(
     .bind(&input.agent_id)
     .bind(&ledger)
     .bind(&completed_at)
+    .bind(i32::try_from(r.operation_version).map_err(|_| refused(E::AdmInvalidParams))?)
     .execute(tx)
     .await
     .map_err(write_error)?;
