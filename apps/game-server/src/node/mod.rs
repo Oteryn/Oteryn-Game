@@ -3,8 +3,10 @@
 //! shared by `oteryn-game-server serve` and `oteryn-game-ops`.
 
 mod admin_socket;
+mod boot_report;
 pub mod config;
 pub mod descriptor_facts;
+mod log_file;
 mod quest_log_content;
 mod runtime_status;
 mod scheduler_diagnostics;
