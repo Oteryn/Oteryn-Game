@@ -261,7 +261,7 @@ fn list_only_announces_a_quest_that_finishes_before_its_first_list_entry() -> Re
         domain_id: 16,
         snapshot_type: 1,
         revision: 1,
-        payload: encode_quest_log(&list(vec![past.clone()])).map_err(|e| format!("{e:?}"))?,
+        payload: encode_quest_log(&list(vec![past])).map_err(|e| format!("{e:?}"))?,
     };
     outbox.quest_initialize(
         QuestState::from_snapshot(&[16], Some(&snapshot)).map_err(|e| format!("{e:?}"))?,

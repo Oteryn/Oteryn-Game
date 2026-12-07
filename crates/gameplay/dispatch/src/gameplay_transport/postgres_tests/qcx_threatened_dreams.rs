@@ -1,5 +1,5 @@
 //! Global dialogue and Fairy Treasure through the fenced NPC and world-object routes.
-use super::classic_quests_fixtures::{install_with_offsets, progress, talk};
+use super::classic_quests_fixtures::{install_with_offsets, progress, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
 use super::l6_native_signs_fixtures::relocate;
 use super::quest_world_callbacks_fixtures::{input_item, wire, world_cells};
@@ -10,6 +10,7 @@ use super::{
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};
 use oteryn_gameplay_quests::quest::{threatened_dreams as quest, world_callbacks::{Offering, Position}};
+use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
 use oteryn_protocol_oteryn::world_object::{
     CAPABILITY_ITEM_USE_V1, COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition, UseIntent,
     UseTarget, WorldObjectTarget, decode_use_result, encode_item_use_intent,
@@ -452,7 +453,15 @@ async fn earn_map_fragments(
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("actor")?;
     let session = admitted.game_session_id;
-    talk(owner, admitted, tree, 2220, "seeds of life").await?;
+    talk_expecting(
+        owner,
+        admitted,
+        tree,
+        2220,
+        "seeds of life",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
     assert_eq!(quantity(h, MAP_PARTS[1]).await?, 0);
     talk(owner, admitted, tree, 2221, "map").await?;
     talk(owner, admitted, tree, 2222, "yes").await?;
@@ -477,6 +486,10 @@ async fn earn_map_fragments(
         .ok_or("rake definition")?;
     for (site, props) in STONES {
         relocate(owner, actor, session, west(site)).await?;
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("clock")?;
         let payload = encode_item_use_intent(&UseIntent {
             target: UseTarget::ItemByDefinition(rake),
             use_with: None,
@@ -493,7 +506,15 @@ async fn earn_map_fragments(
     talk(owner, admitted, stone, 2251, "mission").await?;
     assert_eq!(progress(owner, admitted, authority, STONE).await?, 2);
     assert_eq!(quantity(h, MAP_PARTS[2]).await?, 1);
-    talk(owner, admitted, stone, 2252, "mission").await?;
+    talk_expecting(
+        owner,
+        admitted,
+        stone,
+        2252,
+        "mission",
+        NpcIntentDisposition::Rejected,
+    )
+    .await?;
     assert_eq!(quantity(h, MAP_PARTS[2]).await?, 1);
 
     relocate(owner, actor, session, west(AGARIC)).await?;

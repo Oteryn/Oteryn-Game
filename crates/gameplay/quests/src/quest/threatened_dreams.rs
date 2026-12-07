@@ -600,7 +600,7 @@ fn source_state(revision: &str) -> Result<super::loader::LoweredQuestState, Stri
     .map_err(|e| format!("{e:?}"))
 }
 
-pub(super) fn animal_transitions() -> Result<Vec<super::QuestTransition>, String> {
+pub(super) fn shared_transitions() -> Result<Vec<super::QuestTransition>, String> {
     let source = source_state("threatened-dreams-owner")?;
     Ok(source
         .catalogue()
@@ -611,6 +611,11 @@ pub(super) fn animal_transitions() -> Result<Vec<super::QuestTransition>, String
                 .effects
                 .iter()
                 .any(|effect| effect.track == ANIMALS)
+                || matches!(
+                    transition.key.as_str(),
+                    "oteryn:quest-transition/threatened-dreams/tree-start"
+                        | "oteryn:quest-transition/threatened-dreams/stone-start"
+                )
         })
         .cloned()
         .collect())

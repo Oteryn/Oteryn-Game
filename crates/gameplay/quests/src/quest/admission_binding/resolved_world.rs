@@ -145,6 +145,26 @@ mod tests {
     }
 
     #[test]
+    fn threatened_dreams_preserves_the_exact_treasure_openings() -> Result<(), String> {
+        let source = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = source.catalogue();
+        let callbacks = world_callbacks::load_for(catalogue)?;
+        for key in [
+            "oteryn:quest-transition/threatened-dreams/tree-start",
+            "oteryn:quest-transition/threatened-dreams/stone-start",
+        ] {
+            let transition = catalogue.transition(key).ok_or(key)?;
+            validate_resolved_world(catalogue, transition, false, &callbacks)?;
+
+            let mut renamed = transition.clone();
+            renamed.key.push_str("-alias");
+            assert!(validate_resolved_world(catalogue, &renamed, false, &callbacks).is_err());
+        }
+        Ok(())
+    }
+
+    #[test]
     fn jack_retains_exact_npc_writes_to_the_zelos_passage_track() -> Result<(), String> {
         use crate::quest::{QuestComparison, grave_danger, loader};
 
@@ -202,10 +222,10 @@ mod tests {
         ] {
             assert!(base.iter().any(|callback| callback.key == key));
         }
-        // The authored bindings also admit train 9's two Temporal Tides lion statues.
-        assert_eq!(bindings.world_callbacks().count(), 137);
+        // The authored bindings now include the five sentient stones and fly agaric.
+        assert_eq!(bindings.world_callbacks().count(), 143);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_845);
+        assert_eq!(callbacks.len(), 1_851);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

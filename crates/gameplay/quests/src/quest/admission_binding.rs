@@ -103,8 +103,9 @@ fn registry() -> Result<&'static Registry, String> {
                 false,
                 false,
             )?;
-            // The poacher-book binding and the existing animal dialogue share a track.
-            for transition in super::threatened_dreams::animal_transitions()? {
+            // These donor dialogue transitions open tracks used by the
+            // authored animal and Fairy Treasure callbacks.
+            for transition in super::threatened_dreams::shared_transitions()? {
                 add(transition, false, false)?;
             }
             // Jack's NPC writes share the questline with the bound Zelos passage.
