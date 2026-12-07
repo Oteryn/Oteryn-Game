@@ -1,7 +1,9 @@
 use crate::bestiary_postgres_harness as fixture;
 use oteryn_gameplay_durability::admin_effects::{
-    Attempt, AttemptError, AuthorityError, EffectLedgerRead, authorize_effect, lock_effect_attempt,
-    read_effect_ledger, record_effect_attempt, register_effect_attempt, store_effect_preview,
+    Attempt, AttemptError, AuthorityError, EffectLedgerRead, EffectStageDecision,
+    EffectStageExecution, admit_effect_job, authorize_effect, begin_effect_stage,
+    commit_effect_stage, lock_effect_attempt, read_effect_ledger, record_effect_attempt,
+    register_effect_attempt, store_effect_preview,
 };
 use serde_json::{Value, json};
 use sqlx::types::Json;
@@ -167,7 +169,7 @@ async fn exercise_attempts(pool: &sqlx::PgPool) -> fixture::TestResult {
     request["request_id"] = json!("0197b300-8000-7000-8000-000000000023");
     assert!(matches!(
         register(&mut tx, &request, &digest, "agent-2", 2).await,
-        Err(AttemptError::Conflict)
+        Ok(Attempt::ConflictRecorded)
     ));
     tx.rollback().await?;
     Ok(())
@@ -208,12 +210,12 @@ async fn exercise_approval(pool: &sqlx::PgPool) -> fixture::TestResult {
         "issued_at":issued,"expires_at":expires,"target":target,"params":{"state":"maintenance"}
     });
     let intent = "A".repeat(43);
-    let digest = "B".repeat(43);
     let artifact = json!({
         "contract":"oteryn.admin-effect-preview.v1","operation":"world.state.set","operation_version":1,
         "intent_digest":intent,"target":target,"impact":{"kind":"world_state","world_id":"test",
         "previous_revision":null,"previous_state":"open","state":"maintenance","sessions":[]}
     });
+    let digest = oteryn_admin_contracts::digest(&artifact).map_err(fixture::debug)?;
     let mut tx = pool.begin().await?;
     register_effect_attempt(&mut tx, &preview_request, &intent, "agent", 1)
         .await
@@ -358,5 +360,148 @@ async fn exercise_reconciliation(pool: &sqlx::PgPool) -> fixture::TestResult {
         (evidence.original_owner_epoch, evidence.current_owner_epoch),
         (1, 2)
     );
+    Ok(())
+}
+
+#[test]
+fn deferred_stage_cannot_commit_without_receipt_and_rechecks_authority() -> fixture::TestResult {
+    run_case("admin_effect_deferred_stage", exercise_stages)
+}
+
+async fn exercise_stages(pool: &sqlx::PgPool) -> fixture::TestResult {
+    use oteryn_admin_contracts::{EffectJobPlan, EffectJobStage};
+    let target = json!({"world_id":"0197b300-8000-7000-8000-000000000099"});
+    let job = "0197b300-8000-7000-8000-000000000052";
+    let first = "0197b300-8000-7000-8000-000000000053";
+    let later = "0197b300-8000-7000-8000-000000000054";
+    let route = format!(
+        "world/{}",
+        target["world_id"].as_str().ok_or("missing stage World")?
+    );
+    let deadline: String =
+        sqlx::query_scalar("SELECT (clock_timestamp()+interval '5 minutes')::text")
+            .fetch_one(pool)
+            .await?;
+    let observed = "C".repeat(43);
+    let stage = |id: &str, operation: &str| EffectJobStage {
+        stage_id: id.into(),
+        operation: operation.into(),
+        deadline: deadline.clone(),
+        targets: vec![target.clone()],
+        expected_revision_digest: observed.clone(),
+        params: json!({}),
+    };
+    let plan = EffectJobPlan {
+        contract: "oteryn.admin-effect-job.v1".into(),
+        job_id: job.into(),
+        expires_at: deadline.clone(),
+        stages: vec![stage(first, "drain"), stage(later, "restart")],
+    };
+    let plan_digest = plan.digest().map_err(fixture::debug)?;
+    let grant = json!({
+        "admin_id":"actor","operation":"world.restart","version":1,
+        "permission":"game.world.ops","target":target
+    });
+    install(pool, 1, json!([grant])).await?;
+    sqlx::query("SELECT game_admin_set_effect_owner($1,'agent',1)")
+        .bind(route)
+        .execute(pool)
+        .await?;
+    let request = json!({
+        "kind":"command","operation":"world.restart","operation_version":1,
+        "request_id":"0197b300-8000-7000-8000-000000000051","admin_operation_id":job,
+        "target":target,"dry_run":false,"risk_class":"R3",
+        "actor":{"admin_id":"actor","permission":"game.world.ops"},
+        "issued_at":"2000-01-01T00:00:00Z","expires_at":deadline,
+        "params":{"plan_digest":plan_digest,"plan_expires_at":deadline}
+    });
+    let mut tx = pool.begin().await?;
+    register_effect_attempt(&mut tx, &request, &"A".repeat(43), "agent", 1)
+        .await
+        .map_err(fixture::debug)?;
+    authorize_effect(&mut tx, &request, &[target])
+        .await
+        .map_err(fixture::debug)?;
+    assert!(
+        admit_effect_job(
+            &mut tx,
+            &request,
+            "agent",
+            &serde_json::to_value(plan)?,
+            &plan_digest
+        )
+        .await?
+    );
+    record_effect_attempt(
+        &mut tx,
+        &request,
+        "agent",
+        &json!({
+            "request_id":request["request_id"],"admin_operation_id":job,"status":"accepted"
+        }),
+    )
+    .await
+    .map_err(fixture::debug)?;
+    tx.commit().await?;
+
+    for stage in [first, later] {
+        let ok: bool = sqlx::query_scalar(
+            "SELECT game_admin_provision_stage_authority($1::uuid,1,$2,'agent',1,$3::timestamptz)",
+        )
+        .bind(stage)
+        .bind(&plan_digest)
+        .bind(&deadline)
+        .fetch_one(pool)
+        .await?;
+        assert!(ok);
+    }
+    let first_execution = EffectStageExecution {
+        stage_id: first,
+        authorization_revision: 1,
+        agent_id: "agent",
+        owner_epoch: 1,
+        operation: "drain",
+        observed_revision_digest: &observed,
+    };
+    let next_execution = EffectStageExecution {
+        stage_id: later,
+        operation: "restart",
+        ..first_execution
+    };
+    let mut tx = pool.begin().await?;
+    assert!(
+        begin_effect_stage(&mut tx, &next_execution)
+            .await?
+            .is_none()
+    );
+    assert!(matches!(
+        begin_effect_stage(&mut tx, &first_execution).await?,
+        Some(EffectStageDecision::Authorized { .. })
+    ));
+    assert!(
+        matches!(tx.commit().await, Err(sqlx::Error::Database(error)) if error.code().as_deref() == Some("AD002"))
+    );
+
+    let mut tx = pool.begin().await?;
+    assert!(matches!(
+        begin_effect_stage(&mut tx, &first_execution).await?,
+        Some(EffectStageDecision::Authorized { .. })
+    ));
+    let receipt = commit_effect_stage(&mut tx, &first_execution, &json!({"state":"drained"}))
+        .await?
+        .ok_or("missing stage receipt")?;
+    tx.commit().await?;
+    install(pool, 2, json!([])).await?;
+
+    let mut tx = pool.begin().await?;
+    assert!(
+        matches!(begin_effect_stage(&mut tx, &first_execution).await?,
+        Some(EffectStageDecision::Committed { receipt: original }) if original == receipt)
+    );
+    assert!(
+        matches!(begin_effect_stage(&mut tx, &next_execution).await?,
+        Some(EffectStageDecision::Refused { receipt }) if receipt["code"] == "ADM_FORBIDDEN")
+    );
+    tx.commit().await?;
     Ok(())
 }

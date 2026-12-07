@@ -19,7 +19,7 @@ impl PostgresStore {
         binding: &str,
     ) -> Result<(), E> {
         let mut tx = self.pool.begin().await.map_err(ack_error)?;
-        if request.kind == oteryn_admin_contracts::Kind::Command {
+        let conflict = if request.kind == oteryn_admin_contracts::Kind::Command {
             let envelope = serde_json::to_value(request).map_err(|_| E::AdmInternal)?;
             let intent = oteryn_admin_contracts::effect_command_digest(request)
                 .map_err(|_| E::AdmInvalidParams)?;
@@ -31,8 +31,11 @@ impl PostgresStore {
                 i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?,
             )
             .await
-            .map_err(attempt_error)?;
-        }
+            .map_err(attempt_error)?
+                == Attempt::ConflictRecorded
+        } else {
+            false
+        };
         let journaled: Option<String> = sqlx::query_scalar(
             "INSERT INTO admin_result_delivery AS d(agent_id,request_id,request,binding)
              VALUES ($1,$2::uuid,$3,$4)
@@ -49,7 +52,11 @@ impl PostgresStore {
         .await
         .map_err(ack_error)?;
         journaled.ok_or(E::AdmIdempotencyConflict)?;
-        tx.commit().await.map_err(ack_error)
+        tx.commit().await.map_err(ack_error)?;
+        if conflict {
+            return Err(E::AdmIdempotencyConflict);
+        }
+        Ok(())
     }
 
     pub(super) async fn due(&self, agent: &str) -> Result<Vec<PendingResult>, E> {

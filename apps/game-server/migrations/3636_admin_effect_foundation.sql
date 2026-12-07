@@ -20,6 +20,7 @@ CREATE TABLE admin_effect_authorization_audit (
     permission text NOT NULL,
     targets jsonb NOT NULL,
     checked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    checked_xact xid8 NOT NULL DEFAULT pg_current_xact_id(),
     expires_at timestamptz NOT NULL
 );
 
@@ -222,19 +223,34 @@ BEGIN
     INSERT INTO public.admin_effect_commands VALUES (logical_id, 'platform/' || environment, route_key, p_digest)
     ON CONFLICT DO NOTHING;
     SELECT * INTO STRICT command FROM public.admin_effect_commands WHERE operation_id = logical_id FOR UPDATE;
-    IF command.issuer <> 'platform/' || environment OR command.route <> route_key OR command.intent_digest <> p_digest THEN
+    IF command.issuer <> 'platform/' || environment OR command.route <> route_key THEN
         RETURN 'conflict';
     END IF;
     SELECT * INTO attempt FROM public.admin_effect_attempts WHERE request_id = delivery_id;
     IF FOUND THEN
-        RETURN CASE WHEN attempt.envelope = p_request AND attempt.agent_id = p_agent
-            AND attempt.owner_epoch = p_epoch AND attempt.state <> 'no_effect'
-            THEN 'registered' ELSE 'conflict' END;
+        RETURN CASE
+            WHEN attempt.envelope IS DISTINCT FROM p_request OR attempt.agent_id <> p_agent
+                OR attempt.owner_epoch <> p_epoch THEN 'conflict'
+            WHEN attempt.state = 'no_effect' AND attempt.receipt->>'reason' = 'ADM_IDEMPOTENCY_CONFLICT'
+                THEN 'conflict_recorded'
+            WHEN attempt.state <> 'no_effect' AND command.intent_digest = p_digest THEN 'registered'
+            ELSE 'conflict'
+        END;
     END IF;
-    INSERT INTO public.admin_effect_attempts(request_id, operation_id, agent_id, owner_epoch, envelope)
-    VALUES (delivery_id, logical_id, p_agent, p_epoch, p_request)
+    IF command.intent_digest = p_digest THEN
+        INSERT INTO public.admin_effect_attempts(request_id, operation_id, agent_id, owner_epoch, envelope)
+        VALUES (delivery_id, logical_id, p_agent, p_epoch, p_request)
+        ON CONFLICT DO NOTHING;
+        IF FOUND THEN RETURN 'registered'; END IF;
+    END IF;
+    -- Close a distinct conflicting delivery without changing the command or
+    -- replacing the attempt that already owns its effect.
+    INSERT INTO public.admin_effect_attempts(request_id,operation_id,agent_id,owner_epoch,envelope,state,receipt)
+    VALUES (delivery_id,logical_id,p_agent,p_epoch,p_request,'no_effect',
+        jsonb_build_object('ledger_id',gen_random_uuid(),'reason','ADM_IDEMPOTENCY_CONFLICT',
+                           'closed_at',clock_timestamp()))
     ON CONFLICT DO NOTHING;
-    RETURN CASE WHEN FOUND THEN 'registered' ELSE 'conflict' END;
+    RETURN CASE WHEN FOUND THEN 'conflict_recorded' ELSE 'conflict' END;
 END;
 $$;
 
@@ -538,3 +554,316 @@ GRANT EXECUTE ON FUNCTION game_admin_reconcile_effect_ledger(text,uuid,text,uuid
     TO oteryn_game_control;
 GRANT EXECUTE ON FUNCTION game_admin_reconcile_local_effect(jsonb,text,bigint,text)
     TO oteryn_game_admin_agent;
+
+CREATE TABLE admin_effect_jobs (
+    job_id uuid PRIMARY KEY REFERENCES admin_effect_commands(operation_id),
+    request_id uuid NOT NULL REFERENCES admin_effect_attempts(request_id),
+    plan_digest text NOT NULL,
+    plan jsonb NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+CREATE INDEX admin_effect_jobs_request ON admin_effect_jobs(request_id);
+CREATE TABLE admin_effect_job_stages (
+    stage_id uuid PRIMARY KEY,
+    job_id uuid NOT NULL REFERENCES admin_effect_jobs(job_id),
+    position integer NOT NULL CHECK (position BETWEEN 1 AND 32),
+    stage jsonb NOT NULL,
+    UNIQUE (job_id, position)
+);
+CREATE TABLE admin_effect_stage_decisions (
+    stage_id uuid NOT NULL REFERENCES admin_effect_job_stages(stage_id),
+    revision bigint NOT NULL CHECK (revision > 0),
+    authority_revision bigint NOT NULL CHECK (authority_revision > 0),
+    agent_id text NOT NULL,
+    owner_epoch bigint NOT NULL,
+    expires_at timestamptz NOT NULL,
+    approval_id text,
+    approved_revision bigint,
+    authorized_xact xid8,
+    state text NOT NULL DEFAULT 'pending' CHECK (state IN ('pending','committed','refused')),
+    receipt jsonb,
+    PRIMARY KEY (stage_id, revision),
+    CHECK ((state = 'pending') = (receipt IS NULL))
+);
+CREATE UNIQUE INDEX admin_effect_stage_committed ON admin_effect_stage_decisions(stage_id)
+    WHERE state = 'committed';
+
+CREATE FUNCTION game_admin_admit_effect_job(
+    p_request jsonb, p_agent text, p_plan jsonb, p_digest text
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    job uuid := (p_request->>'admin_operation_id')::uuid;
+    delivery uuid := (p_request->>'request_id')::uuid;
+    deadline timestamptz := (p_plan->>'expires_at')::timestamptz;
+    checked_targets jsonb;
+BEGIN
+    IF public.game_admin_lock_effect_attempt(p_request,p_agent) <> 'registered'
+        OR p_request->>'dry_run' IS DISTINCT FROM 'false'
+        OR p_plan->>'contract' IS DISTINCT FROM 'oteryn.admin-effect-job.v1'
+        OR p_plan->>'job_id' IS DISTINCT FROM p_request->>'admin_operation_id'
+        OR p_digest IS NULL OR p_digest !~ '^[A-Za-z0-9_-]{43}$'
+        OR p_digest IS DISTINCT FROM p_request #>> '{params,plan_digest}'
+        OR deadline IS NULL OR deadline IS DISTINCT FROM (p_request #>> '{params,plan_expires_at}')::timestamptz
+        OR deadline <= clock_timestamp()
+        OR jsonb_typeof(p_plan->'stages') IS DISTINCT FROM 'array'
+        OR jsonb_array_length(p_plan->'stages') NOT BETWEEN 1 AND 32
+        OR octet_length(p_plan::text) > 131072 THEN
+        RETURN false;
+    END IF;
+    SELECT targets INTO checked_targets FROM public.admin_effect_authorization_audit
+    WHERE request_id = delivery AND checked_xact = pg_current_xact_id();
+    IF NOT FOUND OR EXISTS (
+        SELECT FROM jsonb_array_elements(p_plan->'stages') s(stage)
+        WHERE nullif(s.stage->>'operation','') IS NULL
+           OR (s.stage->>'expected_revision_digest') IS NULL
+           OR (s.stage->>'expected_revision_digest') !~ '^[A-Za-z0-9_-]{43}$'
+           OR s.stage->>'stage_id' IS NULL OR s.stage->>'stage_id' = job::text
+           OR (s.stage->>'deadline')::timestamptz IS NULL
+           OR (s.stage->>'deadline')::timestamptz <= clock_timestamp()
+           OR (s.stage->>'deadline')::timestamptz > deadline
+           OR jsonb_typeof(s.stage->'targets') IS DISTINCT FROM 'array'
+           OR jsonb_array_length(s.stage->'targets') NOT BETWEEN 1 AND 64
+           OR EXISTS (
+                SELECT FROM jsonb_array_elements(s.stage->'targets') t(target)
+                WHERE NOT EXISTS (SELECT FROM jsonb_array_elements(checked_targets) c(target)
+                    WHERE c.target = t.target)
+           )
+    ) THEN
+        RETURN false;
+    END IF;
+    INSERT INTO public.admin_effect_jobs VALUES (job,delivery,p_digest,p_plan,deadline)
+    ON CONFLICT DO NOTHING;
+    IF NOT FOUND THEN
+        RETURN EXISTS (SELECT FROM public.admin_effect_jobs
+            WHERE job_id = job AND request_id = delivery AND plan_digest = p_digest AND plan = p_plan);
+    END IF;
+    INSERT INTO public.admin_effect_job_stages
+    SELECT (stage->>'stage_id')::uuid, job, position::integer, stage
+    FROM jsonb_array_elements(p_plan->'stages') WITH ORDINALITY AS s(stage,position);
+    RETURN true;
+END;
+$$;
+
+CREATE FUNCTION game_admin_provision_stage_authority(
+    p_stage uuid, p_revision bigint, p_plan_digest text, p_agent text, p_epoch bigint, p_expires timestamptz,
+    p_approval_id text DEFAULT NULL
+) RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    authority_revision bigint;
+    holder public.admin_effect_owners;
+    stage public.admin_effect_job_stages;
+    job public.admin_effect_jobs;
+    route_key text;
+BEGIN
+    SELECT revision INTO STRICT authority_revision FROM public.admin_effect_authority WHERE singleton FOR SHARE;
+    SELECT s.* INTO stage FROM public.admin_effect_job_stages s WHERE s.stage_id = p_stage;
+    IF NOT FOUND OR authority_revision = 0 THEN RETURN false; END IF;
+    SELECT j.* INTO STRICT job FROM public.admin_effect_jobs j WHERE j.job_id = stage.job_id;
+    SELECT route INTO STRICT route_key FROM public.admin_effect_commands WHERE operation_id = job.job_id;
+    SELECT * INTO holder FROM public.admin_effect_owners WHERE route = route_key FOR SHARE;
+    IF NOT FOUND OR job.plan_digest IS DISTINCT FROM p_plan_digest OR p_revision IS NULL OR p_revision <= 0
+        OR holder.agent_id IS DISTINCT FROM p_agent OR holder.owner_epoch IS DISTINCT FROM p_epoch
+        OR p_expires IS NULL OR p_expires <= clock_timestamp() OR p_expires > job.expires_at
+        OR p_expires > (stage.stage->>'deadline')::timestamptz THEN
+        RETURN false;
+    END IF;
+    PERFORM 1 FROM public.admin_effect_job_stages WHERE stage_id = p_stage FOR UPDATE;
+    IF EXISTS (SELECT FROM public.admin_effect_stage_decisions
+               WHERE stage_id = p_stage AND (revision >= p_revision OR state <> 'refused')) THEN
+        RETURN false;
+    END IF;
+    INSERT INTO public.admin_effect_stage_decisions
+        (stage_id,revision,authority_revision,agent_id,owner_epoch,expires_at,approval_id)
+    VALUES (p_stage,p_revision,authority_revision,p_agent,p_epoch,p_expires,p_approval_id);
+    RETURN true;
+END;
+$$;
+
+CREATE FUNCTION game_admin_begin_effect_stage(
+    p_stage uuid, p_revision bigint, p_agent text, p_epoch bigint, p_operation text, p_observed_digest text
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    snapshot public.admin_effect_authority;
+    holder public.admin_effect_owners;
+    stage public.admin_effect_job_stages;
+    job public.admin_effect_jobs;
+    decision public.admin_effect_stage_decisions;
+    parent public.admin_effect_attempts;
+    route_key text;
+    required_grant jsonb;
+    actor text;
+    approver text;
+    selected_approval public.admin_effect_approvals;
+    target jsonb;
+    refusal text;
+BEGIN
+    SELECT * INTO STRICT snapshot FROM public.admin_effect_authority WHERE singleton FOR SHARE;
+    SELECT s.* INTO stage FROM public.admin_effect_job_stages s WHERE s.stage_id = p_stage;
+    IF NOT FOUND OR snapshot.revision = 0 THEN RETURN NULL; END IF;
+    SELECT j.* INTO STRICT job FROM public.admin_effect_jobs j WHERE j.job_id = stage.job_id;
+    SELECT route INTO STRICT route_key FROM public.admin_effect_commands WHERE operation_id = job.job_id;
+    SELECT * INTO holder FROM public.admin_effect_owners WHERE route = route_key FOR SHARE;
+    IF NOT FOUND OR holder.agent_id IS DISTINCT FROM p_agent OR holder.owner_epoch IS DISTINCT FROM p_epoch THEN
+        RETURN NULL;
+    END IF;
+    PERFORM 1 FROM public.admin_effect_job_stages WHERE stage_id = p_stage FOR UPDATE;
+    SELECT d.* INTO decision FROM public.admin_effect_stage_decisions d
+    WHERE d.stage_id = p_stage AND d.revision = p_revision;
+    IF NOT FOUND OR decision.agent_id IS DISTINCT FROM p_agent OR decision.owner_epoch IS DISTINCT FROM p_epoch
+        OR stage.stage->>'operation' IS DISTINCT FROM p_operation THEN
+        RETURN NULL;
+    END IF;
+    IF decision.state <> 'pending' THEN
+        RETURN jsonb_build_object('status',decision.state,'receipt',decision.receipt);
+    END IF;
+    SELECT * INTO STRICT parent FROM public.admin_effect_attempts WHERE request_id = job.request_id;
+    IF parent.state <> 'committed'
+        OR COALESCE(parent.receipt->>'status','succeeded') NOT IN ('accepted','in_progress','succeeded')
+        OR EXISTS (SELECT FROM public.admin_effect_job_stages prior
+                   WHERE prior.job_id = job.job_id AND prior.position < stage.position
+                     AND NOT EXISTS (SELECT FROM public.admin_effect_stage_decisions d
+                                     WHERE d.stage_id = prior.stage_id AND d.state = 'committed')) THEN
+        RETURN NULL;
+    END IF;
+    IF clock_timestamp() >= decision.expires_at OR clock_timestamp() >= job.expires_at THEN
+        refusal := 'ADM_EXPIRED';
+    ELSIF decision.authority_revision <> snapshot.revision THEN
+        refusal := 'ADM_FORBIDDEN';
+    ELSIF stage.stage->>'expected_revision_digest' IS DISTINCT FROM p_observed_digest THEN
+        refusal := 'ADM_PREVIEW_STALE';
+    ELSE
+        actor := parent.envelope #>> '{actor,admin_id}';
+        IF parent.envelope->>'risk_class' = 'R4' THEN
+            SELECT approval.* INTO selected_approval
+            FROM public.admin_effect_approvals approval JOIN public.admin_effect_previews preview
+                ON preview.preview_digest = approval.evidence->>'preview_digest'
+            WHERE approval.approval_id = COALESCE(decision.approval_id, parent.envelope #>> '{approvals,0,approval_id}')
+              AND NOT approval.revoked AND preview.valid_until > clock_timestamp()
+              AND approval.evidence->>'operation_id' = job.job_id::text
+              AND approval.evidence->>'requester' = actor
+              AND (approval.evidence->>'authority_revision')::bigint = snapshot.revision
+              AND preview.preview_digest = parent.envelope #>> '{params,preview_digest}'
+              AND clock_timestamp() < (approval.evidence->>'approved_at')::timestamptz + interval '30 minutes';
+            approver := selected_approval.evidence->>'approver';
+            IF approver IS NULL OR approver = actor THEN refusal := 'ADM_FORBIDDEN'; END IF;
+        END IF;
+        FOR target IN SELECT value FROM jsonb_array_elements(stage.stage->'targets') LOOP
+            required_grant := jsonb_build_object('operation',parent.envelope->'operation',
+                'version',parent.envelope->'operation_version','permission',parent.envelope #>> '{actor,permission}',
+                'target',target);
+            IF NOT EXISTS (SELECT FROM jsonb_array_elements(snapshot.grants) g(value)
+                           WHERE g.value = required_grant || jsonb_build_object('admin_id',actor))
+                OR (approver IS NOT NULL AND NOT EXISTS (
+                    SELECT FROM jsonb_array_elements(snapshot.grants) g(value)
+                    WHERE g.value = required_grant || jsonb_build_object('admin_id',approver))) THEN
+                refusal := 'ADM_FORBIDDEN';
+            END IF;
+        END LOOP;
+    END IF;
+    IF refusal IS NOT NULL THEN
+        decision.receipt := jsonb_build_object('stage_id',p_stage,'authorization_revision',p_revision,
+            'code',refusal,'ledger_id',gen_random_uuid(),'completed_at',clock_timestamp());
+        UPDATE public.admin_effect_stage_decisions SET state = 'refused', receipt = decision.receipt
+        WHERE stage_id = p_stage AND revision = p_revision;
+        RETURN jsonb_build_object('status','refused','receipt',decision.receipt);
+    END IF;
+    UPDATE public.admin_effect_stage_decisions SET authorized_xact = pg_current_xact_id(),
+        approval_id = selected_approval.approval_id, approved_revision = selected_approval.revision
+    WHERE stage_id = p_stage AND revision = p_revision;
+    RETURN jsonb_build_object('status','authorized','stage',stage.stage);
+END;
+$$;
+
+CREATE FUNCTION game_admin_commit_effect_stage(p_stage uuid, p_revision bigint, p_result jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    result jsonb;
+BEGIN
+    IF jsonb_typeof(p_result) IS DISTINCT FROM 'object' OR octet_length(p_result::text) > 65536 THEN
+        RETURN NULL;
+    END IF;
+    UPDATE public.admin_effect_stage_decisions SET state = 'committed', receipt = jsonb_build_object(
+        'stage_id',p_stage,'authorization_revision',p_revision,'ledger_id',gen_random_uuid(),
+        'completed_at',clock_timestamp(),'result',p_result,'authority_revision',authority_revision,
+        'approval_id',approval_id,'approval_revision',approved_revision)
+    WHERE stage_id = p_stage AND revision = p_revision AND state = 'pending'
+      AND authorized_xact = pg_current_xact_id() AND expires_at > clock_timestamp()
+    RETURNING receipt INTO result;
+    RETURN result;
+END;
+$$;
+
+CREATE FUNCTION game_admin_effect_stage_commit_guard() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE current_stage public.admin_effect_stage_decisions;
+BEGIN
+    SELECT * INTO STRICT current_stage FROM public.admin_effect_stage_decisions
+    WHERE stage_id = NEW.stage_id AND revision = NEW.revision;
+    IF current_stage.authorized_xact IS NOT NULL THEN
+        IF current_stage.state <> 'committed' THEN
+            RAISE EXCEPTION USING ERRCODE = 'AD002', MESSAGE = 'ADM stage authorized without a receipt';
+        END IF;
+        IF clock_timestamp() >= current_stage.expires_at THEN
+            RAISE EXCEPTION USING ERRCODE = 'AD001', MESSAGE = 'ADM stage deadline elapsed';
+        END IF;
+    END IF;
+    RETURN NULL;
+END;
+$$;
+CREATE CONSTRAINT TRIGGER admin_effect_stage_commit_guard AFTER UPDATE ON admin_effect_stage_decisions
+DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION game_admin_effect_stage_commit_guard();
+
+REVOKE ALL ON admin_effect_jobs, admin_effect_job_stages, admin_effect_stage_decisions FROM PUBLIC;
+REVOKE ALL ON FUNCTION game_admin_admit_effect_job(jsonb,text,jsonb,text),
+    game_admin_provision_stage_authority(uuid,bigint,text,text,bigint,timestamptz,text),
+    game_admin_begin_effect_stage(uuid,bigint,text,bigint,text,text),
+    game_admin_commit_effect_stage(uuid,bigint,jsonb), game_admin_effect_stage_commit_guard() FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_provision_stage_authority(uuid,bigint,text,text,bigint,timestamptz,text)
+    TO oteryn_game_control;
+GRANT SELECT ON admin_effect_jobs, admin_effect_job_stages, admin_effect_stage_decisions
+    TO oteryn_game_control;
+GRANT EXECUTE ON FUNCTION game_admin_admit_effect_job(jsonb,text,jsonb,text)
+    TO oteryn_game_admin_agent, oteryn_game_runtime;
+GRANT EXECUTE ON FUNCTION game_admin_begin_effect_stage(uuid,bigint,text,bigint,text,text),
+    game_admin_commit_effect_stage(uuid,bigint,jsonb) TO oteryn_game_runtime;
+
+CREATE FUNCTION game_admin_read_effect_stage(
+    p_stage uuid, p_revision bigint, p_plan_digest text, p_agent text, p_epoch bigint, p_close boolean
+) RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    holder public.admin_effect_owners;
+    stage public.admin_effect_job_stages;
+    job public.admin_effect_jobs;
+    decision public.admin_effect_stage_decisions;
+    route_key text;
+BEGIN
+    SELECT s.* INTO stage FROM public.admin_effect_job_stages s WHERE s.stage_id = p_stage;
+    IF NOT FOUND THEN RETURN NULL; END IF;
+    SELECT j.* INTO STRICT job FROM public.admin_effect_jobs j WHERE j.job_id = stage.job_id;
+    IF job.plan_digest IS DISTINCT FROM p_plan_digest THEN RETURN NULL; END IF;
+    SELECT route INTO STRICT route_key FROM public.admin_effect_commands WHERE operation_id = job.job_id;
+    SELECT * INTO holder FROM public.admin_effect_owners WHERE route = route_key FOR SHARE;
+    IF NOT FOUND OR holder.agent_id IS DISTINCT FROM p_agent OR holder.owner_epoch IS DISTINCT FROM p_epoch THEN
+        RETURN NULL;
+    END IF;
+    PERFORM 1 FROM public.admin_effect_job_stages WHERE stage_id = p_stage FOR UPDATE;
+    SELECT d.* INTO decision FROM public.admin_effect_stage_decisions d
+    WHERE d.stage_id = p_stage AND d.revision = p_revision FOR UPDATE;
+    IF NOT FOUND OR decision.owner_epoch > p_epoch THEN RETURN NULL; END IF;
+    IF decision.state = 'pending' AND p_close IS TRUE
+        AND (decision.owner_epoch < p_epoch OR decision.expires_at <= clock_timestamp()) THEN
+        decision.receipt := jsonb_build_object('stage_id',p_stage,'authorization_revision',p_revision,
+            'code',CASE WHEN decision.owner_epoch < p_epoch THEN 'ADM_AGENT_SUPERSEDED' ELSE 'ADM_EXPIRED' END,
+            'ledger_id',gen_random_uuid(),'completed_at',clock_timestamp());
+        UPDATE public.admin_effect_stage_decisions SET state = 'refused', receipt = decision.receipt
+        WHERE stage_id = p_stage AND revision = p_revision;
+        decision.state := 'refused';
+    END IF;
+    RETURN jsonb_build_object('status',CASE decision.state WHEN 'pending' THEN 'issued_unknown' ELSE decision.state END,
+        'receipt',decision.receipt,'original_agent_id',decision.agent_id,'original_owner_epoch',decision.owner_epoch,
+        'current_agent_id',p_agent,'current_owner_epoch',p_epoch,'plan_digest',job.plan_digest);
+END;
+$$;
+REVOKE ALL ON FUNCTION game_admin_read_effect_stage(uuid,bigint,text,text,bigint,boolean) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_admin_read_effect_stage(uuid,bigint,text,text,bigint,boolean)
+    TO oteryn_game_control;

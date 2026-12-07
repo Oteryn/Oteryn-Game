@@ -61,28 +61,39 @@ pub enum PreviewImpact {
     },
 }
 
+/// A lane supplies its closed impact type for its catalogued operation.
+pub trait EffectPreviewImpact: serde::Serialize {
+    fn operation(&self) -> &str;
+}
+
+impl EffectPreviewImpact for PreviewImpact {
+    fn operation(&self) -> &str {
+        match self {
+            Self::PlayerKick { .. } => crate::Operation::PlayerKick.name(),
+            Self::WorldMaintenance { .. } => crate::Operation::WorldMaintenanceControl.name(),
+            Self::WorldState { .. } => crate::Operation::WorldStateSet.name(),
+        }
+    }
+}
+
 /// Canonical preview artifact. Delivery metadata and approval objects are
 /// excluded, allowing an execution request to reproduce a preview.
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct EffectPreview {
+pub struct EffectPreview<P = PreviewImpact> {
     contract: String,
     operation: String,
     operation_version: u32,
     intent_digest: String,
     target: crate::Target,
-    impact: PreviewImpact,
+    impact: P,
 }
 
-impl EffectPreview {
-    pub fn new(request: &Request, impact: PreviewImpact) -> Result<Self, WireError> {
-        let operation = match &impact {
-            PreviewImpact::PlayerKick { .. } => crate::Operation::PlayerKick,
-            PreviewImpact::WorldMaintenance { .. } => crate::Operation::WorldMaintenanceControl,
-            PreviewImpact::WorldState { .. } => crate::Operation::WorldStateSet,
-        };
-        if request.operation != operation.name()
-            || !operation.supports_version(request.operation_version)
+impl<P: EffectPreviewImpact> EffectPreview<P> {
+    pub fn new(request: &Request, impact: P) -> Result<Self, WireError> {
+        if request.operation != impact.operation()
+            || !crate::Operation::parse(impact.operation())
+                .is_some_and(|op| op.supports_version(request.operation_version))
         {
             return Err("preview impact does not match the operation version".into());
         }
@@ -123,15 +134,15 @@ impl EffectPreview {
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct SignedEffectPreview {
-    pub preview: EffectPreview,
+pub struct SignedEffectPreview<P = PreviewImpact> {
+    pub preview: EffectPreview<P>,
     pub preview_digest: String,
     pub signature: String,
 }
 
-impl SignedEffectPreview {
+impl<P: EffectPreviewImpact> SignedEffectPreview<P> {
     pub fn issue(
-        preview: EffectPreview,
+        preview: EffectPreview<P>,
         key: &ed25519_dalek::SigningKey,
     ) -> Result<Self, WireError> {
         let mut proof = Self {
@@ -145,6 +156,7 @@ impl SignedEffectPreview {
 
     pub fn verify(&self, key: &ed25519_dalek::VerifyingKey) -> Result<(), WireError> {
         if self.preview.contract != PREVIEW_CONTRACT
+            || self.preview.operation != self.preview.impact.operation()
             || self.preview.digest()? != self.preview_digest
         {
             return Err("invalid ADM preview binding".into());
@@ -260,6 +272,106 @@ impl SignedEffectLedger {
         {
             return Err("invalid ADM reconciliation proof".into());
         }
+        Ok(())
+    }
+}
+
+/// Immutable admission plan. Each lane owns the typed parameters and
+/// interpretation of the expected revision digest for its stages.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectJobPlan {
+    pub contract: String,
+    pub job_id: String,
+    pub expires_at: String,
+    pub stages: Vec<EffectJobStage>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectJobStage {
+    pub stage_id: String,
+    pub operation: String,
+    pub deadline: String,
+    pub targets: Vec<serde_json::Value>,
+    pub expected_revision_digest: String,
+    pub params: serde_json::Value,
+}
+
+impl EffectJobPlan {
+    pub fn digest(&self) -> Result<String, WireError> {
+        if self.contract != "oteryn.admin-effect-job.v1" || !(1..=32).contains(&self.stages.len()) {
+            return Err("invalid ADM deferred job plan".into());
+        }
+        digest(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::Value;
+
+    macro_rules! fixture {
+        ($name:literal) => {
+            include_bytes!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../../docs/contracts/fixtures/adm-gpo-0-mutations/",
+                $name,
+                ".json",
+            ))
+        };
+    }
+
+    #[test]
+    fn gpo_0_effect_ledger_fixtures_verify_and_preserve_original_receipt() -> Result<(), WireError>
+    {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[9; 32]);
+        for (status, bytes) in [
+            (
+                EffectLedgerStatus::IssuedUnknown,
+                fixture!("effect-ledger-issued-unknown").as_slice(),
+            ),
+            (
+                EffectLedgerStatus::NoEffect,
+                fixture!("effect-ledger-no-effect").as_slice(),
+            ),
+            (
+                EffectLedgerStatus::Committed,
+                fixture!("effect-ledger-committed").as_slice(),
+            ),
+        ] {
+            let pinned = crate::parse_json(bytes)?;
+            let proof: SignedEffectLedger = serde_json::from_value(pinned.clone())?;
+            assert_eq!(proof.evidence.status, status);
+            assert_eq!(
+                (
+                    proof.evidence.original_owner_epoch,
+                    proof.evidence.current_owner_epoch
+                ),
+                (10, 11)
+            );
+            proof.verify(&key.verifying_key())?;
+            assert_eq!(
+                serde_json::to_value(SignedEffectLedger::issue(proof.evidence, &key)?)?,
+                pinned
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn gpo_0_deferred_plan_and_approval_fixtures_bind_the_expected_digest() -> Result<(), WireError>
+    {
+        let fixture = crate::parse_json(fixture!("deferred-world-plan"))?;
+        let plan: EffectJobPlan = serde_json::from_value(fixture["plan"].clone())?;
+        assert_eq!(Value::String(plan.digest()?), fixture["plan_digest"]);
+        let preview: SignedEffectPreview =
+            serde_json::from_slice(fixture!("world-state-r4-preview"))?;
+        let approval: EffectApprovalEvidence =
+            serde_json::from_slice(fixture!("world-state-r4-approval"))?;
+        assert_eq!(approval.preview_digest, preview.preview_digest);
+        assert_ne!(approval.requester, approval.approver);
         Ok(())
     }
 }
