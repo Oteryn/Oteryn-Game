@@ -2137,6 +2137,7 @@ async fn seam_flow(accounts: &[String; 2], key_id: &str, signing: &SigningKey) -
                 )
                 .map_err(|error| format!("required gameplay capabilities: {error:?}"))?,
             runtime: &runtime,
+            revision_sequencer: Default::default(),
             movement_cells: &movement_cells,
             door: &door,
             chest: &chest,

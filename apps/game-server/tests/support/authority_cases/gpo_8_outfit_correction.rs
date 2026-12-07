@@ -6,8 +6,9 @@ use crate::domain::appearance::{AppearanceContent, AppearanceSelection, Sex};
 use crate::domain::{AccountId, CharacterId, CharacterRevision};
 use crate::durability::DurabilityError;
 use crate::durability::character_appearance::admin_correction::{
-    OutfitAuthorizationEffect, OutfitCorrectionIntent, OutfitCorrectionOutcome as Outcome,
-    OutfitCorrectionRefusal as Refusal, OutfitEffectAuthorization, outfit_entitlement_revision,
+    OutfitAuthorizationEffect, OutfitCorrectionChannel, OutfitCorrectionIntent,
+    OutfitCorrectionOutcome as Outcome, OutfitCorrectionRefusal as Refusal,
+    OutfitEffectAuthorization, outfit_entitlement_revision,
 };
 use crate::durability::character_appearance::{
     AppearanceChangeOccurrence, AppearanceChangeOutcome, AppearanceChangeRequest,
@@ -126,6 +127,32 @@ async fn apply(
         .await)
 }
 
+async fn apply_channel(
+    h: &Harness,
+    channel: OutfitCorrectionChannel,
+    intent: OutfitCorrectionIntent,
+) -> TestResult<
+    crate::durability::character_appearance::admin_correction::ChannelOutfitCorrectionOutcome,
+> {
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let validation = validation();
+    Ok(h.root
+        .commit_admin_outfit_correction_in_channel(
+            &authority,
+            &h.node,
+            channel,
+            intent,
+            (validation.content, validation.content_revision),
+            Grant,
+        )
+        .await)
+}
+
 async fn setup(harness: &Harness, prior: bool) -> TestResult<OutfitCorrectionIntent> {
     sqlx::query(
         "CREATE TABLE fixture_outfit_grant(
@@ -223,6 +250,9 @@ enum Case {
     WrongReversal,
     UnknownCommit,
     FailedAuthorizationRead,
+    ResolveChannelCustody,
+    ForeignChannel,
+    RevokedSession,
 }
 
 async fn exercise(h: &Harness, case: Case) -> TestResult {
@@ -230,6 +260,38 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
     let mut intent = setup(h, prior).await?;
     let mut current = fence(if prior { 2 } else { 1 })?;
     let expected = match case {
+        Case::ResolveChannelCustody | Case::ForeignChannel | Case::RevokedSession => {
+            let mut channel = OutfitCorrectionChannel {
+                scope: current.runtime_scope,
+                generation: current.scope_ownership_generation,
+            };
+            if matches!(case, Case::ForeignChannel) {
+                channel.scope = crate::foundation::RuntimeScopeRefV1::channel(
+                    current.runtime_scope.world_id(),
+                    crate::foundation::ChannelId::decode(&id(218)).map_err(debug)?,
+                );
+            }
+            if matches!(case, Case::RevokedSession) {
+                sqlx::query("UPDATE game_durability_reconnect_sessions SET security_revoked=true WHERE game_session_id=$1")
+                    .bind(Uuid::from_bytes(*current.game_session_id.as_bytes())).execute(&h.pool).await?;
+            }
+            let result = apply_channel(h, channel, intent).await?;
+            if matches!(case, Case::ResolveChannelCustody) {
+                let expected = CurrentCharacterGameplayFence {
+                    expected_character_revision: CharacterRevision::new(3).map_err(debug)?,
+                    ..current
+                };
+                assert_eq!(result.committed_fence, Some(expected));
+                assert!(matches!(result.outcome, Outcome::Committed(_)));
+                assert_eq!(h.count("game_admin_outfit_corrections").await?, 1);
+            } else {
+                assert_eq!(result.committed_fence, None);
+                assert_eq!(result.outcome, Outcome::NotIssued(Refusal::Busy));
+                assert_eq!(h.count("game_admin_outfit_corrections").await?, 0);
+                assert_eq!(h.root_revision().await?, "2");
+            }
+            return Ok(());
+        }
         Case::Expired => {
             intent.expires_at_ms = intent.issued_at_ms;
             intent.issued_at_ms -= 1_000;
@@ -484,4 +546,17 @@ case!(
 case!(
     outfit_correction_failed_authority_read_leaves_no_effect,
     FailedAuthorizationRead
+);
+
+case!(
+    outfit_correction_resolves_live_channel_custody_from_game,
+    ResolveChannelCustody
+);
+case!(
+    outfit_correction_refuses_foreign_channel_in_same_world,
+    ForeignChannel
+);
+case!(
+    outfit_correction_refuses_security_revoked_live_session,
+    RevokedSession
 );

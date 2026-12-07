@@ -6,7 +6,7 @@
 
 `character.outfit.correct` operation version **1** uses the `oteryn.admin-control.v1` envelope and requires `game.player.outfit.correct` at **R2**. Platform submits signed requests. Game owns Character Appearance, validates its content and entitlements, and publishes the existing owner-only outfit projection. The command never grants a cosmetic.
 
-The operation is disabled by default. Advertisement and execution require an explicit environment allowlist and a Game effect-authority provider. The Character Appearance owner is compiled on this branch. ADM delivery stays disabled pending the GPO-0 integration described in §5.
+The operation is disabled by default. Advertisement and execution require an explicit environment allowlist and a Game effect-authority provider. GameNode has a typed executor and a Character Appearance owner transaction. ADM delivery stays disabled pending the GPO-0 integration described in §5.
 
 ## 2. Request and result
 
@@ -25,7 +25,7 @@ Version 1 accepts the following fields.
 | `expected_entitlement_revision` | Game's `sha256:` cut of relevant unlock key/provenance pairs, sorted and deduplicated before compact JSON encoding and lowercase SHA-256 |
 | `evidence_ref` | Opaque bounded case evidence reference, or `appearance-snapshot:<uuid>` for reversal |
 
-Keys and opaque parameter references accept 1–128 ASCII letters, digits, or characters in `._:/-`. Game validates colours, addons, mounts, sex and current eligibility against effective content and applicable earned or purchased facts. The current durable slice accepts a live Channel session under its full generation fence. It refuses a missing restorable selection, stale entitlement or appearance revision, unsettled respawn, and non-current session custody.
+Keys and opaque parameter references accept 1–128 ASCII letters, digits, or characters in `._:/-`. Game validates colours, addons, mounts, sex and current eligibility against effective content and applicable earned or purchased facts. Game resolves the live session from its Channel and admission custody records under the complete session and node generation fence. It refuses a missing restorable selection, stale entitlement or appearance revision, unsettled respawn, and non-current session custody.
 
 The terminal success body has exactly `display_look`, `appearance_revision`, `character_revision`, and `projection_revision`. The look has `outfit_key`, `colours`, `addons`, and `mount_key`. Revisions are positive decimal strings. The projection revision identifies the resulting owner-only publication cut. The existing projection's mount disclosure rules apply. R2 has one synchronous terminal effect, so the request uses `dry_run: false` and an empty `approvals` array. This version has no progress or preview variant.
 
@@ -57,7 +57,7 @@ For reversal, submit a newly authorized correction using `appearance-snapshot:<u
 
 ## 5. Integration and fixtures
 
-The GPO-0 adapter must authenticate the canonical ADM request, resolve its stable issuer, enforce environment policy, and provide `OutfitEffectAuthorization`. At the commit boundary that adapter must lock and recheck current actor permission and scope and the current delivery attempt, and enlist its effect ledger in the same transaction. Its terminal refusal proof and reconciliation read must preserve the original attempt. The adapter can commit its reconciliation read audit in the same transaction before Game returns the retained receipt. The live GameNode route must independently resolve the live Character fence and active content and reconcile the live runtime revision after the durable change. Enable the environment policy only after these paths are qualified.
+The GPO-0 adapter must authenticate the canonical ADM request, resolve its stable issuer, enforce environment policy, and provide `OutfitEffectAuthorization`. At the commit boundary that adapter must lock and recheck current actor permission and scope and the current delivery attempt, and enlist its effect ledger in the same transaction. Its terminal refusal proof and reconciliation read must preserve the original attempt. The adapter can commit its reconciliation read audit in the same transaction before Game returns the retained receipt. The GameNode executor uses the current runtime binding and its admitted content. The owner resolves live Character custody under the admission locks. The executor takes the Channel’s Character revision slot before a write and refreshes a still-current riding actor only for a fresh commit. Register the executor from the Channel’s composed owners with the GPO-0 authority provider before enabling the environment policy.
 
 Copy the request, success, refusal envelopes and fixture public keys from [fixtures/gpo-8/](fixtures/gpo-8/). The Game commit containing this contract pins those files in tree `4482cd0f3a50abd904a59fa9d3b948bdb1a8a0a7`.
 

@@ -121,9 +121,7 @@ pub async fn serve_gameplay(
             gameplay_idle_policy: owners.gameplay_idle_policy,
             ..Default::default()
         }),
-        revision_sequencer:
-            crate::durability::character_revision_sequencer::CharacterRevisionSequencer::new()
-                .into(),
+        revision_sequencer: owners.revision_sequencer,
         quest_catalogue: Some(std::sync::Arc::clone(owners.quest_catalogue)),
         quest_log_content: Some(owners.quest_log_content.clone()),
         // WHEEL-W1: the embedded Wheel ruleset; without it every Wheel load fails closed.

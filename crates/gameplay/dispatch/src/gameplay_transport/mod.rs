@@ -457,6 +457,9 @@ pub struct GameplaySeamOwners<'a, 'f, 's> {
     /// First-slice runtime authority remains crate-owned and cannot be supplied
     /// by a transport or client caller.
     pub runtime: &'a Mutex<ChannelRuntimeV1>,
+    /// The same Character revision queue serves gameplay and authorised node effects.
+    pub revision_sequencer:
+        std::sync::Arc<crate::durability::character_revision_sequencer::CharacterRevisionSequencer>,
     /// The active generation's qualified cells the Channel's Movement reads (#935).
     pub movement_cells: &'a NativeEntryMovementCells,
     /// The one entry-room door's bound runtime (#162 5868482467, M2b): the Channel-owner state

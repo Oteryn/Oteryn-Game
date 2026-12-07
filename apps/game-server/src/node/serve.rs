@@ -4362,6 +4362,7 @@ async fn boot_and_serve(
         premium_only: config.scope.premium_only,
         required_capabilities: required_capabilities.clone(),
         runtime: &runtime,
+        revision_sequencer: Default::default(),
         movement_cells: &movement_cells,
         door: &door,
         chest: &chest,

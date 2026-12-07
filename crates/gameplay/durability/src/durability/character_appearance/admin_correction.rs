@@ -1,9 +1,9 @@
 //! GPO-8 Character Appearance owner. The ADM executor supplies independent
-//! live Character custody and enlists current effect authorization in this transaction.
+//! Channel custody and enlists current effect authorization in this transaction.
 use super::*;
 use crate::domain::AccountId;
 use crate::domain::appearance::EarnedCosmetics;
-use crate::foundation::WorldId;
+use crate::foundation::{ConnectionGeneration, GameSessionId, ScopeOwnershipGeneration, WorldId};
 use serde::Serialize;
 use sqlx::{PgConnection, Postgres, Transaction, types::Uuid};
 use std::future::Future;
@@ -44,7 +44,10 @@ pub trait OutfitEffectAuthorization: Send + Sync {
 }
 
 pub enum OutfitAuthorizationEffect<'a> {
-    Commit(&'a OutfitCorrectionReceipt),
+    Commit {
+        receipt: &'a OutfitCorrectionReceipt,
+        fence: &'a CurrentCharacterGameplayFence,
+    },
     ReadReceipt,
 }
 
@@ -79,6 +82,29 @@ pub enum OutfitCorrectionOutcome {
     ReadFailed,
     IssuedUnknown,
     Committed(OutfitCorrectionReceipt),
+}
+
+/// Actual session used for a fresh write. Historical replay carries only its receipt.
+pub struct ChannelOutfitCorrectionOutcome {
+    pub outcome: OutfitCorrectionOutcome,
+    pub committed_fence: Option<CurrentCharacterGameplayFence>,
+}
+
+#[derive(Clone, Copy)]
+pub struct OutfitCorrectionChannel {
+    pub scope: RuntimeScopeRefV1,
+    pub generation: ScopeOwnershipGeneration,
+}
+
+enum CorrectionCustody {
+    Exact(CurrentCharacterGameplayFence),
+    Channel(OutfitCorrectionChannel),
+}
+
+struct CorrectionValidation<C> {
+    content: C,
+    content_revision: String,
+    expected_sex: Option<Sex>,
 }
 
 impl OutfitCorrectionIntent {
@@ -152,31 +178,101 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         intent: OutfitCorrectionIntent,
         validation: AppearanceValidationContext<C>,
-        mut effect_authorization: A,
+        effect_authorization: A,
     ) -> OutfitCorrectionOutcome
+    where
+        C: AppearanceContent<String> + Send + Sync + 'static,
+        A: OutfitEffectAuthorization,
+    {
+        self.commit_outfit_correction(
+            authority,
+            node,
+            CorrectionCustody::Exact(fence),
+            intent,
+            CorrectionValidation {
+                content: validation.content,
+                content_revision: validation.content_revision,
+                expected_sex: Some(validation.sex),
+            },
+            effect_authorization,
+        )
+        .await
+        .outcome
+    }
+
+    /// Resolve the Character's live session from Game's custody inside the effect
+    /// transaction. The Channel binding comes from the current node runtime.
+    pub async fn commit_admin_outfit_correction_in_channel<C, A>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        channel: OutfitCorrectionChannel,
+        intent: OutfitCorrectionIntent,
+        content: (C, String),
+        effect_authorization: A,
+    ) -> ChannelOutfitCorrectionOutcome
+    where
+        C: AppearanceContent<String> + Send + Sync + 'static,
+        A: OutfitEffectAuthorization,
+    {
+        self.commit_outfit_correction(
+            authority,
+            node,
+            CorrectionCustody::Channel(channel),
+            intent,
+            CorrectionValidation {
+                content: content.0,
+                content_revision: content.1,
+                expected_sex: None,
+            },
+            effect_authorization,
+        )
+        .await
+    }
+
+    async fn commit_outfit_correction<C, A>(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        custody: CorrectionCustody,
+        intent: OutfitCorrectionIntent,
+        validation: CorrectionValidation<C>,
+        mut effect_authorization: A,
+    ) -> ChannelOutfitCorrectionOutcome
     where
         C: AppearanceContent<String> + Send + Sync + 'static,
         A: OutfitEffectAuthorization,
     {
         use OutfitCorrectionOutcome as Outcome;
         use OutfitCorrectionRefusal as Refusal;
+        let without_session = |outcome| ChannelOutfitCorrectionOutcome {
+            outcome,
+            committed_fence: None,
+        };
         if !intent.valid() {
-            return Outcome::NotIssued(Refusal::InvalidInput);
+            return without_session(Outcome::NotIssued(Refusal::InvalidInput));
         }
-        if fence.character_id != intent.character_id
-            || fence.runtime_scope.world_id() != intent.world_id
-        {
-            return Outcome::NotIssued(Refusal::TargetMismatch);
+        let scope = match custody {
+            CorrectionCustody::Exact(fence) if fence.character_id != intent.character_id => {
+                return without_session(Outcome::NotIssued(Refusal::TargetMismatch));
+            }
+            CorrectionCustody::Exact(fence) => fence.runtime_scope,
+            CorrectionCustody::Channel(channel) => channel.scope,
+        };
+        if scope.world_id() != intent.world_id {
+            return without_session(Outcome::NotIssued(Refusal::TargetMismatch));
         }
         let Ok(recovery) = authority.record_for(self) else {
-            return Outcome::NotIssued(Refusal::Busy);
+            return without_session(Outcome::NotIssued(Refusal::Busy));
         };
         let pass = match self.checkout_semantic_pass().checkout_outcome() {
             crate::durability::CheckoutOutcome::Acquired(pass) => pass,
             crate::durability::CheckoutOutcome::Busy(_) => {
-                return Outcome::NotIssued(Refusal::Busy);
+                return without_session(Outcome::NotIssued(Refusal::Busy));
             }
-            crate::durability::CheckoutOutcome::Failed(_) => return Outcome::ReadFailed,
+            crate::durability::CheckoutOutcome::Failed(_) => {
+                return without_session(Outcome::ReadFailed);
+            }
         };
         let node = node.clone();
         let result = pass
@@ -202,42 +298,62 @@ impl DurabilityRoot {
                                 // before disclosing the original receipt.
                                 commit_semantic_transaction(tx, deadline).await?;
                             }
-                            return Ok(outcome);
+                            return Ok(without_session(outcome));
                         }
                         if !in_window(&mut tx, &intent).await? {
-                            return Ok(Outcome::NotIssued(Refusal::Expired));
-                        }
-                        if fence.character_lease_generation == 0
-                            || !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. })
-                        {
-                            return Ok(Outcome::NotIssued(Refusal::Busy));
+                            return Ok(without_session(Outcome::NotIssued(Refusal::Expired)));
                         }
                         lock_admission_relations(&mut tx).await?;
+                        let channel = match custody {
+                            CorrectionCustody::Exact(fence) => OutfitCorrectionChannel {
+                                scope: fence.runtime_scope,
+                                generation: fence.scope_ownership_generation,
+                            },
+                            CorrectionCustody::Channel(channel) => channel,
+                        };
+                        let fence = match current_channel_fence(&mut tx, &intent, channel).await? {
+                            Ok(fence) => fence,
+                            Err(code) => return Ok(without_session(Outcome::NotIssued(code))),
+                        };
+                        if let CorrectionCustody::Exact(expected) = custody
+                            && expected != fence
+                        {
+                            return Ok(without_session(Outcome::NotIssued(Refusal::Busy)));
+                        }
                         let Ok(root) = assert_gameplay_fence(&mut tx, &fence, &node).await? else {
-                            return Ok(Outcome::NotIssued(Refusal::Busy));
+                            return Ok(without_session(Outcome::NotIssued(Refusal::Busy)));
                         };
                         let receipt =
                             match stage(&mut tx, &intent, &fence, &root, validation, &binding)
                                 .await?
                             {
                                 Ok(receipt) => receipt,
-                                Err(code) => return Ok(Outcome::NotIssued(code)),
+                                Err(code) => return Ok(without_session(Outcome::NotIssued(code))),
                             };
                         if !effect_authorization
                             .recheck(
                                 &mut tx,
                                 &intent,
-                                OutfitAuthorizationEffect::Commit(&receipt),
+                                OutfitAuthorizationEffect::Commit {
+                                    receipt: &receipt,
+                                    fence: &fence,
+                                },
                             )
                             .await?
                         {
-                            return Ok(Outcome::NotIssued(Refusal::Forbidden));
+                            return Ok(without_session(Outcome::NotIssued(Refusal::Forbidden)));
                         }
                         if !in_window(&mut tx, &intent).await? {
-                            return Ok(Outcome::NotIssued(Refusal::Expired));
+                            return Ok(without_session(Outcome::NotIssued(Refusal::Expired)));
                         }
                         commit_semantic_transaction(tx, deadline).await?;
-                        Ok(Outcome::Committed(receipt))
+                        Ok(ChannelOutfitCorrectionOutcome {
+                            committed_fence: Some(CurrentCharacterGameplayFence {
+                                expected_character_revision: receipt.character_revision,
+                                ..fence
+                            }),
+                            outcome: Outcome::Committed(receipt),
+                        })
                     })
                 },
             )
@@ -246,15 +362,75 @@ impl DurabilityRoot {
             .await;
         match result {
             Ok(outcome) => outcome,
-            Err(DurabilityError::CommitOutcomeUnknown) => Outcome::IssuedUnknown,
+            Err(DurabilityError::CommitOutcomeUnknown) => without_session(Outcome::IssuedUnknown),
             Err(
                 DurabilityError::CommitRejected
                 | DurabilityError::CommitTransactionTimeout
                 | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement),
-            ) => Outcome::NotIssued(Refusal::Busy),
-            Err(_) => Outcome::ReadFailed,
+            ) => without_session(Outcome::NotIssued(Refusal::Busy)),
+            Err(_) => without_session(Outcome::ReadFailed),
         }
     }
+}
+
+/// Called with the admission relation locks held, before the complete
+/// Character and node-incarnation fence is asserted.
+async fn current_channel_fence(
+    tx: &mut PgConnection,
+    intent: &OutfitCorrectionIntent,
+    channel: OutfitCorrectionChannel,
+) -> Result<Result<CurrentCharacterGameplayFence, OutfitCorrectionRefusal>, DurabilityError> {
+    use OutfitCorrectionRefusal as Refusal;
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = channel.scope
+    else {
+        return Ok(Err(Refusal::Busy));
+    };
+    let row = sqlx::query(
+        "SELECT s.game_session_id, s.current_generation::text,
+                g.lease_generation::text, r.character_revision::text
+         FROM game_character_roots r
+         LEFT JOIN game_durability_admission_character_guards g
+           ON g.character_id=r.character_id AND g.account_id=r.account_id AND g.world_id=r.world_id
+           AND g.eligible
+         LEFT JOIN game_durability_reconnect_sessions s
+           ON s.game_session_id=g.holder_game_session_id AND s.session_state=1 AND NOT s.security_revoked
+           AND s.runtime_scope_kind=1 AND s.runtime_scope_world_id=r.world_id
+           AND s.runtime_scope_channel_id=$4 AND s.scope_ownership_generation=$5::text::numeric
+           AND s.character_id=r.character_id AND s.account_id=r.account_id
+           AND s.character_lease_generation=g.lease_generation
+         WHERE r.character_id=$1 AND r.account_id=$2 AND r.world_id=$3 AND r.lifecycle=1",
+    )
+    .bind(Uuid::from_bytes(*intent.character_id.as_bytes()))
+    .bind(Uuid::from_bytes(*intent.account_id.as_bytes()))
+    .bind(Uuid::from_bytes(*world_id.as_bytes()))
+    .bind(Uuid::from_bytes(*channel_id.as_bytes()))
+    .bind(channel.generation.get().to_string())
+    .fetch_optional(tx)
+    .await?;
+    let Some(row) = row else {
+        return Ok(Err(Refusal::TargetMismatch));
+    };
+    let Some(session) = row.try_get::<Option<Uuid>, _>("game_session_id")? else {
+        return Ok(Err(Refusal::Busy));
+    };
+    Ok(Ok(CurrentCharacterGameplayFence {
+        character_id: intent.character_id,
+        game_session_id: GameSessionId::decode(session.as_bytes())
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        connection_generation: ConnectionGeneration::new(numeric_u64(&row, "current_generation")?)
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        character_lease_generation: numeric_u64(&row, "lease_generation")?,
+        runtime_scope: channel.scope,
+        scope_ownership_generation: channel.generation,
+        expected_character_revision: CharacterRevision::new(numeric_u64(
+            &row,
+            "character_revision",
+        )?)
+        .map_err(|_| DurabilityError::InvalidStoredState)?,
+    }))
 }
 
 async fn in_window(
@@ -322,7 +498,7 @@ async fn stage(
     intent: &OutfitCorrectionIntent,
     fence: &CurrentCharacterGameplayFence,
     root: &super::super::character_progression::FencedCharacterRoot,
-    validation: AppearanceValidationContext<impl AppearanceContent<String>>,
+    validation: CorrectionValidation<impl AppearanceContent<String>>,
     binding: &[u8; 32],
 ) -> Result<Result<OutfitCorrectionReceipt, OutfitCorrectionRefusal>, DurabilityError> {
     use OutfitCorrectionRefusal as Refusal;
@@ -378,7 +554,10 @@ async fn stage(
         return Ok(Err(Refusal::StaleRevision));
     }
     let sex = item_action_sex(tx, intent.character_id).await?;
-    if sex != validation.sex {
+    if validation
+        .expected_sex
+        .is_some_and(|expected| sex != expected)
+    {
         return Ok(Err(Refusal::Busy));
     }
     lock_account_grants(tx, account).await?;

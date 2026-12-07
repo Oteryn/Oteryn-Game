@@ -7,6 +7,12 @@ use crate::durability::character_appearance::{
 };
 
 impl RevisionSlot {
+    /// An admin correction can advance the root or lose its commit reply. The next
+    /// writer reloads the live revision even if the executor is cancelled.
+    pub fn invalidate_for_admin_outfit_correction(&mut self) {
+        *self.cursor = None;
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub async fn commit_appearance<C: AppearanceContent<String> + Send + Sync + Clone + 'static>(
         &mut self,
