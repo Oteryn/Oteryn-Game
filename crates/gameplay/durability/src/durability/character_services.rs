@@ -496,6 +496,10 @@ async fn execute(
         },
     )
     .await?;
+    if command == "RenameCharacter" {
+        super::platform_streams::enforcement::namelock::lift_after_rename(tx, character, operation)
+            .await?;
+    }
     if let Some(worlds) = worlds {
         super::fresh_admission_composition::rebind_offline_world(
             tx, durability, account, character, worlds, now,

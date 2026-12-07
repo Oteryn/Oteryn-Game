@@ -322,6 +322,10 @@ impl FreshAdmissionStore {
             super::admission_journal::commit_pass_transaction(tx, deadline).await?;
             return Ok(FreshAdmissionDurableOutcomeV1::ExistingCommitted(receipt));
         }
+        let character = checked(b.initial_commit())?.character_id();
+        if super::platform_streams::enforcement::namelock::is_active(&mut tx, character.as_bytes()).await? {
+            return Err(DurabilityError::CharacterNamelocked);
+        }
         let service_blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle IN(3,4))")
             .bind(checked(b.initial_commit())?.character_id().as_bytes().as_slice()).fetch_one(&mut *tx).await?;
         if service_blocked { return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority); }

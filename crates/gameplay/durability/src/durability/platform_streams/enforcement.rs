@@ -8,6 +8,7 @@ use crate::durability::db::commit_semantic_read;
 use sqlx::Row;
 
 mod admin;
+pub(in crate::durability) mod namelock;
 pub use admin::{AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement};
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 

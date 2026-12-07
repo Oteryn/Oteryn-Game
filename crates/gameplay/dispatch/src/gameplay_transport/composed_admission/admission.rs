@@ -141,6 +141,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &FreshDurabilityCurrentAuthorityV1::from_owning_source(&composition),
             )
             .map_err(fresh_grant_refusal)?;
+            if budget
+                .retry_unavailable(async || {
+                    self.root
+                        .character_namelocked(self.character, character_id)
+                        .await
+                        .map_err(|_| Unavailable)
+                })
+                .await?
+            {
+                return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
+            }
             let authorization = FreshAdmissionCommitAuthorizationV1::new(
                 &facts,
                 attempt.game_session_id,
@@ -409,6 +420,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         _ => N8::AdmissionGrantRuntimeGenerationStale,
                     }));
+                }
+                Err(crate::durability::DurabilityError::CharacterNamelocked) => {
+                    self.rollback_runtime_player(reservation).await?;
+                    connection::join_recovery::clear_join();
+                    return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
                 }
                 // The commit may have landed with its acknowledgement lost: keep
                 // the exact operation and reconcile it until the outcome is proven.

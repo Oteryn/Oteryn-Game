@@ -22,7 +22,7 @@ UPDATE_ADMIN_GOLDENS=1 cargo test -p oteryn-admin-contracts -p oteryn-admin-agen
 cargo test -p oteryn-admin-contracts -p oteryn-admin-agent
 ```
 
-The 91 schema goldens cover two envelopes, 35 operation pairs, seven
+The 93 schema goldens cover two envelopes, 36 operation pairs, seven
 named-query pairs, three local node socket schemas, and the kick v2 pair. Phase-1 envelope vectors live directly under `vectors/`.
 The 52 signed Phase-2 vectors in `vectors/phase-2/` retain the signed-envelope fixture
 layout and add `result` and `expected_result_valid`. Their `expected_error`
@@ -112,10 +112,10 @@ operation explicitly in the pinned policy.
 ### Sanction executors
 
 The agent advertises `sanction.ban.character`, `sanction.ban.account`,
-`sanction.mute`, `sanction.unmute`, `sanction.revoke` and
+`sanction.mute`, `sanction.unmute`, `sanction.namelock`, `sanction.revoke` and
 `sanction.notation.add`. Enable each operation in the pinned policy. Mute,
-unmute, and notation use R2. Both bans and ban revocation use R3 and require an
-unexpired step-up. R3 sanction dry runs use the intent's `params.operation_id`
+unmute, and notation use R2. Bans, namelocks and their explicit revocations use
+R3 and require an unexpired step-up. R3 sanction dry runs use the intent's `params.operation_id`
 for the rolled-back decision and echo the preview's separate
 `admin_operation_id` in the envelope. The signed envelope carries
 `result: null` and the projected effects in `dry_run_preview`. Sanction
@@ -127,7 +127,11 @@ portfolio. Ban and mute decisions must be effective and unexpired at Game
 execution time. Bans may omit expiry. Mute and unmute bind the complete MUTE
 Enforcement Command and require its policy revision to be supported by Game.
 Mute duration uses the signed staff mute maximum.
-Revocation advances the same stream from the requested prior revision.
+Namelock requires a Character, a World and an effective time. It has no expiry.
+Game fences live sessions and refuses entry while the stream is active. A
+committed offline Character Services rename lifts the lock and records the
+rename receipt against the decision revision. Explicit revocation with
+`profile: "namelock"` advances the stream from the requested prior revision.
 Notation uses the operation ID as its stream ID and returns only its notation
 ID. Its text stays in the restricted canonical ledger request.
 
@@ -171,6 +175,7 @@ Q denotes a query and C denotes a command. The table lists minimum risk tiers.
 | `sanction.ban.account` | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.ban.character` | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.mute` | C | R2 | `game.sanction.write` | 2 |
+| `sanction.namelock` | C | R3 | `game.sanction.write` | 3 |
 | `sanction.notation.add` | C | R2 | `game.sanction.write` | 2 |
 | `sanction.revoke` | C | R3 | `game.sanction.ban` | 2 |
 | `sanction.unmute` | C | R2 | `game.sanction.write` | 2 |

@@ -353,6 +353,7 @@ impl MigrationFailureClass {
 
 #[derive(Debug)]
 pub enum DurabilityError {
+    CharacterNamelocked,
     AdmissionGameSessionLedgerExhausted,
     SessionUseAuthorization(
         crate::foundation::admission_authority_publication::GameSessionUseAuthorizationErrorV1,
@@ -375,6 +376,7 @@ pub enum DurabilityError {
 impl Display for DurabilityError {
     fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
         match self {
+            Self::CharacterNamelocked => formatter.write_str("character must be renamed"),
             Self::AdmissionGameSessionLedgerExhausted => {
                 formatter.write_str("ADMISSION_GAMESESSION_LEDGER_EXHAUSTED")
             }

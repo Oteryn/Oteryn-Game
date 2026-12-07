@@ -156,10 +156,12 @@ fn decision<'a>(
         Operation::SanctionBanAccount => AdminProfile::BanAccount,
         Operation::SanctionBanCharacter => AdminProfile::BanCharacter,
         Operation::SanctionMute | Operation::SanctionUnmute => AdminProfile::Mute,
+        Operation::SanctionNamelock => AdminProfile::Namelock,
         Operation::SanctionNotationAdd => AdminProfile::Notation,
         Operation::SanctionRevoke => match params["profile"].as_str() {
             Some("ban_account") => AdminProfile::BanAccount,
             Some("ban_character") => AdminProfile::BanCharacter,
+            Some("namelock") => AdminProfile::Namelock,
             _ => return Err(E::AdmInvalidParams),
         },
         _ => return Err(E::AdmUnknownOperation),
@@ -177,6 +179,7 @@ fn decision<'a>(
     if (profile == AdminProfile::BanAccount && (character.is_some() || account.is_none()))
         || (matches!(profile, AdminProfile::Mute | AdminProfile::BanCharacter)
             && character.is_none())
+        || (profile == AdminProfile::Namelock && character.is_none())
         || (character.is_none() && account.is_none())
     {
         return Err(E::AdmInvalidParams);
@@ -228,6 +231,7 @@ fn public_result(
         AdminProfile::BanAccount => "ban_account",
         AdminProfile::BanCharacter => "ban_character",
         AdminProfile::Mute => "mute",
+        AdminProfile::Namelock => "namelock",
         AdminProfile::Notation => {
             return Ok(R::SanctionNotationAdd(
                 oteryn_admin_contracts::NotationResult {
@@ -264,6 +268,9 @@ fn public_result(
             .map_err(invalid),
         Operation::SanctionUnmute => serde_json::from_value(value)
             .map(R::SanctionUnmute)
+            .map_err(invalid),
+        Operation::SanctionNamelock => serde_json::from_value(value)
+            .map(R::SanctionNamelock)
             .map_err(invalid),
         Operation::SanctionRevoke => serde_json::from_value(value)
             .map(R::SanctionRevoke)
