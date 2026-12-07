@@ -28,7 +28,7 @@ use oteryn_protocol_oteryn::weapon_proficiency_receipt::{
 };
 use oteryn_protocol_oteryn::world_spatial::{
     COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, StepDirection,
-    encode_step_intent,
+    StepDisposition, encode_step_intent,
 };
 use oteryn_protocol_oteryn::{
     ClientBootstrapValue, ClientCommandValue, CommandStatus, decode_command_result,
@@ -513,18 +513,14 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     let item = id(71);
     if matches!(case, Case::GuardBusyResume) {
-        let command = admitted.continuity.next_command_id;
-        let (status, _) = exchange(
-            &owner,
-            &mut admitted,
-            command,
-            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
-            &encode_step_intent(StepDirection::East),
-        )
-        .await?
-        .ok_or("establishing House step result")?;
-        assert_eq!(status, CommandStatus::Accepted);
         let actor = admitted.runtime_actor.ok_or("established House actor")?;
+        // Move off the entry threshold without spending the command stream's
+        // first-input guard. The contended query must be the first wire command.
+        let (step, _) = owner
+            .house_paced_step(actor, admitted.game_session_id, StepDirection::East)
+            .await;
+        assert_eq!(step.disposition, StepDisposition::Moved);
+        assert_eq!(admitted.continuity.house_input_pending, Some(true));
         assert!(
             owner
                 .validate_house_resume(actor, admitted.game_session_id)
