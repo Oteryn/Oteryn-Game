@@ -217,6 +217,11 @@ fn activate(
                         };
                     }
                     battle::Filter::Summons => list.hide_summons = !list.hide_summons,
+                    battle::Filter::Vocation(family) => {
+                        if !list.hidden_vocations.remove(&family) {
+                            list.hidden_vocations.insert(family);
+                        }
+                    }
                 }
             } else {
                 list.filters_collapsed = !list.filters_collapsed;

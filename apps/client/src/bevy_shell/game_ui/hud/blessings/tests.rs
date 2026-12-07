@@ -230,6 +230,10 @@ fn ankh_opens_ownership_and_penalty_details() -> TestResult {
         assert_eq!(node.display, Display::Flex);
         assert!(text.0.contains("The Spiritual Shielding: missing"));
         assert!(text.0.contains("red or black skulls"));
+        assert!(
+            text.0
+                .contains("Skill and magic progress are preserved on death.")
+        );
         assert!(text.0.contains("Exact next-death losses"));
         app.update();
         app.world_mut().trigger(Activate { entity: button });

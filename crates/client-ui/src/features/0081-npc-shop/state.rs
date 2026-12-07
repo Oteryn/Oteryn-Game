@@ -226,9 +226,17 @@ impl LiveShop {
         self.pending_pack_in_backpacks = None;
         self.feedback = match result {
             NpcIntentDisposition::Ok => tr!("Completed").into(),
+            NpcIntentDisposition::NotInRange => tr!("NPC shop refused: not in range").into(),
+            NpcIntentDisposition::NoConversation => {
+                tr!("NPC shop refused: no open conversation").into()
+            }
+            NpcIntentDisposition::RateLimited => tr!("NPC shop refused: rate limited").into(),
+            NpcIntentDisposition::Stale => tr!("NPC shop refused: stale catalogue or price").into(),
+            NpcIntentDisposition::Rejected => tr!("NPC shop request rejected").into(),
             NpcIntentDisposition::InsufficientFunds => tr!("Insufficient funds").into(),
-            NpcIntentDisposition::InsufficientCapacity => tr!("Capacity").into(),
-            _ => lfmt!("Trade refused: {result:?}", result = result),
+            NpcIntentDisposition::InsufficientCapacity => {
+                tr!("Trade refused: insufficient backpack space or carrying capacity").into()
+            }
         };
     }
     pub fn text(&self) -> String {

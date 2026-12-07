@@ -55,8 +55,12 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
             };
             rows.extend(confirmed.iter().map(|r| {
                 format!(
-                    "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}",
-                    r.name, r.grade, r.points, r.earned_at, r.description
+                    "{} | Grade {} | {} points | Earned: {}\n{}",
+                    r.name,
+                    r.grade,
+                    r.points,
+                    oteryn_client_ui::house::format_ownership_date(r.earned_at),
+                    r.description
                 )
             }));
             rows

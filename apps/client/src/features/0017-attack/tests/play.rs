@@ -705,7 +705,7 @@ impl crate::play::Outbox {
                 row.entity,
                 PlayerMetadata {
                     entity: row.entity,
-                    vocation: None,
+                    vocation: (row.entity == guild).then_some(4),
                     same_guild: (row.entity != unknown_guild).then_some(row.entity == guild),
                 },
             );

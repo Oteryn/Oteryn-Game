@@ -80,10 +80,12 @@ impl Outbox {
             })
             .await?;
         if refreshed != NpcIntentDisposition::Ok {
-            lock(&self.0).npc_shop.live.feedback = lfmt!(
+            let mut mailbox = lock(&self.0);
+            mailbox.npc_shop.live.feedback.push('\n');
+            mailbox.npc_shop.live.feedback.push_str(&lfmt!(
                 "Quote refresh refused: {refreshed:?}",
                 refreshed = refreshed
-            );
+            ));
         }
         Ok(())
     }
@@ -100,11 +102,7 @@ impl Outbox {
             session.npc_trade(intent).await?
         };
         lock(&self.0).npc_shop.live.result(result);
-        if result == NpcIntentDisposition::Ok {
-            let mut mailbox = lock(&self.0);
-            mailbox.npc_shop.result = None;
-            mailbox.npc_shop.feedback = None;
-        } else if result == NpcIntentDisposition::Stale {
+        if result == NpcIntentDisposition::Stale {
             self.npc_shop_stale(session, intent.npc_actor).await?;
         }
         self.npc_shop_balances(session).await
