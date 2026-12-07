@@ -136,9 +136,32 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
 
     let mut replay = read.clone();
     refresh(&mut replay, false)?;
+    let agent_id = agent.config.agent_id.clone();
+    let epoch = agent.config.owner_epoch;
+    agent.deliver(json!([&replay])).await.map_err(code)?;
+    assert!(
+        agent
+            .transport
+            .calls
+            .lock()
+            .map_err(|_| "transport log")?
+            .iter()
+            .all(|(route, _)| route != "results")
+    );
+    // The original delivery is still pending. Its exact acknowledgement
+    // releases the slot for the logical retry below.
+    let pending: Value =
+        sqlx::query_scalar("SELECT request FROM admin_result_delivery WHERE request_id=$1::uuid")
+            .bind(&read.request_id)
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(pending, serde_json::to_value(&read)?);
+    agent.store.close_delivery(&agent_id, epoch, &read).await.map_err(code)?;
+    refresh(&mut replay, false)?;
     let replayed = agent.process(&replay).await.map_err(code)?;
     assert_eq!(replayed.signature, first.signature, "{:?}", replayed.error);
     assert_eq!(canonical(&replayed)?, canonical(&first)?);
+    agent.store.close_delivery(&agent_id, epoch, &replay).await.map_err(code)?;
     replay.params["page_size"] = json!(2);
     refresh(&mut replay, false)?;
     let conflict = agent.process(&replay).await.map_err(code)?;
@@ -168,6 +191,7 @@ async fn pages(pool: &sqlx::PgPool) -> Result<(), WireError> {
         body["events"][0]["restricted"]["evidence_ref"],
         json!(source[0].1)
     );
+    agent.store.close_delivery(&agent_id, epoch, &restricted).await.map_err(code)?;
     refresh(&mut restricted, false)?;
     assert_eq!(
         canonical(&agent.process(&restricted).await.map_err(code)?)?,

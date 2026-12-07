@@ -820,7 +820,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         // Its signed refusal still belongs in the result stream.
         let has_delivery_id = verifier::is_canonical_v7(&request.request_id);
         let (mut stored, journaled) = if has_delivery_id {
-            // Only a confirmed absence permits sending an unjournaled result.
+            // A known conflict or pending attempt always suppresses the POST.
             match tokio::time::timeout(
                 DATABASE_REPLY_BUDGET,
                 self.store.save_delivery(
@@ -834,7 +834,16 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             {
                 Ok(Ok(DeliverySave::Exact(stored))) => (stored, true),
                 Ok(Ok(DeliverySave::Absent)) => (body.clone(), false),
-                Ok(Ok(DeliverySave::Occupied) | Err(_)) | Err(_) => return Ok(()),
+                Err(_) | Ok(Err(E::AdmTargetUnavailable))
+                    if publish_without_writer
+                        && body["agent_id"] == self.config.agent_id
+                        && delivery_ids_match(request, body) =>
+                {
+                    (body.clone(), false)
+                }
+                Ok(Ok(DeliverySave::Occupied | DeliverySave::Pending) | Err(_)) | Err(_) => {
+                    return Ok(());
+                }
             }
         } else {
             (body.clone(), false)

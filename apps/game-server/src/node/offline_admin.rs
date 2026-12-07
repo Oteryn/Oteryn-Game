@@ -124,7 +124,7 @@ pub struct CharacterReceipt {
 #[derive(Debug, Serialize)]
 #[serde(untagged)]
 pub enum Committed {
-    Maintenance(NodeReceipt),
+    Maintenance(Box<NodeReceipt>),
     Status(WorldReport),
     Character(CharacterReceipt),
     Sanction(EnforcementResult),
@@ -389,7 +389,7 @@ async fn retained(
                 Committed::Status(report)
             }
             WorldAction::Maintenance { .. } => {
-                let stored: sqlx::types::Json<NodeReceipt> = sqlx::query_scalar(
+                let stored: sqlx::types::Json<Box<NodeReceipt>> = sqlx::query_scalar(
                     "SELECT receipt FROM admin_node_receipts
                      WHERE operation_id = $1::text::uuid AND request_id = $1::text::uuid AND binding = $2",
                 )

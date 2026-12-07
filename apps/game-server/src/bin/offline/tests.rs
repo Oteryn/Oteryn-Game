@@ -133,7 +133,7 @@ async fn offline_cli_retains_request_before_submit_and_reuses_its_identity()
         |path, uid| directory.open(path, uid),
         async |request| {
             assert_eq!(issued.borrow().as_ref(), Some(request));
-            Ok(Committed::Maintenance(NodeReceipt {
+            Ok(Committed::Maintenance(Box::new(NodeReceipt {
                 operation_id: request.operation_id.clone(),
                 request_id: request.operation_id.clone(),
                 ledger_id: request.operation_id.clone(),
@@ -145,7 +145,7 @@ async fn offline_cli_retains_request_before_submit_and_reuses_its_identity()
                     state: WorldState::Maintenance,
                     sessions_kicked: 0,
                 }),
-            }))
+            })))
         },
     )
     .await;

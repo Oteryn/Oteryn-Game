@@ -74,6 +74,8 @@ pub enum DeliverySave {
     Absent,
     /// The slot belongs to another envelope or owner epoch.
     Occupied,
+    /// The exact envelope has an attempt that cannot publish yet.
+    Pending,
 }
 
 pub trait IdempotencyStore {

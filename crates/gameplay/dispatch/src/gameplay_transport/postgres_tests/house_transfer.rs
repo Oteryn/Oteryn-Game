@@ -1693,7 +1693,10 @@ fn run_saved_house_join_case(tag: &'static str, case: SavedHouseJoinCase) -> Tes
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
-    let stack_size = if matches!(case, SavedHouseJoinCase::TempleRelocation | SavedHouseJoinCase::WideSelectionRestore) {
+    let stack_size = if matches!(
+        case,
+        SavedHouseJoinCase::TempleRelocation | SavedHouseJoinCase::WideSelectionRestore
+    ) {
         256 << 20
     } else {
         64 << 20

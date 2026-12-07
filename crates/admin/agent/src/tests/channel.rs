@@ -1214,11 +1214,14 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
         ),
         (6, kick_preview()?),
     ] {
-        if nonce >= 6 {
-            r.dry_run = true;
+        if nonce != 4 {
             r.request_id = uuid::Uuid::now_v7().to_string();
             r.admin_operation_id = uuid::Uuid::now_v7().to_string();
+        } else {
+            r.request_id.clone_from(&receipt.request_id);
+            r.admin_operation_id.clone_from(&receipt.operation_id);
         }
+        r.dry_run = nonce == 6;
         r.nonce = URL_SAFE_NO_PAD.encode([nonce; 16]);
         resign(&mut r)?;
         let writer_offline = agent.store.writer_offline.clone();
@@ -1262,26 +1265,39 @@ async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Res
                     calls.iter().filter(|(name, _)| name == "channel").count(),
                     2
                 );
-                let results: Vec<_> = calls.iter().filter(|(name, _)| name == "results").collect();
-                assert_eq!(results.len(), 1);
-                assert_eq!(results[0].1["request_id"], next.request_id);
+                assert!(!calls.iter().any(|(name, _)| name == "results"));
             }
             // Simulate the receipt becoming readable after the socket reply was lost.
             writer_offline.store(false, Ordering::Relaxed);
-            agent.store.node_receipt = Some((node_command_binding(&r)?, receipt.clone()));
-            agent
-                .store
-                .pending
-                .lock()
-                .map_err(|_| "poisoned")?
-                .get_mut(&r.request_id)
-                .ok_or("missing delivery")?
-                .retry_at = tokio::time::Instant::now();
+            let late_receipt = NodeReceipt {
+                request_id: r.request_id.clone(),
+                operation_id: r.admin_operation_id.clone(),
+                ..receipt.clone()
+            };
+            agent.store.node_receipt = Some((node_command_binding(&r)?, late_receipt));
+            {
+                let mut pending = agent.store.pending.lock().map_err(|_| "poisoned")?;
+                for id in [&r.request_id, &next.request_id] {
+                    pending.get_mut(id).ok_or("missing delivery")?.retry_at =
+                        tokio::time::Instant::now();
+                }
+            }
             agent.reconcile().await.map_err(|e| format!("{e:?}"))?;
-            let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
-            let (endpoint, body) = calls.last().ok_or("missing late result")?;
-            assert_eq!(endpoint, "results");
-            assert_eq!(body["request_id"], r.request_id);
+            let posts = agent
+                .transport
+                .take_results()
+                .map_err(|e| format!("{e:?}"))?;
+            assert_eq!(posts.len(), 2);
+            let body = posts
+                .iter()
+                .find(|body| body["request_id"] == r.request_id)
+                .ok_or("missing late result")?;
+            assert!(
+                posts
+                    .iter()
+                    .any(|body| body["request_id"] == next.request_id
+                        && body["status"] == "succeeded")
+            );
             assert_eq!(body["status"], "succeeded");
             assert_eq!(body["game_ledger_id"], ledger);
             assert_eq!(body["completed_at"], receipt.completed_at);

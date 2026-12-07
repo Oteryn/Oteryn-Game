@@ -426,9 +426,34 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<(), E> {
         // A queued ADM delivery contains only the signed request and its binding.
         // Never copy a private response into the generic outbox body.
+        if !self.result_can_be_published(request, &body) {
+            return Ok(());
+        }
+        if let Some(pool) = self.store.incident_pool()
+            && verifier::is_canonical_v7(&request.request_id)
+        {
+            let epoch = i64::try_from(self.config.owner_epoch).map_err(|_| E::AdmInvalidParams)?;
+            let available = tokio::time::timeout(
+                DATABASE_REPLY_BUDGET,
+                sqlx::query_scalar::<_, bool>(
+                    "SELECT NOT EXISTS(SELECT 1 FROM admin_result_delivery
+                     WHERE agent_id=$1 AND request_id=$2::uuid
+                       AND (owner_epoch<>$3 OR request IS DISTINCT FROM $4))",
+                )
+                .bind(&self.config.agent_id)
+                .bind(&request.request_id)
+                .bind(epoch)
+                .bind(Json(request))
+                .fetch_one(pool),
+            )
+            .await;
+            if !matches!(available, Ok(Ok(true))) {
+                return Ok(());
+            }
+        }
         let committed = body["status"] == "succeeded";
         match self.transport.post("results", body).await {
-            Ok(_) if committed => self.incident_ack(&request.request_id).await,
+            Ok(_) if committed => self.incident_ack(request).await,
             Ok(_) => {}
             Err(E::AdmAgentSuperseded) => return Err(E::AdmAgentSuperseded),
             Err(_) => {}
@@ -436,14 +461,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         Ok(())
     }
 
-    async fn incident_ack(&mut self, request_id: &str) {
+    async fn incident_ack(&mut self, request: &Request) {
         let _ = tokio::time::timeout(
             DATABASE_REPLY_BUDGET,
-            self.store.close_delivery(
-                &self.config.agent_id,
-                self.config.owner_epoch as i64,
-                request_id,
-            ),
+            self.store
+                .close_delivery(&self.config.agent_id, self.config.owner_epoch, request),
         )
         .await;
     }
@@ -454,15 +476,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<(), E> {
         let r = &pending.request;
         if self.check_incident_authority(r).is_err() {
-            self.incident_ack(&r.request_id).await;
+            self.incident_ack(r).await;
             return Ok(());
         }
         let Ok(query) = Query::parse(r) else {
-            self.incident_ack(&r.request_id).await;
+            self.incident_ack(r).await;
             return Ok(());
         };
         if intent(r)? != pending.binding {
-            self.incident_ack(&r.request_id).await;
+            self.incident_ack(r).await;
             return Ok(());
         }
         let deadline = Instant::now() + self.clock.until(query.expires);
@@ -474,9 +496,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
                 self.incident_publish(r, body).await?;
             }
-            Err(FinishError::Rejected(code)) if !code.retryable() => {
-                self.incident_ack(&r.request_id).await
-            }
+            Err(FinishError::Rejected(code)) if !code.retryable() => self.incident_ack(r).await,
             Err(_) => {}
         }
         Ok(())

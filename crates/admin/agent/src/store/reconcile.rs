@@ -157,7 +157,7 @@ impl PostgresStore {
             None => Ok(DeliverySave::Absent),
             Some((false, _)) => Ok(DeliverySave::Occupied),
             Some((true, Some(body))) => Ok(DeliverySave::Exact(body)),
-            Some((true, None)) => Err(E::AdmTargetUnavailable),
+            Some((true, None)) => Ok(DeliverySave::Pending),
         }
     }
 

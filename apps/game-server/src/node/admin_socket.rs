@@ -15,8 +15,8 @@ use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     Effect, EffectPreview, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME,
     NodeAdminReply as Reply, NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation,
-    Preview, PreviewImpact, PreviewSession, Request, WorldState, WorldStateParams,
-    WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
+    Preview, PreviewImpact, PreviewSession, Request, WorldStateParams, WorldStateResult, digest,
+    node_command_binding, parse_json, signed_bytes,
 };
 use oteryn_foundation::CancellationToken;
 use oteryn_gameplay_durability::admin_effects::{
@@ -642,7 +642,9 @@ async fn set_world_state(
         )
         .await
         .map_err(|error| match error {
-            AdmissionError::RevisionMismatch if canonical_preview && params.preview_digest.is_some() => {
+            AdmissionError::RevisionMismatch
+                if canonical_preview && params.preview_digest.is_some() =>
+            {
                 refused(E::AdmPreviewStale)
             }
             error => admission_error(error),
@@ -660,10 +662,13 @@ async fn set_world_state(
             previous_revision: previous_revision.map(str::to_owned),
             previous_state: admission.previous_state(),
             state: params.state,
-            sessions: captured.iter().map(|(session, generation)| PreviewSession {
-                game_session_id: session.clone(),
-                generation: generation.clone(),
-            }).collect(),
+            sessions: captured
+                .iter()
+                .map(|(session, generation)| PreviewSession {
+                    game_session_id: session.clone(),
+                    generation: generation.clone(),
+                })
+                .collect(),
         };
         bind_effect_preview(admission.connection(), request, impact).await?
     } else {
@@ -1052,10 +1057,9 @@ mod tests {
             };
             let mut tx = connection.begin().await?;
             let fence = AdmissionFence::lock(&mut tx).await?;
-            let (result, preview) =
-                set_world_state(fence, &scope, &request, params.clone(), false)
-                    .await
-                    .map_err(|e| format!("{e:?}"))?;
+            let (result, preview) = set_world_state(fence, &scope, &request, params.clone(), false)
+                .await
+                .map_err(|e| format!("{e:?}"))?;
             tx.rollback().await?;
             let (observed_revision, preview) = preview.ok_or("missing World preview")?;
             assert_eq!(observed_revision, revision);
