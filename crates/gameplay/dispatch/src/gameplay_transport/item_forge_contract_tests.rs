@@ -63,12 +63,20 @@ fn forge_pair_rejection_distinguishes_repeated_selection_from_expired_handles()
 }
 
 #[test]
-fn forge_guard_keeps_ambiguous_input_pending() -> Result<(), &'static str> {
+fn forge_guard_preserves_marker_uncertainty_and_rejects_the_unissued_command() -> Result<(), &'static str> {
     let serve = include_str!("connection/serve/command.rs");
     let (_, guard) = serve.split_once("async fn guards").ok_or("serve guard")?;
     assert!(guard.contains("error.is_holder_unavailable()"));
-    assert!(guard.contains("DurabilityError::RootPassDeadlineExceeded"));
-    assert!(!guard.contains("DurabilityError::InvalidStoredState"));
+    let (_, deadline) = guard
+        .split_once("DurabilityError::RootPassDeadlineExceeded")
+        .ok_or("input deadline classification")?;
+    let (deadline, _) = deadline.split_once("(\"deadline\", GuardOutcome::Deadline)")
+        .ok_or("deferred input deadline")?;
+    assert!(deadline.contains("DurabilityError::CommitOutcomeUnknown"));
+    let (_, invalid) = guard
+        .split_once("DurabilityError::InvalidStoredState =>")
+        .ok_or("missing marker evidence classification")?;
+    assert!(invalid.trim_start().starts_with("{\n            (\"unavailable\", GuardOutcome::Deadline)"));
 
     let dispatch = include_str!("mod.rs");
     let (_, retry) = dispatch

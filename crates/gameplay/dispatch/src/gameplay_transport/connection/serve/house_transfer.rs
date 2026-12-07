@@ -536,6 +536,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 )
                 .await
                 {
+                    Ok(None) if podium_read => (None, GuardOutcome::Deadline),
                     Ok(permit) if Instant::now() < deadline => (permit, GuardOutcome::Ready),
                     Ok(_) | Err(_) if packed_trade || podium_read => (None, GuardOutcome::Deadline),
                     Ok(_) => (None, GuardOutcome::Ready),
