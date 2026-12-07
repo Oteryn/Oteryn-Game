@@ -99,7 +99,123 @@ pub(super) fn movement_effect_visible(
     }
 }
 
-pub(super) async fn finish<S, A>(
+async fn authorize_retained_command(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
+    frame: &[u8],
+) -> Result<bool, ServeEnd> {
+    if binding.target.is_none() {
+        return Ok(true);
+    }
+    if !binding.matches(&admitted) {
+        return Ok(false);
+    }
+    let Some(badges) = binding.badges_in_reply(frame) else {
+        return Ok(false);
+    };
+    authority
+        .reauthorize_retained_reply(admitted, binding.target, &badges)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
+pub(super) async fn replay(
+    stream: &mut (impl AsyncWrite + Unpin),
+    authority: &impl FreshAdmissionAuthority,
+    admitted: &mut AdmittedSession,
+    command_id: u64,
+    frame: Vec<u8>,
+    binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
+) -> Result<(), ServeEnd> {
+    admitted.continuity.server_sequence += 1; // Ingress checked the successor.
+    let frame = if authorize_retained_command(authority, *admitted, binding, &frame).await? {
+        frame
+    } else {
+        use oteryn_protocol_oteryn::character_info::{
+            CAPABILITY_CHARACTER_INFO_REFUSAL_V1, COMMAND_TYPE_CHARACTER_INFO, CharacterInfoRefusal,
+        };
+        let selected = admitted.continuity.selected_capabilities;
+        let payload = if binding.command_type == COMMAND_TYPE_CHARACTER_INFO
+            && admitted
+                .continuity
+                .selected_capabilities
+                .contains(CAPABILITY_CHARACTER_INFO_REFUSAL_V1)
+        {
+            vec![CharacterInfoRefusal::AuthorizationDenied as u8]
+        } else {
+            super::result::unavailable_payload(binding.command_type, selected)?
+        };
+        oteryn_protocol_oteryn::encode_command_result(
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            command_id,
+            CommandStatus::DuplicateReplay,
+            &payload,
+        )
+        .map_err(|_| ServeEnd::Disconnected)?
+    };
+    write_frame(stream, &frame)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
+/// Publish a sequenced result for a command that could not reach its owner.
+pub(crate) async fn reject_parked_or_unavailable(
+    stream: &mut (impl AsyncWrite + Unpin),
+    admitted: &mut AdmittedSession,
+    commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
+    command_id: u64,
+    payload: &[u8],
+    status: CommandStatus,
+) -> Result<(), ServeEnd> {
+    if commands.requires_receipt(command_id) {
+        return Err(ServeEnd::Disconnected);
+    }
+    let sequence = admitted
+        .continuity
+        .server_sequence
+        .checked_add(1)
+        .ok_or(ServeEnd::Disconnected)?;
+    let result = oteryn_protocol_oteryn::encode_command_result(
+        admitted.continuity.connection_generation,
+        sequence,
+        command_id,
+        status,
+        payload,
+    )
+    .map_err(|_| ServeEnd::Disconnected)?;
+    commands
+        .terminalize(command_id, &result)
+        .ok_or(ServeEnd::Disconnected)?;
+    admitted.continuity.next_command_id = commands.next_command_id();
+    admitted.continuity.server_sequence = sequence;
+    write_frame(stream, &result)
+        .await
+        .map_err(|_| ServeEnd::Disconnected)
+}
+
+// Keep result publication and its projections out of the command poll frame.
+#[inline(never)]
+pub(super) fn finish<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'a>,
+    dispatch: Dispatch,
+    batch: (Vec<Vec<u8>>, Vec<u8>),
+    outcome: CommandOutcome,
+) -> std::pin::Pin<Box<impl Future<Output = Result<(), ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(finish_inner(
+        stream, authority, session, command, dispatch, batch, outcome,
+    ))
+}
+
+async fn finish_inner<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,

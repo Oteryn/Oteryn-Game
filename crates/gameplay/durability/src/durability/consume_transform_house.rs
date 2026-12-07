@@ -37,6 +37,7 @@ pub struct HouseDecorationBaseItem {
 }
 
 /// Native named-House custody for a receipt read during control loss.
+#[derive(Clone)]
 pub struct HouseReceiptContext(HouseActionContext);
 
 impl HouseReceiptContext {
@@ -53,12 +54,21 @@ impl HouseReceiptContext {
         self.0.house()
     }
 
+    pub fn fence(&self) -> CurrentCharacterItemFence {
+        self.0.fence()
+    }
+
     pub(in crate::durability) fn context(&self) -> &HouseActionContext {
         &self.0
     }
 }
 
 impl HouseActionContext {
+    /// Capture the original custody proof for receipt recovery after control loss.
+    pub fn receipt_context(&self) -> HouseReceiptContext {
+        HouseReceiptContext(self.clone())
+    }
+
     pub fn is_bed_kit(key: &str) -> Result<bool, DurabilityError> {
         decorations::is_bed_kit(key)
     }

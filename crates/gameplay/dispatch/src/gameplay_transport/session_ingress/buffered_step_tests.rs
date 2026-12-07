@@ -75,7 +75,7 @@ fn buffered_step_cancellation_retains_rejection_after_intervening_pushes() -> Te
 
     admitted.continuity.connection_generation = 2;
     let mut resumed = SessionCommandStream::open(Some(&owner), &admitted).ok_or("resume")?;
-    let CommandAction::Replay(replay) = resumed
+    let CommandAction::Replay(replay, _) = resumed
         .begin(1, 2, 8, false)
         .map_err(|error| format!("{error:?}"))?
     else {
@@ -165,7 +165,7 @@ fn buffered_step_cancellation_never_replaces_a_proven_native_outcome() -> TestRe
         .ok_or("original native recovery")?;
     admitted.continuity.connection_generation = 2;
     let mut resumed = SessionCommandStream::open(Some(&owner), &admitted).ok_or("resume")?;
-    let CommandAction::Replay(frame) = resumed
+    let CommandAction::Replay(frame, _) = resumed
         .begin(1, 2, 1, false)
         .map_err(|error| format!("{error:?}"))?
     else {

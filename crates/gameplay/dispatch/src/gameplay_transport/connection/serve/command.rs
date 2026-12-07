@@ -133,7 +133,7 @@ where
             write,
             crate::gameplay_transport::SQL_RETRY_UNTIL.scope(
                 sql_retry_until,
-                Box::pin(execute_inner(stream, authority, session, input, replayed)),
+                start_execute_inner(stream, authority, session, input, replayed),
             ),
         );
         match identity {
@@ -149,6 +149,23 @@ where
         return crate::durability::with_pass_issuance_deadline(sql_retry_until, execute).await;
     }
     execute.await
+}
+
+// Drop the construction frame before polling the future that owns the
+// pre-dispatch hooks and command execution.
+#[inline(never)]
+fn start_execute_inner<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    input: inbound::Input,
+    replayed: Option<ReceiptOutcome<Dispatch>>,
+) -> std::pin::Pin<Box<impl Future<Output = Result<(), ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(execute_inner(stream, authority, session, input, replayed))
 }
 
 // Construct the generated route off the command poll frame and pass only
@@ -272,52 +289,7 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
-    // Charge network commands, including replays, but never the server's delayed step.
-    // A full window backpressures reads for at most one second. The bounded held-frame
-    // queue and frame reader remain the only buffering; no work reaches the owner yet.
-    let mut limited = if buffered_original {
-        false
-    } else {
-        session.integrity.admit().await
-    };
-    match session.commands.begin(
-        command.command_id,
-        session.generation,
-        session.sequence,
-        buffered_original,
-    ) {
-        Err((error, expected)) => {
-            let _ = match encode_command_protocol_error(
-                error,
-                session.generation,
-                command.command_id,
-                expected,
-            ) {
-                Ok(frame) => write_frame(stream, &frame).await,
-                Err(_) => Ok(()),
-            };
-            return Err(ServeEnd::Closed(error));
-        }
-        Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) => {
-            session.sequence += 1; // begin checked the successor before encoding the replay.
-            session.admitted.continuity.server_sequence = session.sequence;
-            if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::Disconnected);
-            }
-            return Ok(());
-        }
-        Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
-        Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
-    }
     let woken = park.is_some();
-    limited |= park == Some(ParkWake::Expired);
-    if command.command_type == COMMAND_TYPE_CHAT_INTENT {
-        session
-            .commands
-            .mark_chat(command.command_id)
-            .ok_or(ServeEnd::Disconnected)?;
-    }
-    session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
     let forge_preflight_refusal = forge_world_open
         && (!forge_world_open_selected(&session.admitted.continuity.selected_capabilities)
@@ -345,9 +317,8 @@ where
     };
     // A replacement cannot claim a retained Bank command's ID via a receipt probe
     // or an early Forge refusal. Neither path should dispatch replacement gameplay.
-    let (early_bank, bank_permit) = if session.reconcile_original_bank
-        && (receipt_selected(session, command.command_type) || forge_preflight_refusal)
-    {
+    let new_command = command.command_id == session.commands.next_command_id();
+    let (early_bank, bank_permit) = if session.reconcile_original_bank && new_command {
         let Ok(Some(permit)) = crate::gameplay_transport::within_operation(
             execution_deadline,
             Box::pin(async {
@@ -372,7 +343,7 @@ where
     } else {
         (None, None)
     };
-    let replayed = if early_bank.is_some() || session.reconcile_original_bank {
+    let replayed = if early_bank.is_some() || !new_command || forge_preflight_refusal {
         None
     } else {
         let receipt = match replayed {
@@ -391,8 +362,68 @@ where
                 Err(_) => ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Deadline),
             },
         };
+        // A new ordinal with an unreadable receipt stays available for retry.
+        if !woken && matches!(receipt, ReceiptOutcome::ReceiptReadFailed(_)) {
+            return Err(ServeEnd::Disconnected);
+        }
         receipt.route_if_not_issued()
     };
+    // Charge network commands, including replays, but never the server's delayed step.
+    // A full window backpressures reads for at most one second. The bounded held-frame
+    // queue and frame reader remain the only buffering; no work reaches the owner yet.
+    let mut limited = if buffered_original {
+        false
+    } else {
+        session.integrity.admit().await
+    };
+    match session.commands.begin_command(
+        command,
+        &session.admitted,
+        session.sequence,
+        buffered_original,
+    ) {
+        Err((error, expected)) => {
+            let _ = match encode_command_protocol_error(
+                error,
+                session.generation,
+                command.command_id,
+                expected,
+            ) {
+                Ok(frame) => write_frame(stream, &frame).await,
+                Err(_) => Ok(()),
+            };
+            return Err(ServeEnd::Closed(error));
+        }
+        Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame, binding)) => {
+            session.admitted.continuity.server_sequence = session.sequence;
+            let result = Box::pin(outbound::replay(
+                stream,
+                authority,
+                &mut session.admitted,
+                command.command_id,
+                frame,
+                &binding,
+            ))
+            .await;
+            session.sequence = session.admitted.continuity.server_sequence;
+            return result;
+        }
+        Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
+        Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
+    }
+    limited |= park == Some(ParkWake::Expired);
+    session.admitted.continuity.next_command_id = session.commands.next_command_id();
+    if let Some(outcome) = &early_bank {
+        session
+            .commands
+            .bind_reconciled_bank(command.command_id, outcome.disposition)
+            .ok_or(ServeEnd::Disconnected)?;
+    } else if command.command_type == COMMAND_TYPE_CHAT_INTENT {
+        session
+            .commands
+            .mark_chat(command.command_id)
+            .ok_or(ServeEnd::Disconnected)?;
+    }
     #[cfg(test)]
     let replayed =
         super::wake_exit_matrix::probe(authority, &session.admitted, command).or(replayed);
@@ -450,6 +481,27 @@ where
             }
             _ => limited = true,
         }
+    }
+    if !woken
+        && early_bank.is_none()
+        && !session
+            .selected_capabilities
+            .command_selected(command.command_type)
+    {
+        let payload =
+            result::unavailable_payload(command.command_type, session.selected_capabilities)?;
+        session.admitted.continuity.server_sequence = session.sequence;
+        let result = outbound::reject_parked_or_unavailable(
+            stream,
+            &mut session.admitted,
+            &mut session.commands,
+            command.command_id,
+            &payload,
+            CommandStatus::Rejected,
+        )
+        .await;
+        session.sequence = session.admitted.continuity.server_sequence;
+        return result;
     }
     if limited && early_bank.is_none() && !session.reconcile_original_bank {
         if selected_hotkey {
@@ -535,6 +587,13 @@ where
     } else {
         None
     };
+    if buffered_original
+        && replay.is_none()
+        && crate::gameplay_transport::current_write().is_not_issued()
+        && session.commands.requires_receipt(command.command_id)
+    {
+        return Err(ServeEnd::CommandRecovery("command_receipt_unresolved"));
+    }
     let guard_deferred = if early_bank.is_none() && replay.is_none() && input_permit.is_some() {
         let guarded = Box::pin(crate::gameplay_transport::detect_parked_command(Box::pin(
             guards(authority, &mut session.admitted, command, woken),
@@ -593,6 +652,7 @@ where
     // Count a newly received action once, never its retained replay or delayed step.
     let activity_at = authority.gameplay_idle_now();
     let gameplay_activity = !buffered_original
+        && early_bank.is_none()
         && super::super::gameplay_idle::meaningful(
             command,
             session.selected_capabilities.as_slice(),
@@ -759,7 +819,13 @@ where
         if selected_hotkey {
             RejectionStage::InputUnavailable.log(command.command_id);
         }
-        Dispatch::Unregistered
+        wake_exit::resolve(
+            &session.admitted,
+            command,
+            crate::gameplay_transport::current_write(),
+            false,
+            session.item_view.as_mut(),
+        )?
     } else if replaced {
         RejectionStage::Superseded.log(command.command_id);
         Dispatch::ItemMove(
@@ -1110,6 +1176,21 @@ pub(super) async fn finish_unavailable(
     .await
 }
 
+pub(super) async fn training_ready(
+    authority: &impl FreshAdmissionAuthority,
+    admitted: AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> bool {
+    use oteryn_protocol_oteryn::loop_training::{
+        COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE, decode_offline_training_skill,
+    };
+    (command.command_type == COMMAND_TYPE_OFFLINE_TRAINING_CHOOSE
+        && decode_offline_training_skill(command.payload).is_err())
+        || authority
+            .training_activity(admitted, command.command_type)
+            .await
+}
+
 async fn bank_inventory<A>(
     authority: &A,
     session: &mut ServeState,
@@ -1169,10 +1250,12 @@ pub(super) fn check_pending_use_receipt<A: FreshAdmissionAuthority>(
     Ok(())
 }
 
+#[derive(PartialEq, Eq)]
 pub(super) enum GuardOutcome {
     Ready,
     HolderBusy,
     Deadline,
+    Unavailable,
 }
 
 /// Make a known unissued packed buy replayable on the replacement stream.
@@ -1273,6 +1356,9 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             // These are input guard failures. The purchase writer has not run.
             ("storage_read_failed", GuardOutcome::Deadline)
         }
+        crate::durability::DurabilityError::Unavailable => {
+            ("unavailable", GuardOutcome::Unavailable)
+        }
         _ => {
             operator_event(&format!(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",
@@ -1281,8 +1367,13 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
             return Err(ServeEnd::command_recovery(woken, "command_guard_authority"));
         }
     };
+    let event = if outcome == GuardOutcome::Unavailable {
+        "command_guard_refused"
+    } else {
+        "command_guard_deferred"
+    };
     operator_event(&format!(
-        "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",
+        "event={event} guard={guard} kind={kind} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
     Ok(outcome)
