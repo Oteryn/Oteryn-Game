@@ -1,0 +1,433 @@
+use super::classic_quests_fixtures::{install_published, talk};
+use super::fixture::{Harness, debug};
+use super::l6_paradox_native_fixtures::at;
+use super::m39_bone_journey_fixtures::{carried, stage};
+use super::quest_world_callbacks_fixtures::{native_journal_description, wire};
+use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
+use super::questpc8_mystery_geometry_fixtures::arrive;
+use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
+use crate::map::overlay::TilePos;
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use oteryn_gameplay_quests::quest::world_callbacks::Position;
+use oteryn_protocol_oteryn::world_object::{
+    COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition, UseIntent, UseTarget, decode_use_result,
+    encode_item_use_intent,
+};
+use oteryn_protocol_oteryn::world_spatial::StepDirection;
+
+pub(super) const NAME: &str = "draccoon-cook-rescue";
+const CHEATY: &str = "oteryn:npc.cheaty";
+const DRACCOON: &str = "oteryn:npc.the_draccoon_npc";
+const RATHA: &str = "oteryn:creature.the_rest_of_ratha";
+const FRYCLOPS: &str = "oteryn:creature.fryclops";
+const STORY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/story";
+const ESSENCES: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/essences";
+const HARP_AT: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/harp-at";
+const EMPTY: u32 = 44527;
+const FILLED: u32 = 44528;
+const AXE: u32 = 44525;
+
+const fn position(x: u16, y: u16, floor: i8) -> Position {
+    Position { x, y, floor }
+}
+
+pub(super) const START: Position = position(32844, 32138, -6);
+const HIDEOUT_APPROACH: Position = position(32975, 32110, -7);
+const HIDEOUT_ARRIVAL: Position = position(32973, 32088, -8);
+const DRACCOON_CONTACT: Position = position(32972, 32078, -8);
+const RATHA_ENTRANCE: Position = position(32592, 31936, -5);
+const RATHA_ARRIVAL: Position = position(33391, 31453, -15);
+const RATHA_EXIT_APPROACH: Position = position(33389, 31453, -15);
+const RATHA_EXIT_ARRIVAL: Position = position(32592, 31938, -5);
+const HARP: Position = position(33391, 31452, -15);
+const DUST: Position = position(33392, 31452, -15);
+const BOX: Position = position(33393, 31452, -15);
+const VESSEL: Position = position(33386, 31454, -15);
+const FRYCLOPS_APPROACH: Position = position(32246, 31833, -7);
+const CATAPULT: Position = position(32348, 31595, -6);
+const AXE_CRATE: Position = position(32346, 31601, -6);
+const AXE_APPROACH: Position = position(32347, 31601, -6);
+const ISLAND_ARRIVAL: Position = position(32353, 31597, -6);
+const FRYCLOPS_SPAWN: Position = position(32354, 31597, -6);
+const FRYCLOPS_BAIT: Position = position(32351, 31597, -6);
+const ISLAND_RETURN_APPROACH: Position = position(32354, 31599, -6);
+const BULLTAUR_APPROACH: Position = position(32798, 32365, -8);
+const BULLTAUR_ARRIVAL: Position = position(32874, 32373, -8);
+const BROOD_APPROACH: Position = position(33187, 31191, -7);
+const BROOD_ARRIVAL: Position = position(33216, 31125, -14);
+
+fn tile(at: Position) -> TilePos {
+    TilePos {
+        x: at.x,
+        y: at.y,
+        floor: at.floor,
+    }
+}
+
+pub(super) fn world(
+    native: &crate::content::native_gameplay::NativeGameplayState,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    super::qc_pinned_world::crop(
+        native,
+        START,
+        &[
+            HIDEOUT_APPROACH,
+            HIDEOUT_ARRIVAL,
+            DRACCOON_CONTACT,
+            RATHA_ENTRANCE,
+            RATHA_ARRIVAL,
+            FRYCLOPS_APPROACH,
+            CATAPULT,
+            AXE_CRATE,
+            ISLAND_ARRIVAL,
+            BULLTAUR_APPROACH,
+            BULLTAUR_ARRIVAL,
+            BROOD_APPROACH,
+            BROOD_ARRIVAL,
+        ],
+    )
+}
+
+async fn walk(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    to: StepDirection,
+) -> TestResult {
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, to).await
+}
+
+async fn use_world(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    pos: Position,
+    ordinal: u8,
+) -> TestResult<UseDisposition> {
+    let target = object_target(owner, tile(pos), ordinal)?;
+    let command = admitted.continuity.next_command_id;
+    use_target(owner, admitted, command, &target).await
+}
+
+async fn apply_tool(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    tool: u32,
+    pos: Position,
+) -> TestResult<UseDisposition> {
+    let definition = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| {
+            index.definition_ref(
+                "Item",
+                &format!("oteryn:item.tibia.i{tool}"),
+                "definition-r1",
+            )
+        })
+        .ok_or("specific Cook quest tool")?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("Cook tool clock")?;
+    let command = admitted.continuity.next_command_id;
+    let target = object_target(owner, tile(pos), 1)?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(definition),
+        use_with: None,
+        use_with_map_item: Some(MapUseTarget::Object(target)),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    let response = wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, payload).await?;
+    decode_use_result(&response).map_err(debug)
+}
+
+async fn single_live_creature(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    creature: &str,
+) -> TestResult<crate::foundation::ExactActorRef> {
+    let runtime = owner.runtime.lock().await;
+    let actors = runtime.current_live_creature_census().map_err(debug)?;
+    let mut matching = actors
+        .into_iter()
+        .filter(|&actor| runtime.matches_live_creature_identity(actor, creature.as_bytes()));
+    let actor = matching
+        .next()
+        .ok_or("expected a live Cook quest creature")?;
+    assert!(matching.next().is_none());
+    Ok(actor)
+}
+
+pub(super) async fn exercise(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("Cook native content")?;
+    native
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    let (bytes, _) = super::qc_pinned_world::artifact()?;
+    let placements = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
+    let [cheaty, draccoon] =
+        install_published(owner, admitted, [CHEATY, DRACCOON], &placements).await?;
+
+    let mut capabilities = admitted
+        .continuity
+        .selected_capabilities
+        .as_slice()
+        .to_vec();
+    let required = [
+        oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+        oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
+        oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
+        oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+        oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+    ];
+    capabilities.extend(required);
+    capabilities.sort_unstable();
+    capabilities.dedup();
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &capabilities,
+        )
+        .ok_or("Cook capabilities")?;
+    for capability in required {
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .contains(capability)
+        );
+    }
+
+    arrive(owner, admitted, tile(HIDEOUT_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, HIDEOUT_APPROACH);
+    arrive(owner, admitted, tile(START)).await?;
+    talk(owner, admitted, cheaty, 200, "hi").await?;
+    talk(owner, admitted, cheaty, 201, "talk").await?;
+    talk(owner, admitted, cheaty, 202, "yes").await?;
+    assert_eq!(stage(h, STORY).await?, Some(1));
+    arrive(owner, admitted, tile(HIDEOUT_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, HIDEOUT_ARRIVAL);
+    arrive(owner, admitted, tile(DRACCOON_CONTACT)).await?;
+    talk(owner, admitted, draccoon, 300, "hi").await?;
+    talk(owner, admitted, draccoon, 301, "mission").await?;
+    assert_eq!(stage(h, STORY).await?, Some(2));
+
+    arrive(owner, admitted, tile(RATHA_ENTRANCE)).await?;
+    walk(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, RATHA_ARRIVAL);
+    walk(owner, admitted, StepDirection::East).await?;
+    assert_eq!(stage(h, STORY).await?, Some(3));
+    let survey_ratha = single_live_creature(owner, RATHA).await?;
+    arrive(owner, admitted, tile(RATHA_EXIT_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, RATHA_EXIT_ARRIVAL);
+    arrive(owner, admitted, tile(DRACCOON_CONTACT)).await?;
+    talk(owner, admitted, draccoon, 400, "hi").await?;
+    talk(owner, admitted, draccoon, 401, "mission").await?;
+    assert_eq!(stage(h, STORY).await?, Some(4));
+
+    arrive(owner, admitted, tile(RATHA_ENTRANCE)).await?;
+    walk(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, RATHA_ARRIVAL);
+    walk(owner, admitted, StepDirection::East).await?;
+    let ratha = single_live_creature(owner, RATHA).await?;
+    assert_ne!(ratha, survey_ratha);
+    assert!(
+        !owner
+            .runtime
+            .lock()
+            .await
+            .contains_live_creature(survey_ratha)
+    );
+    let extract_start = position(33392, 31453, -15);
+    arrive(owner, admitted, tile(extract_start)).await?;
+    assert_eq!(
+        use_world(owner, admitted, BOX, 1).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(h, EMPTY).await?, 1);
+    assert_eq!(
+        apply_tool(owner, admitted, EMPTY, DUST).await?,
+        UseDisposition::Rejected
+    );
+
+    for total in 1..=3 {
+        if total > 1 {
+            let previous = stage(h, HARP_AT).await?.ok_or("previous harp cue")?;
+            tokio::time::timeout(std::time::Duration::from_secs(9), async {
+                let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
+                while h.root.read_quest_clock().await? < previous + 6 {
+                    poll.tick().await;
+                }
+                Ok::<(), Box<dyn std::error::Error>>(())
+            })
+            .await??;
+        }
+        arrive(owner, admitted, tile(extract_start)).await?;
+        assert_eq!(
+            apply_tool(owner, admitted, EMPTY, HARP).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            apply_tool(owner, admitted, EMPTY, DUST).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(carried(h, EMPTY).await?, 0);
+        assert_eq!(carried(h, FILLED).await?, 1);
+        arrive(owner, admitted, tile(position(33387, 31454, -15))).await?;
+        assert_eq!(
+            apply_tool(owner, admitted, FILLED, VESSEL).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(stage(h, ESSENCES).await?, Some(total));
+        assert_eq!(carried(h, EMPTY).await?, 1);
+        assert_eq!(carried(h, FILLED).await?, 0);
+    }
+    assert!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .matches_live_creature_identity(ratha, RATHA.as_bytes()),
+        "collecting an essence must not kill Ratha"
+    );
+
+    arrive(owner, admitted, tile(RATHA_EXIT_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, RATHA_EXIT_ARRIVAL);
+    arrive(owner, admitted, tile(DRACCOON_CONTACT)).await?;
+    talk(owner, admitted, draccoon, 500, "hi").await?;
+    talk(owner, admitted, draccoon, 501, "mission").await?;
+    assert_eq!(stage(h, STORY).await?, Some(5));
+    arrive(owner, admitted, tile(FRYCLOPS_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, ISLAND_ARRIVAL);
+    let rival = single_live_creature(owner, FRYCLOPS).await?;
+    {
+        let runtime = owner.runtime.lock().await;
+        let rival_at = runtime
+            .read_actor_position(rival)
+            .map_err(debug)?
+            .position();
+        assert_eq!(
+            (rival_at.x, rival_at.y, rival_at.floor),
+            (
+                i32::from(FRYCLOPS_SPAWN.x),
+                i32::from(FRYCLOPS_SPAWN.y),
+                FRYCLOPS_SPAWN.floor.unsigned_abs().into()
+            ),
+        );
+    }
+    arrive(owner, admitted, tile(AXE_APPROACH)).await?;
+    assert_eq!(
+        use_world(owner, admitted, AXE_CRATE, 2).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(carried(h, AXE).await?, 1);
+    arrive(owner, admitted, tile(position(32348, 31594, -6))).await?;
+    assert_eq!(
+        apply_tool(owner, admitted, AXE, CATAPULT).await?,
+        UseDisposition::Rejected
+    );
+    assert_eq!(carried(h, AXE).await?, 1);
+    assert_eq!(stage(h, STORY).await?, Some(5));
+    arrive(owner, admitted, tile(FRYCLOPS_BAIT)).await?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(10))
+        .ok_or("Fryclops arrival grace")?;
+    let mut reached_basket = false;
+    for _ in 0..8 {
+        Box::pin(owner.drain_monster_melee()).await;
+        let rival_at = owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(rival)
+            .map_err(debug)?
+            .position();
+        if (32351..=32353).contains(&rival_at.x) && (31596..=31598).contains(&rival_at.y) {
+            reached_basket = true;
+            break;
+        }
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(1))
+            .ok_or("Fryclops pursuit clock")?;
+    }
+    assert!(
+        reached_basket,
+        "the live rival follows the player into the basket"
+    );
+    arrive(owner, admitted, tile(position(32348, 31594, -6))).await?;
+    assert_eq!(
+        apply_tool(owner, admitted, AXE, CATAPULT).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(stage(h, STORY).await?, Some(6));
+    assert_eq!(carried(h, AXE).await?, 0);
+    assert!(
+        !owner
+            .runtime
+            .lock()
+            .await
+            .matches_live_creature_identity(rival, FRYCLOPS.as_bytes())
+    );
+    arrive(owner, admitted, tile(ISLAND_RETURN_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, position(32247, 31833, -7));
+
+    arrive(owner, admitted, tile(BROOD_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, BROOD_APPROACH);
+    arrive(owner, admitted, tile(BULLTAUR_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, BULLTAUR_ARRIVAL);
+    walk(owner, admitted, StepDirection::East).await?;
+    assert_eq!(at(owner, admitted).await?, position(32875, 32373, -8));
+    walk(owner, admitted, StepDirection::West).await?;
+    walk(owner, admitted, StepDirection::South).await?;
+    assert_eq!(at(owner, admitted).await?, BULLTAUR_APPROACH);
+    arrive(owner, admitted, tile(DRACCOON_CONTACT)).await?;
+    talk(owner, admitted, draccoon, 600, "hi").await?;
+    assert!(
+        talk(owner, admitted, draccoon, 601, "mission")
+            .await?
+            .iter()
+            .any(|line| line.contains("herald"))
+    );
+    talk(owner, admitted, draccoon, 602, "mission").await?;
+    assert_eq!(stage(h, STORY).await?, Some(7));
+    let grants: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE unlock_key = 'oteryn:outfit.draccoon_herald/quest-grant/0'",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(grants, 1);
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let journal = native_journal_description(
+        owner,
+        *admitted,
+        "20 Years a Cook Quest",
+        "The Draccoon’s assignment",
+        true,
+    )
+    .await?;
+    assert!(journal.contains("Nimmersatt"), "{journal}");
+    arrive(owner, admitted, tile(BROOD_APPROACH)).await?;
+    walk(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?, BROOD_ARRIVAL);
+    Ok(())
+}

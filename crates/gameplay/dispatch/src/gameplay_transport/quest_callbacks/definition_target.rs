@@ -85,12 +85,12 @@ impl GroundUseGuard<'_, '_> {
 }
 
 #[derive(Clone)]
-pub(super) struct PendingTomb {
+pub(super) struct PendingGroundActors {
     pub(super) actors: Vec<ExactActorRef>,
     turn: std::sync::Arc<std::sync::Mutex<Option<GroundUseTurn>>>,
 }
 
-impl PendingTomb {
+impl PendingGroundActors {
     pub(super) fn new(actors: &[ExactActorRef]) -> Self {
         Self {
             actors: actors.to_vec(),
@@ -145,7 +145,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         fence: CurrentCharacterGameplayFence,
         callback: &Callback,
     ) -> Option<GroundUseGuard<'_, '_>> {
-        use sha2::{Digest, Sha256};
         let encounter = callback.effects.encounter.as_ref()?;
         let census = runtime.positioned_melee_census().ok()?;
         let mut affected = vec![encounter::koshei_defender(runtime, encounter, &census).ok()?];
@@ -158,6 +157,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 affected.push(who);
             }
         }
+        self.reserve_ground_actors(runtime, actor, command, fence, callback, affected)
+    }
+
+    pub(super) fn reserve_ground_actors(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        actor: ExactActorRef,
+        command: CommandRef,
+        fence: CurrentCharacterGameplayFence,
+        callback: &Callback,
+        affected: Vec<ExactActorRef>,
+    ) -> Option<GroundUseGuard<'_, '_>> {
+        use sha2::{Digest, Sha256};
         let proof = GroundUseProof {
             actor,
             command,

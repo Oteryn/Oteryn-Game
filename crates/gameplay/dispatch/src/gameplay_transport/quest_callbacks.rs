@@ -12,6 +12,7 @@ mod clear_area;
 mod committed_copy;
 use committed_copy::requires_encounter_copy;
 mod condition;
+mod cook_quest;
 mod court_warlock;
 mod creature_removal;
 #[cfg(test)]
@@ -101,7 +102,7 @@ struct Pending {
     nest_spawn: Option<&'static str>,
     participants: Vec<GameSessionId>,
     projection_target: Option<u64>,
-    tomb: Option<definition_target::PendingTomb>,
+    ground_actors: Option<definition_target::PendingGroundActors>,
     flame_effect_sent: bool,
     /// The exact carried tool bound into the durable World context, if any.
     selected_tool: Option<([u8; 16], Vec<u8>)>,
@@ -1007,7 +1008,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_or(true, |records| {
                 records
                     .get(&session)
-                    .is_some_and(|record| record.tomb.is_some())
+                    .is_some_and(|record| record.ground_actors.is_some())
             });
         if tomb_reserved {
             self.reconcile_quest_callback_receipts(session).await
@@ -1017,7 +1018,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// Resolve a closed transport's reserved USE before the session stream can reopen.
-    /// Historical receipt recovery does not grant player control or install a projection.
+    /// Historical receipt recovery can settle a reserved actor effect in its original owner.
     pub(super) async fn reconcile_quest_callback_receipts(&self, session: GameSessionId) -> bool {
         if !self.reconcile_scene_receipts_for_session(session).await
             || !self.reconcile_ground_use_receipt(session).await
@@ -1100,6 +1101,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                 });
             let flame = pending.flame.clone();
+            let launches_fryclops = pending.callback == cook_quest::FIRE;
             let outcome =
                 if pending.callback == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
                     let Some(callback) = self
@@ -1122,10 +1124,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     else {
                         return false;
                     };
-                    let Some(tomb) = &pending.tomb else {
+                    let Some(ground_actors) = &pending.ground_actors else {
                         return false;
                     };
-                    tomb.release(&mut *self.runtime.lock().await);
+                    ground_actors.release(&mut *self.runtime.lock().await);
                     match receipt {
                         Some(receipt) => Ok(QuestTransitionOutcome::AlreadyCommitted(receipt)),
                         None => Ok(QuestTransitionOutcome::Refused(
@@ -1171,6 +1173,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if flame.as_ref().and_then(|input|input.no_change()).is_some()=>UseDisposition::Committed,
                 Ok(_) | Err(_) => UseDisposition::Rejected,
             };
+            if launches_fryclops {
+                let Some(reservation) = &pending.ground_actors else {
+                    return false;
+                };
+                if !cook_quest::settle(
+                    &mut *self.runtime.lock().await,
+                    reservation,
+                    disposition == UseDisposition::Committed,
+                ) {
+                    return false;
+                }
+            }
             if self
                 .states
                 .command_ingress
@@ -1249,14 +1263,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     fn callback_needs_end_path_settlement(&self, pending: &Pending) -> bool {
-        pending.tomb.is_some()
+        pending.ground_actors.is_some()
             || self
                 .callback_content()
                 .iter()
                 .any(|callback| callback.key == pending.callback && may_debit(callback))
     }
 
-    /// Both a paid occurrence and tomb entry need their original actors for settlement.
+    /// A paid occurrence or reserved ground effect needs its original actors for settlement.
     pub(super) fn has_pending_paid_quest_callback(&self, session: GameSessionId) -> bool {
         if self.source_boss_publishing(session) {
             return true;
@@ -1552,22 +1566,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A cancelled replay of an already settled receipt may have parked a
             // new turn. Release it under this owner before revalidating the roster.
             if pending.ingress_settled
-                && let Some(tomb) = &pending.tomb
+                && let Some(ground_actors) = &pending.ground_actors
             {
-                tomb.release(&mut runtime);
+                ground_actors.release(&mut runtime);
             }
             let at_origin = runtime.read_actor_position(pending.actor) == Ok(pending.expected);
             if pending.ingress_settled
-                && let Some(tomb) = &pending.tomb
+                && let Some(ground_actors) = &pending.ground_actors
                 && (!at_origin
                     || map.facts.object_revision(pending.key) != pending.revision
-                    || tomb
+                    || ground_actors
                         .actors
                         .iter()
                         .any(|actor| runtime.read_actor_position(*actor).is_err()))
             {
-                // The receipt is settled. A later life, defender or sundial revision
-                // cannot inherit the interrupted visit.
+                // The receipt is settled. A new life, target or object revision
+                // cannot inherit the interrupted effect.
                 drop(runtime);
                 let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
                     return false;
@@ -3005,7 +3019,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         nest_spawn: None,
                         participants: Vec::new(),
                         projection_target: None,
-                        tomb: None,
+                        ground_actors: None,
                         flame_effect_sent: false,
                         selected_tool: None,
                     });

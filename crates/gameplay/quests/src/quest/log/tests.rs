@@ -777,3 +777,36 @@ fn pirate_journal_tracks_boarding_the_torch_and_earning_the_reward() -> Result<(
     );
     Ok(())
 }
+
+#[test]
+fn cook_journal_shows_ratha_recovery_and_the_draccoon_reward() -> Result<(), String> {
+    const STORY: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/story";
+    const ESSENCES: &str = "oteryn:quest-progress/authored/20_years_a_cook_quest/essences";
+    let source = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let journal = loader::load_embedded_quest_log(&source)?.content;
+    let quest = |facts: &Session| {
+        journal
+            .titles(facts)
+            .into_iter()
+            .find_map(|(index, title)| (title == "20 Years a Cook Quest").then_some(index))
+    };
+    assert!(quest(&Session::with(&[])).is_none());
+    let extraction = Session::with(&[(STORY, 4), (ESSENCES, 2)]);
+    let index = quest(&extraction).ok_or("Cheaty's assignment must open the Draccoon journal")?;
+    let line = journal.line(&extraction, index).ok_or("Ratha recovery")?;
+    assert!(line.missions.iter().any(|mission| {
+        mission.name == "Spirit essences recovered"
+            && mission.text == "2/3 spirit essences stored."
+            && !mission.done
+    }));
+    let finished = Session::with(&[(STORY, 7), (ESSENCES, 3)]);
+    assert!(journal.progressed(&extraction, &finished));
+    let line = journal.line(&finished, index).ok_or("Draccoon report")?;
+    assert!(line.missions.iter().any(|mission| {
+        mission.name == "The Draccoon’s assignment"
+            && mission.text.contains("Nimmersatt")
+            && mission.done
+    }));
+    Ok(())
+}

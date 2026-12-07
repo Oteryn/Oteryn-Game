@@ -106,6 +106,33 @@ impl Cohorts {
         Ok(removed)
     }
 
+    pub(super) fn one_owned_live_creature(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        character: [u8; 16],
+        session: GameSessionId,
+        callback: &str,
+        qualifies: impl Fn(ExactActorRef) -> bool,
+    ) -> Option<ExactActorRef> {
+        let current_scope = scope(runtime);
+        let cohorts = self.0.lock().ok()?;
+        let cohort = cohorts.iter().find(|cohort| {
+            cohort.scope == current_scope
+                && cohort.origin.character == character
+                && cohort.callback == callback
+                && !cohort.preparing
+                && matches!(cohort.origin.cause, QuestCause::Use(command) | QuestCause::Step(command)
+                    if command.game_session_id() == session)
+        })?;
+        let mut actors = cohort
+            .actors
+            .iter()
+            .copied()
+            .filter(|actor| qualifies(*actor));
+        let actor = actors.next()?;
+        actors.next().is_none().then_some(actor)
+    }
+
     /// Reserve before the durable write. This is projection bookkeeping, never mutation authority.
     pub(super) fn reserve<'a>(
         &'a self,

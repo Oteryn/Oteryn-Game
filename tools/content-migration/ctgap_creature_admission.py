@@ -20,6 +20,7 @@ DIRECTORIES = (
     'content/creatures/authoring/ctgap-crev-b',
     f'{AUTHORING}/samples/ctgap-crev-c',
     f'{AUTHORING}/samples/ctgap-crev-d',
+    f'{AUTHORING}/wiki-authored/cook-quest',
 )
 SOURCE = 'oteryn:source.tibiawiki'
 REVISION = 'tibiawiki-fandom:890a5121eed999f0818c1797fff8b9c2:ctgap'
@@ -132,7 +133,7 @@ def stage(root, *, expected_digest=None):
             'identity_namespace': 'mediawiki/page_id',
             'external_id': sources[key],
         })
-    if len(sources) != 244 or CHAYENNE not in sources:
+    if len(sources) != 246 or CHAYENNE not in sources:
         raise ValueError(f'CTGAP Creature cohort drift: {len(sources)} bundles')
     cohort.bindings.append({
         'source_key': SOURCE, 'source_revision': REVISION,
@@ -274,7 +275,7 @@ def apply_native(root, generated):
     }
     if not keys:
         return
-    if len(keys) != 244 or CHAYENNE not in keys:
+    if len(keys) != 246 or CHAYENNE not in keys:
         raise ValueError('CTGAP native source cohort drift')
     keys.remove(CHAYENNE)
     declarations = read_project_document(root, 'definitions/declarations.json')['authoring_profiles']

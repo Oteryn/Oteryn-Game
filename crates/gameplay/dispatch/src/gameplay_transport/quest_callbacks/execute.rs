@@ -1082,7 +1082,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     participants: Vec::new(),
                     flame_effect_sent: false,
                     projection_target: None,
-                    tomb: None,
+                    ground_actors: None,
                     selected_tool: None,
                 });
                 if !owns_reservation(pending) {
@@ -1310,7 +1310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     participants: Vec::new(),
                     flame_effect_sent: false,
                     projection_target: None,
-                    tomb: None,
+                    ground_actors: None,
                     selected_tool: None,
                 });
                 if !owns_reservation(pending) {
@@ -1755,9 +1755,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 movement_revision: expected.revision(),
                 party: party_context,
             };
-            let mut tomb_turn = if callback.key
-                == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY
+            if callback.key == super::cook_quest::LURE_RATHA
+                && !super::cook_quest::ratha_present(
+                    &self.states.quest_callbacks.personal,
+                    runtime,
+                    fence,
+                    session,
+                )
             {
+                return UseDisposition::Rejected;
+            }
+            let mut ground_actor_turn = if callback.key == super::cook_quest::FIRE {
+                let QuestCause::Use(command) = cause else {
+                    return UseDisposition::Rejected;
+                };
+                let Some(rival) = super::cook_quest::rival_for(
+                    &self.states.quest_callbacks.personal,
+                    runtime,
+                    callback,
+                    fence,
+                    session,
+                ) else {
+                    return UseDisposition::Rejected;
+                };
+                let Some(turn) = self.reserve_ground_actors(
+                    runtime,
+                    actor,
+                    command,
+                    fence,
+                    callback,
+                    vec![rival],
+                ) else {
+                    return UseDisposition::Rejected;
+                };
+                Some(turn)
+            } else if callback.key == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY {
                 let QuestCause::Use(command) = cause else {
                     return UseDisposition::Rejected;
                 };
@@ -1788,12 +1820,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     participants: party.as_ref().map_or_else(Vec::new, |plan| plan.sessions()),
                     flame_effect_sent: false,
                     projection_target: None,
-                    tomb: None,
+                    ground_actors: None,
                     selected_tool: None,
                 });
-                if let Some(actors) = tomb_turn.as_ref().and_then(|turn| turn.affected()) {
+                if let Some(actors) = ground_actor_turn.as_ref().and_then(|turn| turn.affected()) {
                     if record
-                        .tomb
+                        .ground_actors
                         .as_ref()
                         .is_some_and(|original| original.actors != actors)
                     {
@@ -1803,8 +1835,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return UseDisposition::StaleState;
                     }
                     record
-                        .tomb
-                        .get_or_insert_with(|| definition_target::PendingTomb::new(actors));
+                        .ground_actors
+                        .get_or_insert_with(|| definition_target::PendingGroundActors::new(actors));
                 }
                 if !owns_reservation(record) {
                     return UseDisposition::StaleState;
@@ -1845,12 +1877,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     record.context.get_or_insert(context).clone(),
                     record.selected_tool.clone(),
                     record.paid_arrivals.clone(),
-                    record.tomb.clone(),
+                    record.ground_actors.clone(),
                 )
             } else {
                 return UseDisposition::Rejected;
             };
-            let (resuming_publication, context, selected_tool, paid_arrivals, tomb) = context;
+            let (resuming_publication, context, selected_tool, paid_arrivals, ground_actors) =
+                context;
             let context = if let Some((source, intent)) = selected_tool {
                 let Some(context) = context.with_selected_tool(source, intent) else {
                     return UseDisposition::Rejected;
@@ -1934,8 +1967,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
             // Pending retains the exact source and receipt so the Character
             // commit can run without the Channel guards.
-            if let (Some(guard), Some(tomb)) = (&mut tomb_turn, &tomb)
-                && !tomb.retain(guard)
+            if let (Some(guard), Some(ground_actors)) = (&mut ground_actor_turn, &ground_actors)
+                && !ground_actors.retain(guard)
             {
                 return UseDisposition::Rejected;
             }
@@ -2025,7 +2058,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             };
             (runtime, states) = (&mut **current_runtime, &mut **current_states);
-            if let Some(tomb) = &tomb {
+            if let Some(ground_actors) = &ground_actors {
                 #[cfg(test)]
                 if matches!(&outcome, Ok(QuestTransitionOutcome::Committed(_)))
                     && self
@@ -2039,7 +2072,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if matches!(&outcome, Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(_))) {
                     return UseDisposition::Rejected;
                 }
-                tomb.release(runtime);
+                if callback.key == super::cook_quest::FIRE {
+                    let committed = matches!(
+                        &outcome,
+                        Ok(QuestTransitionOutcome::Committed(_)
+                            | QuestTransitionOutcome::AlreadyCommitted(_))
+                    );
+                    if !super::cook_quest::settle(runtime, ground_actors, committed) {
+                        return UseDisposition::StaleState;
+                    }
+                } else {
+                    ground_actors.release(runtime);
+                }
             }
             {
                 let current_actor = runtime.owner_fence().is_ok()
@@ -2051,7 +2095,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             lease.character_id().as_bytes() == fence.character_id.as_bytes()
                                 && lease.generation() == fence.character_lease_generation
                         })
-                        || (tomb.is_none()
+                        || (ground_actors.is_none()
                             && lease.is_none()
                             && durable_fence_current
                             && turn(fence).lease_current(runtime)))
@@ -2201,7 +2245,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.refresh_grizzly_kill_snapshot_in_runtime(runtime, session, &kill_queue);
                     }
                     // The scheduled refresh publishes objective eligibility for the tomb.
-                    if tomb_turn.is_none() {
+                    if ground_actor_turn.is_none() {
                         self.refresh_native_objective_snapshot_in_runtime(runtime, session, &kill_queue);
                     }
                     self.states.loop_ground.invalidate();
@@ -2674,7 +2718,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let _ =
                     condition::publish(runtime, states, actor, cause, condition, self.owner_now());
             }
-            if let Some(removal) = &callback.effects.creature_removal {
+            if callback.key != super::cook_quest::FIRE
+                && let Some(removal) = &callback.effects.creature_removal
+            {
                 creature_removal::publish(runtime, removal);
             }
         }

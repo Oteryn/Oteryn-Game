@@ -526,6 +526,17 @@ def validate_record(record):
             if record == expected
             else ["static activity geometry differs from its qualified source"]
         )
+    import cook_static
+    if record["provenance"]["source"].get("profile") == cook_static.SOURCE["profile"]:
+        return (
+            []
+            if any(
+                record == row["catalogue_record"]
+                for row in cook_static.records(*activity_static.official_appearances())
+            )
+            else ["Cook scenery differs from its qualified appearance"]
+        )
+
     import crystal_traversal_facts
 
     if (

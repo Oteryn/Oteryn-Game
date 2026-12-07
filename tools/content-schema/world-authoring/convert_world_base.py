@@ -1281,6 +1281,9 @@ def build(
         import pirate_torch_voyage
 
         pirate_torch_voyage.overlay_outputs(out, ROOT)
+        import draccoon_rescue_fixtures
+
+        draccoon_rescue_fixtures.overlay_outputs(out)
     return out
 
 
@@ -1373,6 +1376,7 @@ def world_otbm_totals(totals: dict, summary: dict) -> dict:
         - count(fathers_burden, "items_added")
         - count(survey_room, "items_added")
         - count(pirate_torch, "items_added")
+        - count(summary.get("source", {}).get("draccoon_rescue_fixtures", {}), "items_added")
         - count(summary.get("source", {}).get("authored_teleports", {}), "items_added")
         - count(drafted, "replaced_items_added")
         + count(replace, "items_removed")

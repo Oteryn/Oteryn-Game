@@ -187,7 +187,7 @@ class CTGAPCreatureAdmission(unittest.TestCase):
             self.assertEqual(source['sha256'], pinned['source_artifact_sha256'])
             self.assertEqual(sum(
                 row['source_revision'] == REVISION for row in sources['source_identity_bindings']
-            ), 244)
+            ), 246)
 
     def test_install_refuses_changed_cohort_before_writing(self):
         with tempfile.TemporaryDirectory() as directory:

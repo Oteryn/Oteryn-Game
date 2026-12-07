@@ -10,6 +10,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 
+import cook_static
 import crystal_traversal_facts
 import world_objects
 
@@ -276,6 +277,8 @@ TRAVERSAL_NOTES = {
     "Terrain": " Additionally one Crystal stair ground beyond the shared spawn-map grounds.",
     "WorldObject": " Additionally six Crystal traversal fixtures.",
 }
+COOK_SHARD = "content/world/objects/objects-13115-13125.json"
+COOK_NOTE = " Additionally eleven 20 Years a Cook WorldObject records."
 REGISTRY = "content/world/source-static-definitions.json"
 NOTE = " Additionally SRX-3 pinned activity static geometry: 61 Terrain and 177 WorldObject records; no Item aliases."
 
@@ -643,6 +646,12 @@ def outputs(root=ROOT):
     for family, rows in traversal.items():
         files[TRAVERSAL_SHARDS[family]] = traversal_shard(family, rows)
     registry.extend(traversal_static)
+    cook = list(cook_static.records(*official_appearances(root)))
+    files[COOK_SHARD] = traversal_shard(
+        "WorldObject", [row["catalogue_record"] for row in cook]
+    )
+    registry.extend(cook)
+    terrain_keys.update(row["identity"]["key"] for row in cook)
     registry.sort(key=lambda row: row["source_item_id"])
     terrain_keys.update(row["identity"]["key"] for row in traversal["Terrain"])
     terrain_keys.update(row["identity"]["key"] for row in traversal_static)
@@ -696,9 +705,10 @@ def outputs(root=ROOT):
                     r" Additionally SRX-3 pinned activity static geometry: [0-9]+ Terrain and [0-9]+ WorldObject records; no Item aliases\.",
                     "",
                     marker["notes"],
-                ).replace(note, "")
+                ).replace(note, "").replace(COOK_NOTE, "")
                 + NOTE
                 + note
+                + COOK_NOTE
             )
         files[name] = (json.dumps(marker, indent=2, ensure_ascii=False) + "\n").encode()
     return files

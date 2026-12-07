@@ -4,6 +4,51 @@
     {
       "binding": {
         "source_key": "oteryn:source.oteryn_authored",
+        "source_revision": "f10821fd16fed24bcfbc0f7f98be2f06eb6da97f35b603c4189d0d30815a4e84",
+        "identity_namespace": "oteryn/static_item_constructor",
+        "external_id": "44525",
+        "target": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i44525",
+          "revision": "definition-r1"
+        },
+        "disposition": "EXACT"
+      },
+      "profile_sha256": "840637bdfb2f7c8c0bfdb9135b22370db088385ae1c044b97f5a4ec990db916d"
+    },
+    {
+      "binding": {
+        "source_key": "oteryn:source.oteryn_authored",
+        "source_revision": "f10821fd16fed24bcfbc0f7f98be2f06eb6da97f35b603c4189d0d30815a4e84",
+        "identity_namespace": "oteryn/static_item_constructor",
+        "external_id": "44527",
+        "target": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i44527",
+          "revision": "definition-r1"
+        },
+        "disposition": "EXACT"
+      },
+      "profile_sha256": "f8578f2c3b39982312d61389062d7685039dae6edcbac6b625055cdfcb4c6f52"
+    },
+    {
+      "binding": {
+        "source_key": "oteryn:source.oteryn_authored",
+        "source_revision": "f10821fd16fed24bcfbc0f7f98be2f06eb6da97f35b603c4189d0d30815a4e84",
+        "identity_namespace": "oteryn/static_item_constructor",
+        "external_id": "44528",
+        "target": {
+          "family": "Item",
+          "key": "oteryn:item.tibia.i44528",
+          "revision": "definition-r1"
+        },
+        "disposition": "EXACT"
+      },
+      "profile_sha256": "b3550ac6ce9826f010709c6a25e674d30cecaf0f64ca2045a8e0820c6dff0788"
+    },
+    {
+      "binding": {
+        "source_key": "oteryn:source.oteryn_authored",
         "source_revision": "c43d55668d0ab0ffb0a33f28afd494bf3eb0475fb2601f7b6cefa88c7de40751",
         "identity_namespace": "oteryn/static_item_constructor",
         "external_id": "50335",

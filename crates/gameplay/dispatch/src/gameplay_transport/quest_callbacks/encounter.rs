@@ -755,7 +755,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let cradle = callback.key == CRADLE_BATTLE_LEVER;
-        let retire_abandoned_visit = cradle || callback.key == PIRATE_LOWER_DECK;
+        let retire_abandoned_visit = cradle
+            || callback.key == PIRATE_LOWER_DECK
+            || super::cook_quest::recycles_visit(&callback.key);
         if preflight && retire_abandoned_visit {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;

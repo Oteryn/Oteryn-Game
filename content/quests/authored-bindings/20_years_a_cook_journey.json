@@ -1,0 +1,1626 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+      "recipe_sha256": "0de8cd2e6d5dd7b2dae35d60fa075202e1f55fdebf6ce997a252a2b7e8ac2944",
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 7
+        },
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/vial",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/harp-at",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/harp-charge",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/essences",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 3
+        },
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/axes",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/extract-room",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/fryclops-island",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+        "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+        "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+        "content/world/placements/region-z07-x128-y125.b3",
+        "content/world/placements/region-z08-x128-y125.b3",
+        "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+      ],
+      "stages": [
+        {
+          "key": "s1",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-cook/accept",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "npc": "oteryn:npc.cheaty",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 1,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "take": [],
+              "give": null,
+              "achievement": null,
+              "outfit": null,
+              "reply": [
+                "Search for the entrance to the secret lair of the Draccoon at the Venore dumpster!"
+              ],
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "requires_premium": true
+            },
+            "alternatives": [
+              {
+                "key": "oteryn:quest-reward/authored-cook/offer",
+                "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+                "npc": "oteryn:npc.cheaty",
+                "keywords": [
+                  "talk"
+                ],
+                "topic": 0,
+                "next_topic": 1,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 0,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "achievement": null,
+                "outfit": null,
+                "reply": [
+                  "The Draccoon needs a capable adventurer. Will you help him?"
+                ],
+                "sources": [
+                  "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                  "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                  "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                  "content/world/placements/region-z07-x128-y125.b3",
+                  "content/world/placements/region-z08-x128-y125.b3",
+                  "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+                ],
+                "requires_premium": true
+              },
+              {
+                "key": "oteryn:quest-reward/authored-cook/decline",
+                "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+                "npc": "oteryn:npc.cheaty",
+                "keywords": [
+                  "no"
+                ],
+                "topic": 1,
+                "next_topic": 0,
+                "storage": [
+                  {
+                    "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                    "minimum": 0,
+                    "maximum": 0,
+                    "set": 0,
+                    "preserve": true
+                  }
+                ],
+                "take": [],
+                "give": null,
+                "achievement": null,
+                "outfit": null,
+                "reply": [
+                  "Come back if you change your mind."
+                ],
+                "sources": [
+                  "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                  "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                  "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                  "content/world/placements/region-z07-x128-y125.b3",
+                  "content/world/placements/region-z08-x128-y125.b3",
+                  "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+                ],
+                "requires_premium": true
+              }
+            ]
+          }
+        },
+        {
+          "key": "s2-enter",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/hideout-enter",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32974,
+                  "y": 32110,
+                  "floor": -7
+                },
+                "appearance": 44563,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32974,
+                    "y": 32110,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 44563
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32973,
+                "y": 32088,
+                "floor": -8
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 1,
+                  "maximum": 7,
+                  "set": 1,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "failure_message": "You have not earned access to this passage.",
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2-return",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/hideout-exit",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32973,
+                  "y": 32089,
+                  "floor": -8
+                },
+                "appearance": 44563,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32973,
+                    "y": 32089,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 44563
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32973,
+                "y": 32110,
+                "floor": -7
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 1,
+                  "maximum": 7,
+                  "set": 1,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "failure_message": "You have not earned access to this passage.",
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s2",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-cook/ratha-briefing",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "npc": "oteryn:npc.the_draccoon_npc",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 2
+                }
+              ],
+              "take": [],
+              "give": null,
+              "achievement": null,
+              "outfit": null,
+              "reply": [
+                "Find my friend Ratha in his Kazordoon apartment and tell him I have returned."
+              ],
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "requires_premium": true
+            }
+          }
+        },
+        {
+          "key": "s3",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/find-ratha",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 33392,
+                  "y": 31453,
+                  "floor": -15
+                },
+                "appearance": 416,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33392,
+                    "y": 31453,
+                    "floor": -15
+                  },
+                  "ordinal": 0,
+                  "appearance": 416
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 2,
+                  "maximum": 2,
+                  "set": 3
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 1,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33392,
+                        "y": 31453,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33391,
+                        "y": 31453,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33389,
+                    "y": 31452,
+                    "floor": -15
+                  },
+                  "room_max": {
+                    "x": 33394,
+                    "y": 31454,
+                    "floor": -15
+                  },
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 33393,
+                        "y": 31453,
+                        "floor": -15
+                      },
+                      "creature": "oteryn:creature.the_rest_of_ratha"
+                    }
+                  ]
+                }
+              },
+              "success_message": "You found the Rest of Ratha. Tell the Draccoon."
+            }
+          }
+        },
+        {
+          "key": "ratha-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-cook/ratha-report",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "npc": "oteryn:npc.the_draccoon_npc",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 4
+                }
+              ],
+              "take": [],
+              "give": null,
+              "achievement": null,
+              "outfit": null,
+              "reply": [
+                "Bring me three of Ratha’s spirit essences. The harp will draw him out."
+              ],
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "requires_premium": true
+            }
+          }
+        },
+        {
+          "key": "s4-room",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/return-to-ratha",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 33392,
+                  "y": 31453,
+                  "floor": -15
+                },
+                "appearance": 416,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33392,
+                    "y": 31453,
+                    "floor": -15
+                  },
+                  "ordinal": 0,
+                  "appearance": 416
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/extract-room",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 1,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33392,
+                        "y": 31453,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33391,
+                        "y": 31453,
+                        "floor": -15
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33389,
+                    "y": 31452,
+                    "floor": -15
+                  },
+                  "room_max": {
+                    "x": 33394,
+                    "y": 31454,
+                    "floor": -15
+                  },
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 33393,
+                        "y": 31453,
+                        "floor": -15
+                      },
+                      "creature": "oteryn:creature.the_rest_of_ratha"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s4-vial",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/vial-from-box",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33393,
+                  "y": 31452,
+                  "floor": -15
+                },
+                "appearance": 2471,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33393,
+                    "y": 31452,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 2471
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/vial",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i44527",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s4-harp",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/lure-ratha",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33391,
+                  "y": 31452,
+                  "floor": -15
+                },
+                "appearance": 2963,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33391,
+                    "y": 31452,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 2963
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/essences",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/harp-charge",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i44527",
+                "count": 1,
+                "selected_instance": true,
+                "reusable": true,
+                "replacement": null,
+                "target_replacement": null
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/harp-at",
+                  "from": {
+                    "kind": "elapsed_at_least",
+                    "seconds": 6
+                  },
+                  "effect": {
+                    "kind": "set_now"
+                  }
+                }
+              ],
+              "effects": {
+                "target_transform": {
+                  "position": {
+                    "x": 33392,
+                    "y": 31452,
+                    "floor": -15
+                  },
+                  "from": 3134,
+                  "to": 44598,
+                  "reset_after_ms": 6000
+                }
+              },
+              "success_message": "The harp draws out Ratha’s spirit."
+            }
+          }
+        },
+        {
+          "key": "s4-fill",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/fill-ratha-container",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33392,
+                  "y": 31452,
+                  "floor": -15
+                },
+                "appearance": 3134,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33392,
+                    "y": 31452,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 3134
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/harp-charge",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 0
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "world_requirements": [
+                {
+                  "position": {
+                    "x": 33392,
+                    "y": 31452,
+                    "floor": -15
+                  },
+                  "appearance": 44598
+                }
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i44527",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": "oteryn:item.tibia.i44528",
+                "target_replacement": null
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/harp-at",
+                  "from": {
+                    "kind": "elapsed_less_than",
+                    "seconds": 6
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 0
+                  }
+                }
+              ],
+              "success_message": "You collected Ratha’s essence."
+            }
+          }
+        },
+        {
+          "key": "s4",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/transfer-essence",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 33386,
+                  "y": 31454,
+                  "floor": -15
+                },
+                "appearance": 27918,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33386,
+                    "y": 31454,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 27918
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 4,
+                  "preserve": true
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i44528",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": "oteryn:item.tibia.i44527",
+                "target_replacement": null
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/essences",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 0,
+                    "maximum": 2
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": 1
+                  }
+                }
+              ],
+              "success_message": "You stored one spirit essence."
+            }
+          }
+        },
+        {
+          "key": "essence-report",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-cook/essence-report",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "npc": "oteryn:npc.the_draccoon_npc",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 4,
+                  "maximum": 4,
+                  "set": 5
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/essences",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "achievement": null,
+              "outfit": null,
+              "reply": [
+                "You freed Ratha. Take the Ghostlands passage to confront Fryclops."
+              ],
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "requires_premium": true
+            }
+          }
+        },
+        {
+          "key": "s5-island",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/fryclops-island",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32246,
+                  "y": 31832,
+                  "floor": -7
+                },
+                "appearance": 44563,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32246,
+                    "y": 31832,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 44563
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/fryclops-island",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "effects": {
+                "encounter": {
+                  "minimum_level": 1,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 32246,
+                        "y": 31832,
+                        "floor": -7
+                      },
+                      "to": {
+                        "x": 32353,
+                        "y": 31597,
+                        "floor": -6
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 32344,
+                    "y": 31593,
+                    "floor": -6
+                  },
+                  "room_max": {
+                    "x": 32355,
+                    "y": 31601,
+                    "floor": -6
+                  },
+                  "monsters": [
+                    {
+                      "position": {
+                        "x": 32354,
+                        "y": 31597,
+                        "floor": -6
+                      },
+                      "creature": "oteryn:creature.fryclops"
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s5-axe",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/take-fryclops-axe",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32346,
+                  "y": 31601,
+                  "floor": -6
+                },
+                "appearance": 44562,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32346,
+                    "y": 31601,
+                    "floor": -6
+                  },
+                  "ordinal": 2,
+                  "appearance": 44562
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 5,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/axes",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "effects": {
+                "item_reward": {
+                  "item": "oteryn:item.tibia.i44525",
+                  "count": 1
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "s5",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/fire-catapult",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "use",
+              "selector": {
+                "position": {
+                  "x": 32348,
+                  "y": 31595,
+                  "floor": -6
+                },
+                "appearance": 44410,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32348,
+                    "y": 31595,
+                    "floor": -6
+                  },
+                  "ordinal": 1,
+                  "appearance": 44410
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 5,
+                  "maximum": 5,
+                  "set": 6
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i44525",
+                "count": 1,
+                "selected_instance": true,
+                "replacement": null,
+                "target_replacement": null
+              },
+              "effects": {
+                "creature_removal": {
+                  "minimum": {
+                    "x": 32351,
+                    "y": 31596,
+                    "floor": -6
+                  },
+                  "maximum": {
+                    "x": 32353,
+                    "y": 31598,
+                    "floor": -6
+                  },
+                  "creatures": [
+                    "oteryn:creature.fryclops"
+                  ]
+                }
+              },
+              "success_message": "You cut the rope and launched Fryclops."
+            }
+          }
+        },
+        {
+          "key": "s5-return",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/fryclops-return",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32355,
+                  "y": 31599,
+                  "floor": -6
+                },
+                "appearance": 44563,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32355,
+                    "y": 31599,
+                    "floor": -6
+                  },
+                  "ordinal": 1,
+                  "appearance": 44563
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32247,
+                "y": 31833,
+                "floor": -7
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 5,
+                  "maximum": 7,
+                  "set": 5,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "failure_message": "You have not earned access to this passage.",
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s6-enter",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/bulltaur-lair",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32799,
+                  "y": 32365,
+                  "floor": -8
+                },
+                "appearance": 44563,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32799,
+                    "y": 32365,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 44563
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32874,
+                "y": 32373,
+                "floor": -8
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "failure_message": "You have not earned access to this passage.",
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s6",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/survey-bulltaur-lair",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32875,
+                  "y": 32373,
+                  "floor": -8
+                },
+                "appearance": 351,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32875,
+                    "y": 32373,
+                    "floor": -8
+                  },
+                  "ordinal": 0,
+                  "appearance": 351
+                }
+              },
+              "teleport": null,
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 6,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "requires_world_admission": true,
+              "return_on_failure": false,
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "success_message": "You surveyed the Bulltaur Lair. Report to the Draccoon."
+            }
+          }
+        },
+        {
+          "key": "s6-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/bulltaur-return",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 32874,
+                  "y": 32374,
+                  "floor": -8
+                },
+                "appearance": 44563,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 32874,
+                    "y": 32374,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 44563
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 32798,
+                "y": 32365,
+                "floor": -8
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 6,
+                  "maximum": 7,
+                  "set": 6,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "failure_message": "You have not earned access to this passage.",
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s7-brood",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/nimmersatt-breeding-ground",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 33187,
+                  "y": 31190,
+                  "floor": -7
+                },
+                "appearance": 44563,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33187,
+                    "y": 31190,
+                    "floor": -7
+                  },
+                  "ordinal": 1,
+                  "appearance": 44563
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 33216,
+                "y": 31125,
+                "floor": -14
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "failure_message": "You have not earned access to this passage.",
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s7-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-cook/nimmersatt-return",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "trigger": "step_in",
+              "selector": {
+                "position": {
+                  "x": 33216,
+                  "y": 31126,
+                  "floor": -14
+                },
+                "appearance": 44563,
+                "unique": null,
+                "action": null,
+                "native": {
+                  "position": {
+                    "x": 33216,
+                    "y": 31126,
+                    "floor": -14
+                  },
+                  "ordinal": 1,
+                  "appearance": 44563
+                }
+              },
+              "lever": null,
+              "reversible": false,
+              "passages": [],
+              "teleport": {
+                "x": 33187,
+                "y": 31191,
+                "floor": -7
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": true,
+              "failure_message": "You have not earned access to this passage.",
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ]
+            }
+          }
+        },
+        {
+          "key": "s7",
+          "completes": true,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/authored-cook/s7",
+              "quest": "oteryn:quest.authored.20_years_a_cook_quest",
+              "npc": "oteryn:npc.the_draccoon_npc",
+              "keywords": [
+                "mission"
+              ],
+              "topic": 0,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/story",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 7
+                },
+                {
+                  "track": "oteryn:quest-progress/authored/20_years_a_cook_quest/bulltaur-survey",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": null,
+              "achievement": null,
+              "outfit": {
+                "outfit": "oteryn:outfit.draccoon_herald",
+                "addons": 0
+              },
+              "reply": [
+                "You recovered Ratha and studied the Bulltaur Lair. You are my herald."
+              ],
+              "sources": [
+                "canonical:content/quests/definitions/quests-00200-00299.json:sha256:3581265444d8160105663e51c0f31c3d5b22753b400abbf4ea44bddb41e0fe10",
+                "https://www.tibiawiki.com.br/index.php?title=20_Years_a_Cook_Quest&oldid=445567",
+                "https://www.tibiawiki.com.br/index.php?title=The_Draccoon_(NPC)&oldid=416298",
+                "content/world/placements/region-z07-x128-y125.b3",
+                "content/world/placements/region-z08-x128-y125.b3",
+                "oteryn-authored:chosen-recipe:20-years-a-cook-quest:quest-r1"
+              ],
+              "requires_premium": true,
+              "completes": true
+            }
+          }
+        }
+      ],
+      "admission": {
+        "minimum_level": 0,
+        "premium": true
+      }
+    }
+  ]
+}
