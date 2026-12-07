@@ -159,7 +159,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         let operations = self.operations();
         self.transport.post("hello", json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
-            "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
+            "catalog_digest":crate::read::activity::catalog_digest()?,
             "operations":operations.iter().map(|op| {
                 json!({"operation":op,"version":if op == Operation::PlayerKick.name() { 2 } else { 1 }})
             }).chain(crate::read::activity::query_registration()).collect::<Vec<_>>(),
@@ -258,7 +258,10 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .map_err(|_| E::AdmInternal)?
         };
         let replay_digest = match op {
-            op if op == Operation::OpsAlertsAck || op.is_sanction_write() => {
+            op if op == Operation::OpsAlertsAck
+                || op.is_sanction_write()
+                || crate::read::activity::handles(op, r.operation_version) =>
+            {
                 digest(&(replay_digest, r.dry_run)).map_err(|_| E::AdmInternal)?
             }
             Operation::AnalyticsQuery if r.params["query_id"] == "top_wealth" => {

@@ -30,15 +30,17 @@ impl Fact {
             return Ok(());
         }
 
-        let eligible: bool = sqlx::query_scalar("SELECT analytics_internal.ensure_economy_day($1)")
-            .bind(self.occurred_at_ms)
-            .fetch_one(&mut **tx)
-            .await?;
+        let eligible: bool =
+            sqlx::query_scalar("SELECT analytics_internal.ensure_economy_day($1, $2)")
+                .bind(self.world_id)
+                .bind(self.occurred_at_ms)
+                .fetch_one(&mut **tx)
+                .await?;
         if !eligible {
             // Expired rows must never be resurrected. A future timestamp
             // instead keeps the batch pending so it can be investigated.
             let expired: bool = sqlx::query_scalar(
-                "SELECT $1 < floor(extract(epoch FROM statement_timestamp()) * 1000)
+                "SELECT $1::bigint < floor(extract(epoch FROM statement_timestamp()) * 1000)
                     - 34560000000",
             )
             .bind(self.occurred_at_ms)

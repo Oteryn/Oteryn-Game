@@ -36,7 +36,7 @@ CREATE TABLE analytics_internal.fact_market_trade (
 ) PARTITION BY RANGE (occurred_at_ms);
 
 -- One-day partitions are created only for facts within ordinary retention.
-CREATE FUNCTION analytics_internal.ensure_economy_day(p_at bigint) RETURNS boolean
+CREATE FUNCTION analytics_internal.ensure_economy_day(p_world uuid, p_at bigint) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
 AS $$
 DECLARE
@@ -46,7 +46,10 @@ DECLARE
     parent_name text;
     child_name text;
 BEGIN
-    IF p_at IS NULL OR p_at < now_ms - 400 * day_ms OR p_at > now_ms + day_ms THEN
+    IF p_at IS NULL OR p_at < 0 OR p_at > now_ms + day_ms OR (
+        p_at < now_ms - 400 * day_ms
+        AND NOT analytics_private.is_held(p_world, p_at, p_at + 1)
+    ) THEN
         RETURN false;
     END IF;
     PERFORM pg_advisory_xact_lock(hashtext('oteryn_analytics_economy_day'));
@@ -61,8 +64,8 @@ BEGIN
     RETURN true;
 END
 $$;
-REVOKE ALL ON FUNCTION analytics_internal.ensure_economy_day(bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION analytics_internal.ensure_economy_day(bigint) TO oteryn_analytics_writer;
+REVOKE ALL ON FUNCTION analytics_internal.ensure_economy_day(uuid,bigint) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION analytics_internal.ensure_economy_day(uuid,bigint) TO oteryn_analytics_writer;
 GRANT INSERT ON analytics_internal.economy_receipt, analytics_internal.fact_item_flow,
     analytics_internal.fact_currency_flow, analytics_internal.fact_market_trade TO oteryn_analytics_writer;
 
@@ -113,6 +116,10 @@ BEGIN
     ORDER BY day_ms, world_id LIMIT 1 FOR UPDATE SKIP LOCKED;
     IF NOT FOUND THEN
         RETURN false;
+    END IF;
+    IF job.day_ms < (floor(extract(epoch FROM now()) / 86400)::bigint - 400) * 86400000 THEN
+        DELETE FROM analytics_internal.economy_dirty WHERE world_id = job.world_id AND day_ms = job.day_ms;
+        RETURN true;
     END IF;
     day_end := job.day_ms + 86400000;
     DELETE FROM analytics_rollup.economy

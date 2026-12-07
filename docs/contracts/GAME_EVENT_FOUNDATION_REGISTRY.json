@@ -162,6 +162,18 @@
     "durable_unknown_schema_behavior": "quarantine_or_reject_without_loss_or_reinterpretation",
     "best_effort_unknown_schema_behavior": "counted_drop_or_reject; never_claim_complete"
   },
+  "admin_analytics_projections": {
+    "owner_gate": "ADM-G8",
+    "status": "provisioned_by_game_operator",
+    "contract": "docs/contracts/admin-analytics/projections-v1.md",
+    "envelope_scope": "Game-local projection rows; existing canonical audit envelopes keep their retention and purpose",
+    "sources": [
+      {"id":"activity_spool_v1","inputs":["SESSION_STARTED","SESSION_ENDED","LEVEL_CHANGED","PLAYER_DIED"],"purpose":"Pseudonymous Activity, session and progression observations","retention_days":90},
+      {"id":"currency_flow_v1","inputs":["game_gold_movements"],"purpose":"Classify authoritative currency sources, sinks and transfers by World","retention_days":400},
+      {"id":"item_custody_flow_v1","inputs":["game_item_instances","game_character_stash_balances"],"purpose":"Measure typed item supply deltas across live and virtual custody by World","retention_days":400},
+      {"id":"market_execution_v1","inputs":["game_market_history","game_market_settlements","game_market_offers"],"purpose":"Measure executed Market trade units and value by World and item","retention_days":400}
+    ]
+  },
   "required_event_type_fields": ["id","name","owner_gate","payload_schema","payload_message","current_schema_revision","durability_class","privacy_class_floor","retention_profile_id","atomic_mutation_evidence"],
   "event_types": [
     {

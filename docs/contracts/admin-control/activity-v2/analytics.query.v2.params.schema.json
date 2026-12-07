@@ -38,6 +38,7 @@
         "ccu_peak",
         "dau",
         "players_online",
+        "queue_drops",
         "session_length"
       ]
     },

@@ -322,7 +322,8 @@ impl Worker {
             Err(rejection) => return Ok(Err(rejection)),
         };
         let valid_date: bool =
-            sqlx::query_scalar("SELECT analytics_internal.ensure_telemetry_day($1)")
+            sqlx::query_scalar("SELECT analytics_internal.ensure_telemetry_day($1, $2)")
+                .bind(stream)
                 .bind(event.at_ms)
                 .fetch_one(&mut **tx)
                 .await?;

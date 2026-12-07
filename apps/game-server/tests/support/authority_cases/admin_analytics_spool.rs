@@ -30,6 +30,112 @@ async fn publish(runtime: &PgPool, stream: Uuid, batch: Value) -> TestResult {
     Ok(())
 }
 
+async fn custody_and_market_fixture(game: &PgPool, world: Uuid, at_ms: i64) -> TestResult {
+    let mut tx = game.begin().await?;
+    // Isolated retained source fixture. Keep the actual projection triggers
+    // active while bypassing the unrelated Game admission/settlement guards.
+    sqlx::raw_sql(
+        "ALTER TABLE game_item_instances ENABLE ALWAYS TRIGGER adm_analytics_item_delta;
+         ALTER TABLE game_market_history ENABLE ALWAYS TRIGGER adm_analytics_market;
+         SET LOCAL session_replication_role = replica;",
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query(
+        "INSERT INTO game_item_instances
+            (item_instance_id, world_id, definition_family, definition_production_key,
+             definition_revision_ref, quantity, lifecycle, minted_transaction_id)
+         VALUES ($1,$2,'Item','oteryn:item.tibia.i3031','fixture',5,1,$3)",
+    )
+    .bind(uuid(26))
+    .bind(world)
+    .bind(uuid(27))
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query("UPDATE game_item_instances SET quantity=3 WHERE item_instance_id=$1")
+        .bind(uuid(26))
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_market_offers
+            (offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,
+             piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold)
+         VALUES ($1,$2,'oteryn:item.tibia.i3031','fixture',2,$3,$4,17,10,8,$5,$5+2592000000000,1,0,0)",
+    )
+    .bind(uuid(28)).bind(world).bind(uuid(5)).bind(uuid(6)).bind(at_ms * 1000)
+    .execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_market_settlements
+            (transaction_id,offer_id,world_id,account_id,kind,fee,escrow_delta,moved_units,occurred_at_us)
+         VALUES ($1,$2,$3,$4,2,0,0,2,$5)",
+    )
+    .bind(uuid(29)).bind(uuid(28)).bind(world).bind(uuid(5)).bind(at_ms * 1000)
+    .execute(&mut *tx).await?;
+    sqlx::query(
+        "INSERT INTO game_market_history(transaction_id,character_id,offer_id,amount,price,occurred_at_us)
+         VALUES ($1,$2,$4,2,17,$5),($1,$3,$4,2,17,$5)",
+    )
+    .bind(uuid(29)).bind(uuid(6)).bind(uuid(30)).bind(uuid(28)).bind(at_ms * 1000)
+    .execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+async fn held_death_expires_on_release(
+    analytics: &PgPool,
+    stream: Uuid,
+    recent: i64,
+) -> TestResult {
+    let old_day = recent / 86_400_000 * 86_400_000 - 91 * 86_400_000;
+    sqlx::query("SELECT analytics_internal.make_telemetry_day($1)")
+        .bind(old_day)
+        .execute(analytics)
+        .await?;
+    sqlx::query(
+        "INSERT INTO analytics_internal.fact_death
+            (stream_id,event_id,occurred_at_ms,character_actor_id,level,cause)
+         VALUES ($1,$2,$4,uuidv7(),7,'CREATURE'),($1,$3,$4+10,uuidv7(),7,'CREATURE')",
+    )
+    .bind(stream)
+    .bind(uuid(31))
+    .bind(uuid(32))
+    .bind(old_day)
+    .execute(analytics)
+    .await?;
+    sqlx::query(
+        "INSERT INTO analytics_private.legal_hold(hold_id,world_id,from_ms,to_ms,reason,placed_by)
+         VALUES ($1,$2,$3,$3+1,'expiry fixture','fixture-admin')",
+    )
+    .bind(uuid(33))
+    .bind(uuid(3))
+    .bind(old_day)
+    .execute(analytics)
+    .await?;
+    for expected in [vec![uuid(31)], vec![]] {
+        sqlx::raw_sql(
+            "UPDATE analytics_internal.retention_schedule SET next_at=now();
+                       SELECT analytics_internal.run_retention();",
+        )
+        .execute(analytics)
+        .await?;
+        let remaining: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT event_id FROM analytics_internal.fact_death WHERE occurred_at_ms < $1",
+        )
+        .bind(recent)
+        .fetch_all(analytics)
+        .await?;
+        assert_eq!(remaining, expected);
+        if !expected.is_empty() {
+            sqlx::query(
+                "UPDATE analytics_private.legal_hold SET released_at=clock_timestamp(), released_by='fixture-admin'
+                 WHERE hold_id=$1",
+            )
+            .bind(uuid(33)).execute(analytics).await?;
+        }
+    }
+    Ok(())
+}
+
 async fn scenario(game: &Database, analytics: &Database) -> TestResult {
     let producer = PgPoolOptions::new()
         .after_connect(|conn, _| {
@@ -210,6 +316,24 @@ async fn scenario(game: &Database, analytics: &Database) -> TestResult {
     .execute(&game_owner)
     .await?;
 
+    custody_and_market_fixture(&game_owner, uuid(3), minute).await?;
+    sqlx::query(
+        "REVOKE INSERT ON analytics_internal.fact_market_trade FROM oteryn_analytics_writer",
+    )
+    .execute(&inspector)
+    .await?;
+    assert!(matches!(
+        worker.poll(Some(stream)).await,
+        Err(WorkerError::Database(Some(code))) if code == "42501"
+    ));
+    let pending_after_rollback: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM game_analytics_spool.economy_events")
+            .fetch_one(&source)
+            .await?;
+    assert_eq!(pending_after_rollback, 4);
+    sqlx::query("GRANT INSERT ON analytics_internal.fact_market_trade TO oteryn_analytics_writer")
+        .execute(&inspector)
+        .await?;
     for _ in 0..2 {
         worker
             .poll(Some(stream))
@@ -239,6 +363,31 @@ async fn scenario(game: &Database, analytics: &Database) -> TestResult {
             .fetch_one(&source)
             .await?;
     assert_eq!(source_pending, 0);
+    let values: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT kind, units::text, trade_gold::text FROM analytics_rollup.economy
+         WHERE world_id=$1 AND grain_ms=86400000 AND kind IN ('item','market')
+         ORDER BY kind",
+    )
+    .bind(uuid(3))
+    .fetch_all(&inspector)
+    .await?;
+    assert_eq!(
+        values,
+        vec![
+            ("item".into(), "3".into(), "0".into()),
+            ("market".into(), "2".into(), "34".into())
+        ]
+    );
+    let lost: String = sqlx::query_scalar(
+        "SELECT (queue_full + spool_full + publish_failed)::text FROM analytics_rollup.queue_drops
+         WHERE world_id=$1 AND grain_ms=86400000",
+    )
+    .bind(uuid(3))
+    .fetch_one(&inspector)
+    .await?;
+    assert_eq!(lost, "3");
+    held_death_expires_on_release(&inspector, stream, minute).await?;
+
     assert!(matches!(
         Worker::new(source, writer, [5; 32], 1).await,
         Err(WorkerError::EpochMismatch)

@@ -61,6 +61,7 @@
         "ccu_peak",
         "dau",
         "players_online",
+        "queue_drops",
         "session_length"
       ]
     },
@@ -70,16 +71,35 @@
         "bucket": {
           "type": "string"
         },
-        "samples": {
+        "length_bins": {
           "type": [
-            "string",
+            "array",
             "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Decimal"
+          },
+          "maxItems": 5,
+          "minItems": 5
+        },
+        "samples": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
           ]
         },
         "value": {
-          "type": [
-            "string",
-            "null"
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Decimal"
+            },
+            {
+              "type": "null"
+            }
           ]
         }
       },
@@ -124,6 +144,11 @@
         "PARTIAL",
         "UNKNOWN"
       ]
+    },
+    "Decimal": {
+      "description": "Exact nonnegative amount or count, including values outside JSON's safe integer range.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
     },
     "Grain": {
       "type": "string",

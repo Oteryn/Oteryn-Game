@@ -77,14 +77,18 @@ INSERT INTO analytics_internal.fact_level SELECT * FROM analytics_internal.fact_
 DROP TABLE analytics_internal.fact_session_previous, analytics_internal.fact_death_previous,
     analytics_internal.fact_level_previous;
 
-CREATE FUNCTION analytics_internal.ensure_telemetry_day(p_at bigint) RETURNS boolean
+CREATE FUNCTION analytics_internal.ensure_telemetry_day(p_stream uuid, p_at bigint) RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
 DECLARE
     start_ms bigint := p_at / 86400000 * 86400000;
     today bigint := floor(extract(epoch FROM now()) / 86400)::bigint * 86400000;
 BEGIN
-    IF p_at IS NULL OR p_at < 0 OR start_ms < today - 90 * 86400000::bigint
-        OR start_ms > today + 86400000 THEN
+    IF p_at IS NULL OR p_at < 0 OR start_ms > today + 86400000
+        OR (start_ms < today - 90 * 86400000::bigint AND NOT EXISTS (
+            SELECT FROM analytics_internal.spool_checkpoint c WHERE c.stream_id = p_stream
+                AND analytics_private.is_held(c.world_id, p_at, p_at + 1)
+        ))
+    THEN
         RETURN false;
     END IF;
     -- Serialize partition DDL across batches, including retention cleanup.
@@ -93,9 +97,9 @@ BEGIN
     RETURN true;
 END
 $$;
-REVOKE ALL ON FUNCTION analytics_internal.ensure_telemetry_day(bigint),
+REVOKE ALL ON FUNCTION analytics_internal.ensure_telemetry_day(uuid,bigint),
     analytics_internal.make_telemetry_day(bigint) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION analytics_internal.ensure_telemetry_day(bigint) TO oteryn_analytics_writer;
+GRANT EXECUTE ON FUNCTION analytics_internal.ensure_telemetry_day(uuid,bigint) TO oteryn_analytics_writer;
 GRANT SELECT, INSERT ON analytics_internal.fact_session_key TO oteryn_analytics_writer;
 GRANT SELECT, INSERT, UPDATE ON analytics_internal.fact_session TO oteryn_analytics_writer;
 GRANT INSERT ON analytics_internal.fact_death, analytics_internal.fact_level TO oteryn_analytics_writer;

@@ -1,8 +1,8 @@
 use super::{analytics, begin, check_deadline, db_error, parse, required};
 use oteryn_admin_contracts::{
     ActivityContext, ActivityMetric, ActivityPoint, ActivityQuery, ActivityResult,
-    AnalyticsCatalog, AnalyticsMetric, Completeness, ECONOMY_QUERY_IDS, ErrorCode as E, Grain,
-    Operation, OperationResult, Request, Watermark,
+    AnalyticsCatalog, AnalyticsMetric, Completeness, Decimal, ECONOMY_QUERY_IDS, ErrorCode as E,
+    Grain, Operation, OperationResult, Request, Watermark,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, postgres::PgPoolOptions};
@@ -34,6 +34,14 @@ pub(crate) fn catalog_registration() -> Option<String> {
 
 pub(crate) fn query_registration() -> Option<Value> {
     pool().map(|_| json!({"operation": Operation::AnalyticsQuery.name(), "version": 2}))
+}
+
+pub(crate) fn catalog_digest() -> Result<String, E> {
+    let mut schemas = oteryn_admin_contracts::schemas().map_err(|_| E::AdmInternal)?;
+    if pool().is_some() {
+        schemas.extend(oteryn_admin_contracts::activity_schemas().map_err(|_| E::AdmInternal)?);
+    }
+    oteryn_admin_contracts::digest(&schemas).map_err(|_| E::AdmInternal)
 }
 
 pub(crate) fn handles(op: Operation, version: u32) -> bool {
@@ -112,18 +120,26 @@ fn revision(metric: ActivityMetric) -> &'static str {
         ActivityMetric::CcuPeak => "activity-max-concurrent-sessions-v1",
         ActivityMetric::Dau => "activity-utc-day-distinct-epoch-accounts-v1",
         ActivityMetric::PlayersOnline => "activity-bucket-start-sessions-v1",
+        ActivityMetric::QueueDrops => "operations-queue-drop-discovery-v1",
         ActivityMetric::SessionLength => "activity-ended-session-mean-elapsed-ms-v1",
     }
 }
 
-async fn watermark(conn: &mut sqlx::PgConnection, world: Uuid) -> Result<Option<String>, E> {
-    let ms: Option<i64> = sqlx::query_scalar(
-        "SELECT max(bucket_ms + grain_ms) FROM analytics_rollup.activity WHERE world_id = $1",
-    )
-    .bind(world)
-    .fetch_one(conn)
-    .await
-    .map_err(db_error)?;
+async fn watermark(
+    conn: &mut sqlx::PgConnection,
+    world: Uuid,
+    queue: bool,
+) -> Result<Option<String>, E> {
+    let sql = if queue {
+        "SELECT max(heartbeat_ms) FROM analytics_rollup.ingestion_progress WHERE world_id = $1"
+    } else {
+        "SELECT max(bucket_ms + grain_ms) FROM analytics_rollup.activity WHERE world_id = $1"
+    };
+    let ms: Option<i64> = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(world)
+        .fetch_one(conn)
+        .await
+        .map_err(db_error)?;
     ms.map(timestamp).transpose()
 }
 
@@ -133,14 +149,36 @@ pub(crate) async fn execute(
     worlds: &[String],
     deadline: Instant,
 ) -> Result<OperationResult, E> {
+    execute_on(
+        pool().ok_or(E::AdmTargetUnavailable)?,
+        op,
+        request,
+        worlds,
+        deadline,
+    )
+    .await
+}
+
+pub(crate) async fn execute_on(
+    pool: &PgPool,
+    op: Operation,
+    request: &Request,
+    worlds: &[String],
+    deadline: Instant,
+) -> Result<OperationResult, E> {
     validate_request(op, request, worlds)?;
-    let pool = pool().ok_or(E::AdmTargetUnavailable)?;
     match op {
         Operation::AnalyticsCatalog => {
             let mut tx = begin(pool, deadline).await?;
-            let frontier = match request.target.world_id.as_deref() {
-                Some(world) => watermark(&mut tx, scoped_world(world, worlds)?).await?,
-                None => None,
+            let (frontier, queue_frontier) = match request.target.world_id.as_deref() {
+                Some(world) => {
+                    let world = scoped_world(world, worlds)?;
+                    (
+                        watermark(&mut tx, world, false).await?,
+                        watermark(&mut tx, world, true).await?,
+                    )
+                }
+                None => (None, None),
             };
             tx.commit().await.map_err(db_error)?;
             let mut metrics: Vec<_> = ActivityMetric::ALL
@@ -148,7 +186,11 @@ pub(crate) async fn execute(
                 .map(|id| AnalyticsMetric {
                     query_id: id.name().into(),
                     metric_revision: revision(id).into(),
-                    watermark: frontier.clone(),
+                    watermark: if matches!(id, ActivityMetric::QueueDrops) {
+                        queue_frontier.clone()
+                    } else {
+                        frontier.clone()
+                    },
                 })
                 .chain(ECONOMY_QUERY_IDS.iter().map(|id| AnalyticsMetric {
                     query_id: (*id).into(),
@@ -178,27 +220,41 @@ async fn query(
 ) -> Result<ActivityResult, E> {
     let (from, to, grain) = bounds(&filters)?;
     let mut tx = begin(pool, deadline).await?;
-    let rows: Vec<(i64, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT bucket_ms, CASE $5
+    sqlx::query("SET LOCAL work_mem = '4MB'")
+        .execute(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    let queue = matches!(filters.query_id, ActivityMetric::QueueDrops);
+    let sql = if queue {
+        "SELECT bucket_ms, (queue_full + spool_full + publish_failed)::text,
+            NULL::text, NULL::bigint[]
+         FROM analytics_rollup.queue_drops WHERE world_id = $1 AND grain_ms = $2
+            AND bucket_ms >= $3 AND bucket_ms < $4 AND $5::text = 'queue_drops'
+         ORDER BY bucket_ms LIMIT 10000"
+    } else {
+        "SELECT bucket_ms, CASE $5::text
              WHEN 'players_online' THEN online::text
              WHEN 'ccu_peak' THEN peak::text
              WHEN 'dau' THEN dau::text
              WHEN 'session_length' THEN trunc(session_duration_ms / nullif(session_count,0))::text
          END,
-         CASE WHEN $5 = 'session_length' THEN session_count::text END
+         CASE WHEN $5 = 'session_length' THEN session_count::text END,
+         CASE WHEN $5 = 'session_length' THEN length_bins END
          FROM analytics_rollup.activity WHERE world_id = $1 AND grain_ms = $2
             AND bucket_ms >= $3 AND bucket_ms < $4
-         ORDER BY bucket_ms LIMIT 10000",
-    )
-    .bind(world)
-    .bind(grain)
-    .bind(from)
-    .bind(to)
-    .bind(filters.query_id.name())
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(db_error)?;
-    let watermark = watermark(&mut tx, world).await?;
+         ORDER BY bucket_ms LIMIT 10000"
+    };
+    type Row = (i64, Option<String>, Option<String>, Option<Vec<i64>>);
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(world)
+        .bind(grain)
+        .bind(from)
+        .bind(to)
+        .bind(filters.query_id.name())
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_error)?;
+    let watermark = watermark(&mut tx, world, queue).await?;
     tx.commit().await.map_err(db_error)?;
     check_deadline(deadline)?;
     let completeness = if rows.is_empty() {
@@ -208,11 +264,27 @@ async fn query(
     };
     let rows = rows
         .into_iter()
-        .map(|(bucket, value, samples)| {
+        .map(|(bucket, value, samples, bins)| {
+            let length_bins = bins
+                .map(|bins| {
+                    bins.into_iter()
+                        .map(|n| Decimal::try_from(n.to_string()).map_err(|_| E::AdmInternal))
+                        .collect::<Result<Vec<_>, E>>()?
+                        .try_into()
+                        .map_err(|_| E::AdmInternal)
+                })
+                .transpose()?;
             Ok(ActivityPoint {
                 bucket: timestamp(bucket)?,
-                value,
-                samples,
+                value: value
+                    .map(Decimal::try_from)
+                    .transpose()
+                    .map_err(|_| E::AdmInternal)?,
+                samples: samples
+                    .map(Decimal::try_from)
+                    .transpose()
+                    .map_err(|_| E::AdmInternal)?,
+                length_bins,
             })
         })
         .collect::<Result<Vec<_>, E>>()?;

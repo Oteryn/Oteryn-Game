@@ -22,7 +22,7 @@ CREATE FUNCTION analytics_private.guard_hold() RETURNS trigger
 LANGUAGE plpgsql SET search_path = pg_catalog AS $$
 BEGIN
     PERFORM pg_advisory_xact_lock(hashtext('oteryn_analytics_retention'));
-    IF TG_OP = 'DELETE' OR (TG_OP = 'UPDATE' AND (
+    IF TG_OP IN ('DELETE', 'TRUNCATE') OR (TG_OP = 'UPDATE' AND (
         OLD.released_at IS NOT NULL OR NEW.released_at IS NULL
         OR (OLD.hold_id, OLD.world_id, OLD.from_ms, OLD.to_ms, OLD.reason, OLD.placed_by, OLD.placed_at)
           IS DISTINCT FROM
@@ -35,6 +35,8 @@ END
 $$;
 CREATE TRIGGER analytics_hold_guard BEFORE INSERT OR UPDATE OR DELETE ON analytics_private.legal_hold
 FOR EACH ROW EXECUTE FUNCTION analytics_private.guard_hold();
+CREATE TRIGGER analytics_hold_truncate BEFORE TRUNCATE ON analytics_private.legal_hold
+FOR EACH STATEMENT EXECUTE FUNCTION analytics_private.guard_hold();
 
 CREATE FUNCTION analytics_private.is_held(p_world uuid, p_start bigint, p_end bigint)
 RETURNS boolean LANGUAGE sql STABLE SET search_path = pg_catalog AS $$
@@ -135,7 +137,7 @@ BEGIN
     GET DIAGNOSTICS removed = ROW_COUNT;
     backlog := backlog OR removed = 1000;
 
-    FOREACH table_name IN ARRAY ARRAY['activity', 'economy'] LOOP
+    FOREACH table_name IN ARRAY ARRAY['activity', 'economy', 'queue_drops'] LOOP
         EXECUTE format('DELETE FROM analytics_rollup.%1$I f USING
             (SELECT ctid FROM analytics_rollup.%1$I t
              WHERE ((grain_ms = 60000 AND bucket_ms < $1) OR (grain_ms = 3600000 AND bucket_ms < $2))

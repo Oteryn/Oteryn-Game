@@ -11,11 +11,12 @@ CREATE TABLE analytics_rollup.activity (
     world_id uuid NOT NULL,
     grain_ms bigint NOT NULL CHECK (grain_ms IN (60000, 3600000, 86400000)),
     bucket_ms bigint NOT NULL,
-    online bigint NOT NULL,
+    online bigint,
     peak bigint NOT NULL,
     dau bigint,
     session_count bigint NOT NULL,
     session_duration_ms numeric(30, 0) NOT NULL,
+    length_bins bigint[] NOT NULL CHECK (cardinality(length_bins) = 5),
     PRIMARY KEY (world_id, grain_ms, bucket_ms)
 );
 CREATE INDEX activity_expiry ON analytics_rollup.activity(grain_ms, bucket_ms);
@@ -86,6 +87,10 @@ BEGIN
     IF NOT FOUND THEN
         RETURN false;
     END IF;
+    IF job.day_ms < (floor(extract(epoch FROM now()) / 86400)::bigint - 90) * 86400000 THEN
+        DELETE FROM analytics_internal.activity_dirty WHERE world_id = job.world_id AND day_ms = job.day_ms;
+        RETURN true;
+    END IF;
     day_end := job.day_ms + 86400000;
 
     DELETE FROM analytics_rollup.activity
@@ -131,18 +136,29 @@ BEGIN
     ),
     lengths AS (
         SELECT g.grain, s.ended_at_ms / g.grain * g.grain AS tick,
-            count(*) AS session_count, sum(s.duration_ms) AS session_duration_ms
+            count(*) AS session_count, sum(s.duration_ms) AS session_duration_ms,
+            ARRAY[
+                count(*) FILTER (WHERE s.duration_ms < 60000),
+                count(*) FILTER (WHERE s.duration_ms >= 60000 AND s.duration_ms < 300000),
+                count(*) FILTER (WHERE s.duration_ms >= 300000 AND s.duration_ms < 1800000),
+                count(*) FILTER (WHERE s.duration_ms >= 1800000 AND s.duration_ms < 3600000),
+                count(*) FILTER (WHERE s.duration_ms >= 3600000)
+            ] AS bins
         FROM analytics_internal.fact_session s JOIN coverage c USING (stream_id)
         CROSS JOIN unnest(ARRAY[60000,3600000,86400000]::bigint[]) AS g(grain)
         WHERE s.started_at_ms IS NOT NULL AND s.ended_at_ms >= greatest(job.day_ms, c.registered_ms)
             AND s.ended_at_ms < least(day_end, c.through_ms)
         GROUP BY g.grain, s.ended_at_ms / g.grain * g.grain
     )
-    SELECT job.world_id, b.grain, b.tick, coalesce(o.online,0), coalesce(o.peak,0),
+    SELECT job.world_id, b.grain, b.tick,
+        CASE WHEN EXISTS (SELECT FROM coverage WHERE registered_ms <= b.tick AND through_ms > b.tick)
+             THEN coalesce(o.online,0) END,
+        coalesce(o.peak,0),
         CASE WHEN b.grain = 86400000 THEN
             (SELECT count(DISTINCT account_actor_id) FROM spans WHERE begins < ends)
         END,
-        coalesce(l.session_count,0), coalesce(l.session_duration_ms,0)
+        coalesce(l.session_count,0), coalesce(l.session_duration_ms,0),
+        coalesce(l.bins, ARRAY[0,0,0,0,0]::bigint[])
     FROM buckets b LEFT JOIN concurrency o USING (grain,tick) LEFT JOIN lengths l USING(grain,tick)
     WHERE b.grain <> 60000 OR b.tick >= (floor(extract(epoch FROM now()) / 86400)::bigint - 7) * 86400000;
     DELETE FROM analytics_internal.activity_dirty WHERE world_id = job.world_id AND day_ms = job.day_ms;
@@ -154,3 +170,48 @@ REVOKE ALL ON FUNCTION analytics_internal.activity_dirty_range(uuid,bigint,bigin
     analytics_internal.activity_dirty_session(), analytics_internal.activity_dirty_frontier(),
     analytics_internal.refresh_activity() FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION analytics_internal.refresh_activity() TO oteryn_analytics_writer;
+
+-- Queue loss is assigned to the heartbeat that first made a cumulative
+-- counter visible. This is discovery time, not a guessed loss timestamp.
+CREATE TABLE analytics_rollup.queue_drops (
+    world_id uuid NOT NULL,
+    grain_ms bigint NOT NULL CHECK (grain_ms IN (60000, 3600000, 86400000)),
+    bucket_ms bigint NOT NULL,
+    queue_full numeric NOT NULL,
+    spool_full numeric NOT NULL,
+    publish_failed numeric NOT NULL,
+    PRIMARY KEY (world_id, grain_ms, bucket_ms)
+);
+CREATE INDEX queue_drops_expiry ON analytics_rollup.queue_drops(grain_ms, bucket_ms);
+GRANT SELECT ON analytics_rollup.queue_drops TO oteryn_analytics_reader;
+
+CREATE FUNCTION analytics_internal.rollup_queue_drops() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog AS $$
+BEGIN
+    IF NEW.heartbeat_ms IS NULL OR (
+        NEW.heartbeat_ms IS NOT DISTINCT FROM OLD.heartbeat_ms
+        AND NEW.queue_full = OLD.queue_full
+        AND NEW.spool_full = OLD.spool_full
+        AND NEW.publish_failed = OLD.publish_failed
+    ) THEN
+        RETURN NULL;
+    END IF;
+    INSERT INTO analytics_rollup.queue_drops AS totals
+        (world_id, grain_ms, bucket_ms, queue_full, spool_full, publish_failed)
+    SELECT NEW.world_id, grain, NEW.heartbeat_ms / grain * grain,
+        NEW.queue_full - OLD.queue_full, NEW.spool_full - OLD.spool_full,
+        NEW.publish_failed - OLD.publish_failed
+    FROM unnest(ARRAY[60000, 3600000, 86400000]::bigint[]) AS grains(grain)
+    WHERE (grain <> 60000 OR NEW.heartbeat_ms >= (floor(extract(epoch FROM now()) / 86400)::bigint - 7) * 86400000)
+      AND (grain <> 3600000 OR NEW.heartbeat_ms >= (floor(extract(epoch FROM now()) / 86400)::bigint - 400) * 86400000)
+    ORDER BY grain
+    ON CONFLICT (world_id, grain_ms, bucket_ms) DO UPDATE
+    SET queue_full = totals.queue_full + EXCLUDED.queue_full,
+        spool_full = totals.spool_full + EXCLUDED.spool_full,
+        publish_failed = totals.publish_failed + EXCLUDED.publish_failed;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER activity_queue_drops AFTER UPDATE ON analytics_internal.spool_checkpoint
+FOR EACH ROW EXECUTE FUNCTION analytics_internal.rollup_queue_drops();
+REVOKE ALL ON FUNCTION analytics_internal.rollup_queue_drops() FROM PUBLIC;
