@@ -12,11 +12,8 @@ use crate::native_admission_source::character_commands::{
 use crate::native_admission_source::character_services_v2::{
     CharacterCommandIntentV2, PublishCharacterCommandReceiptV2,
 };
-use serde::Deserializer;
-use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use sqlx::Row;
-use std::fmt;
 
 mod world_transfer;
 
@@ -33,10 +30,10 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         proof: &NodeIncarnationProof,
         source: &str,
-        entry: (&str, &str),
+        entry: (&str, &str, u64),
         input: Input<'_>,
     ) -> Decision {
-        let (command, operation) = entry;
+        let (command, operation, listed_source_revision) = entry;
         if !source_authority_valid(source) || !uuid_v7(operation) {
             return Decision::Transient;
         }
@@ -45,7 +42,7 @@ impl DurabilityRoot {
         };
         let raw = match input {
             Input::Intent(raw) if raw.len() <= 4096 => raw.to_vec(),
-            Input::Intent(_) | Input::Oversized => super::character_command::oversized_binding(command),
+            Input::Intent(_) | Input::Oversized => return Decision::Conflict,
             _ => return Decision::Transient,
         };
         let source = source.to_owned();
@@ -70,6 +67,7 @@ impl DurabilityRoot {
                         &source,
                         &command,
                         &operation,
+                        listed_source_revision,
                         &raw,
                         recovery.recovery_generation,
                     )
@@ -217,90 +215,13 @@ async fn replay_receipt(tx:&mut Tx<'_>,command:&str,operation:&str,raw:&[u8],rec
     Ok(None)
 }
 
-fn identity_keys_conflict(raw: &[u8], command: &str, operation: &str) -> bool {
-    struct IdentityVisitor<'a> {
-        command: &'a str,
-        operation: &'a str,
-    }
-
-    impl<'de> Visitor<'de> for IdentityVisitor<'_> {
-        type Value = Option<bool>;
-
-        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-            formatter.write_str("a JSON value")
-        }
-
-        fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-        fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-        fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-        fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-        fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-        fn visit_none<E>(self) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-        fn visit_unit<E>(self) -> Result<Self::Value, E> {
-            Ok(None)
-        }
-
-        fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
-        where
-            A: SeqAccess<'de>,
-        {
-            while sequence.next_element::<IgnoredAny>()?.is_some() {}
-            Ok(None)
-        }
-
-        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
-        where
-            A: MapAccess<'de>,
-        {
-            let mut command_seen = false;
-            let mut operation_seen = false;
-            let mut conflict = false;
-            while let Some(key) = map.next_key::<String>()? {
-                match key.as_str() {
-                    "command" => {
-                        let value = map.next_value::<Value>()?;
-                        conflict |= command_seen || value.as_str() != Some(self.command);
-                        command_seen = true;
-                    }
-                    "operation_id" => {
-                        let value = map.next_value::<Value>()?;
-                        conflict |= operation_seen || value.as_str() != Some(self.operation);
-                        operation_seen = true;
-                    }
-                    _ => {
-                        map.next_value::<IgnoredAny>()?;
-                    }
-                }
-            }
-            Ok(Some(conflict))
-        }
-    }
-
-    let mut deserializer = serde_json::Deserializer::from_slice(raw);
-    matches!(
-        deserializer.deserialize_any(IdentityVisitor { command, operation }),
-        Ok(Some(true))
-    ) && deserializer.end().is_ok()
-}
-
 async fn decide(
     durability: &DurabilityRoot,
     tx: &mut Tx<'_>,
     source: &str,
     command: &str,
     operation: &str,
+    listed_source_revision: u64,
     raw: &[u8],
     recovery: u64,
 ) -> Result<Decision, DurabilityError> {
@@ -317,48 +238,41 @@ async fn decide(
     {
         return Ok(Decision::Conflict);
     }
-    // A readable contradictory key is never a terminal no-commit refund, even
-    // when another malformed member prevents a full canonical decode.
-    if identity_keys_conflict(raw, command, operation) {
+    let Ok(intent) = CharacterCommandIntentV2::decode(raw) else {
+        return Ok(Decision::Conflict);
+    };
+    let listed_source_revision = listed_source_revision.to_string();
+    if text(&intent, "operation_id")? != operation
+        || text(&intent, "command")? != command
+        || text(&intent, "source_revision")? != listed_source_revision
+    {
         return Ok(Decision::Conflict);
     }
-    let intent = enabled
-        .then(|| CharacterCommandIntentV2::decode(raw).ok())
-        .flatten();
-    let mut code = if enabled {
-        "CHAR_CMD_INTENT_INVALID"
-    } else {
-        "CHAR_CMD_UNSUPPORTED"
-    };
+    let mut code = "CHAR_CMD_UNSUPPORTED";
     let mut facts = Vec::new();
-    let mut variant = None;
-    let mut source_revision = None;
-    let mut now = trusted_now(tx, None).await?;
-    if let Some(intent) = intent.as_ref() {
-        if text(intent, "operation_id")? != operation || text(intent, "command")? != command {
-            return Ok(Decision::Conflict);
-        }
-        variant = Some(text(intent, "variant")?);
-        source_revision = Some(text(intent, "source_revision")?);
-        let account = text(intent, "account_id")?;
-        let character = text(intent, "character_id")?;
+    let variant = text(&intent, "variant")?;
+    let source_revision = text(&intent, "source_revision")?;
+    let account = text(&intent, "account_id")?;
+    let character = text(&intent, "character_id")?;
         portfolio(tx, account).await?;
         let root = sqlx::query("SELECT account_id::text,world_id::text,name,name_key,lifecycle,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid FOR UPDATE")
             .bind(character).fetch_optional(&mut **tx).await?;
-        now = trusted_now(tx, Some(account)).await?;
-        let issued = text(intent, "issued_at_source")?
+    let now = trusted_now(tx, Some(account)).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-service-revision:'||$1||':'||$2,0))")
+        .bind(variant).bind(source_revision).execute(&mut **tx).await?;
+    let duplicate: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_receipts WHERE variant=$1 AND source_revision=$2::numeric AND result_code<>'CHAR_CMD_OPERATION_CONFLICT')")
+        .bind(variant).bind(source_revision).fetch_one(&mut **tx).await?;
+    if duplicate {
+        return Ok(Decision::Conflict);
+    }
+    if enabled {
+        let issued = text(&intent, "issued_at_source")?
             .parse::<u64>()
             .map_err(|_| DurabilityError::Unavailable)?;
-        let expires = text(intent, "expires_at_source")?
+        let expires = text(&intent, "expires_at_source")?
             .parse::<u64>()
             .map_err(|_| DurabilityError::Unavailable)?;
-        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-service-revision:'||$1||':'||$2,0))")
-            .bind(variant).bind(source_revision).execute(&mut **tx).await?;
-        let duplicate: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_receipts WHERE variant=$1 AND source_revision=$2::numeric AND result_code<>'CHAR_CMD_OPERATION_CONFLICT')")
-            .bind(variant).bind(source_revision).fetch_one(&mut **tx).await?;
-        code = if duplicate {
-            "CHAR_CMD_OPERATION_CONFLICT"
-        } else if issued > (now as u64).saturating_add(5) {
+        code = if issued > (now as u64).saturating_add(5) {
             "CHAR_CMD_INTENT_INVALID"
         } else if expires <= now as u64 {
             "CHAR_CMD_INTENT_EXPIRED"
@@ -377,7 +291,7 @@ async fn decide(
                         if root.try_get::<String, _>("account_id")? != account {
                             "CHAR_CMD_OWNER_MISMATCH"
                         } else {
-                            execute(durability, tx, intent, root, now, &mut facts).await?
+                            execute(durability, tx, &intent, root, now, &mut facts).await?
                         }
                     } else {
                         "CHAR_CMD_CHARACTER_NOT_FOUND"

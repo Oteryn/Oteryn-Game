@@ -155,8 +155,10 @@ code a cancel receives when the deadline is reached or finalization wins a race
 (`crates/gameplay/durability/src/durability/character_services.rs`, `execute`).
 Every other enabled character service command is refused with
 `CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check. A command outside the
-activation allowlist is refused with `CHAR_CMD_UNSUPPORTED` before lifecycle
-handling, after exact stored-receipt replay and contradiction checks.
+activation allowlist is refused with `CHAR_CMD_UNSUPPORTED` only after canonical
+decoding and an exact command, operation-id and source-revision match to the
+listed key. The refusal claims the same variant/revision occupancy and uses the
+same account-scoped clock rollback check as an enabled command.
 
 Automatic finalization is not a command and has no command receipt: Game
 records a `FINALIZE` change without an operation id
@@ -385,10 +387,11 @@ slots or enter a new CloseAccount manifest. The existing account-wide closure
 fence still covers their account; lifecycle 4 independently denies admission.
 Bazaar capacity uses the same live-root view. Receipt replay checks the original
 binding, process and recovery fences before any account-security refresh.
-For an enabled command, oversized reads reuse v1's bounded oversized-command
-binding and store a terminal invalid-intent receipt; a corrected intent cannot
-reuse that operation. A disabled command receives `CHAR_CMD_UNSUPPORTED` after
-the same stored-receipt, contradiction and cross-profile occupancy precedence.
+For every v2 command, an oversized, malformed, non-canonical or listed-key
+contradictory intent returns conflict without execution or a terminal receipt.
+Exact stored-receipt replay remains byte-bound and precedes fresh decision
+checks. A disabled command receives `CHAR_CMD_UNSUPPORTED` only for a canonical
+matching intent.
 
 Resync rereads ownership under the portfolio and root locks and preserves
 same-epoch quarantine. Phase one pages by the existing CharacterId primary key,

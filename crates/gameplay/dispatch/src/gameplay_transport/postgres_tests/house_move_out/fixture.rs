@@ -195,7 +195,7 @@ pub(super) async fn retire_recipient(h: &Harness, recipient: [u8; 16]) -> TestRe
             &authority,
             &h.node,
             "oteryn:character-authority:primary",
-            (command, &operation),
+            (command, &operation, 61),
             Input::Intent(raw.as_bytes()),
         )
         .await;

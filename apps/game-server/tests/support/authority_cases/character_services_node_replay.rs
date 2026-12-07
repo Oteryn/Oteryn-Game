@@ -95,7 +95,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("RenameCharacter", &operation),
+            ("RenameCharacter", &operation, 1),
             Input::Intent(&raw),
         )
         .await;
@@ -136,7 +136,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
         &node,
         &evidence,
         "oteryn:character-authority:primary",
-        ("RenameCharacter", &operation),
+        ("RenameCharacter", &operation, 1),
         Input::Intent(&raw),
     )
     .await;
@@ -161,7 +161,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
         &node,
         &evidence,
         "oteryn:character-authority:primary",
-        ("TransferCharacterWorld", &world_operation),
+        ("TransferCharacterWorld", &world_operation, 2),
         Input::Intent(&world_raw),
     )
     .await;
@@ -177,7 +177,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
         &node,
         &evidence,
         "oteryn:character-authority:primary",
-        ("ChangeCharacterSex", &sex_operation),
+        ("ChangeCharacterSex", &sex_operation, 3),
         Input::Intent(&sex_raw),
     )
     .await;
@@ -202,7 +202,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("ChangeCharacterSex", &contradictory_operation),
+            ("ChangeCharacterSex", &contradictory_operation, 7),
             Input::Intent(&contradictory_raw),
         )
         .await;
@@ -244,7 +244,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
                 &authority,
                 &node,
                 "oteryn:character-authority:primary",
-                ("ChangeCharacterSex", &duplicate_operation),
+                ("ChangeCharacterSex", &duplicate_operation, 7),
                 Input::Intent(duplicate_raw.as_bytes()),
             )
             .await;
@@ -272,7 +272,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("ChangeCharacterSex", &occupied_operation),
+            ("ChangeCharacterSex", &occupied_operation, 6),
             Input::Intent(&occupied_raw),
         )
         .await;
@@ -292,7 +292,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("ScheduleCharacterDeletion", &schedule_operation),
+            ("ScheduleCharacterDeletion", &schedule_operation, 4),
             Input::Intent(&schedule_raw),
         )
         .await;
@@ -307,7 +307,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("CancelCharacterDeletion", &cancel_operation),
+            ("CancelCharacterDeletion", &cancel_operation, 5),
             Input::Intent(&cancel_raw),
         )
         .await;
@@ -325,7 +325,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("ChangeCharacterSex", &replay_operation),
+            ("ChangeCharacterSex", &replay_operation, 7),
             Input::Intent(&replay_raw),
         )
         .await;

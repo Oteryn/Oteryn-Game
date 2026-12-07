@@ -543,6 +543,7 @@ pub trait Decider: Send {
         &mut self,
         _command: &str,
         _operation_id: &str,
+        _source_revision: u64,
         _input: Input<'_>,
     ) -> impl Future<Output = Decision> + Send {
         async { Decision::Transient }
@@ -990,7 +991,7 @@ impl<C: ReportClock, S: CommandSource, D: Decider> Consumer<C, S, D> {
         }
         let decision = if self.services_wire {
             self.decider
-                .decide_services(command, operation_id, input)
+                .decide_services(command, operation_id, entry.key.source_revision, input)
                 .await
         } else {
             self.decider.decide(command, operation_id, input).await
