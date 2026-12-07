@@ -7,6 +7,28 @@ use std::sync::Mutex;
 #[derive(Clone, Default)]
 pub(in crate::gameplay_transport) struct Recovery(Arc<Mutex<State>>);
 
+impl Recovery {
+    pub(in crate::gameplay_transport) fn matches(
+        &self,
+        command: CommandRef,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+        command_type: u32,
+        payload: &[u8],
+    ) -> bool {
+        self.0.lock().is_ok_and(|state| {
+            state
+                .original
+                .as_ref()
+                .is_some_and(|(admitted, original, kind, wire)| {
+                    *original == command
+                        && admitted.item_fence == Some(fence)
+                        && *kind == command_type
+                        && wire == payload
+                })
+        })
+    }
+}
+
 #[derive(Default)]
 struct State {
     journal: Option<PurchaseRequest>,
@@ -14,9 +36,11 @@ struct State {
     token: bool,
     failure: bool,
     definitive: bool,
-    issues: usize,
+    issued: bool,
+    attempt_value_issued: bool,
+    pending_noncommit_probe: bool,
     owns_command: bool,
-    original: Option<(AdmittedSession, u32, Vec<u8>)>,
+    original: Option<(AdmittedSession, CommandRef, u32, Vec<u8>)>,
     recovering: bool,
 }
 
@@ -27,6 +51,7 @@ tokio::task_local! {
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static STALL_ANSWER_WRITE: ();
+    pub(in crate::gameplay_transport) static LOSE_TOKEN_COMMIT: ();
 }
 
 fn update(f: impl FnOnce(&mut State)) {
@@ -62,7 +87,8 @@ pub(super) fn platform_sent() {
         owns_command = state.owns_command;
         state.platform = true;
         if owns_command {
-            state.issues += 1;
+            state.issued = true;
+            state.attempt_value_issued = true;
             state.definitive = false;
         }
     });
@@ -77,7 +103,7 @@ pub(super) fn recovering(admitted: AdmittedSession) -> bool {
         .try_with(|recovery| {
             recovery.0.lock().is_ok_and(|state| {
                 state.recovering
-                    && state.original.as_ref().is_some_and(|(original, _, _)| {
+                    && state.original.as_ref().is_some_and(|(original, _, _, _)| {
                         original.game_session_id == admitted.game_session_id
                             && original.item_fence == admitted.item_fence
                     })
@@ -110,7 +136,8 @@ fn issued(command: CommandRef) {
         // existing retry owners retain them after a sequenced read refusal.
         value_write = state.owns_command && (state.token || state.platform);
         if value_write {
-            state.issues += 1;
+            state.issued = true;
+            state.attempt_value_issued = true;
             state.definitive = false;
         }
     });
@@ -130,54 +157,129 @@ pub(in crate::gameplay_transport) async fn execute(
         return ReceiptOutcome::Committed(REJECTED);
     };
     let command = CommandRef::new(admitted.game_session_id, id);
-    let recovery = Recovery::default();
-    if let Ok(mut state) = recovery.0.lock() {
-        state.owns_command = true;
-        state.original = Some((admitted, command_type, payload.to_vec()));
-    }
-    let ingress = &owner.states.command_ingress;
-    if ingress.remember_use_wire(command, payload).is_none() {
-        return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
-    }
-    ingress.set_use_receipt(
+    let Some(recovery) = owner.states.command_ingress.bind_store_purchase(
         command,
-        Some(super::super::session_ingress::UseReceipt::StorePurchase(
-            fence,
-            recovery.clone(),
-        )),
-    );
+        fence,
+        command_type,
+        payload,
+        || {
+            let recovery = Recovery::default();
+            if let Ok(mut state) = recovery.0.lock() {
+                state.owns_command = true;
+                state.original = Some((admitted, command, command_type, payload.to_vec()));
+            }
+            recovery
+        },
+    ) else {
+        return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::RetainedOwner);
+    };
+    run_attempt(owner, admitted, command, command_type, payload, &recovery).await
+}
+
+/// Both entry and resume preserve the same issue facts and classify this attempt.
+async fn run_attempt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command: CommandRef,
+    command_type: u32,
+    payload: &[u8],
+    recovery: &Recovery,
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    let pending_noncommit_probe = {
+        let Ok(mut state) = recovery.0.lock() else {
+            return unresolved();
+        };
+        if !state.pending_noncommit_probe {
+            state.failure = false;
+            state.definitive = false;
+            state.attempt_value_issued = false;
+        }
+        state.pending_noncommit_probe
+    };
+    if pending_noncommit_probe {
+        return resolve_noncommit_probe(owner, recovery).await;
+    }
     let reply = PURCHASE
         .scope(
             recovery.clone(),
             crate::durability::observe_store_command_commit(
                 command,
                 issued,
-                super::execute(owner, admitted, command_id, command_type, payload),
+                super::execute(
+                    owner,
+                    admitted,
+                    command.command_id().get(),
+                    command_type,
+                    payload,
+                ),
             ),
         )
         .await;
+    classify_attempt(owner, recovery, reply).await
+}
+
+fn unresolved() -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    super::super::command_write::unresolved_write()
+        .unwrap_or(ReceiptOutcome::ReceiptReadFailed(
+            ReceiptReadFailure::RetainedOwner,
+        ))
+        .map(|()| REJECTED)
+}
+
+async fn classify_attempt(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    recovery: &Recovery,
+    reply: (CommandStatus, Vec<u8>),
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
     if reply.0 == CommandStatus::Accepted {
         super::super::record_committed();
         return ReceiptOutcome::Committed(reply);
     }
-    let Ok(state) = recovery.0.lock() else {
-        return super::super::command_write::unresolved_write()
-            .unwrap_or(ReceiptOutcome::ReceiptReadFailed(
-                ReceiptReadFailure::RetainedOwner,
-            ))
-            .map(|()| REJECTED);
-    };
-    if state.issues > 0 && !(state.definitive && state.issues == 1 && !state.platform) {
-        return super::super::command_write::unresolved_write()
-            .unwrap_or(ReceiptOutcome::ReceiptReadFailed(
-                ReceiptReadFailure::RetainedOwner,
-            ))
-            .map(|()| REJECTED);
+    {
+        let Ok(mut state) = recovery.0.lock() else {
+            return unresolved();
+        };
+        if state.definitive && state.attempt_value_issued && state.token && !state.platform {
+            // Keep this fact through unreadable receipts and later resume turns.
+            // Recovery must finish the probe instead of reissuing the debit.
+            state.pending_noncommit_probe = true;
+        } else if state.issued {
+            return unresolved();
+        } else if state.failure && !state.definitive {
+            return ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable);
+        } else {
+            return ReceiptOutcome::Committed(reply);
+        }
     }
-    if state.failure && !state.definitive {
-        ReceiptOutcome::ReceiptReadFailed(ReceiptReadFailure::Unavailable)
-    } else {
-        ReceiptOutcome::Committed(reply)
+    resolve_noncommit_probe(owner, recovery).await
+}
+
+async fn resolve_noncommit_probe(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    recovery: &Recovery,
+) -> ReceiptOutcome<(CommandStatus, Vec<u8>)> {
+    let journal = {
+        let Ok(state) = recovery.0.lock() else {
+            return unresolved();
+        };
+        let Some(journal) = state.journal.clone() else {
+            return unresolved();
+        };
+        journal
+    };
+    // A replay may also COMMIT after reading an earlier saved debit. Serialize
+    // with its request lock before treating the retry's rollback as absence.
+    match owner.root.read_store_purchase_answer(journal).await {
+        Ok(Some(bytes)) if wire::decode_purchase_result(&bytes).is_ok() => {
+            super::super::record_committed();
+            ReceiptOutcome::Committed((CommandStatus::Accepted, bytes))
+        }
+        Ok(None) => ReceiptOutcome::Committed(REJECTED),
+        Ok(Some(_)) => unresolved(),
+        Err(error) => {
+            flag(&error);
+            unresolved()
+        }
     }
 }
 
@@ -186,12 +288,12 @@ pub(in crate::gameplay_transport) async fn recover(
     command: CommandRef,
     recovery: &Recovery,
 ) -> Option<()> {
-    let (admitted, command_type, payload) = {
+    let (admitted, original, command_type, payload) = {
         let mut state = recovery.0.lock().ok()?;
         // Actual purchase issuance always retained its validated journal first.
         state.journal.as_ref()?;
         let original = state.original.clone()?;
-        if original.0.game_session_id != command.game_session_id() {
+        if original.1 != command {
             return None;
         }
         state.recovering = true;
@@ -199,26 +301,21 @@ pub(in crate::gameplay_transport) async fn recover(
     };
     // The original Store owner replays its exact request, journal and complete
     // fulfilment. A saved Platform answer alone cannot prove item delivery.
-    let (status, payload) = PURCHASE
-        .scope(
-            recovery.clone(),
-            super::execute(
-                owner,
-                admitted,
-                command.command_id().get(),
-                command_type,
+    match run_attempt(owner, admitted, original, command_type, &payload, recovery).await {
+        ReceiptOutcome::Committed((status, payload)) => {
+            if status == CommandStatus::Accepted {
+                wire::decode_purchase_result(&payload).ok()?;
+            }
+            owner.states.command_ingress.complete_reconciled(
+                command,
+                status == CommandStatus::Rejected,
                 &payload,
-            ),
-        )
-        .await;
-    if status != CommandStatus::Accepted {
-        return None;
+            )
+        }
+        ReceiptOutcome::NotIssued
+        | ReceiptOutcome::ReceiptReadFailed(_)
+        | ReceiptOutcome::IssuedUnknown(_) => None,
     }
-    wire::decode_purchase_result(&payload).ok()?;
-    owner
-        .states
-        .command_ingress
-        .complete_reconciled(command, false, &payload)
 }
 
 /// Read-only commands share error classification without acquiring a purchase owner.

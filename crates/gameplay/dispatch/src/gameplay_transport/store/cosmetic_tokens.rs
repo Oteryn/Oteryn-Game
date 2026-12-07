@@ -48,7 +48,7 @@ pub(super) async fn purchase(
     if !crate::content::store_cosmetics::compatible(native, cosmetic) {
         return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
     }
-    owner
+    let write = owner
         .root
         .purchase_store_cosmetic_tokens(
             owner.character,
@@ -58,8 +58,14 @@ pub(super) async fn purchase(
             request.offer_key,
             request.catalog_revision,
             native.clone(),
-        )
-        .await
-        .inspect_err(purchase_recovery::flag)
-        .ok()
+        );
+    #[cfg(test)]
+    let result = if purchase_recovery::LOSE_TOKEN_COMMIT.try_with(|()| ()).is_ok() {
+        crate::durability::with_commit_transport_loss(
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)), write,
+        ).await
+    } else { write.await };
+    #[cfg(not(test))]
+    let result = write.await;
+    result.inspect_err(purchase_recovery::flag).ok()
 }

@@ -487,8 +487,11 @@ async fn finish_retrieval(
     } else {
         None
     };
-    if delivery.is_some() { super::super::db::house_command_commit_issued(command); }
-    super::super::db::commit_semantic_transaction(tx, deadline).await?;
+    if delivery.is_some() {
+        super::super::db::commit_store_retrieval_transaction(tx, deadline, command).await?;
+    } else {
+        super::super::db::commit_semantic_transaction(tx, deadline).await?;
+    }
     Ok((retrieval, source))
 }
 

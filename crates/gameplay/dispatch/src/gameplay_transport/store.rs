@@ -1126,6 +1126,21 @@ async fn request_platform_purchase(
     ).await)
 }
 
+// Test barriers expose scheduling only; holder and PostgreSQL reads still fail naturally.
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct StoreRedispatchProbe {
+    pub answer_issued: tokio::sync::Notify,
+    pub continue_answer: tokio::sync::Notify,
+    pub retry_fence: tokio::sync::Notify,
+    pub continue_fence: tokio::sync::Notify,
+    armed: std::sync::atomic::AtomicBool,
+}
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static STORE_REDISPATCH_PROBE: Arc<StoreRedispatchProbe>;
+}
+
 async fn retain_platform_answer(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     binding: &rules::PurchaseStoreOffer,
@@ -1133,6 +1148,13 @@ async fn retain_platform_answer(
     answer: &PurchaseResult,
     recovery_fence: Option<CurrentCharacterGameplayFence>,
 ) -> Result<Vec<u8>, crate::durability::store::StoreDurabilityError> {
+    #[cfg(test)]
+    if let Ok(probe) = STORE_REDISPATCH_PROBE.try_with(Arc::clone) {
+        if !probe.armed.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            probe.answer_issued.notify_one();
+            probe.continue_answer.notified().await;
+        }
+    }
     let history = match answer {
         PurchaseResult::Accepted { order_id, .. } => {
             uuid_bytes(order_id).map(|order_id| StorePurchaseHistoryEntry {
@@ -1349,6 +1371,13 @@ async fn gameplay_fence(
     admitted: AdmittedSession,
 ) -> Option<CurrentCharacterGameplayFence> {
     let expected = admitted.item_fence?;
+    #[cfg(test)]
+    if let Ok(probe) = STORE_REDISPATCH_PROBE.try_with(Arc::clone) {
+        if probe.armed.swap(false, std::sync::atomic::Ordering::SeqCst) {
+            probe.retry_fence.notify_one();
+            probe.continue_fence.notified().await;
+        }
+    }
     let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
         .current_session_at(admitted.game_session_id)
         .await

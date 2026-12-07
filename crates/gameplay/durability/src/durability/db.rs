@@ -2912,6 +2912,19 @@ pub async fn commit_semantic_transaction(
     }).await
 }
 
+/// Store retrieval observation shares the COMMIT deadline/issuance boundary.
+pub(super) async fn commit_store_retrieval_transaction(
+    transaction: Transaction<'_, Postgres>,
+    deadline: TokioInstant,
+    command: crate::foundation::CommandRef,
+) -> Result<(), DurabilityError> {
+    commit_semantic_transaction_by(deadline, || async {
+        house_command_commit_issued(command);
+        let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
+        commit_transaction(transaction).await
+    }).await
+}
+
 tokio::task_local! {
     static STORE_COMMAND_ISSUED: (crate::foundation::CommandRef, fn(crate::foundation::CommandRef));
     static HOUSE_COMMAND_ISSUED: fn(crate::foundation::CommandRef);

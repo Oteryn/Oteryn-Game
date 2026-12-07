@@ -754,3 +754,498 @@ async fn store_house_serve(
     }
     Ok(replies)
 }
+
+#[test]
+fn store_token_recovery_transaction_timeout_completes_original_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        let lose_debit = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let lose_intent = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let h = Harness::create_with_admission_seed(admin, "store_token_noncommit", true, false)
+            .await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let (generation, pin) =
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(
+                deps.admitted.world_id,
+                None,
+            );
+        let mut owner = deps.owner(&h, &authority);
+        owner.active_generation = generation.active();
+        deps.initialize(&owner).await;
+        owner
+            .runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let current = crate::gameplay_transport::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(admitted.game_session_id)
+            .await?
+            .0;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        // Match the fixture's durable Account, rather than assuming the runtime controller seed.
+        let account: sqlx::types::Uuid = sqlx::query_scalar(
+            "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(
+            admitted
+                .item_fence
+                .ok_or("fence")?
+                .character_id
+                .as_bytes()
+                .as_slice(),
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        admitted.controller.as_mut().ok_or("controller")?.account_id = *account.as_bytes();
+        let ledger = Arc::new(Mutex::new(Ledger {
+            balance: 60,
+            advertise_claims: true,
+            world: uuid(admitted.world_id.as_bytes()),
+            ..Ledger::default()
+        }));
+        owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+            Box::new(PurchaseResponseLoss {
+                inner: FakePlatform(ledger.clone()),
+                lose_debit: lose_debit.clone(),
+                lose_intent: lose_intent.clone(),
+            }),
+            "oteryn-game/store-consumer".into(),
+        ))));
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[wire::CAPABILITY_STORE_V1, wire::cosmetic_tokens::CAPABILITY],
+        )
+        .ok_or("Store selection")?;
+
+        let _ = pin;
+        let offer = crate::content::store_cosmetics::offer("store:outfit:field-surgeon")
+            .ok_or("token offer")?;
+        let request_id = super::fixture::id(83);
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role = replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("INSERT INTO game_character_cosmetic_tokens(character_id,world_id,balance,last_claim_id) VALUES($1,$2,$3,uuidv7())")
+            .bind(sqlx::types::Uuid::from_bytes(*admitted.item_fence.ok_or("token fence")?.character_id.as_bytes()))
+            .bind(sqlx::types::Uuid::from_bytes(*admitted.world_id.as_bytes()))
+            .bind(i64::try_from(offer.price)?).execute(&mut *tx).await?;
+        tx.commit().await?;
+        let request = wire::StorePurchaseRequest {
+            purchase_request_id: request_id,
+            offer_key: offer.key.clone(),
+            catalog_revision: crate::gameplay_transport::store::active_catalogue_revision().into(),
+            price: offer.price,
+            currency: wire::cosmetic_tokens::CURRENCY.into(),
+            requested_name: None,
+        };
+        let commands = [(
+            wire::cosmetic_tokens::PURCHASE,
+            wire::encode_purchase_request(&request).map_err(debug)?,
+        )];
+        let command = CommandRef::new(
+            admitted.game_session_id,
+            CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+        );
+        // Arm only the atomic token writer. The existing transport-loss hook
+        // takes the real COMMIT error conversion and rolls its transaction back.
+        let replies = crate::gameplay_transport::store::purchase_recovery::LOSE_TOKEN_COMMIT
+            .scope((), serve(&owner, &mut admitted, &commands))
+            .await?;
+        assert!(replies.is_empty());
+        assert_purchase_owner(
+            &owner.states.command_ingress,
+            admitted,
+            command,
+            &commands[0].1,
+        )?;
+        // Fire at COMMIT, after staging the debit and answer. PostgreSQL itself
+        // terminates the transaction with 25P04; no classified error is injected.
+        sqlx::raw_sql("CREATE FUNCTION store_token_commit_timeout() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.state=2 THEN PERFORM set_config('transaction_timeout','1ms',true); PERFORM pg_sleep(1); END IF; RETURN NEW; END; $$; CREATE CONSTRAINT TRIGGER store_token_commit_timeout AFTER INSERT OR UPDATE ON store_purchase_requests DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION store_token_commit_timeout();")
+            .execute(&h.pool).await?;
+        let completed = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root)
+            .retry_until(async || {
+                owner
+                    .recover_pending_use_receipt_at_loss(&admitted, None)
+                    .await
+                    == Some(())
+            })
+            .await;
+        assert!(
+            completed,
+            "serialized absence following real 25P04 must finish the original"
+        );
+        assert!(!owner.states.command_ingress.pending(command));
+        owner
+            .states
+            .command_ingress
+            .recover_trade_continuity(&mut admitted)
+            .ok_or("token continuity")?;
+        assert_eq!(
+            admitted.continuity.next_command_id,
+            command.command_id().get() + 1
+        );
+        let balance: i64 = sqlx::query_scalar(
+            "SELECT balance FROM game_character_cosmetic_tokens WHERE character_id=$1",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(
+            *admitted.item_fence.ok_or("fence")?.character_id.as_bytes(),
+        ))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(balance, i64::try_from(offer.price)?);
+        let answers: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM store_purchase_requests WHERE purchase_request_id=$1 AND state=2",
+        )
+        .bind(sqlx::types::Uuid::from_bytes(request_id))
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(answers, 0);
+        eprintln!("STORE_TOKEN_DEFINITIVE_NONCOMMIT_POSTGRES_EXECUTED");
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}
+#[test]
+fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_failure_postgres()
+-> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        let h = Harness::create_with_admission_seed(
+            admin,
+            "store_issued_holder_redispatch",
+            true,
+            false,
+        )
+        .await?;
+        prepare_current_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let deps = Dependencies::new()?;
+        let (generation, pin) =
+            crate::content::native_gameplay::test_support::activated_with_loot_tables(
+                deps.admitted.world_id,
+                None,
+            );
+        let mut owner = deps.owner(&h, &authority);
+        owner.active_generation = generation.active();
+        deps.initialize(&owner).await;
+        owner
+            .runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
+        let mut admitted = deps.admitted;
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        let current = crate::gameplay_transport::FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(admitted.game_session_id)
+            .await?
+            .0;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        // Match the fixture's durable Account, rather than assuming the runtime controller seed.
+        let account: sqlx::types::Uuid = sqlx::query_scalar(
+            "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(
+            admitted
+                .item_fence
+                .ok_or("fence")?
+                .character_id
+                .as_bytes()
+                .as_slice(),
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        admitted.controller.as_mut().ok_or("controller")?.account_id = *account.as_bytes();
+        let ledger = Arc::new(Mutex::new(Ledger {
+            balance: 60,
+            advertise_claims: true,
+            world: uuid(admitted.world_id.as_bytes()),
+            ..Ledger::default()
+        }));
+        owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+            Box::new(FakePlatform(ledger.clone())),
+            "oteryn-game/store-consumer".into(),
+        ))));
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[wire::CAPABILITY_STORE_V1],
+        )
+        .ok_or("Store selection")?;
+
+        sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4) ON CONFLICT DO NOTHING")
+            .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice()).execute(&h.pool).await?;
+        sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+            .bind(admitted.world_id.as_bytes().as_slice()).bind(admitted.channel_id.as_bytes().as_slice())
+            .bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice())
+            .bind(pin.frame_binding().digest().as_slice()).execute(&h.pool).await?;
+
+        let commands = [purchase_request(82, "store:exercise-sword", 25)?];
+        let command = CommandRef::new(
+            admitted.game_session_id,
+            CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+        );
+        let probe = Arc::new(crate::gameplay_transport::store::StoreRedispatchProbe::default());
+        let replies = {
+            let mut serving = std::pin::pin!(
+                crate::gameplay_transport::store::STORE_REDISPATCH_PROBE
+                    .scope(probe.clone(), serve(&owner, &mut admitted, &commands),)
+            );
+            tokio::select! {
+                result = &mut serving => return Err(format!("purchase ended before send barrier: {result:?}").into()),
+                result = tokio::time::timeout(Duration::from_secs(10), probe.answer_issued.notified()) => result?,
+            }
+            assert_eq!(ledger.lock().map_err(debug)?.debits, [25]);
+            // The failed checkout occurs after the actual remote debit.
+            let held =
+                crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass())?;
+            probe.continue_answer.notify_one();
+            tokio::time::timeout(Duration::from_secs(10), async {
+                loop {
+                    tokio::select! {
+                        result = &mut serving => return Err(format!("issued command ended before holder park: {result:?}").into()),
+                        _ = tokio::task::yield_now() => {}
+                    }
+                    if h.root.has_holder_waiter() { return Ok::<_, Box<dyn std::error::Error>>(()); }
+                }
+            }).await??;
+            held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            tokio::select! {
+                result = &mut serving => return Err(format!("purchase ended before redispatch fence: {result:?}").into()),
+                result = tokio::time::timeout(Duration::from_secs(10), probe.retry_fence.notified()) => result?,
+            }
+            // The buffered original has now re-entered the real Store handler;
+            // fail its first pre-journal fence read with PostgreSQL's deadline.
+            let mut blocker = h.pool.begin().await?;
+            let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+                .fetch_one(&mut *blocker)
+                .await?;
+            sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *blocker)
+                .await?;
+            probe.continue_fence.notify_one();
+            let waiting = async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM pg_locks WHERE NOT granted AND $1=ANY(pg_blocking_pids(pid)))")
+                        .bind(blocker_pid).fetch_one(&h.pool).await?;
+                    if blocked {
+                        return Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::task::yield_now().await;
+                }
+            };
+            tokio::select! {
+                result = &mut serving => return Err(format!("redispatch skipped actual fence SELECT: {result:?}").into()),
+                result = tokio::time::timeout(Duration::from_secs(10), waiting) => result??,
+            }
+            let replies = tokio::time::timeout(Duration::from_secs(30), &mut serving).await??;
+            blocker.rollback().await?;
+            replies
+        };
+        assert!(
+            replies.is_empty(),
+            "issued redispatch sent a terminal result"
+        );
+        let ingress = &owner.states.command_ingress;
+        assert!(ingress.pending(command));
+        assert_purchase_owner(ingress, admitted, command, &commands[0].1)?;
+        assert_eq!(store_item_count(&h).await?, 0);
+        // b56fd10e overwrites this owner before the failed fence read, losing
+        // its journal; recovery then returns None permanently.
+        assert_eq!(
+            owner
+                .recover_pending_use_receipt_at_loss(&admitted, None)
+                .await,
+            Some(())
+        );
+        assert!(!ingress.pending(command));
+        assert_eq!(store_item_count(&h).await?, 1);
+        assert_eq!(ledger.lock().map_err(debug)?.debits, [25]);
+        assert_eq!(
+            owner
+                .recover_pending_use_receipt_at_loss(&admitted, None)
+                .await,
+            Some(())
+        );
+        assert_eq!(store_item_count(&h).await?, 1);
+        eprintln!("STORE_ISSUED_HOLDER_REDISPATCH_POSTGRES_EXECUTED");
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}
+
+#[test]
+fn store_claim_committed_in_channel_replays_original_source_in_house_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
+        use super::house_transfer_fixtures::{
+            RecoverySource, TRANSFER_TEST_HOUSE, initialize_transfer_source, prepare_owned_session,
+            prepare_transfer_scene,
+        };
+        use oteryn_protocol_oteryn::house_transfer as house_wire;
+
+        let h =
+            Harness::create_with_admission_seed(admin, "store_house_replay", true, false).await?;
+        let evidence = RecoverySource::start(&h).await?;
+        prepare_owned_session(&h).await?;
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let (content, cells, deps) = prepare_transfer_scene(&h).await?;
+        let mut owner = deps.owner(&h, &authority);
+        owner.active_generation = content.active();
+        owner.movement_cells = (&cells).into();
+        owner.evidence = &evidence.evidence;
+        let ledger = Arc::new(Mutex::new(Ledger {
+            balance: 60,
+            advertise_claims: true,
+            world: uuid(deps.admitted.world_id.as_bytes()),
+            ..Ledger::default()
+        }));
+        owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+            Box::new(FakePlatform(ledger.clone())),
+            "oteryn-game/store-consumer".into(),
+        ))));
+        let mut admitted =
+            initialize_transfer_source(&h, &owner, &deps, cells.scope().generation_digest).await?;
+        let account: sqlx::types::Uuid = sqlx::query_scalar(
+            "SELECT account_id FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(
+            admitted
+                .item_fence
+                .ok_or("Channel fence")?
+                .character_id
+                .as_bytes()
+                .as_slice(),
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        admitted.controller.as_mut().ok_or("controller")?.account_id = *account.as_bytes();
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::connection::fresh_capability_selection(
+                &owner,
+                &[
+                    house_wire::CAPABILITY_HOUSE_TRANSFER_V1,
+                    wire::CAPABILITY_STORE_V1,
+                ],
+            )
+            .await
+            .ok_or("House Store selection")?;
+        let bought = store_house_serve(
+            &owner,
+            &mut admitted,
+            &[purchase_request(80, "store:exercise-sword", 25)?],
+        )
+        .await?;
+        assert_eq!(bought.len(), 1);
+        assert_eq!(bought[0].0, CommandStatus::Accepted);
+        let bought = wire::decode_purchase_result(&bought[0].1).map_err(debug)?;
+        assert_eq!(bought.code, wire::StorePurchaseCode::Accepted);
+        let delivery = bought.operation_id.ok_or("Store delivery")?;
+        super::item_look_fixtures::seed_main_backpack(&h, &[]).await?;
+        let claim = (
+            wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
+            wire::encode_inbox_claim_request(&wire::StoreInboxClaimRequest {
+                fulfilment_unit_id: uuid(&delivery),
+            })
+            .map_err(debug)?,
+        );
+        // The actual item move remains under its accepted Channel authority.
+        let original = store_house_serve(&owner, &mut admitted, &[claim.clone()]).await?;
+        assert_eq!(original.len(), 1);
+        assert_eq!(original[0].0, CommandStatus::Accepted);
+        assert_eq!(
+            wire::decode_claim_receipt(&original[0].1)
+                .map_err(debug)?
+                .result,
+            wire::StoreClaimCode::Committed
+        );
+        let moved_before: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_depot_search_retrieve_receipts WHERE retrieved>0",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(moved_before, 1);
+
+        // The framed transfer installs the genuine House actor and Instance fence.
+        let mut enter = vec![8, 1, 18, u8::try_from(TRANSFER_TEST_HOUSE.len())?];
+        enter.extend_from_slice(TRANSFER_TEST_HOUSE.as_bytes());
+        let entered = store_house_serve(
+            &owner,
+            &mut admitted,
+            &[(house_wire::COMMAND_TYPE_HOUSE_TRANSFER, enter)],
+        )
+        .await?;
+        assert_eq!(entered.len(), 1);
+        assert_eq!(entered[0].0, CommandStatus::Accepted);
+        let fence = admitted.item_fence.ok_or("House fence")?;
+        assert!(matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ));
+        let house = owner
+            .runtime
+            .lock()
+            .await
+            .house_actor_state(
+                admitted.runtime_actor.ok_or("House actor")?,
+                admitted.game_session_id,
+            )
+            .map_err(debug)?;
+        assert_eq!(house.house, TRANSFER_TEST_HOUSE);
+        assert_eq!(house.scope, fence.runtime_scope);
+
+        // A new House command may replay historical committed claim evidence;
+        // it does not authorize an ordinary item retrieval inside the House.
+        let replay = store_house_serve(&owner, &mut admitted, &[claim]).await?;
+        assert_eq!(
+            replay, original,
+            "House replay must preserve the immutable claim source"
+        );
+        let moved_after: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_depot_search_retrieve_receipts WHERE retrieved>0",
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        assert_eq!(moved_after, moved_before);
+        let inbox: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM game_item_character_inbox_locations")
+                .fetch_one(&h.pool)
+                .await?;
+        assert_eq!(inbox, 0);
+        assert_eq!(ledger.lock().map_err(debug)?.debits, vec![25]);
+        eprintln!("STORE_RECEIPT_OUTCOMES_POSTGRES_EXECUTED house_claim_committed_replay");
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        h.cleanup().await
+    })
+}
