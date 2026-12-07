@@ -81,7 +81,7 @@ pub async fn dispatch_confiscation(
     let preview = plan_confiscation(request, character, params, &owner, &entries)?;
     let digest = oteryn_admin_contracts::EffectPreview::new(
         request,
-        oteryn_admin_contracts::PreviewImpact::CharacterItemConfiscate {
+        oteryn_admin_contracts::ItemCorrectionPreviewImpact::CharacterItemConfiscate {
             projection: Box::new(preview.clone()),
         },
     )

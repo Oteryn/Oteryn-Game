@@ -1488,7 +1488,7 @@ async fn item_correction_node_round_trip() -> Result<(), WireError> {
     let mut preview = projection.preview.clone();
     preview.digest = EffectPreview::new(
         &command,
-        PreviewImpact::CharacterItemCompensate {
+        ItemCorrectionPreviewImpact::CharacterItemCompensate {
             projection: Box::new(projection.clone()),
         },
     )?

@@ -6,7 +6,7 @@ use crate::item_transfer_postgres_cases as native;
 use native::TestResult;
 use oteryn_admin_contracts::{
     COMPENSATE_OPERATION, COMPENSATE_PERMISSION, CompensationRefusal, CompensationResult,
-    NodeResult, PreviewImpact, Request, RiskClass,
+    ItemCorrectionPreviewImpact, NodeResult, Request, RiskClass,
 };
 use production_server::admin_item_compensation::{
     CompensationFailure, CompensationPreviewPolicy, dispatch_compensation, preview_compensation,
@@ -118,7 +118,7 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
     let preview_digest = record_item_preview(
         pool,
         &request,
-        PreviewImpact::CharacterItemCompensate {
+        ItemCorrectionPreviewImpact::CharacterItemCompensate {
             projection: Box::new(preview.clone()),
         },
         NodeResult::CharacterItemCompensate(CompensationResult::Preview(preview)),

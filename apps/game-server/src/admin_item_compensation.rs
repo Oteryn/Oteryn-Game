@@ -386,7 +386,7 @@ pub async fn dispatch_compensation(
     let preview = project(request, &selection, &snapshot)?;
     let digest = oteryn_admin_contracts::EffectPreview::new(
         request,
-        oteryn_admin_contracts::PreviewImpact::CharacterItemCompensate {
+        oteryn_admin_contracts::ItemCorrectionPreviewImpact::CharacterItemCompensate {
             projection: Box::new(preview),
         },
     )

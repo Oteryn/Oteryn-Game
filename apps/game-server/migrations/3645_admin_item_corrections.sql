@@ -55,10 +55,27 @@ BEGIN
     $arm$ FROM regexp_instr(body,E'\\mBEGIN\\M',1,1,0,'i') FOR 5);
 END $migration$;
 
+CREATE FUNCTION game_admin_item_effect_committed(
+    p_issuer TEXT,p_operation UUID,p_binding TEXT,p_item UUID
+) RETURNS BOOLEAN LANGUAGE sql VOLATILE STRICT SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
+    SELECT EXISTS(
+        SELECT 1 FROM admin_effect_commands command
+          JOIN admin_effect_attempts attempt USING(operation_id)
+          JOIN admin_effect_authorization_audit authority USING(request_id,operation_id)
+         WHERE command.operation_id=p_operation AND command.issuer=p_issuer
+           AND command.intent_digest=p_binding AND attempt.state='committed'
+           AND authority.checked_xact=pg_current_xact_id()
+           AND attempt.receipt #>> '{result,result,item_instance_id}'=p_item::text
+           AND nullif(attempt.receipt->>'ledger_id','') IS NOT NULL
+    )
+$$;
+REVOKE ALL ON FUNCTION game_admin_item_effect_committed(TEXT,UUID,TEXT,UUID) FROM PUBLIC;
+
 CREATE FUNCTION game_admin_item_confiscation_complete() RETURNS TRIGGER
-LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 BEGIN
-    IF EXISTS(SELECT 1 FROM game_item_container_entries WHERE item_instance_id=NEW.item_instance_id)
+    IF NOT game_admin_item_effect_committed(NEW.issuer,NEW.operation_id,NEW.intent_digest,NEW.item_instance_id)
+       OR EXISTS(SELECT 1 FROM game_item_container_entries WHERE item_instance_id=NEW.item_instance_id)
        OR NOT EXISTS(SELECT 1 FROM game_item_instances WHERE item_instance_id=NEW.item_instance_id
                      AND world_id=NEW.world_id AND lifecycle=1 AND state_revision=NEW.prior_revision)
     THEN RAISE EXCEPTION 'GPO-9 confiscation requires an exact source removal' USING ERRCODE='23514'; END IF;
@@ -191,6 +208,7 @@ DECLARE signature TEXT;
 BEGIN
     FOREACH signature IN ARRAY ARRAY[
         'game_admin_item_confiscation_complete()',
+        'game_admin_item_effect_committed(text,uuid,text,uuid)',
         'game_admin_confiscated_item_frozen()',
         'game_admin_confiscated_container_frozen()',
         'game_admin_item_confiscate_effect(text,uuid,text,uuid,uuid,uuid,uuid,numeric,uuid,uuid,uuid,numeric,bigint,text,text,uuid,timestamptz)'
@@ -298,9 +316,10 @@ CREATE TRIGGER game_admin_compensation_delivery_proven BEFORE INSERT
     ON game_character_inbox_deliveries FOR EACH ROW EXECUTE FUNCTION game_admin_compensation_delivery_proven();
 
 CREATE FUNCTION game_admin_item_compensation_complete() RETURNS TRIGGER
-LANGUAGE plpgsql SET search_path=pg_catalog,public,pg_temp AS $$
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,public,pg_temp AS $$
 BEGIN
-    IF NOT EXISTS(
+    IF NOT game_admin_item_effect_committed(NEW.issuer,NEW.operation_id,NEW.intent_digest,NEW.item_instance_id)
+       OR NOT EXISTS(
         SELECT 1 FROM game_admin_item_losses l
           JOIN game_item_instances i ON i.item_instance_id=NEW.item_instance_id
           JOIN game_item_character_inbox_locations b USING(item_instance_id)

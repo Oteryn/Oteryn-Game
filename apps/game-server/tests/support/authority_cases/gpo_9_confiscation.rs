@@ -1,8 +1,8 @@
 use crate::item_transfer_postgres_cases as native;
 use native::{Harness, TestResult};
 use oteryn_admin_contracts::{
-    Approval, ConfiscationRefusal, EffectApprovalEvidence, EffectPreview, ErrorCode, NodeReceipt,
-    NodeResult, PreviewImpact, Request, digest, effect_command_digest,
+    Approval, ConfiscationRefusal, EffectApprovalEvidence, EffectPreview, ErrorCode,
+    ItemCorrectionPreviewImpact, NodeReceipt, NodeResult, Request, digest, effect_command_digest,
 };
 use production_server::admin_item_confiscation::{
     ConfiscationPreviewPolicy, PreviewFailure, dispatch_confiscation, preview_confiscation,
@@ -206,7 +206,7 @@ pub(super) const AGENT: &str = "item-qualification-agent";
 pub(super) async fn record_item_preview(
     pool: &PgPool,
     request: &Request,
-    impact: PreviewImpact,
+    impact: ItemCorrectionPreviewImpact,
     result: NodeResult,
 ) -> TestResult<String> {
     use oteryn_gameplay_durability::admin_effects::{
@@ -363,7 +363,44 @@ pub(super) async fn assert_exact_replay(
         .await,
         Err(AttemptError::Conflict)
     ));
-    tx.rollback().await?;
+    let mut conflicting = request.clone();
+    conflicting.request_id = sqlx::query_scalar("SELECT uuidv7()::text")
+        .fetch_one(&mut *tx)
+        .await?;
+    conflicting
+        .reason
+        .as_mut()
+        .ok_or("missing case")?
+        .ticket_ref = Some("another-case".into());
+    let binding = effect_command_digest(&conflicting).map_err(native::debug)?;
+    assert_eq!(
+        register_effect_attempt(
+            &mut tx,
+            &serde_json::to_value(&conflicting)?,
+            &binding,
+            AGENT,
+            1
+        )
+        .await
+        .map_err(native::debug)?,
+        Attempt::ConflictRecorded
+    );
+    let sealed = read_effect_ledger(
+        &mut tx,
+        &EffectLedgerRead {
+            issuer: "platform/test",
+            operation_id: &request.admin_operation_id,
+            intent_digest: &digest,
+            previous_request_id: &conflicting.request_id,
+            agent_id: AGENT,
+            owner_epoch: 1,
+        },
+        None,
+    )
+    .await?
+    .ok_or("missing conflicting delivery receipt")?;
+    assert_eq!(sealed["receipt"]["reason"], "ADM_IDEMPOTENCY_CONFLICT");
+    tx.commit().await?;
     Ok(())
 }
 
@@ -387,7 +424,7 @@ async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transa
     let preview_digest = record_item_preview(
         pool,
         &request,
-        PreviewImpact::CharacterItemConfiscate {
+        ItemCorrectionPreviewImpact::CharacterItemConfiscate {
             projection: Box::new(preview.clone()),
         },
         NodeResult::CharacterItemConfiscate(oteryn_admin_contracts::ConfiscationResult::Preview(

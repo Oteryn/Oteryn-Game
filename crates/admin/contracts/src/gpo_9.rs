@@ -223,3 +223,23 @@ pub enum ItemCorrectionCandidate {
     Compensation(CompensationCandidate),
     Confiscation(ConfiscationCandidate),
 }
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ItemCorrectionPreviewImpact {
+    CharacterItemCompensate {
+        projection: Box<CompensationPreview>,
+    },
+    CharacterItemConfiscate {
+        projection: Box<ConfiscationPreview>,
+    },
+}
+
+impl crate::EffectPreviewImpact for ItemCorrectionPreviewImpact {
+    fn operation(&self) -> &str {
+        match self {
+            Self::CharacterItemCompensate { .. } => COMPENSATE_OPERATION,
+            Self::CharacterItemConfiscate { .. } => CONFISCATE_OPERATION,
+        }
+    }
+}

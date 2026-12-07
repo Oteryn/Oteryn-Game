@@ -1,8 +1,6 @@
 //! Item correction registrations for the ADM effect owner.
 
-use super::{
-    Attempt, E, NodeResult, Preview, PreviewImpact, Reply, Request, bind_effect_preview, refused,
-};
+use super::{Attempt, E, NodeResult, Preview, Reply, Request, refused};
 use crate::admin_item_compensation::{
     CompensationFailure, dispatch_compensation, preview_node_compensation,
 };
@@ -11,6 +9,7 @@ use crate::admin_item_confiscation::{
 };
 use oteryn_admin_contracts::{
     CompensationRefusal, CompensationResult, ConfiscationRefusal, ConfiscationResult,
+    EffectPreview, ItemCorrectionPreviewImpact,
 };
 use sqlx::PgTransaction;
 
@@ -27,10 +26,10 @@ pub(super) async fn compensate(
         let projection = preview_node_compensation(tx, request)
             .await
             .map_err(compensation_error)?;
-        let digest = bind_effect_preview(
+        let digest = bind_item_preview(
             tx,
             request,
-            PreviewImpact::CharacterItemCompensate {
+            ItemCorrectionPreviewImpact::CharacterItemCompensate {
                 projection: Box::new(projection.clone()),
             },
         )
@@ -64,10 +63,10 @@ pub(super) async fn confiscate(
         let projection = preview_node_confiscation(tx, request)
             .await
             .map_err(confiscation_error)?;
-        let digest = bind_effect_preview(
+        let digest = bind_item_preview(
             tx,
             request,
-            PreviewImpact::CharacterItemConfiscate {
+            ItemCorrectionPreviewImpact::CharacterItemConfiscate {
                 projection: Box::new(projection.clone()),
             },
         )
@@ -86,6 +85,28 @@ pub(super) async fn confiscate(
         NodeResult::CharacterItemConfiscate(ConfiscationResult::Committed(effect)),
         None,
     ))
+}
+
+async fn bind_item_preview(
+    tx: &mut sqlx::PgConnection,
+    request: &Request,
+    impact: ItemCorrectionPreviewImpact,
+) -> Result<String, Reply> {
+    let artifact = EffectPreview::new(request, impact).map_err(|_| refused(E::AdmInternal))?;
+    let digest = artifact.digest().map_err(|_| refused(E::AdmInternal))?;
+    super::store_effect_preview(
+        tx,
+        &serde_json::to_value(request).map_err(|_| refused(E::AdmInternal))?,
+        &digest,
+        &serde_json::to_value(artifact).map_err(|_| refused(E::AdmInternal))?,
+    )
+    .await
+    .map_err(|error| match error {
+        super::AuthorityError::Expired => refused(E::AdmExpired),
+        super::AuthorityError::Forbidden => refused(E::AdmForbidden),
+        super::AuthorityError::Database(error) => super::read_error(error),
+    })?;
+    Ok(digest)
 }
 
 fn compensation_error(error: CompensationFailure) -> Reply {

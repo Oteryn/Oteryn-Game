@@ -146,7 +146,8 @@ fn item_correction_wire_pins_signed_canonical_previews_and_terminal_receipts()
             fixture!("confiscation.refused.responses.json"),
         ),
     ] {
-        let preview: super::EffectPreview = serde_json::from_str(preview)?;
+        let preview: super::EffectPreview<super::ItemCorrectionPreviewImpact> =
+            serde_json::from_str(preview)?;
         let execution: Request = serde_json::from_str(execution)?;
         assert_eq!(preview.digest()?, execution.params["preview_digest"]);
         assert!(preview.require_match(&execution).is_ok());
