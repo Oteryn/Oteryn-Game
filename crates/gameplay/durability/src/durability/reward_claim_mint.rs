@@ -830,7 +830,7 @@ async fn reward_claim_pass_with<T, F: std::future::Future<Output = ()>>(
             let Some(deadline) = retry_until else {
                 return result;
             };
-            if !matches!(result, Err(DurabilityError::RootUnavailable))
+            if !result.as_ref().is_err_and(|error| error.is_holder_unavailable())
                 || tokio::time::Instant::now() >= deadline
                 || super::db::holder_wait_forbidden()
             {
@@ -1858,12 +1858,12 @@ mod tests {
                 Some(tokio::time::Instant::now() + std::time::Duration::from_millis(300)),
                 || {
                     attempts.set(attempts.get() + 1);
-                    Err::<(), _>(DurabilityError::RootUnavailable)
+                    Err::<(), _>(DurabilityError::RootNotReady)
                 },
                 |_, _| async {},
             )
             .await;
-            assert!(matches!(result, Err(DurabilityError::RootUnavailable)));
+            assert!(matches!(result, Err(DurabilityError::RootNotReady)));
             assert_eq!(attempts.get(), 1);
             Ok(())
         })

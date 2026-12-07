@@ -45,7 +45,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !source_loaded {
             return Some(());
         }
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let (binding, frame) = {
             let runtime = self.runtime.lock().await;
             runtime.owner_fence().ok()?;

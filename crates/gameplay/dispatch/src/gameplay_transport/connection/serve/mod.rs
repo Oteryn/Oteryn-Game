@@ -36,7 +36,11 @@ mod spell_catalog;
 mod spell_repair;
 pub(in crate::gameplay_transport) mod stash_recovery;
 mod target_move;
+mod wake_exit;
+#[cfg(test)]
+mod wake_exit_matrix;
 use command::CommandOutcome;
+pub(crate) use wake_exit::{discarded_guard_refusal, reject_parked_command};
 mod cooldowns;
 mod effects;
 mod native_cues;
@@ -191,13 +195,20 @@ fn command_session_matches(
 impl Drop for ServeState {
     fn drop(&mut self) {
         if let Some(buffered) = &self.buffered
-            && buffered.paced
+            && buffered.eof_recovery
         {
-            // Only a frame still waiting here is proven not to have entered its
-            // movement owner. An in-flight STEP has already taken this buffer.
-            let _ =
-                self.commands
-                    .cancel_buffered_step(&buffered.frame, self.generation, self.sequence);
+            // A guard or STEP still in its buffer can hold a cancellation proof.
+            if self
+                .commands
+                .cancel_buffered_guard(&buffered.frame, self.generation, self.sequence)
+                .is_none()
+            {
+                let _ = self.commands.cancel_buffered_step(
+                    &buffered.frame,
+                    self.generation,
+                    self.sequence,
+                );
+            }
         }
     }
 }
@@ -205,12 +216,21 @@ impl Drop for ServeState {
 enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    CommandRecovery(&'static str),
     ControlLost(&'static str),
     LoggedOut,
     Closed(FoundationProtocolError),
 }
 
 impl ServeEnd {
+    fn command_recovery(woken: bool, reason: &'static str) -> Self {
+        if woken {
+            Self::ControlLost(reason)
+        } else {
+            Self::CommandRecovery(reason)
+        }
+    }
+
     #[track_caller]
     fn finish(self, admitted: AdmittedSession) -> ConnectionEnd {
         self.finish_with_phase(admitted, None)
@@ -225,12 +245,13 @@ impl ServeEnd {
         let reason = match &self {
             Self::Transferred(_) => "transferred",
             Self::Disconnected => "disconnected",
+            Self::CommandRecovery(_) => "command_recovery",
             Self::ControlLost(_) => "control_lost",
             Self::LoggedOut => "logged_out",
             Self::Closed(_) => "protocol_error",
         };
         let path = match &self {
-            Self::ControlLost(path) => format!(" path={path}"),
+            Self::CommandRecovery(path) | Self::ControlLost(path) => format!(" path={path}"),
             _ => String::new(),
         };
         let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
@@ -242,7 +263,9 @@ impl ServeEnd {
         ));
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Disconnected => ConnectionEnd::AdmittedThenDisconnected(admitted),
+            Self::Disconnected | Self::CommandRecovery(_) => {
+                ConnectionEnd::AdmittedThenDisconnected(admitted)
+            }
             Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
             Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
             Self::Closed(error) => ConnectionEnd::AdmittedThenClosed(admitted, error),
@@ -586,7 +609,7 @@ where
                     || tokio::time::Instant::now() >= next_staff_refresh
                         && !matches!(
                             next,
-                            poll::Next::Frame(_) | poll::Next::Held(..) | poll::Next::StepDue
+                            poll::Next::Frame(_) | poll::Next::Held(..) | poll::Next::StepDue(_)
                         );
                 if closing_timer
                     && session.buffered.is_none()
@@ -596,7 +619,7 @@ where
                 {
                     priority_reply = command::probe_ready_frame(authority, &session, &frame)
                         .await
-                        .flatten();
+                        .filter(|receipt| !receipt.is_not_issued());
                     if priority_reply.is_some() {
                         // Give a ready receipt one turn without skipping the
                         // timer or opening the live mutation path early.
@@ -644,7 +667,7 @@ where
             // still crosses the ordinary staff refresh and activity barrier.
             let staff_due = tokio::time::Instant::now() >= next_staff_refresh;
             let replayed = if priority_reply.is_some() {
-                Some(priority_reply)
+                priority_reply
             } else if staff_due {
                 match &next {
                     poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, _, _) => {
@@ -655,7 +678,11 @@ where
             } else {
                 None
             };
-            if staff_due && !matches!(replayed, Some(Some(_))) {
+            if staff_due
+                && !replayed
+                    .as_ref()
+                    .is_some_and(|receipt| !receipt.is_not_issued())
+            {
                 match observed(
                     "staff_refresh",
                     Box::pin(activity_transfer::refresh_staff(
@@ -772,4 +799,14 @@ pub(in crate::gameplay_transport) async fn regression_routed_step_with_wait<
             _ => return Err("step router did not dispatch"),
         }
     }
+}
+
+/// Sequence a retryable NPC purchase refusal using the existing NPC result codec.
+pub(crate) fn packed_trade_rejection() -> (crate::foundation::CommandStatus, Vec<u8>) {
+    (
+        crate::foundation::CommandStatus::Rejected,
+        oteryn_protocol_oteryn::npc_service::encode_npc_intent_result(
+            oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::RateLimited,
+        ),
+    )
 }

@@ -1023,8 +1023,10 @@ pub(in crate::gameplay_transport) struct DepartedDoorway {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(in crate::gameplay_transport) enum DoorClose {
+    Busy(crate::gameplay_transport::HolderBusy),
     Done,
     Parked,
+    RetrySql,
 }
 
 impl DepartedDoorway {
@@ -1083,21 +1085,23 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
         doorway: DepartedDoorway,
         movement_revision: u64,
     ) -> Result<DoorClose, crate::gameplay_transport::HolderBusy> {
-        use crate::gameplay_transport::NO_HOLDER_WAIT;
-        NO_HOLDER_WAIT
-            .scope(std::cell::Cell::new(false), async {
-                let outcome = self
-                    .close_departed_door_once(permit, actor, session, doorway, movement_revision)
-                    .await;
-                if outcome == DoorClose::Parked {
-                    Ok(outcome)
-                } else if NO_HOLDER_WAIT.with(std::cell::Cell::get) {
-                    Err(crate::gameplay_transport::HolderBusy)
-                } else {
-                    Ok(outcome)
-                }
-            })
-            .await
+        let mut parked = false;
+        let result = crate::gameplay_transport::without_holder_wait(async {
+            let outcome = self
+                .close_departed_door_once(permit, actor, session, doorway, movement_revision)
+                .await;
+            parked = outcome == DoorClose::Parked;
+            match outcome {
+                DoorClose::Busy(busy) => Err(busy),
+                outcome => Ok(outcome),
+            }
+        })
+        .await;
+        if parked {
+            Ok(DoorClose::Parked)
+        } else {
+            result
+        }
     }
 
     async fn close_departed_door_once(
@@ -1198,12 +1202,12 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        // A busy holder already flagged this guarded close.
-        let Ok(ground) =
-            loop_move::loop_ground_in_lane(self, permit, map.overlay.base(), index).await
-        else {
-            return DoorClose::Done;
-        };
+        let ground =
+            match loop_move::loop_ground_in_lane(self, permit, map.overlay.base(), index).await {
+                Ok(ground) => ground,
+                Err(loop_move::LaneGroundError::HolderBusy(busy)) => return DoorClose::Busy(busy),
+                Err(loop_move::LaneGroundError::Unavailable) => return DoorClose::Done,
+            };
         let mut items = Vec::new();
         for (key, facts) in &entries.entries {
             if map.facts.doors().contains(*key) || !movable(facts) {
@@ -1315,15 +1319,12 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 use crate::gameplay_transport::item_move::LoopMoveResult;
                 match result {
                     Ok(LoopMoveResult::Committed) => {}
-                    Ok(
-                        LoopMoveResult::Retry
-                        | LoopMoveResult::Busy
-                        | LoopMoveResult::HolderBusy(_),
-                    ) => {
-                        crate::gameplay_transport::NO_HOLDER_WAIT.with(|blocked| blocked.set(true));
+                    Ok(LoopMoveResult::HolderBusy(busy)) => {
+                        crate::gameplay_transport::flag_busy(busy);
                         return DoorClose::Done;
                     }
                     Err(loop_move::SourceRelocationControlLost) => return DoorClose::Parked,
+                    Ok(LoopMoveResult::Retry | LoopMoveResult::Busy) => return DoorClose::RetrySql,
                     Ok(
                         LoopMoveResult::Refused(_)
                         | LoopMoveResult::TooFar
@@ -1398,12 +1399,12 @@ mod tests {
     #[tokio::test]
     async fn jaw_trap_busy_is_queued_instead_of_rejected() {
         let result = crate::gameplay_transport::detect_parked_command(async {
-            let policy = command_movement_policy::<()>(Err(HolderBusy));
+            let policy = command_movement_policy::<()>(Err(HolderBusy::for_test()));
             assert!(policy.is_none());
             crate::movement::MovementError::Blocked
         })
         .await;
-        assert!(matches!(result, Err(HolderBusy)));
+        assert!(result.is_err());
     }
 
     // Exercise the same bundle projection and actor owner as committed paced movement.

@@ -121,7 +121,7 @@ pub(super) async fn exercise(
             movement_revision: expected.revision(),
         }
     };
-    let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
         .await

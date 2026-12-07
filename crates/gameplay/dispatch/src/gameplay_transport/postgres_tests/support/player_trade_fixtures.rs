@@ -1903,7 +1903,7 @@ async fn trade_inspection_and_look_finish_in_fifo_order(
     assert!(
         matches!(
             crate::gameplay_transport::fixture_checkout(h.root.checkout_semantic_pass()),
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         ),
         "the first successful trade read must keep the ticket through metadata"
     );
@@ -1970,7 +1970,7 @@ async fn trade_command_handoff(
     for _ in 0..16 {
         assert!(matches!(
             crate::gameplay_transport::fixture_checkout(root.checkout_background_semantic_pass()),
-            Err(crate::durability::DurabilityError::RootUnavailable)
+            Err(crate::durability::DurabilityError::RootNotReady)
         ));
     }
     crate::durability::DurabilityRoot::with_background_holder(async {
@@ -1981,7 +1981,7 @@ async fn trade_command_handoff(
         root.spawn_task(async move {
             assert!(matches!(
                 crate::gameplay_transport::fixture_checkout(background.checkout_semantic_pass()),
-                Err(crate::durability::DurabilityError::RootUnavailable)
+                Err(crate::durability::DurabilityError::RootNotReady)
             ));
             Ok::<(), crate::durability::DurabilityError>(())
         })

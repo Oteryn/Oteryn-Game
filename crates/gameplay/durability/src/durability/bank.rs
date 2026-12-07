@@ -571,6 +571,7 @@ impl DurabilityRoot {
                 .bind(fence.connection_generation.get().to_string()).bind(fence.character_lease_generation.to_string())
                 .bind(node.fact().node_id().as_bytes().as_slice()).bind(node.fact().registration_revision().to_string())
                 .execute(&mut *tx).await?;
+            super::db::house_command_commit_issued(source.command);
             commit_semantic_transaction(tx, deadline).await?;
             Ok(Ok(()))
         })).await?
@@ -587,6 +588,28 @@ impl DurabilityRoot {
         fence: CurrentCharacterItemFence,
         command: CommandRef,
     ) -> Result<Option<BankNpcCompletion>> {
+        self.resume_npc_bank_inner(authority, node, fence, command, None).await
+    }
+
+    pub async fn resume_house_npc_bank(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        epoch: crate::foundation::ControlLossEpochRefV1,
+    ) -> Result<Option<BankNpcCompletion>> {
+        self.resume_npc_bank_inner(authority, node, fence, command, Some(epoch)).await
+    }
+
+    async fn resume_npc_bank_inner(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        loss_epoch: Option<crate::foundation::ControlLossEpochRefV1>,
+    ) -> Result<Option<BankNpcCompletion>> {
         if command.game_session_id() != fence.game_session_id {
             return Err(BankError::AuthorityRejected);
         }
@@ -599,6 +622,11 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             lock_admission_relations(&mut tx).await?;
             lock_npc_bank_command(&mut tx, command).await?;
+            if let Some(epoch) = loss_epoch
+                && !super::house_hireling::fence::assert_house_loss_fence(&mut tx, &node, &fence, epoch).await?
+            {
+                return Ok(Err(BankError::AuthorityRejected));
+            }
             let Some(stored) = read_npc_bank_command(&mut tx, &fence, command).await? else { return Ok(Ok(None)); };
             let suspended_confirmation = || BankError::SuspendedConfirmation {
                 npc_key: stored.npc_key.clone(),

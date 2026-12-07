@@ -118,7 +118,16 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
         )
     };
     use super::kill_reward_e2e_fixtures::scenario_thread;
-    let result = if name.starts_with("qengine-rewards-qb-")
+    let result = if matches!(
+        name,
+        super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO
+            | super::ordinary_corpse_decay_fixtures::MINT_SCENARIO
+    ) {
+        // These composed PostgreSQL fixtures overflowed the 128 MiB scenario thread in
+        // debug builds. Keep their deeply nested reward and item-dispatch futures bounded
+        // to a dedicated, sufficiently sized stack.
+        scenario_thread::run_with_stack(name, 256 << 20, scenario)
+    } else if name.starts_with("qengine-rewards-qb-")
         || name.starts_with("qengine-rewards-l12-cave-explorer")
         || name.starts_with("qengine-rewards-cq29-")
         || name.ends_with("-main-outfit-pin")
@@ -936,7 +945,7 @@ pub(super) async fn into_bag(
         .await
         .map_err(|_| "fence")?
         .ok_or("fence")?;
-    let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
     let native = owner
         .active_generation
         .and_then(|g| g.native_gameplay())

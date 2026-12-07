@@ -119,24 +119,8 @@ pub(in crate::gameplay_transport) async fn execute(
     let fence = admitted.item_fence?;
     let actor = admitted.runtime_actor?;
     let command = CommandRef::new(admitted.game_session_id, CommandId::new(command_id).ok()?);
-    let permit = owner.spell_lane_permit().await?;
-    // A background read can own the single ready holder. Retry only checkout;
-    // once a transaction starts, its unknown outcome must never be re-executed.
-    let retry = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root);
-    let pass = retry
-        .retry_unavailable(async || {
-            use crate::gameplay_transport::{CheckoutOutcome, connection::AdmissionRefusal, report_checkout_failure};
-            match owner.root.checkout_semantic_pass().checkout_outcome() {
-                CheckoutOutcome::Acquired(pass) => Ok(pass),
-                CheckoutOutcome::Busy(_) => Err(AdmissionRefusal::Unavailable),
-                CheckoutOutcome::Failed(error) => {
-                    report_checkout_failure(&error);
-                    Err(AdmissionRefusal::Rejected)
-                }
-            }
-        })
-        .await
-        .ok()?;
+    let permit = crate::gameplay_transport::flag_lane_checkout(owner.try_spell_lane_permit().await.checkout_outcome())?;
+    let pass = crate::gameplay_transport::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())?;
     let runtime = owner.runtime.lock().await;
     if !actor_is_current(&runtime, admitted) {
         drop(runtime);

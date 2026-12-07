@@ -53,7 +53,7 @@ pub(super) async fn assert_unknown_mint(
         .freeze_item_mint(owner.character, owner.holder, request)
         .await
         .map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let minted = harness
         .root
         .commit_item_mint(&permit, owner.character, owner.holder, &mut frozen)
@@ -80,7 +80,7 @@ async fn read_cell(
         .active_generation
         .and_then(|g| g.native_gameplay())
         .ok_or("native")?;
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let runtime = deps.runtime.lock().await;
     let objects = deps.door.lock().await;
     let mut tx = harness.pool.begin().await?;

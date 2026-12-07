@@ -12,6 +12,6 @@ match routing::use_item::route(
 )
 .await
 {
-    Some(dispatch) => dispatch,
-    None => return Err(ServeEnd::Disconnected),
+    Ok(dispatch) => dispatch,
+    Err(exit) => Dispatch::Interrupted(exit),
 }

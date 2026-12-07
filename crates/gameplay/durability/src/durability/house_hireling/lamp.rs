@@ -130,6 +130,7 @@ impl DurabilityRoot {
                 ($reason:expr) => {{
                     let reply=Reply::Refused($reason);
                     receipts::write(&mut tx,&current,plan.item_use.command_id,None,digest,&reply,None).await?;
+                    super::super::db::house_command_ordinal_issued(current.game_session_id, plan.item_use.command_id);
                     tx.commit(deadline).await?;
                     return Ok(reply);
                 }};
@@ -184,6 +185,7 @@ impl DurabilityRoot {
                 .bind(plan.origin_channel.as_slice()).execute(&mut **tx).await?;
             let reply=Reply::Committed;
             receipts::write(&mut tx,&current,plan.item_use.command_id,Some(plan.hireling),digest,&reply,Some(plan.position)).await?;
+            super::super::db::house_command_ordinal_issued(current.game_session_id, plan.item_use.command_id);
             tx.commit(deadline).await?;
             Ok(reply)
         })).await

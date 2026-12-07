@@ -312,7 +312,7 @@ fn srx3_taints_postgres_visible_grace_keeps_data_without_restoring_input() -> Te
                     .await,
                 crate::gameplay_transport::connection::ControlLossResult::Recorded
             );
-            let permit = owner.spell_lane_permit().await.ok_or("actual scope lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("actual scope lane")?;
             let runtime = deps.runtime.lock().await;
             {
                 let states = owner.states.spell_states.lock().await;

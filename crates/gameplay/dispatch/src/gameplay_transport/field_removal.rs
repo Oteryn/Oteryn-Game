@@ -75,7 +75,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(super::AdmissionRefusal::Unavailable)
                 .await
             {
-                return Some(Some(super::connection::UseOutcome::rejected()));
+                // `busy` is a typed witness that this attempt issued no write.  Keep it
+                // retryable at command scope rather than manufacturing a USE rejection.
+                if let Some(busy) = busy {
+                    super::park_command(busy);
+                }
+                return None;
             }
         }
     }

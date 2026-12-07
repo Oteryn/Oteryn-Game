@@ -725,7 +725,7 @@ fn vocation_scenario(case: Case) -> TestResult {
                 );
                 let check = async {
                     entered.notified().await;
-                    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+                    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
                     drop(permit);
                     proceed.notify_one();
                     Ok::<_, Box<dyn std::error::Error>>(())

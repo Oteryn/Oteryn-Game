@@ -297,8 +297,8 @@ fn an_item_is_equipped_and_unequipped_once_and_every_refusal_writes_nothing() ->
                     .checkout_outcome()
                 {
                     CheckoutOutcome::Acquired(replay) => replay,
-                    CheckoutOutcome::Busy(_) =>
-                        return Err(debug(DurabilityError::RootUnavailable).into()),
+                    CheckoutOutcome::Busy(busy) =>
+                        return Err(debug(DurabilityError::HolderBusy(busy)).into()),
                     CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
                 },
                 expected
@@ -400,7 +400,9 @@ fn an_item_is_equipped_and_unequipped_once_and_every_refusal_writes_nothing() ->
             .checkout_outcome()
         {
             CheckoutOutcome::Acquired(replay) => replay,
-            CheckoutOutcome::Busy(_) => return Err(debug(DurabilityError::RootUnavailable).into()),
+            CheckoutOutcome::Busy(busy) => {
+                return Err(debug(DurabilityError::HolderBusy(busy)).into());
+            }
             CheckoutOutcome::Failed(error) => return Err(debug(error).into()),
         };
         let read = Ok::<_, Box<dyn std::error::Error>>((

@@ -116,7 +116,7 @@ async fn relocate(
 ) -> TestResult {
     // Between distant map crops, arrange the approach only. All local movement,
     // interactions and persistent quest changes use their gameplay callers.
-    let _lane = owner.spell_lane_permit().await.ok_or("movement lane")?;
+    let _lane = owner.optional_spell_lane_permit().await.ok_or("movement lane")?;
     let map = owner.bundle_map().ok_or("bundle")?;
     let mut runtime = owner.runtime.lock().await;
     let actor = session.runtime_actor.ok_or("player")?;

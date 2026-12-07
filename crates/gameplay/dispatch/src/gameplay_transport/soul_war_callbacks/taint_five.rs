@@ -81,7 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<(u64, super::super::actor_spell::ActorVitals)> {
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let now = self.owner_now().get();
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;

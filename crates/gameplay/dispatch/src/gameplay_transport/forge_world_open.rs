@@ -6,20 +6,19 @@ use super::{
     connection::AdmittedSession,
     loop_move::{LoopGroundCache, LoopGroundOverlay},
 };
-use crate::durability::spell_owner_commit::{SpellLane, SpellLaneObservation};
+use crate::content::item_ref::ItemDefinitionIndex;
+use crate::durability::spell_owner_commit::{SpellLane, SpellLaneObservation, SpellLanePermit};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use crate::map::{WorldBase, overlay::TilePos, view};
 use oteryn_protocol_oteryn::{
-    forge_world_open::{CAPABILITY_FORGE_WORLD_OPEN_V1, Request, Status},
-    item_forge::CAPABILITY_ITEM_FORGE_V1,
+    forge_world_open::{CAPABILITY_FORGE_WORLD_OPEN_V1, FORGE_ITEM_TYPE_IDS, Request, Status},
+    item_forge::{CAPABILITY_ITEM_FORGE_V1, RefusalReason},
     world_map::MapDefinition,
     world_spatial::ActorPosition,
 };
 
 use std::sync::Arc;
 
-// Crystal 201189f8, data/scripts/actions/objects/exaltation_forge.lua:8.
-const FORGE_ITEMS: [u16; 8] = [37122, 37128, 37129, 37131, 37132, 37133, 37153, 37157];
 
 macro_rules! authority_methods {
     () => {
@@ -103,7 +102,7 @@ pub(super) fn inspect_tile(tile: Option<&view::ComposedTile>, request: Request) 
     if item.is_some_and(|entry| {
         matches!(entry.facts.definition, MapDefinition::Item(_))
             && entry.facts.appearance_id == request.item_type_id
-            && FORGE_ITEMS.contains(&entry.facts.appearance_id)
+            && FORGE_ITEM_TYPE_IDS.contains(&entry.facts.appearance_id)
     }) {
         Status::Opened
     } else {
@@ -145,6 +144,50 @@ pub(super) fn stack_projection(
     let observation = lane.try_observe_unchanged(&fence).ok_or(Status::Busy)?;
     let ground = cache.current_for(runtime, base).ok_or(Status::Busy)?;
     Ok((observation, ground))
+}
+
+pub(super) async fn within_reach(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    permit: &SpellLanePermit,
+    actor: ExactActorRef,
+    index: &ItemDefinitionIndex,
+) -> Result<(), RefusalReason> {
+    let at = {
+        let mut runtime = owner.runtime.lock().await;
+        bundle_map_position(&mut runtime, owner.movement_cells(), actor)
+            .ok_or(RefusalReason::NotAtForge)?
+    };
+    let pos = super::world_map::tile_pos(at.at).ok_or(RefusalReason::NotAtForge)?;
+    // Clients can select Forge without the map stream. Read the same overlay
+    // under the existing lane, including when that stream has never built it.
+    let ground = match super::without_holder_wait(async {
+        Ok(super::loop_move::loop_ground_in_lane(owner, permit, at.map.overlay.base(), index).await)
+    })
+    .await
+    {
+        Ok(Ok(ground)) => ground,
+        Ok(Err(_)) | Err(_) => return Err(RefusalReason::Busy),
+    };
+    let pinned = at.map.facts.pinned();
+    let facts = ground.facts(&pinned);
+    // Crystal's action requires the same floor and at most one tile in each axis.
+    for x in pos.x.saturating_sub(1)..=pos.x.saturating_add(1) {
+        for y in pos.y.saturating_sub(1)..=pos.y.saturating_add(1) {
+            let tile = view::compose_tile(ground.overlay(), &facts, TilePos {x, y, floor: pos.floor})
+                .map_err(|_| RefusalReason::Busy)?;
+            if let Some(tile) = tile {
+                let (mut indices, _) = view::cut_indices(tile.entries.len());
+                if indices.any(|index| {
+                    let entry = &tile.entries[index];
+                    matches!(entry.facts.definition, MapDefinition::Item(_))
+                        && FORGE_ITEM_TYPE_IDS.contains(&entry.facts.appearance_id)
+                }) {
+                    return Ok(());
+                }
+            }
+        }
+    }
+    Err(RefusalReason::NotAtForge)
 }
 
 pub(super) fn observe(

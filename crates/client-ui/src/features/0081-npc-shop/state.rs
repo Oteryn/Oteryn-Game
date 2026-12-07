@@ -101,10 +101,15 @@ impl LiveShop {
         let Some(index) = self.quote_index(quote) else {
             return 0;
         };
-        self.window
-            .details
-            .get(index)
-            .map_or(100, |detail| detail.maximum_quantity)
+        self.window.details.get(index).map_or(100, |detail| {
+            if self.packs_purchase(quote.side) {
+                detail
+                    .packed
+                    .map_or(detail.maximum_quantity, |packed| packed.maximum_quantity)
+            } else {
+                detail.maximum_quantity
+            }
+        })
     }
     pub fn quote_name(&self, quote: Quote) -> Option<&str> {
         Some(&self.window.details.get(self.quote_index(quote)?)?.name)
@@ -134,17 +139,26 @@ impl LiveShop {
         )
     }
     pub fn total(&self, quote: Quote, amount: u32) -> String {
-        // Crystal charges 20 gold for the shopping bag on a packed purchase.
-        let bag_price = if self.packs_purchase(quote.side) {
-            20
+        use npc_service::NPC_SHOPPING_BAG_PRICE;
+        let units = u64::from(quote.count) * u64::from(amount);
+        let price = u64::from(quote.price) * u64::from(amount);
+        if self.packs_purchase(quote.side) && units != 0 {
+            let bags = self
+                .quote_index(quote)
+                .and_then(|index| self.window.details.get(index))
+                .and_then(|detail| detail.packed)
+                .map_or(1, |packed| packed.bags(units));
+            let fee = bags * NPC_SHOPPING_BAG_PRICE;
+            lfmt!(
+                "{} items; {} gold (bags: {}, fee: {} gold)",
+                units,
+                u128::from(price) + u128::from(fee),
+                bags,
+                fee
+            )
         } else {
-            0
-        };
-        lfmt!(
-            "{} items; {} gold",
-            u64::from(quote.count) * u64::from(amount),
-            u64::from(quote.price) * u64::from(amount) + bag_price
-        )
+            lfmt!("{} items; {} gold", units, price)
+        }
     }
     pub fn look(&self, quote: Quote) -> Option<super::npc_shop::NpcShopIntent> {
         let index = self.quote_index(quote)?;
@@ -210,10 +224,11 @@ impl LiveShop {
     pub fn result(&mut self, result: NpcIntentDisposition) {
         self.pending = false;
         self.pending_pack_in_backpacks = None;
-        self.feedback = if result == NpcIntentDisposition::Ok {
-            tr!("Completed").into()
-        } else {
-            lfmt!("Trade refused: {result:?}", result = result)
+        self.feedback = match result {
+            NpcIntentDisposition::Ok => tr!("Completed").into(),
+            NpcIntentDisposition::InsufficientFunds => tr!("Insufficient funds").into(),
+            NpcIntentDisposition::InsufficientCapacity => tr!("Capacity").into(),
+            _ => lfmt!("Trade refused: {result:?}", result = result),
         };
     }
     pub fn text(&self) -> String {

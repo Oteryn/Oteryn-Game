@@ -245,7 +245,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         view: &mut super::super::item_view::SessionItemView,
         containers: Option<&mut super::super::container_view::ContainerViewState>,
     ) -> Option<Vec<super::super::item_view::ItemViewDelta>> {
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         let actor = admitted.runtime_actor?;
         let inventory =
             super::super::item_move::observe_inventory(self, actor, admitted.game_session_id, view)
@@ -274,7 +274,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: GameSessionId,
     ) -> Option<(u64, State, bool)> {
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let runtime = self.runtime.lock().await;
         let record = self.states.player_trades.0.lock().ok()?.record(session);
         if let Some(mut record) = record {

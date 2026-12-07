@@ -1039,7 +1039,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // replays when the current account gate is closed.
             let _ = self.session_premium_gate(session).await;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         for pending in pending {
@@ -1483,7 +1483,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if pending.is_empty() {
             return true;
         }
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         for pending in pending {
@@ -1970,7 +1970,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
             let selection = tokio::time::timeout_at(deadline, async {
-                let permit = self.spell_lane_permit().await?;
+                let permit = self.optional_spell_lane_permit().await?;
                 let (index, generation, content, placement) = {
                     let runtime = self.runtime.lock().await;
                     permit.check_scope(runtime.binding().runtime_scope()).ok()?;
@@ -2032,7 +2032,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // selection advice here: both final participants still recheck it.
             let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(10);
             let permit = tokio::time::timeout_at(deadline, async {
-                let permit = self.spell_lane_permit().await?;
+                let permit = self.optional_spell_lane_permit().await?;
                 if !self
                     .retain_ground_candidates(&permit, map, &mut selected)
                     .await
@@ -2128,15 +2128,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(permit) if source_lever => (permit, None),
                 Some(permit) => match self.special_movement_policy(&permit, actor, command.game_session_id).await {
                     Ok(policy) => (permit, policy),
-                    Err(super::HolderBusy) => {
+                    Err(busy) => {
                         drop(permit);
-                        match self.command_special_movement_policy(actor, command.game_session_id, false).await {
-                            Some(value) => value,
-                            None => return UseDisposition::Rejected,
-                        }
+                        super::flag_busy(busy);
+                        return UseDisposition::StaleState;
                     }
                 },
-                None if source_lever => match self.spell_lane_permit().await {
+                None if source_lever => match self.optional_spell_lane_permit().await {
                     Some(permit) => (permit, None),
                     None => return UseDisposition::Rejected,
                 },
@@ -2392,9 +2390,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .run_step_quest_callbacks(permit, actor, session, origin, entered, Some(binding))
             .await;
         if position == entered
-            && !super::NO_HOLDER_WAIT
-                .try_with(std::cell::Cell::get)
-                .unwrap_or(false)
+            && !super::pending_holder_busy()
             && let Some(map) = self.bundle_map()
         {
             self.rollback_quest_step(actor, session, map, binding.0, entered, origin, true)
@@ -2463,10 +2459,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             entered
         };
-        if super::NO_HOLDER_WAIT
-            .try_with(std::cell::Cell::get)
-            .unwrap_or(false)
-        {
+        if super::pending_holder_busy() {
             return entered;
         }
         if binding.is_some() {

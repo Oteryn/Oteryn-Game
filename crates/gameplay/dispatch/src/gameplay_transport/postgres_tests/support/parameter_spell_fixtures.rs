@@ -313,7 +313,7 @@ async fn scenario_inner(admin: String, case: u8, world_type: Option<i16>) -> Tes
     if case == 6 {
         // The fixture seeds custody after admission; install its derived abilities through
         // the same fenced reader and installer as a real equipment-bearing admission.
-        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
         let effects = owner
             .read_admission_effects(session)
             .await
@@ -793,7 +793,7 @@ async fn allow_location(
 ) -> TestResult {
     use crate::durability::spell_item_transaction as items;
     let fence = current_fence(owner, session).await?.item_fence();
-    let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
     let command = CommandRef::new(session, CommandId::new(1).map_err(debug)?);
     let mut context = (owner, permit);
     crate::gameplay_transport::fixture_checkout(owner.root.checkout_semantic_pass())?

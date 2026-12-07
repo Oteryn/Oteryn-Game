@@ -466,10 +466,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let mut native_pending = false;
             let reconciliation = store.reconcile_fresh_loss(original).await;
             #[cfg(test)]
-            if matches!(
-                reconciliation,
-                Err(crate::durability::DurabilityError::RootUnavailable)
-            ) && let Ok(probe) = LOSS_RECONCILIATION_PROBE.try_with(std::sync::Arc::clone)
+            if reconciliation
+                .as_ref()
+                .is_err_and(|error| error.is_holder_unavailable())
+                && let Ok(probe) = LOSS_RECONCILIATION_PROBE.try_with(std::sync::Arc::clone)
             {
                 probe
                     .busy_reads

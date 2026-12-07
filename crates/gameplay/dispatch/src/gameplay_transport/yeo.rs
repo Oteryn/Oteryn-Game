@@ -192,7 +192,7 @@ pub(super) async fn apply(
     let Step::Commit(mut pending) = step else {
         return NpcConversations::bank_reply(&intent,"I can barter one bottle of gloo for ten shrimp. Place the shrimp in your main backpack. Do you agree?".into());
     };
-    let Some(_permit) = admission.spell_lane_permit().await else {
+    let Some(_permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
     if !admission

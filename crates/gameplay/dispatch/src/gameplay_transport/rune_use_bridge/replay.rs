@@ -15,7 +15,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         original: &oteryn_protocol_oteryn::world_object::UseIntent,
     ) -> NativeCastDispatch {
         use oteryn_protocol_oteryn::actor_spell_item_v2::decode_item_spell_cast_intent;
-        let Some(_lane) = self.spell_lane_permit().await else {
+        let Some(_lane) = self.optional_spell_lane_permit().await else {
             return NativeCastDispatch::Pending;
         };
         let Some(fence) = command.item_fence else {

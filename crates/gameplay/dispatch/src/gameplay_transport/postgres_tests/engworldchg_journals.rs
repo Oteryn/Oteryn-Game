@@ -902,7 +902,7 @@ async fn hive_journey(
                         let mut holder = crate::gameplay_transport::fixture_checkout(h.root.checkout_ready())?;
                         assert!(matches!(
                             h.root.world_changes(world, 2).await,
-                            Err(crate::durability::DurabilityError::RootUnavailable)
+                            Err(crate::durability::DurabilityError::RootNotReady)
                         ));
                         // Hold the connection only during NPC talk so wire ingress can run normally.
                         let unavailable = owner

@@ -432,7 +432,7 @@ pub(super) async fn settle_and_collect(
     };
     let content = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("exact Instance lane")?;
     let other_entitlements: serde_json::Value = sqlx::query_scalar(
@@ -520,7 +520,7 @@ pub(super) async fn settle_and_collect(
     borrowed_channel.runtime_scope =
         RuntimeScopeRefV1::channel(admitted.world_id, admitted.channel_id);
     let origin_lane = origin
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("actual origin Channel lane")?;
     let refused = h

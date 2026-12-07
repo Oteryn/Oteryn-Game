@@ -429,7 +429,7 @@ async fn drain_attacks_at(owner: &ComposedFreshAdmission<'_, '_, '_>, now: u64) 
     };
     use crate::movement::monster_map::CurrentMonsterMap;
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("actual source timer lane")?;
     let mut runtime = owner.runtime.lock().await;

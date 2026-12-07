@@ -135,7 +135,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(command_id) = CommandId::new(command.command_id) else {
             return outcome(UseDisposition::Rejected);
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Some(None);
         };
         let request = ItemCraftRequest {

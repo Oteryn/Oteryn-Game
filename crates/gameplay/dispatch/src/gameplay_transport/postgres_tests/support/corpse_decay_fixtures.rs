@@ -138,7 +138,7 @@ pub(super) async fn qualify(
             )
             .await
             .map_err(|error| format!("ordinary Ground MINT freeze: {error:?}"))?;
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         match h
             .root
             .commit_item_mint(&permit, owner.character, &h.node, &mut candidate)
@@ -195,7 +195,7 @@ pub(super) async fn qualify(
 
     if reconcile {
         owner.drain_source_item_deadlines().await;
-        let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
         h.root
             .retire_decayed_corpse(
                 &permit,
@@ -548,7 +548,7 @@ pub(super) async fn qualify_first_transform(
         use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
         use oteryn_protocol_oteryn::quick_loot::{QuickLootAction, QuickLootRequest, decode_quick_loot_result};
         {
-            let permit = owner.spell_lane_permit().await.ok_or("successor item lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("successor item lane")?;
             let native = owner.active_generation.and_then(|generation| generation.native_gameplay())
                 .ok_or("Rat fixture native content")?;
             let cell: Vec<u8> = sqlx::query_scalar(

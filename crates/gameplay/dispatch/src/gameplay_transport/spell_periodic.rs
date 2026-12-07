@@ -386,7 +386,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let cake_deadline = self.cake_regeneration_deadline();
         // Lock order (§1.2): the lane before any Channel guard.
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         // The paid lever reserves these actors until the encounter owner publishes.

@@ -16,6 +16,19 @@ mod moved_step;
 mod routing;
 pub(super) use routing::receipt::original_wire;
 #[cfg(test)]
+pub(super) async fn route_npc_trade_fixture<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<NpcIntentDisposition> {
+    let actor = admitted.runtime_actor?;
+    match routing::npc_trade::route(authority, actor, admitted, command, &mut None).await? {
+        Dispatch::NpcTrade(disposition, _, _) => Some(disposition),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
 pub(super) async fn test_analyser_route(
     owner: &super::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
@@ -52,9 +65,8 @@ pub(super) async fn test_use_frame(
         return None;
     }
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await?
-    {
-        routing::Dispatch::Use(outcome) => Some(outcome),
+    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None).await {
+        Ok(routing::Dispatch::Use(outcome)) => Some(outcome),
         _ => None,
     }
 }
@@ -72,9 +84,8 @@ pub(super) async fn test_use_container_frame<A: FreshAdmissionAuthority>(
         .client_command(admitted.continuity.connection_generation)
         .ok()?;
     let actor = admitted.runtime_actor?;
-    match routing::use_item::route(authority, actor, admitted, command, items, views, &None).await?
-    {
-        Dispatch::UseItem(decision, delta) => Some((decision, delta)),
+    match routing::use_item::route(authority, actor, admitted, command, items, views, &None).await {
+        Ok(Dispatch::UseItem(decision, delta)) => Some((decision, delta)),
         _ => None,
     }
 }
@@ -144,9 +155,59 @@ pub(super) async fn test_container_seek_frame<A: FreshAdmissionAuthority>(
 pub(super) mod serve;
 use crate::gameplay_transport::item_move::CorpsePickupError;
 use routing::Dispatch;
+pub(super) use serve::discarded_guard_refusal;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step_with_wait;
 pub(crate) use serve::reject_unavailable_use;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParkWake {
+    Paced,
+    Turn,
+    Expired,
+}
+
+impl ParkWake {
+    /// Start the execution budget at dequeue. A holder retry keeps its queue cutoff.
+    fn command_timing(
+        self,
+        received_at: tokio::time::Instant,
+        retry_until: tokio::time::Instant,
+        budget: std::time::Duration,
+    ) -> (tokio::time::Instant, tokio::time::Instant) {
+        let now = tokio::time::Instant::now();
+        match self {
+            Self::Paced => (now, now + budget),
+            Self::Turn => (now, retry_until),
+            Self::Expired => (received_at, retry_until),
+        }
+    }
+}
+
+const PARK_RESERVE: std::time::Duration = std::time::Duration::from_millis(250);
+
+async fn wait_parked(
+    root: Option<&crate::durability::DurabilityRoot>,
+    waiter: Option<&crate::durability::HolderWaiter>,
+    earliest: tokio::time::Instant,
+    deadline: tokio::time::Instant,
+) -> ParkWake {
+    let expires = deadline - PARK_RESERVE;
+    let latest = (earliest + super::RECONCILE_BACKOFF).min(expires);
+    if let (Some(root), Some(waiter)) = (root, waiter) {
+        if !root.wait_parked_turn(waiter, earliest, latest).await {
+            let _ = tokio::time::timeout_at(latest, root.await_ready()).await;
+            tokio::time::sleep_until(earliest.min(latest)).await;
+        }
+    } else {
+        tokio::time::sleep_until(earliest.min(expires)).await;
+    }
+    if tokio::time::Instant::now() < expires {
+        ParkWake::Turn
+    } else {
+        ParkWake::Expired
+    }
+}
 
 /// Drive the actual STEP router with a production admission snapshot in dispatch regressions.
 #[cfg(test)]
@@ -256,8 +317,8 @@ use super::highscores::HighscoresReply;
 use super::input_gate::InputPermit;
 use super::item_look::LookWindow;
 use super::item_move::{
-    self, EquipmentMove, EquipmentMoveRefusal, EquipmentMoveReplay, EquipmentMoveResult,
-    ItemMoveStep, LoopMove, LoopMoveRefusal, LoopMoveReplay, LoopMoveResult,
+    self, EquipmentMove, EquipmentMoveRefusal, EquipmentMoveResult, ItemMoveStep, LoopMove,
+    LoopMoveRefusal, LoopMoveResult,
 };
 use super::item_view::{
     CloseTrigger, InventoryItems, ItemKey, ItemTargetObservation, ItemViewContinuity,
@@ -737,7 +798,15 @@ struct BufferedStep {
     frame: Vec<u8>,
     due: tokio::time::Instant,
     received_at: tokio::time::Instant,
+    /// The holder queue cutoff. A pacing wake starts a new holder window.
+    deadline: tokio::time::Instant,
+    /// The existing durability holder queue position retained while this command is parked.
+    holder_waiter: Option<crate::durability::HolderWaiter>,
+    write: super::WriteState,
     paced: bool,
+    /// The buffered frame is a STEP whose ingress reservation must be released on EOF.
+    /// This is independent of `paced`: holder parking did not consume a pacing turn.
+    eof_recovery: bool,
 }
 
 /// SPEED-1: frames read while a step waits in the buffer are held, in order, until its result;
@@ -1908,6 +1977,8 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
     if let Some(window) = &update.window {
         let details =
             selected.contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+        let packed_quotes = selected
+            .contains(oteryn_protocol_oteryn::trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1);
         let window = if details {
             authority
                 .npc_quote_window(game_session_id, window)
@@ -1924,8 +1995,12 @@ fn npc_update_frames<A: FreshAdmissionAuthority>(
             window_revision,
             to,
             DELTA_TYPE_NPC_TRADE_WINDOW_V1,
-            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_for(&window, details)
-                .ok()?,
+            &oteryn_protocol_oteryn::npc_service::encode_npc_trade_window_selected(
+                &window,
+                details,
+                packed_quotes,
+            )
+            .ok()?,
         )
         .ok()?;
         (next, window_revision) = (delta_sequence, to);

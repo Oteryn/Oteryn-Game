@@ -165,7 +165,7 @@ async fn pick_up_extra_crate(
         super::item_look_fixtures::seed_main_backpack(h, &[]).await?;
     }
     let native = owner.active_generation.and_then(|g| g.native_gameplay()).ok_or("native")?;
-    let permit = owner.spell_lane_permit().await.ok_or("crate writer lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("crate writer lane")?;
     owner.root.commit_item_loop_move(
         &permit, owner.character, owner.holder, &fence,
         CommandRef::new(session, CommandId::new(1_211).map_err(debug)?),
@@ -317,7 +317,7 @@ pub(super) async fn mint(
         )
         .await
         .map_err(debug)?;
-    let permit = owner.spell_lane_permit().await.ok_or("Ground MINT lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("Ground MINT lane")?;
     let ItemMintOutcome::Committed(receipt) = h.root
         .commit_item_mint(&permit, owner.character, &h.node, &mut candidate)
         .await.map_err(debug)? else {
@@ -364,7 +364,7 @@ async fn assert_layers(
         .await
         .map_err(|()| "current fence")?
         .ok_or("current fence")?;
-    let permit = owner.spell_lane_permit().await.ok_or("observer lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("observer lane")?;
     let observed = owner
         .root
         .observe_world_callback_gate(

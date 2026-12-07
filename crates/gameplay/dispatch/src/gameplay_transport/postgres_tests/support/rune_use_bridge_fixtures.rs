@@ -846,6 +846,14 @@ async fn serve_cast(
 }
 
 pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
+    run_case_with_reward_holder(admin, case, false).await
+}
+
+pub(super) async fn run_case_with_reward_holder(
+    admin: String,
+    case: Case,
+    hold_reward_checkout: bool,
+) -> TestResult {
     let trained_caster = matches!(
         case,
         Case::ParalyzeMonster
@@ -1222,11 +1230,15 @@ pub(super) async fn run_case(admin: String, case: Case) -> TestResult {
         if matches!(case, Case::OffensiveRune(_, OffensiveTarget::HiddenStack)) {
             super::paralyze_rune_fixtures::hide_player(&owner, victim).await?;
         }
-        tokio::time::timeout(
+        let cast = tokio::time::timeout(
             std::time::Duration::from_secs(30),
             serve_cast(&owner, &harness, admitted, victim, case, None),
-        )
-        .await??;
+        );
+        if hold_reward_checkout {
+            owner.with_cast_reward_holder_busy_for_test(cast).await???;
+        } else {
+            cast.await??;
+        }
         let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
             .bind(id(71).as_slice()).fetch_one(&harness.pool).await?;
         assert_eq!(quantity, 2, "the real rune owner consumes one charge");

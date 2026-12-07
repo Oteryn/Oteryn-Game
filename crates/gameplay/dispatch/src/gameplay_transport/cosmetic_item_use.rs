@@ -88,7 +88,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
         let replay = self
             .root
@@ -780,7 +780,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             }
-            let Some(_permit) = self.spell_lane_permit().await else {
+            let Some(_permit) = self.optional_spell_lane_permit().await else {
                 return Ok(Some(outcome(UseDisposition::Rejected)));
             };
             let _slot = self
@@ -1089,7 +1089,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             callback.clone()
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
         let fence = self

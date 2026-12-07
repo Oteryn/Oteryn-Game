@@ -17,7 +17,7 @@ pub(super) async fn exercise(
     fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
 ) -> TestResult {
     use crate::gameplay_transport::item_move::{
-        LoopMove, LoopMoveReplay, LoopMoveResult, LoopTarget,
+        LoopMove, LoopMoveResult, LoopTarget,
     };
     use crate::gameplay_transport::item_view::ItemKey;
     use oteryn_protocol_oteryn::item_view::WorldTilePosition;
@@ -144,7 +144,7 @@ pub(super) async fn exercise(
                 .ok_or("replay queued while holding the spell lane")?,
         );
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        assert_eq!(replay.await, Some(LoopMoveReplay::Moved));
+        assert_eq!(replay.await, crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved));
     }
     let cursor = {
         let map = owner.bundle_map().ok_or("map")?;
@@ -158,7 +158,7 @@ pub(super) async fn exercise(
     ready(owner).await?;
     assert_eq!(
         Box::pin(owner.committed_loop_move(actor, command)).await,
-        Some(LoopMoveReplay::Moved)
+        crate::gameplay_transport::ReceiptOutcome::Committed(oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved)
     );
     let map = owner.bundle_map().ok_or("map")?;
     for key in keys {

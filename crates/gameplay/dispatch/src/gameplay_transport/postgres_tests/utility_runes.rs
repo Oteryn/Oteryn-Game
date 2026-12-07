@@ -456,7 +456,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
             use crate::foundation::{CommandId, CommandRef};
             use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 
-            let permit = owner.spell_lane_permit().await.ok_or("item lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("item lane")?;
             let fence = admitted.item_fence.ok_or("current item fence")?;
             let mut destination = rune_target.x.to_be_bytes().to_vec();
             destination.extend_from_slice(&rune_target.y.to_be_bytes());

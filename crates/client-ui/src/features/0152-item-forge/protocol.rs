@@ -1,7 +1,7 @@
 #[path = "protocol/reply.rs"]
 pub mod reply;
 use super::ItemForgePanel;
-use oteryn_client_runtime::cui3::item_forge::{COMMAND_TYPE_ITEM_FORGE, Request};
+use oteryn_client_runtime::cui3::item_forge::{COMMAND_TYPE_ITEM_FORGE, RefusalReason, Request};
 use oteryn_client_runtime::server_mechanic::{
     CommandStatus, ServerMechanicCommand, ServerMechanicResponse,
 };
@@ -63,6 +63,7 @@ pub fn request(p: &mut ItemForgePanel, c: ServerMechanicCommand) -> Option<Serve
             );
             return None;
         }
+        p.retry_uncertain |= p.retry.is_some();
         p.retry = Some(submitted);
     }
     p.submitted = submitted;
@@ -74,10 +75,13 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
     let was_pending = p.pending;
     p.pending = false;
     let submitted = p.submitted.take();
-    if matches!(
-        r.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
+    let reason = RefusalReason::decode(&r.payload);
+    if reason.is_none()
+        && matches!(
+            r.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        )
+    {
         p.response.clone_from(&r.payload);
         if let Some(reply) = super::reply::decode(&r.payload) {
             if let Some(attempt) = submitted.filter(|request| {
@@ -106,6 +110,7 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
                     p.tier_effects.clear();
                 }
                 p.retry = None;
+                p.retry_uncertain = false;
                 p.preview.invalidate();
             }
             if was_pending
@@ -129,22 +134,47 @@ pub fn apply_result(p: &mut ItemForgePanel, r: &ServerMechanicResponse) {
             }
         }
     } else {
-        if r.status == CommandStatus::Rejected
-            && submitted.is_some_and(|request| {
-                request.operation
-                    != oteryn_client_runtime::cui3::item_forge::Operation::QueryHistory
-            })
-        {
-            p.retry = None;
-            p.preview.invalidate();
+        let submitted_mutation = submitted.is_some_and(|request| {
+            request.operation != oteryn_client_runtime::cui3::item_forge::Operation::QueryHistory
+        });
+        if submitted_mutation && submitted == p.retry {
+            match (r.status, reason) {
+                (
+                    CommandStatus::Rejected | CommandStatus::DuplicateReplay,
+                    Some(RefusalReason::Uncertain | RefusalReason::Busy),
+                ) => p.retry_uncertain = true,
+                (CommandStatus::Rejected | CommandStatus::DuplicateReplay, Some(_)) => {
+                    p.retry = None;
+                    p.retry_uncertain = false;
+                    p.preview.invalidate();
+                }
+                (CommandStatus::Rejected, None) if !p.retry_uncertain => {
+                    p.retry = None;
+                    p.preview.invalidate();
+                }
+                _ => {}
+            }
         }
-        p.feedback = Some(lfmt!("Server refused forge action: {:?}", r.status));
+        p.feedback = Some(if submitted_mutation && p.retry_uncertain {
+            "The forge outcome is unconfirmed. Retry the same attempt.".into()
+        } else {
+            reason.map_or_else(
+                || lfmt!("Server refused forge action: {:?}", r.status),
+                |reason| lfmt!("Server refused forge action: {:?}", reason),
+            )
+        });
         if was_pending
             && submitted.is_some_and(|r| {
                 oteryn_client_runtime::forge_preview::resource_operation(r.operation)
             })
         {
-            p.resource_dialog.message("The server refused the resource operation. Refresh your resources before another attempt.");
+            if p.retry_uncertain {
+                p.resource_dialog.message(
+                    "The operation result could not be confirmed. Retry the same attempt.",
+                );
+            } else {
+                p.resource_dialog.message("The server refused the resource operation. Refresh your resources before another attempt.");
+            }
         }
     }
 }
@@ -161,6 +191,109 @@ pub fn preview_request(
 #[allow(clippy::unwrap_used)]
 mod tests {
     use super::*;
+    #[test]
+    fn uncertain_refusal_allows_only_the_submitted_occurrence() -> Result<(), &'static str> {
+        use oteryn_client_runtime::cui3::item_forge::{Operation, RefusalReason};
+
+        let mut p = ItemForgePanel {
+            selected: true,
+            ..Default::default()
+        };
+        let submitted = Request {
+            operation: Operation::DustToSlivers,
+            occurrence: [1; 16],
+            first_item: None,
+            second_item: None,
+            boost: false,
+            protect: false,
+            history_limit: 0,
+        };
+        let original = submitted.encode().ok_or("original request")?;
+        request(&mut p, command(original.to_vec())).ok_or("submit original")?;
+        let fresh = Request {
+            occurrence: [2; 16],
+            ..submitted
+        }
+        .encode()
+        .ok_or("fresh request")?;
+        for (command_id, reason) in [(1, RefusalReason::Uncertain), (2, RefusalReason::Busy)] {
+            apply_result(
+                &mut p,
+                &ServerMechanicResponse {
+                    command_id,
+                    status: CommandStatus::Rejected,
+                    server_sequence: command_id,
+                    payload: reason.encode().to_vec(),
+                },
+            );
+            assert!(request(&mut p, command(fresh.to_vec())).is_none());
+            assert_eq!(
+                request(&mut p, command(original.to_vec()))
+                    .ok_or("retry original")?
+                    .payload,
+                original
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn definitive_forge_refusal_releases_a_retried_occurrence() -> Result<(), &'static str> {
+        use oteryn_client_runtime::cui3::item_forge::Operation;
+        let attempt = Request {
+            operation: Operation::DustToSlivers,
+            occurrence: [1; 16],
+            first_item: None,
+            second_item: None,
+            boost: false,
+            protect: false,
+            history_limit: 0,
+        };
+        let original = attempt.encode().ok_or("Forge request")?.to_vec();
+        let next = Request {
+            occurrence: [2; 16],
+            ..attempt
+        }
+        .encode()
+        .ok_or("next Forge request")?;
+        for (retried, status) in [
+            (true, CommandStatus::Rejected),
+            (true, CommandStatus::DuplicateReplay),
+            (false, CommandStatus::DuplicateReplay),
+        ] {
+            let mut panel = ItemForgePanel {
+                selected: true,
+                ..Default::default()
+            };
+            request(&mut panel, command(original.clone())).ok_or("original submit")?;
+            if retried {
+                apply_result(
+                    &mut panel,
+                    &ServerMechanicResponse {
+                        command_id: 1,
+                        status: CommandStatus::Rejected,
+                        server_sequence: 1,
+                        payload: RefusalReason::Uncertain.encode().to_vec(),
+                    },
+                );
+                request(&mut panel, command(original.clone())).ok_or("same occurrence retry")?;
+            }
+            apply_result(
+                &mut panel,
+                &ServerMechanicResponse {
+                    command_id: if retried { 2 } else { 1 },
+                    status,
+                    server_sequence: 2,
+                    payload: RefusalReason::InsufficientDust.encode().to_vec(),
+                },
+            );
+            assert_eq!(panel.retry, None);
+            assert!(!panel.retry_uncertain);
+            request(&mut panel, command(next.to_vec())).ok_or("new paid action")?;
+        }
+        Ok(())
+    }
+
     #[test]
     fn controls_encode_reply_and_refusal() {
         let mut p = ItemForgePanel {

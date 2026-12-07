@@ -72,7 +72,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(wire) => wire,
             None => encode_item_use_intent(intent).map_err(|_| ())?,
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return self.drome_preflight_unavailable(actor, command).await;
         };
         let pending = {
@@ -411,15 +411,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         #[cfg(test)]
         let held = if test_faults::HOLD_FINISH.replace(false) {
-            use crate::durability::{CheckoutOutcome, DurabilityError, HolderBusy};
+            use crate::durability::{CheckoutOutcome, DurabilityError};
 
             match self.root.checkout_ready().checkout_outcome() {
                 CheckoutOutcome::Acquired(holder) => Some(holder),
-                CheckoutOutcome::Busy(HolderBusy) => {
+                CheckoutOutcome::Busy(_) => {
                     unreachable!("ready slot busy after reading the receipt")
                 }
                 CheckoutOutcome::Failed(
-                    error @ (DurabilityError::Unavailable | DurabilityError::RootUnavailable),
+                    error @ (DurabilityError::Unavailable | DurabilityError::RootNotReady),
                 ) => unreachable!("ready slot unavailable after reading the receipt: {error}"),
                 CheckoutOutcome::Failed(error) => {
                     unreachable!("ready slot checkout failed after reading the receipt: {error}")

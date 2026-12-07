@@ -11,6 +11,8 @@ use oteryn_gameplay_items::item_ref_admission::generation_ground_item_facts;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static DISPENSER_COLLISION_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
     pub(in crate::gameplay_transport) static DISPENSER_ACK_BARRIER: std::sync::Arc<tokio::sync::Notify>;
 }
 
@@ -29,7 +31,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(native) = self.active_generation.and_then(|g| g.native_gameplay()) else {
             return Ok(None);
         };
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let weights = NativeItemWeights(native).for_admission(self);
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(
@@ -368,18 +370,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 std::future::pending::<()>().await;
             }
             if remaining == Some(0) && dispenser["source_kind"].as_i64() == Some(3) {
+                #[cfg(test)]
+                if let Ok(barrier) = DISPENSER_COLLISION_BARRIER.try_with(std::sync::Arc::clone) {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                }
                 self.states.loop_ground.invalidate();
                 match super::super::loop_move::reconcile_cask_collision(self).await {
-                    crate::durability::CheckoutOutcome::Acquired(()) => {}
-                    crate::durability::CheckoutOutcome::Busy(busy) => {
-                        super::super::park_command(busy);
-                        return Err(());
-                    }
+                    // The invalidated collision pin is rebuilt by the next movement preflight.
+                    crate::durability::CheckoutOutcome::Acquired(())
+                    | crate::durability::CheckoutOutcome::Busy(_) => {}
                     crate::durability::CheckoutOutcome::Failed(error) => {
                         super::super::operator_event(&format!(
                             "event=dispenser_cask_collision_failed error={error:?}"
                         ));
-                        return Err(());
                     }
                 }
             }

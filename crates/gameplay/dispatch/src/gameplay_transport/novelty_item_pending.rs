@@ -31,7 +31,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return false;
         };
         let (fence, request, cosmetic) = {

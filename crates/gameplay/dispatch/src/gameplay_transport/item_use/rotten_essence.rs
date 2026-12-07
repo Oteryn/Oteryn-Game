@@ -235,7 +235,7 @@ pub(super) async fn use_essence(
             .and_then(|(_, _, gate)| gate.essence_pending.as_deref())
             .cloned()
     };
-    let Some(_permit) = owner.spell_lane_permit().await else {
+    let Some(_permit) = owner.optional_spell_lane_permit().await else {
         return Some(Err(UseDisposition::Rejected));
     };
     {

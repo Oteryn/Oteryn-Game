@@ -292,7 +292,7 @@ fn scenario_with_loot(scenario: LootScenario) -> TestResult {
             )
             .await
             .map_err(debug)?;
-        let permit = owner.spell_lane_permit().await.ok_or("permit")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("permit")?;
         let corpse_id = *corpse.item_instance_id();
         let items: Vec<[u8; 16]> = if nested {
             let specs = [
@@ -1393,7 +1393,7 @@ async fn quick_loot_suspended_featherweight(
         );
     }
     {
-        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
         assert!(
             owner
                 .checkpoint_imbuement_equipment(actor, session, fence)
@@ -1469,7 +1469,7 @@ async fn quick_loot_suspended_featherweight(
         .execute(pool).await?;
     owner.clock_origin -= std::time::Duration::from_secs(2);
     {
-        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
         assert!(
             !owner
                 .checkpoint_imbuement_equipment(actor, session, fence)
@@ -1512,7 +1512,7 @@ async fn quick_loot_suspended_featherweight(
         .execute(pool)
         .await?;
     {
-        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        let _permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
         assert!(
             owner
                 .checkpoint_imbuement_equipment(actor, session, fence)

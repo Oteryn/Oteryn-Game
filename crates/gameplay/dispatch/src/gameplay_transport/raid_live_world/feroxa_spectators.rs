@@ -151,7 +151,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(());
         }
-        let permit = self.spell_lane_permit().await.ok_or(())?;
+        let permit = self.optional_spell_lane_permit().await.ok_or(())?;
         let mut runtime = self.runtime.lock().await;
         let binding = runtime.binding();
         if binding.world_id() != self.world_id || binding.channel_id() != Some(self.channel_id) {

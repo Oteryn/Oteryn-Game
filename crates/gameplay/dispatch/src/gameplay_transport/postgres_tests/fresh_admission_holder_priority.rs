@@ -65,7 +65,7 @@ fn fresh_admission_keeps_bounded_holder_preference_and_releases_it_postgres() ->
         for _ in 0..16 {
             assert!(matches!(
                 crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
-                Err(DurabilityError::RootUnavailable)
+                Err(DurabilityError::RootNotReady)
             ));
         }
         assert!(matches!(admitting.await, Err(AdmissionRefusal::Rejected)));
@@ -86,7 +86,7 @@ fn fresh_admission_keeps_bounded_holder_preference_and_releases_it_postgres() ->
         assert!(owner.root.is_ready());
         assert!(matches!(
             crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass()),
-            Err(DurabilityError::RootUnavailable)
+            Err(DurabilityError::RootNotReady)
         ));
         drop(cancelled);
         crate::gameplay_transport::fixture_checkout(owner.root.checkout_background_semantic_pass())?

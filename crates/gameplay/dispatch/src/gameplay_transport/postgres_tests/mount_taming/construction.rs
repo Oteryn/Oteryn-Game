@@ -199,7 +199,7 @@ pub(super) async fn run(
         let token = RecoverySource::token(transport)?;
         // Hold the lane through reconnect and direct USE replay. Neither needs
         // to wait for an unrelated spell once the machine receipt has committed.
-        let permit = owner.spell_lane_permit().await.ok_or("test spell lane")?;
+        let permit = owner.optional_spell_lane_permit().await.ok_or("test spell lane")?;
         retained = tokio::time::timeout(
             Duration::from_secs(15),
             owner.resume(ResumeAttempt {

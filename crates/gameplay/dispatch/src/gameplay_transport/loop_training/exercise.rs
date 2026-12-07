@@ -200,7 +200,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ticks_left: &mut u32,
     ) -> Option<bool> {
         let context = self.training_context()?;
-        let permit = self.spell_lane_permit().await?;
+        let permit = self.optional_spell_lane_permit().await?;
         let mut slot = self
             .revision_sequencer
             .acquire(run.fence.character_id)
@@ -362,7 +362,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(error) => {
                 let deferred = defer_exercise_commit(&error);
                 let kind = match error {
-                    crate::durability::DurabilityError::RootUnavailable => "holder_busy",
+                    error if error.is_holder_unavailable() => "holder_busy",
                     crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
                     crate::durability::DurabilityError::CommitOutcomeUnknown => "commit_unknown",
                     crate::durability::DurabilityError::RootTaskFailed => "root_task_failed",
@@ -680,11 +680,11 @@ mod tests {
 }
 
 fn defer_exercise_commit(error: &crate::durability::DurabilityError) -> bool {
-    matches!(
-        error,
-        crate::durability::DurabilityError::RootUnavailable
-            | crate::durability::DurabilityError::RootPassDeadlineExceeded
-    )
+    error.is_holder_unavailable()
+        || matches!(
+            error,
+            crate::durability::DurabilityError::RootPassDeadlineExceeded
+        )
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]
@@ -694,7 +694,7 @@ mod nbrel2_tests {
 
     #[test]
     fn nbrel2_exercise_contention_defers() {
-        assert!(defer_exercise_commit(&DurabilityError::RootUnavailable));
+        assert!(defer_exercise_commit(&DurabilityError::RootNotReady));
         assert!(defer_exercise_commit(
             &DurabilityError::RootPassDeadlineExceeded
         ));

@@ -83,7 +83,7 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
     let (destination, _) = owner
         .house_transfer(source, 1, &body)
         .await
-        .ok_or("house transfer")?;
+        .into_result().map_err(|_| "house transfer")?;
     let destination = destination.ok_or("house transfer destination")?;
     assert_ne!(source.game_session_id, destination.game_session_id);
     assert_eq!(marker_count(h, destination.game_session_id).await?, 0);

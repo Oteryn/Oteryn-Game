@@ -108,7 +108,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return GuildReply::Rejected;
         }
         let command = CommandRef::new(admitted.game_session_id, command_id);
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return refused(&request, wire::BossRewardStatus::Busy);
         };
         let Some(generation_native) = self

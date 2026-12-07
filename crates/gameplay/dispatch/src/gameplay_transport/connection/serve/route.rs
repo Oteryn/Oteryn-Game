@@ -2,8 +2,10 @@
 
 use super::*;
 
+#[must_use]
 pub(super) enum StepAction {
     Wait(tokio::time::Instant),
+    HolderBusy(crate::gameplay_transport::HolderBusy),
     Dispatch(Dispatch),
 }
 
@@ -42,21 +44,31 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                 // CHASE-1: client intent wins; the pending chase step and its route drop.
                 session.chase_due = None;
                 session.chase_yielded = false;
-                authority
-                    .yield_chase_to_client(session.actor, session.admitted.game_session_id)
-                    .await;
-                let now = tokio::time::Instant::now();
-                let wait = match session.pacer.wait_until(now) {
-                    Some(due) => Some(due),
-                    None => {
-                        begin_actor_step(
-                            &mut session.pacer,
-                            authority,
-                            session.actor,
-                            &session.step_holder,
-                        )
-                        .await
+                let deadline = crate::gameplay_transport::operation_deadline(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                );
+                let Ok(wait) = crate::gameplay_transport::within_operation(deadline, async {
+                    authority
+                        .yield_chase_to_client(session.actor, session.admitted.game_session_id)
+                        .await;
+                    match session.pacer.wait_until(tokio::time::Instant::now()) {
+                        Some(due) => Some(due),
+                        None => {
+                            begin_actor_step(
+                                &mut session.pacer,
+                                authority,
+                                session.actor,
+                                &session.step_holder,
+                            )
+                            .await
+                        }
                     }
+                })
+                .await
+                else {
+                    return StepAction::Dispatch(Dispatch::Interrupted(
+                        crate::gameplay_transport::WriteState::not_issued(),
+                    ));
                 };
                 if let Some(due) = wait {
                     return StepAction::Wait(due);
@@ -70,7 +82,17 @@ pub(super) async fn step<A: FreshAdmissionAuthority>(
                     .await
                     {
                         Ok(outcome) => outcome,
-                        Err(busy) => return StepAction::Dispatch(Dispatch::Retry(busy)),
+                        Err(busy) => {
+                            record_actor_step(
+                                &mut session.pacer,
+                                authority,
+                                session.actor,
+                                &session.step_holder,
+                                None,
+                            )
+                            .await;
+                            return StepAction::HolderBusy(busy);
+                        }
                     };
                 // The command still terminalizes its committed STEP if
                 // owner notification used up the remaining publication time.
@@ -123,6 +145,12 @@ where
         if decode_logout_intent(command.payload).is_err() {
             Dispatch::Unregistered
         } else {
+            let Some(original) = crate::gameplay_transport::PendingCommand::from_wire(
+                session.admitted.game_session_id,
+                command,
+            ) else {
+                return Ok(Dispatch::Unregistered);
+            };
             // A paced step can already have held the frames that follow this logout; a
             // second logout among them was read before this result too (#2127 Codex P2
             // 4279788741).
@@ -157,14 +185,7 @@ where
                     Err(Err(_)) => outcome.lost_while_logging_out = true,
                 }
             };
-            match reply {
-                LogoutReply::NoLogout => Dispatch::NoLogout,
-                LogoutReply::Result(result) => Dispatch::Logout(result),
-                // §1.6 unknown outcome: no result; the loss lifecycle reconciles the row.
-                LogoutReply::Unknown => {
-                    return Err(ServeEnd::Disconnected);
-                }
-            }
+            Dispatch::logout(reply, original)
         },
     )
 }

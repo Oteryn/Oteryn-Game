@@ -36,7 +36,7 @@ struct RecordedManagement {
 
 pub(super) async fn scenario(h: &Harness, authority: &ReconciledCharacterAuthority<'_, '_>,
     owner: &ComposedFreshAdmission<'_, '_, '_>, mut admitted: AdmittedSession,
-    actor: ExactActorRef) -> TestResult<Replay> {
+    actor: ExactActorRef, outfit_ack_lost: bool) -> TestResult<Option<Replay>> {
     let current = admitted.item_fence.ok_or("House fence")?;
     let hireling = id(141);
     let lamp = id(142);
@@ -105,6 +105,10 @@ pub(super) async fn scenario(h: &Harness, authority: &ReconciledCharacterAuthori
     assert_eq!(bindings[0].hireling, hireling);
     assert_ne!(bindings[0].entity.generation, 0);
     let outfit = Request::Outfit { hireling, look_type: 1108, colors: [8, 7, 6, 5] };
+    if outfit_ack_lost {
+        lost_outfit_ack(h, owner, admitted, outfit).await?;
+        return Ok(None);
+    }
     assert_eq!(record_manage(owner, &mut admitted, &mut management, outfit).await?, Reply::Committed);
     let Reply::State(entries) = record_manage(owner, &mut admitted, &mut management, Request::List).await? else {
         return Err("placed management List".into());
@@ -132,7 +136,77 @@ pub(super) async fn scenario(h: &Harness, authority: &ReconciledCharacterAuthori
     assert_eq!(owner.use_item_by_definition(actor, use_command, definition_index).await.disposition,
         UseDisposition::Committed);
     assert_returned(h, owner, admitted, hireling).await?;
-    Ok(Replay { initial, use_command, use_input, management, hireling })
+    Ok(Some(Replay { initial, use_command, use_input, management, hireling }))
+}
+
+async fn lost_outfit_ack(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    outfit: Request,
+) -> TestResult {
+    use crate::gameplay_transport::connection::ControlLossResult;
+    use crate::gameplay_transport::hireling_management::OUTFIT_ACK_LOST;
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use std::{sync::{Arc, atomic::{AtomicBool, Ordering}}, time::Duration};
+
+    let Request::Outfit { hireling, colors, .. } = outfit else {
+        return Err("outfit mutation required".into());
+    };
+    let payload = outfit.encode();
+    let command = admitted.continuity.next_command_id;
+    let reference = crate::foundation::CommandRef::new(
+        admitted.game_session_id, crate::foundation::CommandId::new(command).map_err(debug)?,
+    );
+    let frame = encode_client_command(admitted.continuity.connection_generation, &ClientCommandValue {
+        command_id: command, command_type: management::COMMAND_TYPE_HIRELING_MANAGEMENT,
+        payload: &payload,
+    }).map_err(debug)?;
+    let reached = Arc::new(AtomicBool::new(false));
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    write_frame(&mut client, &frame).await?;
+    let serving = async {
+        let end = OUTFIT_ACK_LOST.scope(
+            Arc::clone(&reached),
+            serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS),
+        ).await;
+        drop(server);
+        end
+    };
+    let replies = async {
+        loop {
+            match read_frame(&mut client).await {
+                Ok(frame) => {
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    assert_ne!(envelope.message_type(), MessageType::CommandResult);
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => break,
+                Err(error) => return Err(error.into()),
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (end, replies) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(serving, replies)
+    }).await?;
+    replies?;
+    assert!(reached.load(Ordering::Acquire), "outfit transaction reached COMMIT");
+    let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+        return Err(format!("House outfit ended with {end:?}").into());
+    };
+    let stored: Vec<u8> = sqlx::query_scalar("SELECT colors FROM game_house_hirelings WHERE hireling_id=encode($1,'hex')::uuid")
+        .bind(hireling.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(stored, colors);
+    assert!(owner.states.command_ingress.pending_reconciliation(reference));
+    owner.root.await_ready().await?;
+    assert_eq!(owner.lose_control(lost, Duration::ZERO, None).await, ControlLossResult::Recorded);
+    let (_, replay) = super::super::item_mutation_receipt::resume_replay_command(
+        owner, lost, reference, management::COMMAND_TYPE_HIRELING_MANAGEMENT,
+        &payload, lost.continuity.server_sequence,
+    ).await?;
+    assert_eq!(Reply::decode_wire(&replay), Some(Reply::Committed));
+    assert!(!owner.states.command_ingress.pending_reconciliation(reference));
+    Ok(())
 }
 
 pub(super) async fn replay(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>,

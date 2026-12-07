@@ -4,6 +4,12 @@ use super::*;
 use crate::durability::item_craft::{SkinningOutcome, SkinningRequest};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::gameplay_transport::{detect_parked_command, within_operation};
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static FAIL_SKINNING_PROJECTION: (usize, std::sync::Arc<std::sync::atomic::AtomicUsize>);
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn use_skinning(
@@ -112,7 +118,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|error| busy(&error))?
         {
-            return self.finish_skinning(permit, fence, result).await.map(Some);
+            return Ok(Some(self.finish_skinning(permit, fence, result).await));
         }
         if hotkey.is_none() && !matches!(source, Some(ItemKey::Instance(_))) {
             return Ok(None);
@@ -279,7 +285,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|error| busy(&error))?
             .ok_or(JamRouteError::Failed)?;
-        self.finish_skinning(permit, fence, result).await.map(Some)
+        Ok(Some(self.finish_skinning(permit, fence, result).await))
     }
 
     async fn finish_skinning(
@@ -287,13 +293,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: SpellLanePermit,
         fence: CurrentCharacterItemFence,
         result: SkinningOutcome,
-    ) -> Result<UseOutcome, JamRouteError> {
+    ) -> UseOutcome {
         if result.disposition == UseDisposition::Committed {
             self.states.loop_ground.invalidate();
-            self.refresh_skinning_projection(fence, result.corpse)
-                .await?;
+            let budget = AdmissionRetryBudget::for_command(self.root);
+            let refreshed = detect_parked_command(within_operation(
+                budget.deadline,
+                self.refresh_skinning_projection(permit, fence, result.corpse, &budget),
+            ))
+            .await;
+            let error = match refreshed {
+                Ok(Ok(Ok(()))) => None,
+                Ok(Ok(Err(error))) => Some(error),
+                Ok(Err(_)) | Err(_) => Some("holder_busy".to_owned()),
+            };
+            if let Some(error) = error {
+                crate::gameplay_transport::operator_event(&format!(
+                    "event=skinning_projection_failed error={error}"
+                ));
+            }
+        } else {
+            drop(permit);
         }
-        drop(permit);
         if let Some(feet) = result.rabbit_feet {
             let message = match feet {
                 0 => {
@@ -306,32 +327,70 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .chat
                 .push_quest_feedback(fence.game_session_id, message);
         }
-        Ok(UseOutcome {
+        UseOutcome {
             disposition: result.disposition,
             ..UseOutcome::rejected()
-        })
+        }
     }
 
     /// Read the exact committed corpse even when older Ground exceeds the admission cap.
-    /// The caller retains its item lane across this read and runtime update, including replay.
+    /// Keep a successful read and publication in the same lane; queue outside it on busy.
     async fn refresh_skinning_projection(
         &self,
+        permit: SpellLanePermit,
         fence: CurrentCharacterItemFence,
         item: Option<[u8; 16]>,
-    ) -> Result<(), JamRouteError> {
-        let schedule = match self
-            .root
-            .checkout_corpse_schedule_page(self.character, fence.runtime_scope, item)
-            .await
-            .checkout_outcome()
-        {
-            CheckoutOutcome::Acquired(schedule) => schedule,
-            CheckoutOutcome::Busy(busy) => return Err(JamRouteError::Busy(busy)),
-            CheckoutOutcome::Failed(error) => {
-                crate::gameplay_transport::operator_event(&format!(
-                    "event=skinning_projection_failed error={error}"
-                ));
-                return Err(JamRouteError::Failed);
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<(), String> {
+        let mut first_permit = Some(permit);
+        let (schedule, _permit) = loop {
+            let permit = match first_permit.take() {
+                Some(permit) => permit,
+                None => match self.try_spell_lane_permit().await.checkout_outcome() {
+                    CheckoutOutcome::Acquired(permit) => permit,
+                    CheckoutOutcome::Failed(error) => return Err(error.to_string()),
+                    CheckoutOutcome::Busy(_) => {
+                        if budget
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                        {
+                            continue;
+                        }
+                        return Err("holder_busy".to_owned());
+                    }
+                },
+            };
+            #[cfg(test)]
+            let injected = FAIL_SKINNING_PROJECTION
+                .try_with(|(failures, attempts)| {
+                    attempts.fetch_add(1, std::sync::atomic::Ordering::Relaxed) < *failures
+                })
+                .unwrap_or(false);
+            #[cfg(test)]
+            let checkout = if injected {
+                CheckoutOutcome::Busy(super::super::HolderBusy::for_test())
+            } else {
+                self.root
+                    .checkout_corpse_schedule_page(self.character, fence.runtime_scope, item)
+                    .await
+                    .checkout_outcome()
+            };
+            #[cfg(not(test))]
+            let checkout = self
+                .root
+                .checkout_corpse_schedule_page(self.character, fence.runtime_scope, item)
+                .await
+                .checkout_outcome();
+            match checkout {
+                CheckoutOutcome::Acquired(schedule) => break (schedule, permit),
+                CheckoutOutcome::Failed(error) => return Err(error.to_string()),
+                CheckoutOutcome::Busy(_) => drop(permit),
+            }
+            if !budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                return Err("holder_busy".to_owned());
             }
         };
         let mut runtime = self.runtime.lock().await;

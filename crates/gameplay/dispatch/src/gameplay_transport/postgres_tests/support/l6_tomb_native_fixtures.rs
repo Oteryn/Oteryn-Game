@@ -644,7 +644,7 @@ pub(super) async fn collect_loot(
         .map_err(debug)?;
     super::map_seed_planting_fixtures::maintain_ready(owner).await?;
     let permit = owner
-        .spell_lane_permit()
+        .optional_spell_lane_permit()
         .await
         .ok_or("quest loot item lane")?;
     owner

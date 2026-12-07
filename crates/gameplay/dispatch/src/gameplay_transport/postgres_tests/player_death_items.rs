@@ -163,7 +163,7 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         let restarted = Dependencies::new()?;
         let reconnect = restarted.owner(&h, &authority);
         let permit = reconnect
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("lane unavailable")?;
         reconnect
@@ -605,7 +605,7 @@ async fn check_outcome_after_pickup(
         .active()
         .and_then(|active| active.native_gameplay())
         .ok_or("native item rules")?;
-    let permit = owner.spell_lane_permit().await.ok_or("pickup lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("pickup lane")?;
     // Commit the same fenced Ground-to-carried move used by command 9.
     owner
         .root

@@ -506,7 +506,7 @@ async fn outside_container_is_refused(
         content_revision: ground_row.try_get("content_revision")?,
         native_room_placement_context: ground_row.try_get("native_room_placement_context")?,
     };
-    let permit = owner.spell_lane_permit().await.ok_or("lane")?;
+    let permit = owner.optional_spell_lane_permit().await.ok_or("lane")?;
     let mut bag = h
         .root
         .freeze_item_mint(

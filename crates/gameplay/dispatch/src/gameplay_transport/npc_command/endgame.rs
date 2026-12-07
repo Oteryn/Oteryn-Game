@@ -352,7 +352,7 @@ pub(super) async fn apply(
         action => action,
     };
     let _owned_permit = if permit.is_none() {
-        let Some(permit) = admission.spell_lane_permit().await else {
+        let Some(permit) = admission.optional_spell_lane_permit().await else {
             return unknown();
         };
         Some(permit)

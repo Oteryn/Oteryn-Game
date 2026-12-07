@@ -455,7 +455,7 @@ fn cloak_case(mode: Mode) -> TestResult {
                     assert_eq!(states.cloak_blood_steps.len(), 1);
                 }
                 let permit = owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("blood receipt reconciliation")?;
                 drop(permit);
@@ -475,7 +475,7 @@ fn cloak_case(mode: Mode) -> TestResult {
                         .is_empty()
                 );
                 let permit = owner
-                    .spell_lane_permit()
+                    .optional_spell_lane_permit()
                     .await
                     .ok_or("already acknowledged blood delivery")?;
                 drop(permit);

@@ -254,7 +254,7 @@ async fn harp(
     let use_harp = |source| owner.use_event_item(actor, command, intent.clone(), source, true);
     for source in [Some(ItemKey::Instance(id(71))), None] {
         assert_eq!(
-            use_harp(source).await.map_err(|()| "harp USE unavailable")?
+            use_harp(source).await.map_err(|_| "harp USE unavailable")?
                 .ok_or("harp USE unhandled")?.disposition,
             UseDisposition::Committed
         );
@@ -309,7 +309,7 @@ async fn birdcage(
     let use_cage = |source| owner.use_event_item(actor, command, intent.clone(), source, true);
     let disposition = use_cage(Some(ItemKey::Instance(id(71))))
         .await
-        .map_err(|()| "birdcage USE unavailable")?
+        .map_err(|_| "birdcage USE unavailable")?
         .ok_or("birdcage USE unhandled")?
         .disposition;
     assert_eq!(disposition, UseDisposition::Committed);
@@ -337,7 +337,7 @@ async fn birdcage(
     assert_eq!(
         use_cage(None)
             .await
-            .map_err(|()| "birdcage replay unavailable")?
+            .map_err(|_| "birdcage replay unavailable")?
             .ok_or("birdcage replay unhandled")?
             .disposition,
         UseDisposition::Committed
@@ -471,9 +471,9 @@ async fn assert_carpet_replay(
     let replay = || owner.use_event_item(actor, command, intent.clone(), None, true);
     let result = tokio::time::timeout(std::time::Duration::from_secs(5), replay()).await;
     maintenance.rollback().await?;
-    let disposition = |outcome: Result<Option<UseOutcome>, ()>| {
+    let disposition = |outcome: Result<Option<UseOutcome>, crate::gameplay_transport::WriteState>| {
         outcome
-            .map_err(|()| "House USE unavailable")?
+            .map_err(|_| "House USE unavailable")?
             .map(|outcome| outcome.disposition)
             .ok_or("House USE must return a disposition")
     };

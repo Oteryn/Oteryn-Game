@@ -221,7 +221,7 @@ fn srx3_source_names_detached_sql_reproves_two_players_npc_registered_dead_creat
                     .map_err(|_| "prepare initial names")?
             };
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("actual Node scope lane")?;
             let old_read = owner
@@ -248,7 +248,7 @@ fn srx3_source_names_detached_sql_reproves_two_players_npc_registered_dead_creat
                     .map_err(|_| "prepare complete names")?
             };
             let permit = owner
-                .spell_lane_permit()
+                .optional_spell_lane_permit()
                 .await
                 .ok_or("actual shared scope lane")?;
             let read = owner

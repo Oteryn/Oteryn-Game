@@ -110,6 +110,7 @@ struct SessionNpc {
     healing_command: Option<u64>,
     /// The NPC and shop selection shown to the session (domain 8).
     window: Option<(EntityRef, TradeWindowSelection)>,
+    window_npc_key: String,
     /// The exact bounded offer list shown in this window, including its rank filter.
     window_offers: Vec<crate::content::ProjectV2ServiceOffer>,
     /// Display cache only; the NPC trade writer independently checks quest points.
@@ -575,6 +576,13 @@ impl NpcConversations {
         })
     }
 
+    pub(super) fn window_npc_key(&self, session: GameSessionId, npc: EntityRef) -> Option<String> {
+        let sessions = self.sessions.lock().ok()?;
+        let state = sessions.get(&session)?;
+        let (window_npc, _) = state.window?;
+        (window_npc == npc).then(|| state.window_npc_key.clone())
+    }
+
     /// The negotiated shop extension uses the same range, catalogue and session owner.
     pub fn trade_in_extended(
         &self,
@@ -874,10 +882,19 @@ impl NpcConversations {
 }
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static BANK_CONFIRMATION_ENQUEUE: (
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    );
+    pub(super) static BANK_CONFIRMATION_SETTLE: (
+        std::sync::Arc<tokio::sync::Notify>,
+        std::sync::Arc<tokio::sync::Notify>,
+    );
     pub(super) static ROBBERY_DIALOGUE_OBSERVED: (
         std::sync::Arc<tokio::sync::Notify>,
         std::sync::Arc<tokio::sync::Notify>,
     );
+    pub(super) static BANK_ENQUEUE_ACK_LOST: std::sync::Arc<std::sync::atomic::AtomicBool>;
 }
 
 /// Command 7 Bank integration: native retained command first, then the current NPC owner's
@@ -893,6 +910,30 @@ pub(super) async fn npc_bank_talk(
     use crate::durability::bank::{BankError, BankNpcSource};
     use crate::foundation::{CommandId, CommandRef};
     use oteryn_gameplay_npc::bank_npc::BankAmountKind;
+    async fn retry_bank_holder<T>(
+        retry: &super::AdmissionRetryBudget<'_>,
+        mut step: impl AsyncFnMut() -> Result<T, BankError>,
+    ) -> Result<T, BankError> {
+        loop {
+            match crate::durability::with_holder_deadline(retry.deadline, step()).await {
+                Err(BankError::Unavailable(error))
+                    if error.is_holder_unavailable()
+                        || matches!(
+                            error,
+                            crate::durability::DurabilityError::RootPassDeadlineExceeded
+                        ) =>
+                {
+                    if !retry
+                        .retries_unavailable(super::AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return Err(BankError::Unavailable(error));
+                    }
+                }
+                result => return result,
+            }
+        }
+    }
     if let Some(outcome) = marriage::replay(admission, command, Some(&intent)).await {
         return outcome;
     }
@@ -933,7 +974,7 @@ pub(super) async fn npc_bank_talk(
         .ok()
         .map(|id| CommandRef::new(session, id));
     let mut _trade_permit = if intent.text.to_ascii_lowercase().contains("yes") {
-        let Some(permit) = admission.spell_lane_permit().await else {
+        let Some(permit) = admission.optional_spell_lane_permit().await else {
             // The lane's retained work belongs to an earlier operation. This NPC
             // command has attempted no mutation and has no retained invocation yet.
             return rejected();
@@ -1153,7 +1194,7 @@ pub(super) async fn npc_bank_talk(
             return outcome;
         }
         if yes {
-            let Some(permit) = admission.spell_lane_permit().await else {
+            let Some(permit) = admission.optional_spell_lane_permit().await else {
                 return unknown();
             };
             _trade_permit = Some(permit);
@@ -1540,18 +1581,49 @@ pub(super) async fn npc_bank_talk(
         // Consuming the matched confirmation reserves this command under the current NPC,
         // catalogue and session fence. Enqueue owns those facts and rechecks durable authority.
         drop(runtime);
-        match admission
-            .root
-            .enqueue_npc_bank(
+        admission.mark_house_command(
+            reference,
+            fence,
+            super::use_receipt_recovery::HouseCommandReceipt::Bank,
+        );
+        #[cfg(test)]
+        if let Ok((entered, resume)) = BANK_CONFIRMATION_ENQUEUE.try_with(Clone::clone) {
+            entered.notify_one();
+            resume.notified().await;
+        }
+        let enqueue_retry = super::AdmissionRetryBudget::for_command(admission.root);
+        let _bank_permit = match retry_bank_holder(&enqueue_retry, async || {
+            let permit = match _trade_permit.take() {
+                Some(permit) => permit,
+                None => admission.queued_spell_lane().await?,
+            };
+            if !admission.states.player_trades.physical_service(session) {
+                return Err(BankError::AuthorityRejected);
+            }
+            let enqueue = admission.root.enqueue_npc_bank(
                 admission.character,
                 admission.holder,
                 fence,
-                source,
-                request,
-            )
-            .await
+                source.clone(),
+                request.clone(),
+            );
+            #[cfg(test)]
+            let enqueue = async {
+                if let Ok(reached) = BANK_ENQUEUE_ACK_LOST.try_with(Clone::clone) {
+                    let (result, stalled) =
+                        crate::durability::with_stalled_commit_response(enqueue).await;
+                    reached.store(stalled, std::sync::atomic::Ordering::Release);
+                    result
+                } else {
+                    enqueue.await
+                }
+            };
+            enqueue.await?;
+            Ok(permit)
+        })
+        .await
         {
-            Ok(()) => {}
+            Ok(permit) => permit,
             Err(BankError::Unavailable(_)) => return unknown(),
             Err(BankError::Suspended) => {
                 let runtime = admission.runtime.lock().await;
@@ -1568,12 +1640,41 @@ pub(super) async fn npc_bank_talk(
                 return reply(bank_robbery::clue(&npc_key).into());
             }
             Err(_) => return rejected(),
+        };
+        drop(enqueue_retry);
+        if matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) {
+            // A returned enqueue can also be the replay of an accepted confirmation.
+            super::record_unresolved();
         }
-        return match admission
-            .root
-            .resume_npc_bank(admission.character, admission.holder, fence, reference)
+        #[cfg(test)]
+        if let Ok((entered, resume)) = BANK_CONFIRMATION_SETTLE.try_with(Clone::clone) {
+            entered.notify_one();
+            resume.notified().await;
+        }
+        // The accepted confirmation owns the operation. Keep its lane through settlement
+        // and give the settlement pass its own checkout budget.
+        let settlement = async {
+            let settle_retry = super::AdmissionRetryBudget::for_command(admission.root);
+            retry_bank_holder(&settle_retry, async || {
+                admission
+                    .root
+                    .resume_npc_bank(admission.character, admission.holder, fence, reference)
+                    .await
+            })
             .await
-        {
+        };
+        let settled = if matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        ) {
+            super::with_fresh_house_command_window(settlement).await
+        } else {
+            settlement.await
+        };
+        return match settled {
             Ok(Some(completion)) => {
                 completed_bank_talk(
                     admission,

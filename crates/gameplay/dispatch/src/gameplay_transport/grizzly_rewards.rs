@@ -32,7 +32,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(None) => return None,
             Err(_) => return Some(UseDisposition::Rejected),
         };
-        let Some(_permit) = self.spell_lane_permit().await else {
+        let Some(_permit) = self.optional_spell_lane_permit().await else {
             return Some(UseDisposition::Rejected);
         };
         let Ok(Some(fence)) = self.current_quest_fence(command.game_session_id).await else {

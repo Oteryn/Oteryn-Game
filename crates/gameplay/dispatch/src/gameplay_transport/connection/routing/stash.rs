@@ -112,7 +112,15 @@ pub(in super::super) async fn row_action<A: FreshAdmissionAuthority>(
             encode_stash_row_result(reference),
         )),
         Ok(None) => Some(Dispatch::Unregistered),
-        Err(DurabilityError::CommitOutcomeUnknown) if intent.action.changes_loot_list() => None,
+        Err(error) if intent.action.changes_loot_list()
+            && (error.is_holder_unavailable()
+                || matches!(
+                    error,
+                    crate::durability::DurabilityError::Unavailable
+                        | crate::durability::DurabilityError::RootPassDeadlineExceeded,
+                )) => Some(Dispatch::Interrupted(crate::gameplay_transport::WriteState::not_issued())),
+        Err(DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed)
+            if intent.action.changes_loot_list() => None,
         Err(_) => Some(super::super::serve::integrity::refusal(
             &selected,
             command.command_type,

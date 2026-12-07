@@ -131,7 +131,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             target,
         )?;
         let native = generation.native_gameplay()?;
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.optional_spell_lane_permit().await?;
         let inventory = self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)

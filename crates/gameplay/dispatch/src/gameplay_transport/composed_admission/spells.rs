@@ -325,7 +325,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
         {
             actor_spell::NativeCastDispatch::Outcome(outcome) => {
-                let _ = self.drain_kill_rewards(game_session_id).await;
+                self.drain_committed_cast_rewards(game_session_id).await;
                 self.party_spell_feedback(game_session_id, &intent, &outcome);
                 Some(outcome)
             }

@@ -20,7 +20,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn drain_corpse_deadline_unit(&self, budget: usize) {
-        let Some(permit) = self.spell_lane_permit().await else {
+        let Some(permit) = self.optional_spell_lane_permit().await else {
             return;
         };
         let mut batch_fence = None;

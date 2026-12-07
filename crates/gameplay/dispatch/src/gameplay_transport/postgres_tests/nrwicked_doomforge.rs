@@ -850,7 +850,7 @@ async fn two_player_encounter(
             assert_eq!(moving.await, LoopMoveResult::Refused(LoopMoveRefusal::Stale));
             owner.runtime.lock().await.restore_control(first, session, epoch).map_err(debug)?;
             assert!(matches!(owner.committed_loop_move(first, command).await,
-                Some(crate::gameplay_transport::item_move::LoopMoveReplay::Absent)));
+                crate::gameplay_transport::ReceiptOutcome::NotIssued));
         }
         return Ok(());
     }

@@ -227,7 +227,7 @@ fn seam_input_house_transfer_guard_retries_busy_holder_before_dispatch() -> Test
                 for _ in 0..16 {
                     assert!(matches!(
                         crate::gameplay_transport::fixture_checkout(h.root.checkout_background_semantic_pass()),
-                        Err(crate::durability::DurabilityError::RootUnavailable)
+                        Err(crate::durability::DurabilityError::RootNotReady)
                     ));
                 }
                 assert!(input.await.is_ok());

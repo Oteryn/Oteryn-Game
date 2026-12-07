@@ -3,6 +3,7 @@
 //! publish the existing torment counter/icon successor only after its known ACK.
 use super::*;
 use crate::durability::creature_source_items::{SourceGroundStep, SourceGroundStepKind};
+use crate::gameplay_transport::LaneStepError;
 use crate::spell::cast::PlayerSpellState;
 use oteryn_gameplay_encounters::bosses::soul_war_torment::PlayerCounter;
 
@@ -64,7 +65,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         permit: &SpellLanePermit,
         mut pending: PendingStep,
-    ) -> Result<(), ()> {
+    ) -> Result<(), LaneStepError> {
         if pending.megalomania.is_none() {
             let input = pending
                 .movement
@@ -93,7 +94,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .find(|entry| entry.movement.event_identity() == pending.movement.event_identity())
                 .ok_or(())?;
             if entry.megalomania.is_some() || entry.weeping.is_some() {
-                return Err(());
+                return Err(LaneStepError::Unavailable);
             }
             pending.megalomania = Some(effect);
             *entry = pending.clone();
@@ -103,7 +104,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .root
             .commit_source_ground_step(permit, self.character, self.holder, &effect.input)
             .await
-            .map_err(|_| ())?;
+            .map_err(LaneStepError::classify_spell_item)?;
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.try_lock().map_err(|_| ())?;
         runtime
@@ -125,7 +126,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pending.movement.session(),
             ) != Some(effect.before.as_ref())
         {
-            return Err(());
+            return Err(LaneStepError::Unavailable);
         }
         if outcome.removed {
             if effect.after.revision() != effect.before.revision() {

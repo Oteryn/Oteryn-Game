@@ -109,7 +109,7 @@ fn scenario() -> TestResult {
         provenance::save_entry(&h, fence.game_session_id).await?;
         let scope = provenance::allocate_instance(&h).await?;
         let permit = owner
-            .spell_lane_permit()
+            .optional_spell_lane_permit()
             .await
             .ok_or("current spell lane")?;
         let request = SoulpitEntryRequest {

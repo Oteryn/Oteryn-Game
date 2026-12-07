@@ -326,7 +326,7 @@ fn pz_exit_scenario(case: PzExit) -> TestResult {
         };
         let commit_at = if matches!(case, PzExit::CommitTime) {
             // Supply the earlier preflight time to the same caller used by STEP.
-            let permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+            let permit = owner.optional_spell_lane_permit().await.ok_or("spell lane")?;
             let mut turn = Some(crate::gameplay_transport::actor_spell::field_step_ingress::FieldStepTurn {
                 permit,
                 runtime: owner.runtime.lock().await,

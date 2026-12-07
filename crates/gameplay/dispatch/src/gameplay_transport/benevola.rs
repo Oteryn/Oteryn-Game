@@ -153,7 +153,7 @@ pub(super) async fn apply(
     let Some(handover) = pending.retained.clone() else {
         return rejected();
     };
-    let Some(permit) = admission.spell_lane_permit().await else {
+    let Some(permit) = admission.optional_spell_lane_permit().await else {
         return rejected();
     };
     if !admission
