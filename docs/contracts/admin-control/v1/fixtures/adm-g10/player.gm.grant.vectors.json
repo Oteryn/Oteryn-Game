@@ -1,0 +1,528 @@
+{
+  "platform_public_key": "6kpsY-KcUgq-9VB7Ey7F-ZVHdq6-vnuSQh7qaRRG0iw",
+  "game_public_key": "E5j2LG0aRXxRumpLXz29L2n8qTIWIY3ImX5Ba9F9k8o",
+  "preview_digest_input": {
+    "environment": "test",
+    "requester": "a-17",
+    "operation": "player.gm.grant",
+    "operation_version": 1,
+    "target": {
+      "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+      "character_id": "019a5620-0000-7000-8000-000000000101",
+      "world_id": "019a5620-0000-7000-8000-000000000102",
+      "node_id": null
+    },
+    "params": {
+      "principal": "gm-elena",
+      "grant_expires_at": "2026-11-05T20:00:00Z",
+      "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f"
+    },
+    "reason": {
+      "code": "CASE_CORRECTION",
+      "text": "Apply the reviewed case decision.",
+      "ticket_ref": "CASE-214"
+    },
+    "effects": [
+      {
+        "aggregate": "staff_grant",
+        "id": "019a5620-0000-7000-8000-000000000101",
+        "before_revision": null,
+        "after_revision": "1"
+      }
+    ],
+    "domain_evidence": {
+      "roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
+      "enrollment_revision": "17",
+      "key_fingerprint": "SHA256:doxiASlJnKSD9j+JpVoWpfEFHjUrsF9ZYr+cir4FYjo",
+      "grant_revision": "1"
+    }
+  },
+  "cases": {
+    "preview": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000301",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000301",
+        "operation": "player.gm.grant",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "principal": "gm-elena",
+          "grant_expires_at": "2026-11-05T20:00:00Z",
+          "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f"
+        },
+        "dry_run": true,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.staff.admin",
+          "roles": [
+            "game_admin"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAADAw",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "mlTKyKxC6_Wqv9oxal6uO9nw84BE-UblVsfguDGzBD8K38FXmriGiGK4Fd_dWxp2GQ9pONVGgLWLy_nRlEEUDA"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000301",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000301",
+        "status": "succeeded",
+        "error": null,
+        "result": null,
+        "dry_run_preview": {
+          "effects": [
+            {
+              "aggregate": "staff_grant",
+              "id": "019a5620-0000-7000-8000-000000000101",
+              "before_revision": null,
+              "after_revision": "1"
+            }
+          ],
+          "digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+        },
+        "game_ledger_id": null,
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "sYXHGJrsT-76XJdCIXCcUfWkbZfEZ-Bt1QB9RK_QXNXNBJvdeyRfG77KbrLppGzaP2qbcsXUC7iLegwYY9a6Dw"
+      }
+    },
+    "success": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000302",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000302",
+        "operation": "player.gm.grant",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "principal": "gm-elena",
+          "grant_expires_at": "2026-11-05T20:00:00Z",
+          "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
+          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.staff.admin",
+          "roles": [
+            "game_admin"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAADCA",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "KPHff1rtY-xHi8gdkgmL9yBiZ6yBelcEjglWlXBa6xUKUkRO1rf26LyrZ9FnHr0C15DlqbA973hENkJ9m6mYCA"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000302",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000302",
+        "status": "succeeded",
+        "error": null,
+        "result": {
+          "principal": "gm-elena",
+          "grant_expires_at": "2026-11-05T20:00:00Z",
+          "role": "GM",
+          "activation": "pending_roster_reload"
+        },
+        "dry_run_preview": null,
+        "game_ledger_id": "019a5620-0000-7000-8000-000000000311",
+        "audit_event_ids": [
+          "019a5620-0000-7000-8000-000000000320"
+        ],
+        "effective_revision": "1",
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "dCdAx8-UBt2-vD3wLo4800IeNdcWWp3Ni386dfJmon2CEvNlElCmky3m-H67VpL2V0HCSLbCcR3idE04XUeGCw"
+      }
+    },
+    "forbidden": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000303",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000303",
+        "operation": "player.gm.grant",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "principal": "gm-elena",
+          "grant_expires_at": "2026-11-05T20:00:00Z",
+          "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
+          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.staff.admin",
+          "roles": [
+            "game_admin"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAADDA",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "8usdNzvPg2zlfehmd61nU_QHXw0IStkVvUvhfa1JVs4UWv2DOtWhm-9BGiX-KziZPh5Qkz2wI0D89LfthEzDCw"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000303",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000303",
+        "status": "rejected",
+        "error": {
+          "code": "ADM_FORBIDDEN",
+          "message": "Current target grant was revoked before effect.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": "019a5620-0000-7000-8000-000000000312",
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "b1fYyjru4DLXgpG_INmDnFWlLieCfhJV8C1G32_zE1w8ciVF5f11WVRSlG2UN7Ow8ocr3pcrMIf0Xrq4v_KDBw"
+      }
+    },
+    "invalid_params": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000304",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000304",
+        "operation": "player.gm.grant",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "principal": "gm-elena",
+          "grant_expires_at": "2026-11-05T20:00:00Z",
+          "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.staff.admin",
+          "roles": [
+            "game_admin"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAADEA",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "Hr9ar9TSETq9B5cS-eju7UbxpN045VhyM1PeCdaTiZtobsZ5uGdbAVdCG90G2FQTn39lL7G5ZCdsjemZkpnyDw"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000304",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000304",
+        "status": "rejected",
+        "error": {
+          "code": "ADM_INVALID_PARAMS",
+          "message": "Target fields belong in the signed target.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": null,
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "t7DH6L6RHDlzt9wwrvzDDlL3U4flX5L0ZPRlpkft9D8DYym-yQfOlNOydvqR7IvaPh6yS9YpHQ2mZFA2CJ3vDw"
+      }
+    },
+    "exact_receipt_recovery": {
+      "intent_from": "success",
+      "receipt_from": "success",
+      "additional_effects": 0
+    },
+    "captured_transport_replay": {
+      "request_from": "success",
+      "local_refusal": "ADM_REPLAY",
+      "additional_effects": 0
+    },
+    "conflicting_reuse": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000305",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000302",
+        "operation": "player.gm.grant",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "principal": "gm-elena",
+          "grant_expires_at": "2026-11-06T12:00:00Z",
+          "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
+          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.staff.admin",
+          "roles": [
+            "game_admin"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAADFA",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "A0xPxZVDlCw6qoTG2c2SnLPEelNcY9w-hVnJV4jSAGehCGmOERGiqoQ0jxMJV56TwzHpbdqdgScDHQrt4VOCCA"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000305",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000302",
+        "status": "rejected",
+        "error": {
+          "code": "ADM_IDEMPOTENCY_CONFLICT",
+          "message": "Logical operation ID is already bound to a different intent.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": null,
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "P01cK-wCM_9G4RD9M0GgEsQuprU2pD5SWGAW3o2SKma2Cdj2nNEctPfMGGLlLGj3snGyCZRXwa4tJbeeJSwjAA"
+      }
+    },
+    "expired_window": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000306",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000306",
+        "operation": "player.gm.grant",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "principal": "gm-elena",
+          "grant_expires_at": "2026-11-05T20:00:00Z",
+          "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
+          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.staff.admin",
+          "roles": [
+            "game_admin"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAADGA",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "2HfmXDZobOvgaOIQJKlqvh4p4P2DP2DDYL7nyh7WdRWY4JEMVHVhw2TGIkjL34EBL3dGJWriuDzQdy-TfMRPBg"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000306",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000306",
+        "status": "expired",
+        "error": {
+          "code": "ADM_EXPIRED",
+          "message": "Request window has closed.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": null,
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:05:00Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "syu7pOwaAPZiJHTbGwQTQdss2TsOFkwvPXYWXMsL7fcXY75ICBiq-qVvuVOMzgj2-0eNeAoV_OM4hGEdVAUrDA"
+      }
+    },
+    "stale_preview": {
+      "request": {
+        "contract": "oteryn.admin-control.v1",
+        "request_id": "019a5620-0000-7000-8000-000000000307",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000307",
+        "operation": "player.gm.grant",
+        "operation_version": 1,
+        "kind": "command",
+        "target": {
+          "account_ref": "0190f2a1-3b4c-7d5e-8f60-718293a4b5c6",
+          "character_id": "019a5620-0000-7000-8000-000000000101",
+          "world_id": "019a5620-0000-7000-8000-000000000102",
+          "node_id": null
+        },
+        "params": {
+          "principal": "gm-elena",
+          "grant_expires_at": "2026-11-05T20:00:00Z",
+          "expected_roster_revision": "c1c49a031e57ac5512a207fb7bf007beaf9091d6cbbd1bbe1218c61a24efa94f",
+          "preview_digest": "c-yIakbzd32UPOAZSiMieUPVzKKzx16UzYwywDyC4xQ"
+        },
+        "dry_run": false,
+        "actor": {
+          "admin_id": "a-17",
+          "permission": "game.staff.admin",
+          "roles": [
+            "game_admin"
+          ],
+          "mfa_at": "2026-11-05T11:59:00Z",
+          "step_up_at": "2026-11-05T11:59:30Z",
+          "ip_hash": "fixture-hash",
+          "session_ref": "fixture-session"
+        },
+        "reason": {
+          "code": "CASE_CORRECTION",
+          "text": "Apply the reviewed case decision.",
+          "ticket_ref": "CASE-214"
+        },
+        "approvals": [],
+        "risk_class": "R3",
+        "issued_at": "2026-11-05T12:00:00Z",
+        "expires_at": "2026-11-05T12:05:00Z",
+        "nonce": "AAAAAAAAAAAAAAAAAAADHA",
+        "signer_key_id": "adm-g10-test-platform",
+        "signature": "TcX2kqkC6xpS76Ixkmq_p_Ybcx589plf-tCfB3dZDcbqwh_IR4U6yFpKfn-Ktmv502EZ8gbTNXxU60bB4344Cw"
+      },
+      "current_domain_evidence": {
+        "roster_revision": "1d5c8d90915552c759e7cf9e1f1dc75d4fe3ef013056421936a037edf1c0ea19",
+        "enrollment_revision": "17",
+        "key_fingerprint": "SHA256:doxiASlJnKSD9j+JpVoWpfEFHjUrsF9ZYr+cir4FYjo",
+        "grant_revision": "1"
+      },
+      "response": {
+        "request_id": "019a5620-0000-7000-8000-000000000307",
+        "admin_operation_id": "019a5620-0000-7000-8000-000000000307",
+        "status": "rejected",
+        "error": {
+          "code": "ADM_PREVIEW_STALE",
+          "message": "Domain evidence has changed since preview.",
+          "retryable": false
+        },
+        "result": null,
+        "dry_run_preview": null,
+        "game_ledger_id": "019a5620-0000-7000-8000-000000000316",
+        "audit_event_ids": [],
+        "effective_revision": null,
+        "progress": null,
+        "completed_at": "2026-11-05T12:00:01Z",
+        "agent_id": "adm-g10-test-agent",
+        "agent_build": "adm-g10-contract-vector",
+        "signature": "MAWePQoUT9P3eAXZI2s85NNtx_sYRRx28a2zZcZbFZr6IIH6dBCI6DZ3Y9sFyyetcRYQxurxRyvOu0lQ4s19Bg"
+      }
+    }
+  }
+}
