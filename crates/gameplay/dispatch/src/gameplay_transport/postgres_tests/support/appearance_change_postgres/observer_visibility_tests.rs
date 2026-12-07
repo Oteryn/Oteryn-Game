@@ -124,7 +124,7 @@ pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn prepare_pe
         Some((&source.current.account_id, &character_text)),
         issued_at,
         nonce,
-    ).map_err(Into::into)
+    )
 }
 
 pub(in crate::gameplay_transport::monk_save::postgres_tests) async fn initialize(
