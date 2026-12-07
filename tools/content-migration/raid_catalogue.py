@@ -612,10 +612,12 @@ def calendar_schedule(observation: dict) -> dict:
     return result
 
 
+HALLOWEEN_HARE = "oteryn:raid.kazordoon_raids.the_halloween_hare"
+
 # Terrain cells from the archived Mapper Coords (region * 256 + cell offset).
 # Pumpkin's creature page gives three alternatives for the four-hour firing.
 HALLOWEEN = {
-    "oteryn:raid.kazordoon_raids.the_halloween_hare": (
+    HALLOWEEN_HARE: (
         24 * 3_600_000,
         [(32624, 32018, 7)],
         "wiki:20165:1135570",
@@ -642,7 +644,7 @@ def halloween_variant(record: dict, facts: dict) -> None:
     schedule = calendar_schedule(observation)
     if not schedule["window"] or (schedule["interval_ms"] or interval) != interval:
         raise ValueError("HALLOWEEN_ARCHIVE_SCHEDULE")
-    if record["key"].endswith(".the_halloween_hare"):
+    if record["key"] == HALLOWEEN_HARE:
         (wave_observation,) = facts["wave_count_observations"]["value"]
         if "right after the server save on October 31 in a single wave" not in wave_observation:
             raise ValueError("HALLOWEEN_HARE_ARCHIVE_ANCHOR")
