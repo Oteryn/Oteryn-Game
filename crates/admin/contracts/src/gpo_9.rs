@@ -80,6 +80,7 @@ pub struct ConfiscationPreview {
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ConfiscationRefusal {
+    CorrectionAlreadyApplied,
     InvalidItemDefinition,
     ProvenanceUnverified,
     ItemCustodyMismatch,
@@ -119,6 +120,7 @@ impl CompensationParams {
 #[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum CompensationRefusal {
+    CorrectionAlreadyApplied,
     InvalidItemDefinition,
     QuantityLimit,
     ProvenanceUnverified,
@@ -149,4 +151,29 @@ pub struct CompensationEffect {
     pub custody_revision: String,
     pub loss_revision: String,
     pub remaining_quantity: i64,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConfiscationCandidate {
+    pub item_instance_id: String,
+    pub custody_location: ConfiscationSource,
+    pub item_definition_key: String,
+    pub definition_revision: String,
+    pub quantity: u32,
+    pub provenance_ref: String,
+    pub expected_inventory_revision: String,
+    pub expected_custody_revision: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompensationCandidate {
+    pub loss_id: String,
+    pub item_definition_key: String,
+    pub definition_revision: String,
+    pub remaining_quantity: i64,
+    pub provenance_ref: String,
+    pub expected_inventory_revision: String,
+    pub expected_loss_revision: String,
 }

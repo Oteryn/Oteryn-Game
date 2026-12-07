@@ -68,5 +68,10 @@
     "code": "ITEM_HELD_IN_ESCROW",
     "message": "The selected item is in Bazaar custody.",
     "retryable": false
+  },
+  {
+    "code": "CORRECTION_ALREADY_APPLIED",
+    "message": "The correction line is already bound to a Game effect.",
+    "retryable": false
   }
 ]

@@ -5,6 +5,7 @@ CREATE TABLE game_admin_item_confiscations (
     issuer TEXT NOT NULL CHECK (octet_length(issuer) BETWEEN 1 AND 256),
     operation_id UUID NOT NULL CHECK (game_character_is_uuid_v7(operation_id)),
     intent_digest TEXT NOT NULL CHECK (octet_length(intent_digest)=43),
+    line_id UUID NOT NULL CHECK (game_character_is_uuid_v7(line_id)),
     account_id UUID NOT NULL,
     character_id UUID NOT NULL REFERENCES game_character_roots(character_id),
     world_id UUID NOT NULL,
@@ -13,7 +14,8 @@ CREATE TABLE game_admin_item_confiscations (
     prior_revision NUMERIC(20,0) NOT NULL CHECK (prior_revision BETWEEN 1 AND 18446744073709551614),
     custody_revision NUMERIC(20,0) GENERATED ALWAYS AS (prior_revision+1) STORED,
     created_xact_id XID8 NOT NULL DEFAULT pg_current_xact_id(),
-    UNIQUE (issuer,operation_id)
+    UNIQUE (issuer,operation_id),
+    UNIQUE (issuer,line_id)
 );
 CREATE INDEX game_admin_item_confiscations_character ON game_admin_item_confiscations(character_id);
 REVOKE ALL ON game_admin_item_confiscations FROM PUBLIC, oteryn_game_runtime, oteryn_game_control;
@@ -110,7 +112,7 @@ REVOKE ALL ON FUNCTION game_admin_item_confiscation_complete(),
 -- fence. Runtime and control roles receive no authority to create this proof
 -- until the fence can enforce grants and approval revocation in that transaction.
 CREATE FUNCTION game_admin_item_confiscate_effect(
-    p_issuer TEXT,p_operation UUID,p_intent TEXT,p_account UUID,p_character UUID,p_world UUID,
+    p_issuer TEXT,p_operation UUID,p_intent TEXT,p_line UUID,p_account UUID,p_character UUID,p_world UUID,
     p_lease NUMERIC,p_item UUID,p_parent UUID,p_placement UUID,p_revision NUMERIC,p_quantity BIGINT,
     p_definition TEXT,p_definition_revision TEXT,p_mint UUID,p_expires TIMESTAMPTZ
 ) RETURNS TEXT LANGUAGE plpgsql STRICT SET search_path=pg_catalog,public,pg_temp AS $$
@@ -170,16 +172,18 @@ BEGIN
           IS DISTINCT FROM (p_definition,p_definition_revision)
     THEN RETURN 'INVALID_ITEM_DEFINITION'; END IF;
     IF instance.minted_transaction_id IS DISTINCT FROM p_mint THEN RETURN 'PROVENANCE_UNVERIFIED'; END IF;
+    IF EXISTS(SELECT 1 FROM game_admin_item_confiscations WHERE issuer=p_issuer AND line_id=p_line)
+    THEN RETURN 'CORRECTION_ALREADY_APPLIED'; END IF;
     IF clock_timestamp()>=p_expires THEN RETURN 'ADM_EXPIRED'; END IF;
 
     INSERT INTO game_admin_item_confiscations(
-        item_instance_id,issuer,operation_id,intent_digest,account_id,character_id,world_id,
+        item_instance_id,issuer,operation_id,intent_digest,line_id,account_id,character_id,world_id,
         lease_generation,prior_custody,prior_revision
-    ) VALUES (p_item,p_issuer,p_operation,p_intent,p_account,p_character,p_world,p_lease,to_jsonb(entry),p_revision);
+    ) VALUES (p_item,p_issuer,p_operation,p_intent,p_line,p_account,p_character,p_world,p_lease,to_jsonb(entry),p_revision);
     DELETE FROM game_item_container_entries WHERE item_instance_id=p_item;
     RETURN (p_revision+1)::TEXT;
 END $$;
-REVOKE ALL ON FUNCTION game_admin_item_confiscate_effect(TEXT,UUID,TEXT,UUID,UUID,UUID,
+REVOKE ALL ON FUNCTION game_admin_item_confiscate_effect(TEXT,UUID,TEXT,UUID,UUID,UUID,UUID,
     NUMERIC,UUID,UUID,UUID,NUMERIC,BIGINT,TEXT,TEXT,UUID,TIMESTAMPTZ)
     FROM PUBLIC, oteryn_game_runtime, oteryn_game_control;
 DO $migration$
@@ -189,7 +193,7 @@ BEGIN
         'game_admin_item_confiscation_complete()',
         'game_admin_confiscated_item_frozen()',
         'game_admin_confiscated_container_frozen()',
-        'game_admin_item_confiscate_effect(text,uuid,text,uuid,uuid,uuid,numeric,uuid,uuid,uuid,numeric,bigint,text,text,uuid,timestamptz)'
+        'game_admin_item_confiscate_effect(text,uuid,text,uuid,uuid,uuid,uuid,numeric,uuid,uuid,uuid,numeric,bigint,text,text,uuid,timestamptz)'
     ] LOOP
         EXECUTE format('ALTER FUNCTION %s SET search_path=pg_catalog,%I,pg_temp',signature,current_schema());
     END LOOP;
@@ -260,12 +264,14 @@ CREATE TABLE game_admin_item_compensation_grants (
     issuer TEXT NOT NULL CHECK (octet_length(issuer) BETWEEN 1 AND 256),
     operation_id UUID NOT NULL CHECK (game_character_is_uuid_v7(operation_id)),
     intent_digest TEXT NOT NULL CHECK (octet_length(intent_digest)=43),
+    line_id UUID NOT NULL CHECK (game_character_is_uuid_v7(line_id)),
     loss_id UUID NOT NULL REFERENCES game_admin_item_losses(loss_id),
     quantity BIGINT NOT NULL CHECK (quantity BETWEEN 1 AND 100),
     previous_remaining BIGINT NOT NULL CHECK (previous_remaining BETWEEN quantity AND 100),
     previous_revision BIGINT NOT NULL CHECK (previous_revision BETWEEN 1 AND 100),
     created_xact_id XID8 NOT NULL DEFAULT pg_current_xact_id(),
     UNIQUE(issuer,operation_id),
+    UNIQUE(issuer,line_id),
     UNIQUE(loss_id,created_xact_id)
 );
 REVOKE ALL ON game_admin_item_compensation_grants FROM PUBLIC, oteryn_game_runtime, oteryn_game_control;
@@ -372,7 +378,7 @@ $$;
 -- The caller holds the shared effect authorization in the enclosing ledger
 -- transaction. This function owns the Game-side loss debit and Inbox grant.
 CREATE FUNCTION game_admin_item_compensate_effect(
-    p_issuer TEXT,p_operation UUID,p_intent TEXT,p_account UUID,p_character UUID,p_world UUID,
+    p_issuer TEXT,p_operation UUID,p_intent TEXT,p_line UUID,p_account UUID,p_character UUID,p_world UUID,
     p_lease NUMERIC,p_loss UUID,p_loss_revision BIGINT,p_inventory_revision TEXT,p_quantity BIGINT,p_risk TEXT,
     p_definition TEXT,p_definition_revision TEXT,p_provenance UUID,p_expires TIMESTAMPTZ
 ) RETURNS JSONB LANGUAGE plpgsql STRICT SET search_path=pg_catalog,public,pg_temp AS $$
@@ -428,12 +434,15 @@ BEGIN
     THEN RETURN jsonb_build_object('error','INVENTORY_CAPACITY'); END IF;
     IF clock_timestamp()>=p_expires THEN RETURN jsonb_build_object('error','ADM_EXPIRED'); END IF;
 
+    IF EXISTS(SELECT 1 FROM game_admin_item_compensation_grants WHERE issuer=p_issuer AND line_id=p_line)
+    THEN RETURN jsonb_build_object('error','CORRECTION_ALREADY_APPLIED'); END IF;
+
     new_item:=uuidv7();
     mint:=uuidv7();
     INSERT INTO game_admin_item_compensation_grants(
-        item_instance_id,mint_id,issuer,operation_id,intent_digest,loss_id,quantity,
+        item_instance_id,mint_id,issuer,operation_id,intent_digest,line_id,loss_id,quantity,
         previous_remaining,previous_revision
-    ) VALUES(new_item,mint,p_issuer,p_operation,p_intent,p_loss,p_quantity,loss.remaining,loss.revision);
+    ) VALUES(new_item,mint,p_issuer,p_operation,p_intent,p_line,p_loss,p_quantity,loss.remaining,loss.revision);
     UPDATE game_admin_item_losses SET remaining=remaining-p_quantity,revision=revision+1 WHERE loss_id=p_loss;
     INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,
         definition_revision_ref,quantity,lifecycle,minted_transaction_id,last_transaction_id,state_revision)
@@ -448,7 +457,7 @@ BEGIN
         'remaining_quantity',loss.remaining-p_quantity);
 END $$;
 REVOKE ALL ON FUNCTION game_admin_compensation_loss_debit(),
-    game_admin_item_compensate_effect(TEXT,UUID,TEXT,UUID,UUID,UUID,NUMERIC,UUID,BIGINT,TEXT,BIGINT,TEXT,TEXT,TEXT,UUID,TIMESTAMPTZ)
+    game_admin_item_compensate_effect(TEXT,UUID,TEXT,UUID,UUID,UUID,UUID,NUMERIC,UUID,BIGINT,TEXT,BIGINT,TEXT,TEXT,TEXT,UUID,TIMESTAMPTZ)
     FROM PUBLIC,oteryn_game_runtime,oteryn_game_control;
 
 DO $migration$
@@ -460,7 +469,7 @@ BEGIN
         'game_admin_compensation_delivery_proven()',
         'game_admin_item_compensation_complete()',
         'game_admin_compensation_loss_debit()',
-        'game_admin_item_compensate_effect(text,uuid,text,uuid,uuid,uuid,numeric,uuid,bigint,text,bigint,text,text,text,uuid,timestamptz)'
+        'game_admin_item_compensate_effect(text,uuid,text,uuid,uuid,uuid,uuid,numeric,uuid,bigint,text,bigint,text,text,text,uuid,timestamptz)'
     ] LOOP
         EXECUTE format('ALTER FUNCTION %s SET search_path=pg_catalog,%I,pg_temp',signature,current_schema());
     END LOOP;

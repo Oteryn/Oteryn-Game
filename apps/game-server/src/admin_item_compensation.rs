@@ -1,10 +1,12 @@
 //! Game-owned compensation previews and transaction-local Inbox grants.
 
-use crate::admin_item_confiscation::{PreviewFailure, check_window, required_uuid};
+use crate::admin_item_confiscation::{
+    PreviewFailure, authorize_item_effect, check_window, required_uuid,
+};
 use oteryn_admin_contracts::{
     COMPENSATE_MAX_QUANTITY, COMPENSATE_OPERATION, COMPENSATE_PERMISSION, COMPENSATE_VERSION,
-    CONTRACT, CompensationEffect, CompensationParams, CompensationPreview, CompensationRefusal,
-    Effect, ErrorCode, Kind, Preview, Request, RiskClass, digest,
+    CONTRACT, CompensationCandidate, CompensationEffect, CompensationParams, CompensationPreview,
+    CompensationRefusal, Effect, ErrorCode, Kind, Preview, Request, RiskClass, Target, digest,
 };
 use serde::{Deserialize, Serialize};
 use sqlx::{Acquire, PgConnection, PgTransaction, Postgres, types::Uuid};
@@ -37,12 +39,35 @@ impl From<PreviewFailure> for CompensationFailure {
     }
 }
 
-struct Selection {
+struct Subject {
     account: Uuid,
     character: Uuid,
     world: Uuid,
     loss: Uuid,
-    source: Uuid,
+    source: Option<Uuid>,
+}
+
+impl Subject {
+    fn decode(
+        target: &Target,
+        loss_id: &str,
+        source: Option<Uuid>,
+    ) -> Result<Self, CompensationFailure> {
+        if target.node_id.is_some() {
+            return Err(CompensationFailure::NotIssued(ErrorCode::AdmInvalidParams));
+        }
+        Ok(Self {
+            account: required_uuid(target.account_ref.as_deref())?,
+            character: required_uuid(target.character_id.as_deref())?,
+            world: required_uuid(target.world_id.as_deref())?,
+            loss: required_uuid(Some(loss_id))?,
+            source,
+        })
+    }
+}
+
+struct Selection {
+    subject: Subject,
     params: CompensationParams,
     approved_digest: Option<String>,
 }
@@ -111,11 +136,11 @@ impl Selection {
         }
         required_uuid(Some(&params.line_id))?;
         Ok(Self {
-            account: required_uuid(request.target.account_ref.as_deref())?,
-            character: required_uuid(request.target.character_id.as_deref())?,
-            world: required_uuid(request.target.world_id.as_deref())?,
-            loss: required_uuid(Some(&params.loss_id))?,
-            source: required_uuid(Some(&params.provenance_ref))?,
+            subject: Subject::decode(
+                &request.target,
+                &params.loss_id,
+                Some(required_uuid(Some(&params.provenance_ref))?),
+            )?,
             params,
             approved_digest,
         })
@@ -123,7 +148,9 @@ impl Selection {
 }
 
 #[derive(sqlx::FromRow, Serialize)]
+#[cfg_attr(test, derive(Deserialize))]
 struct Snapshot {
+    source_item_id: String,
     inventory_revision: String,
     character_revision: String,
     lease_generation: Option<String>,
@@ -139,13 +166,14 @@ struct Snapshot {
 
 async fn read_snapshot(
     tx: &mut PgConnection,
-    selection: &Selection,
+    subject: &Subject,
 ) -> Result<Snapshot, CompensationFailure> {
     let snapshot = sqlx::query_as(
         "SELECT game_admin_compensation_inbox_revision(r.account_id,r.character_id,r.world_id,
                     r.character_revision,coalesce(i.committed,0),coalesce(i.market_reserved,0),
                     coalesce(i.next_ordinal,1)) AS inventory_revision,
                 r.character_revision::text AS character_revision,g.lease_generation::text AS lease_generation,
+                l.source_item_id::text AS source_item_id,
                 (g.holder_game_session_id IS NOT NULL OR EXISTS(
                     SELECT 1 FROM game_durability_reconnect_sessions s
                      WHERE s.character_id=r.character_id AND s.session_state IN(1,2)
@@ -157,19 +185,55 @@ async fn read_snapshot(
            JOIN game_character_roots r USING(character_id,account_id,world_id)
            LEFT JOIN game_durability_admission_character_guards g USING(character_id,account_id,world_id)
            LEFT JOIN game_character_inbox_counters i USING(character_id)
-          WHERE l.loss_id=$1 AND l.source_item_id=$2 AND r.account_id=$3
+          WHERE l.loss_id=$1 AND ($2::uuid IS NULL OR l.source_item_id=$2) AND r.account_id=$3
             AND r.character_id=$4 AND r.world_id=$5 AND r.lifecycle=1",
     )
-    .bind(selection.loss)
-    .bind(selection.source)
-    .bind(selection.account)
-    .bind(selection.character)
-    .bind(selection.world)
+    .bind(subject.loss)
+    .bind(subject.source)
+    .bind(subject.account)
+    .bind(subject.character)
+    .bind(subject.world)
     .fetch_optional(tx)
     .await?;
     snapshot.ok_or(CompensationFailure::LossRefusal(
         CompensationRefusal::ProvenanceUnverified,
     ))
+}
+
+/// Reads a canonical loss and its current Inbox revision for an authenticated
+/// scoped read. The requested loss ID resolves to the Game-recorded source.
+pub async fn read_compensation_candidate<'a>(
+    source: impl Acquire<'a, Database = Postgres>,
+    policy: &CompensationPreviewPolicy,
+    target: &Target,
+    loss_id: &str,
+) -> Result<CompensationCandidate, CompensationFailure> {
+    let subject = Subject::decode(target, loss_id, None)?;
+    if !policy.enabled_worlds.contains(&subject.world) {
+        return Err(CompensationFailure::NotIssued(
+            ErrorCode::AdmUnknownOperation,
+        ));
+    }
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let mut tx = source.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let snapshot = read_snapshot(&mut tx, &subject).await?;
+        let candidate = CompensationCandidate {
+            loss_id: subject.loss.to_string(),
+            item_definition_key: snapshot.definition_key,
+            definition_revision: snapshot.definition_revision,
+            remaining_quantity: snapshot.remaining,
+            provenance_ref: snapshot.source_item_id,
+            expected_inventory_revision: snapshot.inventory_revision,
+            expected_loss_revision: snapshot.loss_revision,
+        };
+        tx.rollback().await?;
+        Ok(candidate)
+    })
+    .await
+    .map_err(|_| CompensationFailure::ReadFailed)?
 }
 
 fn project(
@@ -203,13 +267,13 @@ fn project(
     let effects = vec![
         Effect {
             aggregate: "character_inbox".into(),
-            id: selection.character.to_string(),
+            id: selection.subject.character.to_string(),
             before_revision: Some(snapshot.inventory_revision.clone()),
             after_revision: None,
         },
         Effect {
             aggregate: "item_loss_allowance".into(),
-            id: selection.loss.to_string(),
+            id: selection.subject.loss.to_string(),
             before_revision: Some(snapshot.loss_revision.clone()),
             after_revision: snapshot
                 .loss_revision
@@ -250,7 +314,7 @@ pub async fn preview_compensation<'a>(
     request: &Request,
 ) -> Result<CompensationPreview, CompensationFailure> {
     let selection = Selection::decode(request)?;
-    if !request.dry_run || !policy.enabled_worlds.contains(&selection.world) {
+    if !request.dry_run || !policy.enabled_worlds.contains(&selection.subject.world) {
         return Err(CompensationFailure::NotIssued(
             ErrorCode::AdmUnknownOperation,
         ));
@@ -261,7 +325,7 @@ pub async fn preview_compensation<'a>(
             .execute(&mut *tx)
             .await?;
         check_window(&mut tx, request).await?;
-        let snapshot = read_snapshot(&mut tx, &selection).await?;
+        let snapshot = read_snapshot(&mut tx, &selection.subject).await?;
         let preview = project(request, &selection, &snapshot)?;
         check_window(&mut tx, request).await?;
         tx.rollback().await?;
@@ -298,12 +362,19 @@ pub async fn stage_compensation(
         return Err(CompensationFailure::NotIssued(ErrorCode::AdmControlMissing));
     };
     let mut effect = tx.begin().await?;
+    sqlx::query(
+        "LOCK TABLE game_durability_admission_account_guards, game_durability_admission_character_guards,
+                    game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT",
+    )
+    .execute(&mut *effect)
+    .await?;
     check_window(&mut effect, request).await?;
-    let snapshot = read_snapshot(&mut effect, &selection).await?;
+    let snapshot = read_snapshot(&mut effect, &selection.subject).await?;
     let preview = project(request, &selection, &snapshot)?;
     if preview.preview.digest != approved_digest {
         return Err(CompensationFailure::NotIssued(ErrorCode::AdmPreviewStale));
     }
+    authorize_item_effect(&mut effect, request).await?;
     let params = &selection.params;
     let risk = match request.risk_class {
         RiskClass::R4 => "R4",
@@ -311,24 +382,25 @@ pub async fn stage_compensation(
     };
     let sqlx::types::Json(reply): sqlx::types::Json<EffectReply> = sqlx::query_scalar(
         "SELECT game_admin_item_compensate_effect(
-           $1,$2,$3,$4,$5,$6,$7::text::numeric,$8,$9::text::bigint,$10,$11,$12,$13,$14,$15,$16::text::timestamptz
+           $1,$2,$3,$4,$5,$6,$7,$8::text::numeric,$9,$10::text::bigint,$11,$12,$13,$14,$15,$16,$17::text::timestamptz
          )",
     )
     .bind(issuer)
     .bind(required_uuid(Some(&request.admin_operation_id))?)
     .bind(intent_digest)
-    .bind(selection.account)
-    .bind(selection.character)
-    .bind(selection.world)
+    .bind(required_uuid(Some(&params.line_id))?)
+    .bind(selection.subject.account)
+    .bind(selection.subject.character)
+    .bind(selection.subject.world)
     .bind(&snapshot.lease_generation)
-    .bind(selection.loss)
+    .bind(selection.subject.loss)
     .bind(&params.expected_loss_revision)
     .bind(&params.expected_inventory_revision)
     .bind(i64::from(params.quantity))
     .bind(risk)
     .bind(&params.item_definition_key)
     .bind(&params.definition_revision)
-    .bind(selection.source)
+    .bind(selection.subject.source)
     .bind(&request.expires_at)
     .fetch_one(&mut *effect)
     .await?;
@@ -344,4 +416,92 @@ pub async fn stage_compensation(
     check_window(&mut effect, request).await?;
     effect.commit().await?;
     Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[tokio::test]
+    async fn compensation_owner_is_disabled_in_an_unconfigured_environment()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let request: Request = serde_json::from_str(include_str!(
+            "../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.request.json"
+        ))?;
+        let pool =
+            sqlx::postgres::PgPoolOptions::new().connect_lazy("postgresql://127.0.0.1:1/gpo_9")?;
+        let result =
+            preview_compensation(&pool, &CompensationPreviewPolicy::default(), &request).await;
+        assert_eq!(
+            result.err(),
+            Some(CompensationFailure::NotIssued(
+                ErrorCode::AdmUnknownOperation
+            ))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn compensation_owner_matches_the_pinned_loss_preview() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let request: Request = serde_json::from_str(include_str!(
+            "../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.request.json"
+        ))?;
+        let snapshot: Snapshot = serde_json::from_str(include_str!(
+            "../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.snapshot.json"
+        ))?;
+        let expected: serde_json::Value = serde_json::from_str(include_str!(
+            "../../../docs/contracts/admin-control/v1/fixtures/gpo-9/compensation.preview.json"
+        ))?;
+        let selection = Selection::decode(&request).map_err(|err| format!("{err:?}"))?;
+        let actual = project(&request, &selection, &snapshot).map_err(|err| format!("{err:?}"))?;
+        assert_eq!(serde_json::to_value(actual)?, expected);
+        Ok(())
+    }
+
+    #[test]
+    fn compensation_owner_derives_risk_from_quantity_and_requires_a_case()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut request: Request = serde_json::from_str(include_str!(
+            "../../../docs/contracts/admin-control/v1/fixtures/gpo-9/request.json"
+        ))?;
+        request.operation = COMPENSATE_OPERATION.into();
+        request.actor.permission = COMPENSATE_PERMISSION.into();
+        request.risk_class = RiskClass::R3;
+        request.params = json!({
+            "expected_inventory_revision": "31db6fef1337876b8cc57cb602aee3b543a8167a0b75d995ff8b7a3d756ba7e9",
+            "item_definition_key": "oteryn:item.tibia.i3031",
+            "definition_revision": "tibia-i3031-r1",
+            "quantity": 20,
+            "provenance_ref": "12020304-0506-7008-800a-0b0c0d0e0f12",
+            "line_id": "13020304-0506-7008-800a-0b0c0d0e0f13",
+            "loss_id": "14020304-0506-7008-800a-0b0c0d0e0f14",
+            "expected_loss_revision": "1"
+        });
+        assert!(Selection::decode(&request).is_ok());
+        request.params["quantity"] = json!(21);
+        assert_eq!(
+            Selection::decode(&request).err(),
+            Some(CompensationFailure::NotIssued(
+                ErrorCode::AdmRiskClassMismatch
+            ))
+        );
+        request.risk_class = RiskClass::R4;
+        assert!(Selection::decode(&request).is_ok());
+        request.params["quantity"] = json!(101);
+        assert_eq!(
+            Selection::decode(&request).err(),
+            Some(CompensationFailure::LossRefusal(
+                CompensationRefusal::QuantityLimit
+            ))
+        );
+        request.params["quantity"] = json!(20);
+        request.reason.as_mut().ok_or("case")?.ticket_ref = None;
+        assert_eq!(
+            Selection::decode(&request).err(),
+            Some(CompensationFailure::NotIssued(ErrorCode::AdmControlMissing))
+        );
+        Ok(())
+    }
 }

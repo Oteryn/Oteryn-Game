@@ -1,9 +1,9 @@
 //! Inventory and Item Custody owner for GPO-9 confiscation.
 
 use oteryn_admin_contracts::{
-    CONFISCATE_OPERATION, CONFISCATE_PERMISSION, CONFISCATE_VERSION, CONTRACT, ConfiscationParams,
-    ConfiscationPreview, ConfiscationRefusal as C, Effect, ErrorCode as E, Kind, Preview, Request,
-    RiskClass, digest,
+    CONFISCATE_OPERATION, CONFISCATE_PERMISSION, CONFISCATE_VERSION, CONTRACT,
+    ConfiscationCandidate, ConfiscationParams, ConfiscationPreview, ConfiscationRefusal as C,
+    ConfiscationSource, Effect, ErrorCode as E, Kind, Preview, Request, RiskClass, Target, digest,
 };
 use serde::Serialize;
 use sqlx::{Acquire, PgConnection, Postgres, types::Uuid};
@@ -116,6 +116,56 @@ pub async fn preview_confiscation<'a>(
     .map_err(|_| PreviewFailure::ReadFailed)?
 }
 
+/// Returns the current typed input revisions for the dispatcher's scoped
+/// Inventory read. The dispatcher owns authentication and permission checks.
+pub async fn read_confiscation_candidate<'a>(
+    source: impl Acquire<'a, Database = Postgres>,
+    policy: &ConfiscationPreviewPolicy,
+    target: &Target,
+    item_instance_id: &str,
+) -> Result<ConfiscationCandidate, PreviewFailure> {
+    let account = required_uuid(target.account_ref.as_deref())?;
+    let character = required_uuid(target.character_id.as_deref())?;
+    let world = required_uuid(target.world_id.as_deref())?;
+    if target.node_id.is_some() || !policy.enabled_worlds.contains(&world) {
+        return Err(PreviewFailure::NotIssued(E::AdmUnknownOperation));
+    }
+    let item = required_uuid(Some(item_instance_id))?;
+    tokio::time::timeout(Duration::from_secs(3), async {
+        let mut tx = source.begin().await?;
+        sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            .execute(&mut *tx)
+            .await?;
+        let (owner, entries) = load_backpack(&mut tx, (account, character, world), item).await?;
+        let entry = entries
+            .iter()
+            .find(|entry| {
+                entry.item == item_instance_id && entry.lifecycle == 1 && !entry.has_children
+            })
+            .ok_or(PreviewFailure::CustodyRefusal(C::ItemCustodyMismatch))?;
+        let quantity = u32::try_from(entry.quantity)
+            .ok()
+            .filter(|quantity| {
+                (1..=oteryn_admin_contracts::CONFISCATE_MAX_QUANTITY).contains(quantity)
+            })
+            .ok_or(PreviewFailure::NotIssued(E::AdmLimitExceeded))?;
+        let candidate = ConfiscationCandidate {
+            item_instance_id: entry.item.clone(),
+            custody_location: ConfiscationSource::CharacterBackpack,
+            item_definition_key: entry.definition_key.clone(),
+            definition_revision: entry.definition_revision.clone(),
+            quantity,
+            provenance_ref: entry.provenance.clone(),
+            expected_inventory_revision: inventory_revision(target, &owner, &entries)?,
+            expected_custody_revision: entry.revision.clone(),
+        };
+        tx.rollback().await?;
+        Ok(candidate)
+    })
+    .await
+    .map_err(|_| PreviewFailure::ReadFailed)?
+}
+
 async fn preview_snapshot<'a>(
     source: impl Acquire<'a, Database = Postgres>,
     request: &Request,
@@ -134,6 +184,26 @@ async fn preview_snapshot<'a>(
     result
 }
 
+/// The on-node dispatcher supplies a verified request. The shared API checks
+/// current grants on its exact resolved offline character scope and retains
+/// the revocation fence until the outer commit.
+pub(super) async fn authorize_item_effect(
+    tx: &mut PgConnection,
+    request: &Request,
+) -> Result<(), PreviewFailure> {
+    use oteryn_gameplay_durability::admin_effects::{AuthorityError, authorize_effect};
+
+    let command = serde_json::to_value(request).map_err(|_| PreviewFailure::ReadFailed)?;
+    let target = serde_json::to_value(&request.target).map_err(|_| PreviewFailure::ReadFailed)?;
+    authorize_effect(tx, &command, &[target])
+        .await
+        .map_err(|error| match error {
+            AuthorityError::Forbidden => PreviewFailure::NotIssued(E::AdmForbidden),
+            AuthorityError::Expired => PreviewFailure::NotIssued(E::AdmExpired),
+            AuthorityError::Database(error) => error.into(),
+        })
+}
+
 pub(super) fn required_uuid(value: Option<&str>) -> Result<Uuid, PreviewFailure> {
     value
         .and_then(|value| {
@@ -146,7 +216,10 @@ pub(super) fn required_uuid(value: Option<&str>) -> Result<Uuid, PreviewFailure>
         .ok_or(PreviewFailure::NotIssued(E::AdmInvalidParams))
 }
 
-pub(super) async fn check_window(tx: &mut PgConnection, request: &Request) -> Result<(), PreviewFailure> {
+pub(super) async fn check_window(
+    tx: &mut PgConnection,
+    request: &Request,
+) -> Result<(), PreviewFailure> {
     let (in_window, fresh_step_up): (bool, bool) = sqlx::query_as(
         "SELECT now >= $1::text::timestamptz AND now < $2::text::timestamptz,
                 $3::text::timestamptz <= $1::text::timestamptz
@@ -237,8 +310,12 @@ async fn load_backpack(
                 i.definition_revision_ref AS definition_revision,
                 i.minted_transaction_id::text AS provenance, i.quantity,
                 i.state_revision::text AS revision, i.lifecycle,
-                EXISTS (SELECT 1 FROM game_item_nested_entries n
-                         WHERE n.parent_item_instance_id=i.item_instance_id) AS has_children
+                (EXISTS (SELECT 1 FROM game_item_nested_entries n
+                          WHERE n.parent_item_instance_id=i.item_instance_id)
+                 OR EXISTS (SELECT 1 FROM game_item_container_entries child
+                             WHERE child.parent_item_instance_id=i.item_instance_id)
+                 OR EXISTS (SELECT 1 FROM game_item_corpse_container_entries child
+                             WHERE child.parent_item_instance_id=i.item_instance_id)) AS has_children
            FROM game_item_container_entries e
            JOIN game_item_container_slots b
              ON b.character_id=e.character_id AND b.item_instance_id=e.parent_item_instance_id
@@ -259,13 +336,13 @@ async fn load_backpack(
 }
 
 fn inventory_revision(
-    request: &Request,
+    target: &Target,
     owner: &Owner,
     entries: &[BackpackEntry],
 ) -> Result<String, PreviewFailure> {
     digest(&(
         "character.item.backpack.revision.v1",
-        &request.target,
+        target,
         &owner.character_revision,
         &owner.backpack,
         &owner.backpack_placement,
@@ -286,7 +363,7 @@ fn plan_confiscation(
         .iter()
         .find(|entry| entry.item == params.item_instance_id && entry.lifecycle == 1)
         .ok_or(PreviewFailure::CustodyRefusal(C::ItemCustodyMismatch))?;
-    let revision = inventory_revision(request, owner, entries)?;
+    let revision = inventory_revision(&request.target, owner, entries)?;
     if revision != params.expected_inventory_revision
         || entry.revision != params.expected_custody_revision
     {

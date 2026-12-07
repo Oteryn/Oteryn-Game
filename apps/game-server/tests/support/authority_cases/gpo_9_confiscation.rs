@@ -1,8 +1,9 @@
 use crate::item_transfer_postgres_cases as native;
 use native::{Harness, TestResult};
-use oteryn_admin_contracts::{ConfiscationRefusal, ErrorCode, Request, digest};
+use oteryn_admin_contracts::{Approval, ConfiscationRefusal, ErrorCode, Request, digest};
 use production_server::admin_item_confiscation::{
-    ConfiscationPreviewPolicy, PreviewFailure, preview_confiscation, stage_confiscation,
+    ConfiscationPreviewPolicy, PreviewFailure, preview_confiscation, read_confiscation_candidate,
+    stage_confiscation,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
@@ -95,6 +96,20 @@ async fn exercise_owner(h: &Harness) -> TestResult {
     .execute(&h.pool)
     .await?;
 
+    let candidate =
+        read_confiscation_candidate(&h.pool, &policy, &request.target, &native::uuid_text(item))
+            .await
+            .map_err(native::debug)?;
+    assert_eq!(
+        candidate.expected_inventory_revision,
+        request.params["expected_inventory_revision"]
+    );
+    assert_eq!(
+        candidate.expected_custody_revision,
+        request.params["expected_custody_revision"]
+    );
+    assert_eq!(candidate.provenance_ref, request.params["provenance_ref"]);
+    assert_eq!(candidate.quantity, 1);
     let before = h.footprint().await?;
     let mut reader = h.pool.acquire().await?;
     let first = preview_confiscation(&mut *reader, &policy, &request)
@@ -150,6 +165,31 @@ async fn exercise_owner(h: &Harness) -> TestResult {
     Ok(())
 }
 
+pub(super) async fn replace_item_grants(pool: &PgPool, revision: i64, grants: Value) -> TestResult {
+    let installed: bool =
+        sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',$1,$2)")
+            .bind(revision)
+            .bind(grants)
+            .fetch_one(pool)
+            .await?;
+    assert!(installed);
+    Ok(())
+}
+
+pub(super) fn item_grant(request: &Request, actor: &str) -> Value {
+    json!({
+        "admin_id": actor,
+        "operation": request.operation,
+        "version": request.operation_version,
+        "permission": request.actor.permission,
+        "target": request.target
+    })
+}
+
+fn intent_for(request: &Request) -> TestResult<String> {
+    Ok(digest(&request.params).map_err(native::debug)?)
+}
+
 async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transaction(
     pool: &PgPool,
     mut request: Request,
@@ -158,8 +198,64 @@ async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transa
 ) -> TestResult {
     let item = Uuid::from_bytes(item);
     request.dry_run = false;
+    request.approvals.push(Approval {
+        admin_id: "independent-qualification-approver".into(),
+        approved_at: request
+            .actor
+            .step_up_at
+            .clone()
+            .ok_or("missing requester time")?,
+        approval_id: native::uuid_text(native::id(87)),
+    });
     request.params["preview_digest"] = json!(preview);
-    let intent = digest(&request.params).map_err(native::debug)?;
+    let requester = item_grant(&request, &request.actor.admin_id);
+    let approver = item_grant(&request, &request.approvals[0].admin_id);
+    replace_item_grants(pool, 1, json!([requester])).await?;
+    let mut tx = pool.begin().await?;
+    let forbidden = stage_confiscation(
+        &mut tx,
+        &request,
+        "game-qualification",
+        &intent_for(&request)?,
+    )
+    .await;
+    assert_eq!(
+        forbidden,
+        Err(PreviewFailure::NotIssued(ErrorCode::AdmForbidden))
+    );
+    tx.rollback().await?;
+    replace_item_grants(pool, 2, json!([requester, approver])).await?;
+    let valid_request = request.clone();
+    request.params["preview_digest"] =
+        json!(digest(&"substituted approval binding").map_err(native::debug)?);
+    let mut tx = pool.begin().await?;
+    assert_eq!(
+        stage_confiscation(
+            &mut tx,
+            &request,
+            "game-qualification",
+            &intent_for(&request)?
+        )
+        .await,
+        Err(PreviewFailure::NotIssued(ErrorCode::AdmPreviewStale))
+    );
+    tx.rollback().await?;
+    request = valid_request.clone();
+    request.expires_at.clone_from(&request.issued_at);
+    let mut tx = pool.begin().await?;
+    assert_eq!(
+        stage_confiscation(
+            &mut tx,
+            &request,
+            "game-qualification",
+            &intent_for(&request)?
+        )
+        .await,
+        Err(PreviewFailure::NotIssued(ErrorCode::AdmExpired))
+    );
+    tx.rollback().await?;
+    request = valid_request;
+    let intent = intent_for(&request)?;
     let original: Value = sqlx::query_scalar(
         "SELECT to_jsonb(i) FROM game_item_instances i WHERE item_instance_id=$1",
     )
@@ -231,8 +327,12 @@ pub(super) async fn request_for_item(pool: &PgPool, item: [u8; 16]) -> TestResul
                 'definition_family', i.definition_family, 'definition_key', i.definition_production_key,
                 'definition_revision', i.definition_revision_ref, 'provenance', i.minted_transaction_id,
                 'quantity', i.quantity, 'revision', i.state_revision::text, 'lifecycle', i.lifecycle,
-                'has_children', EXISTS (SELECT 1 FROM game_item_nested_entries n
-                                         WHERE n.parent_item_instance_id=i.item_instance_id)
+                'has_children', (EXISTS (SELECT 1 FROM game_item_nested_entries n
+                                          WHERE n.parent_item_instance_id=i.item_instance_id)
+                                 OR EXISTS (SELECT 1 FROM game_item_container_entries child
+                                             WHERE child.parent_item_instance_id=i.item_instance_id)
+                                 OR EXISTS (SELECT 1 FROM game_item_corpse_container_entries child
+                                             WHERE child.parent_item_instance_id=i.item_instance_id))
              )
              FROM game_item_container_entries e
              JOIN game_item_instances i ON i.item_instance_id=e.item_instance_id

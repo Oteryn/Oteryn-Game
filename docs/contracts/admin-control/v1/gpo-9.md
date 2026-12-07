@@ -97,9 +97,9 @@ owned by the shared effect path.
 
 The fixture set lives in [fixtures/gpo-9](fixtures/gpo-9/). It contains a
 test-key signed ADM request, the closed owner preview, the digest evidence and
-one specimen of each owner refusal. Copy the fixtures from Game commit
-`001ba3aa002178ec6a2f67fbfd25ef8225f99a02` and verify the co-located
-`SHA256SUMS` manifest. The signed Platform-facing preview envelope will be
+owner refusals. The initial confiscation preview fixtures first appeared in
+Game commit `001ba3aa002178ec6a2f67fbfd25ef8225f99a02`. Verify the co-located
+`SHA256SUMS` manifest when copying the expanded set. The signed Platform-facing preview envelope will be
 pinned in the negotiated GPO-0 result schema revision.
 
 ## 3. Game-side effects
@@ -152,8 +152,8 @@ control refusals apply as above.
 ## 4. Remaining dispatcher integration
 
 GPO-0 must allow scoped dry runs before R4 approval, publish the typed
-preview, and bind execution to that approved preview. The Platform needs
-an authorized Game read profile for inventory, custody and loss revisions.
+preview, and bind execution to that approved preview. The typed Game candidate reads supply inventory, custody and loss revisions
+for the next negotiated inventory read profile.
 The published ADM operations depend on GPO-0's commit-time authorization,
 immutable command claims, transactional receipts, effect ledger and delivery
 reconciliation. The operation claim must return the retained receipt for

@@ -1,11 +1,12 @@
-use super::gpo_9_confiscation::{REQUEST, refresh_window};
+use super::gpo_9_confiscation::{REQUEST, item_grant, refresh_window, replace_item_grants};
 use crate::item_transfer_postgres_cases as native;
 use native::TestResult;
 use oteryn_admin_contracts::{
     COMPENSATE_OPERATION, COMPENSATE_PERMISSION, CompensationRefusal, Request, RiskClass, digest,
 };
 use production_server::admin_item_compensation::{
-    CompensationFailure, CompensationPreviewPolicy, preview_compensation, stage_compensation,
+    CompensationFailure, CompensationPreviewPolicy, preview_compensation,
+    read_compensation_candidate, stage_compensation,
 };
 use serde_json::json;
 use sqlx::{PgPool, types::Uuid};
@@ -59,33 +60,34 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
         .fetch_one(pool)
         .await?;
     assert!(created);
-    let inventory: String = sqlx::query_scalar(
-        "SELECT game_admin_compensation_inbox_revision(r.account_id,r.character_id,r.world_id,
-             r.character_revision,coalesce(i.committed,0),coalesce(i.market_reserved,0),
-             coalesce(i.next_ordinal,1))
-           FROM game_character_roots r LEFT JOIN game_character_inbox_counters i USING(character_id)
-          WHERE r.character_id=$1",
-    )
-    .bind(character)
-    .fetch_one(pool)
-    .await?;
+    let policy = CompensationPreviewPolicy {
+        enabled_worlds: vec![world],
+    };
+    let candidate = read_compensation_candidate(pool, &policy, &request.target, &loss.to_string())
+        .await
+        .map_err(native::debug)?;
+    assert_eq!(candidate.remaining_quantity, 1);
+    assert_eq!(
+        (
+            candidate.item_definition_key.as_str(),
+            candidate.definition_revision.as_str()
+        ),
+        (key.as_str(), revision.as_str())
+    );
     request.operation = COMPENSATE_OPERATION.into();
     request.actor.permission = COMPENSATE_PERMISSION.into();
     request.risk_class = RiskClass::R3;
     request.params = json!({
-        "expected_inventory_revision": inventory,
+        "expected_inventory_revision": candidate.expected_inventory_revision,
         "item_definition_key": key,
         "definition_revision": revision,
         "quantity": 1,
         "provenance_ref": retired.to_string(),
         "line_id": native::uuid_text(native::id(84)),
         "loss_id": loss.to_string(),
-        "expected_loss_revision": "1"
+        "expected_loss_revision": candidate.expected_loss_revision
     });
     refresh_window(pool, &mut request).await?;
-    let policy = CompensationPreviewPolicy {
-        enabled_worlds: vec![world],
-    };
     let preview = preview_compensation(pool, &policy, &request)
         .await
         .map_err(native::debug)?;
@@ -93,6 +95,12 @@ pub(super) async fn compensation_debits_one_native_loss_across_cases(
 
     request.dry_run = false;
     request.params["preview_digest"] = json!(preview.preview.digest);
+    replace_item_grants(
+        pool,
+        1,
+        json!([item_grant(&request, &request.actor.admin_id)]),
+    )
+    .await?;
     let intent = digest(&request.params).map_err(native::debug)?;
     let mut tx = pool.begin().await?;
     let staged = stage_compensation(&mut tx, &request, "game-qualification", &intent)

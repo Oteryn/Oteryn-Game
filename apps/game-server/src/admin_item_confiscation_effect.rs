@@ -37,6 +37,9 @@ pub async fn stage_confiscation(
         return Err(PreviewFailure::NotIssued(E::AdmInvalidParams));
     }
 
+    if request.actor.permission != CONFISCATE_PERMISSION || request.risk_class != RiskClass::R4 {
+        return Err(PreviewFailure::NotIssued(E::AdmForbidden));
+    }
     let mut params = request.params.clone();
     let preview_digest = params
         .as_object_mut()
@@ -50,7 +53,7 @@ pub async fn stage_confiscation(
     );
     let operation = required_uuid(Some(&request.admin_operation_id))?;
     let item = required_uuid(Some(&params.item_instance_id))?;
-    required_uuid(Some(&params.line_id))?;
+    let line = required_uuid(Some(&params.line_id))?;
 
     // Keep the write and all its checks inside a savepoint in the enclosing
     // ledger transaction. A refusal never leaves a pending domain write.
@@ -101,17 +104,19 @@ pub async fn stage_confiscation(
         return Err(PreviewFailure::CustodyRefusal(C::ItemCustodyMismatch));
     };
     let entry = entries.remove(index);
-    let inventory_revision = inventory_revision(request, &owner, &entries)?;
+    let inventory_revision = inventory_revision(&request.target, &owner, &entries)?;
 
+    authorize_item_effect(&mut effect, request).await?;
     let returned: String = sqlx::query_scalar(
         "SELECT game_admin_item_confiscate_effect(
-            $1,$2,$3,$4,$5,$6,$7::text::numeric,$8,$9,$10,$11::text::numeric,$12,$13,$14,$15,
-            $16::text::timestamptz
+            $1,$2,$3,$4,$5,$6,$7,$8::text::numeric,$9,$10,$11,$12::text::numeric,$13,$14,$15,$16,
+            $17::text::timestamptz
          )",
     )
     .bind(issuer)
     .bind(operation)
     .bind(intent_digest)
+    .bind(line)
     .bind(account)
     .bind(character)
     .bind(world)
@@ -132,6 +137,9 @@ pub async fn stage_confiscation(
         "ADM_TARGET_NOT_FOUND" => Err(PreviewFailure::NotIssued(E::AdmTargetNotFound)),
         "ADM_PREVIEW_STALE" => Err(PreviewFailure::NotIssued(E::AdmPreviewStale)),
         "ADM_LIMIT_EXCEEDED" => Err(PreviewFailure::NotIssued(E::AdmLimitExceeded)),
+        "CORRECTION_ALREADY_APPLIED" => {
+            Err(PreviewFailure::CustodyRefusal(C::CorrectionAlreadyApplied))
+        }
         "ITEM_CUSTODY_MISMATCH" => Err(PreviewFailure::CustodyRefusal(C::ItemCustodyMismatch)),
         "ITEM_HELD_IN_ESCROW" => Err(PreviewFailure::CustodyRefusal(C::ItemHeldInEscrow)),
         "INVALID_ITEM_DEFINITION" => Err(PreviewFailure::CustodyRefusal(C::InvalidItemDefinition)),
