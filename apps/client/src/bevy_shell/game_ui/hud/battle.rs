@@ -212,8 +212,9 @@ pub(super) fn project(
     let generation = owner.generation();
     let panel = play.link.battle_panel();
     let (player_status, _) = play.link.player_status_panel();
-    let (actor_status, follow, _) = play.link.actor_live_state();
-    let live_status = (player_status, actor_status);
+    let actor = play.link.actor_live_state();
+    let follow = actor.follow_target();
+    let live_status = (player_status, actor.selected);
     let pvp = play.link.pvp_expert_panel();
     let active = play.link.active_battle_list();
     let groups: Vec<_> = (0..owner.settings.preferences.battle_lists.len())
@@ -615,7 +616,7 @@ mod tests;
 
 #[cfg(test)]
 #[path = "battle/live_state_tests.rs"]
-mod live_state_tests;
+pub(in crate::bevy_shell::game_ui) mod live_state_tests;
 
 #[cfg(test)]
 #[path = "../../../features/0087-pvp-expert/tests/bevy_feedback.rs"]

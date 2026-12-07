@@ -8,6 +8,8 @@ use oteryn_session::{ChaseMode, EntityRef, FightMode};
 
 #[path = "hud/battle.rs"]
 mod battle;
+#[cfg(test)]
+pub(super) use battle::live_state_tests as wire_tests;
 #[path = "hud/blessings.rs"]
 mod blessings;
 mod death_report;
@@ -110,6 +112,7 @@ pub(super) fn install(app: &mut App) {
             battle::marks::captions,
             battle::marks::hover,
             battle::portrait::project,
+            status_icons::project_live_feedback,
             status_icons::project,
             top_bar::equipped_weapon,
             top_bar::project,
