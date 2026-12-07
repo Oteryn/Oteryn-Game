@@ -84,6 +84,7 @@ use oteryn_gameplay_social::interaction_chest_use;
 #[allow(unused_imports, reason = "preserve the former server module path")]
 use oteryn_gameplay_social::achievement_catalogue;
 
+pub mod admin_item_compensation;
 pub mod admin_item_confiscation;
 
 pub use oteryn_gameplay_character_recovery_fence as character_recovery_fence;

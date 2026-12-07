@@ -1,0 +1,155 @@
+use super::gpo_9_confiscation::{REQUEST, refresh_window};
+use crate::item_transfer_postgres_cases as native;
+use native::TestResult;
+use oteryn_admin_contracts::{
+    COMPENSATE_OPERATION, COMPENSATE_PERMISSION, CompensationRefusal, Request, RiskClass, digest,
+};
+use production_server::admin_item_compensation::{
+    CompensationFailure, CompensationPreviewPolicy, preview_compensation, stage_compensation,
+};
+use serde_json::json;
+use sqlx::{PgPool, types::Uuid};
+
+pub(super) async fn compensation_debits_one_native_loss_across_cases(
+    pool: &PgPool,
+    retired: [u8; 16],
+) -> TestResult {
+    let mut request: Request = serde_json::from_str(REQUEST)?;
+    let account = Uuid::parse_str(request.target.account_ref.as_deref().ok_or("account")?)?;
+    let world = Uuid::from_bytes(native::id(native::WORLD));
+    let channel = Uuid::from_bytes(native::id(native::CHANNEL));
+    let character = Uuid::from_bytes(native::id(native::CHARACTER));
+    let retired = Uuid::from_bytes(retired);
+    let (loss, key, revision): (Uuid, String, String) = sqlx::query_as(
+        "SELECT r.transaction_id,i.definition_production_key,i.definition_revision_ref
+           FROM game_item_decay_retire_receipts r JOIN game_item_instances i USING(item_instance_id)
+          WHERE r.item_instance_id=$1",
+    )
+    .bind(retired)
+    .fetch_one(pool)
+    .await?;
+    sqlx::query(
+        "UPDATE game_durability_admission_character_guards SET holder_game_session_id=NULL
+          WHERE character_id=$1",
+    )
+    .bind(character)
+    .execute(pool)
+    .await?;
+    let content: Vec<u8> = sqlx::query_scalar("SELECT sha256(convert_to($1::text,'UTF8'))")
+        .bind(&key)
+        .fetch_one(pool)
+        .await?;
+    sqlx::query(
+        "INSERT INTO game_control_scope_grants VALUES(session_user,$1,$2,4) ON CONFLICT DO NOTHING",
+    )
+    .bind(world)
+    .bind(channel)
+    .execute(pool)
+    .await?;
+    sqlx::query("SELECT game_content_record_activation($1,$2,1,NULL,$3,$3,$3)")
+        .bind(world)
+        .bind(channel)
+        .bind(&content)
+        .execute(pool)
+        .await?;
+    let created: bool = sqlx::query_scalar("SELECT game_admin_register_item_loss($1,$2,1,$3)")
+        .bind(loss)
+        .bind(account)
+        .bind(&content)
+        .fetch_one(pool)
+        .await?;
+    assert!(created);
+    let inventory: String = sqlx::query_scalar(
+        "SELECT game_admin_compensation_inbox_revision(r.account_id,r.character_id,r.world_id,
+             r.character_revision,coalesce(i.committed,0),coalesce(i.market_reserved,0),
+             coalesce(i.next_ordinal,1))
+           FROM game_character_roots r LEFT JOIN game_character_inbox_counters i USING(character_id)
+          WHERE r.character_id=$1",
+    )
+    .bind(character)
+    .fetch_one(pool)
+    .await?;
+    request.operation = COMPENSATE_OPERATION.into();
+    request.actor.permission = COMPENSATE_PERMISSION.into();
+    request.risk_class = RiskClass::R3;
+    request.params = json!({
+        "expected_inventory_revision": inventory,
+        "item_definition_key": key,
+        "definition_revision": revision,
+        "quantity": 1,
+        "provenance_ref": retired.to_string(),
+        "line_id": native::uuid_text(native::id(84)),
+        "loss_id": loss.to_string(),
+        "expected_loss_revision": "1"
+    });
+    refresh_window(pool, &mut request).await?;
+    let policy = CompensationPreviewPolicy {
+        enabled_worlds: vec![world],
+    };
+    let preview = preview_compensation(pool, &policy, &request)
+        .await
+        .map_err(native::debug)?;
+    assert_eq!(preview.remaining_quantity, 0);
+
+    request.dry_run = false;
+    request.params["preview_digest"] = json!(preview.preview.digest);
+    let intent = digest(&request.params).map_err(native::debug)?;
+    let mut tx = pool.begin().await?;
+    let staged = stage_compensation(&mut tx, &request, "game-qualification", &intent)
+        .await
+        .map_err(native::debug)?;
+    assert_eq!(staged.quantity, 1);
+    tx.rollback().await?;
+    let after_rollback: i64 =
+        sqlx::query_scalar("SELECT remaining FROM game_admin_item_losses WHERE loss_id=$1")
+            .bind(loss)
+            .fetch_one(pool)
+            .await?;
+    assert_eq!(after_rollback, 1);
+
+    let mut tx = pool.begin().await?;
+    let granted = stage_compensation(&mut tx, &request, "game-qualification", &intent)
+        .await
+        .map_err(native::debug)?;
+    tx.commit().await?;
+    let item = Uuid::parse_str(&granted.item_instance_id)?;
+    let (quantity, remaining): (i64, i64) = sqlx::query_as(
+        "SELECT i.quantity,l.remaining FROM game_admin_item_losses l
+          JOIN game_admin_item_compensation_grants g USING(loss_id)
+          JOIN game_item_instances i USING(item_instance_id)
+          JOIN game_item_character_inbox_locations b USING(item_instance_id)
+         WHERE l.loss_id=$1 AND b.item_instance_id=$2 AND b.character_id=$3",
+    )
+    .bind(loss)
+    .bind(item)
+    .bind(character)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!((quantity, remaining), (1, 0));
+
+    let recreated: bool = sqlx::query_scalar("SELECT game_admin_register_item_loss($1,$2,1,$3)")
+        .bind(loss)
+        .bind(account)
+        .bind(&content)
+        .fetch_one(pool)
+        .await?;
+    assert!(!recreated);
+    request.dry_run = true;
+    request.admin_operation_id = native::uuid_text(native::id(85));
+    request.reason.as_mut().ok_or("case")?.ticket_ref = Some("GM-4828".into());
+    request.params["line_id"] = json!(native::uuid_text(native::id(86)));
+    request.params["expected_loss_revision"] = json!(granted.loss_revision);
+    request.params["expected_inventory_revision"] = json!(granted.inventory_revision);
+    request
+        .params
+        .as_object_mut()
+        .ok_or("params")?
+        .remove("preview_digest");
+    assert_eq!(
+        preview_compensation(pool, &policy, &request).await.err(),
+        Some(CompensationFailure::LossRefusal(
+            CompensationRefusal::LossAllowanceExceeded
+        ))
+    );
+    Ok(())
+}

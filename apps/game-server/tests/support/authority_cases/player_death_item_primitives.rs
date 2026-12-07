@@ -4258,6 +4258,8 @@ async fn run_death_ground_regression(admin: String, reset: bool) -> TestResult {
         for item in [backpack, child] {
             assert_eq!(h.item_state(item).await?, (0, 2));
         }
+        super::gpo_9_compensation::compensation_debits_one_native_loss_across_cases(&h.pool, child)
+            .await?;
     } else {
         let receipt = h
             .root

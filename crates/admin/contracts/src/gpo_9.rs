@@ -85,3 +85,68 @@ pub enum ConfiscationRefusal {
     ItemCustodyMismatch,
     ItemHeldInEscrow,
 }
+
+pub const COMPENSATE_OPERATION: &str = "character.item.compensate";
+pub const COMPENSATE_PERMISSION: &str = "game.player.item.compensate";
+pub const COMPENSATE_VERSION: u32 = 1;
+pub const COMPENSATE_R3_MAX_QUANTITY: u32 = 20;
+pub const COMPENSATE_MAX_QUANTITY: u32 = 100;
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompensationParams {
+    pub expected_inventory_revision: String,
+    pub item_definition_key: String,
+    pub definition_revision: String,
+    #[schemars(range(min = 1, max = 100))]
+    pub quantity: u32,
+    pub provenance_ref: String,
+    pub line_id: String,
+    pub loss_id: String,
+    pub expected_loss_revision: String,
+}
+
+impl CompensationParams {
+    pub fn minimum_risk(&self) -> crate::RiskClass {
+        if self.quantity > COMPENSATE_R3_MAX_QUANTITY {
+            crate::RiskClass::R4
+        } else {
+            crate::RiskClass::R3
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CompensationRefusal {
+    InvalidItemDefinition,
+    QuantityLimit,
+    ProvenanceUnverified,
+    LossAllowanceExceeded,
+    InventoryCapacity,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompensationPreview {
+    pub loss_id: String,
+    pub provenance_ref: String,
+    pub definition_key: String,
+    pub definition_revision: String,
+    pub quantity: u32,
+    pub remaining_quantity: i64,
+    pub inventory_revision: String,
+    pub loss_revision: String,
+    pub preview: Preview,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompensationEffect {
+    pub item_instance_id: String,
+    pub quantity: u32,
+    pub inventory_revision: String,
+    pub custody_revision: String,
+    pub loss_revision: String,
+    pub remaining_quantity: i64,
+}

@@ -1,4 +1,4 @@
-//! Read-only Inventory and Item Custody owner for the GPO-9 confiscation preview.
+//! Inventory and Item Custody owner for GPO-9 confiscation.
 
 use oteryn_admin_contracts::{
     CONFISCATE_OPERATION, CONFISCATE_PERMISSION, CONFISCATE_VERSION, CONTRACT, ConfiscationParams,
@@ -8,6 +8,10 @@ use oteryn_admin_contracts::{
 use serde::Serialize;
 use sqlx::{Acquire, PgConnection, Postgres, types::Uuid};
 use std::time::Duration;
+
+#[path = "admin_item_confiscation_effect.rs"]
+mod effect;
+pub use effect::{ConfiscationEffect, stage_confiscation};
 
 const MAX_DIRECT_ENTRIES: i64 = 256;
 
@@ -130,7 +134,7 @@ async fn preview_snapshot<'a>(
     result
 }
 
-fn required_uuid(value: Option<&str>) -> Result<Uuid, PreviewFailure> {
+pub(super) fn required_uuid(value: Option<&str>) -> Result<Uuid, PreviewFailure> {
     value
         .and_then(|value| {
             let id = Uuid::parse_str(value).ok()?;
@@ -142,7 +146,7 @@ fn required_uuid(value: Option<&str>) -> Result<Uuid, PreviewFailure> {
         .ok_or(PreviewFailure::NotIssued(E::AdmInvalidParams))
 }
 
-async fn check_window(tx: &mut PgConnection, request: &Request) -> Result<(), PreviewFailure> {
+pub(super) async fn check_window(tx: &mut PgConnection, request: &Request) -> Result<(), PreviewFailure> {
     let (in_window, fresh_step_up): (bool, bool) = sqlx::query_as(
         "SELECT now >= $1::text::timestamptz AND now < $2::text::timestamptz,
                 $3::text::timestamptz <= $1::text::timestamptz
@@ -170,6 +174,15 @@ async fn inspect_backpack(
     params: ConfiscationParams,
     item: Uuid,
 ) -> Result<ConfiscationPreview, PreviewFailure> {
+    let (owner, entries) = load_backpack(tx, (account, character, world), item).await?;
+    plan_confiscation(request, character, params, &owner, &entries)
+}
+
+async fn load_backpack(
+    tx: &mut PgConnection,
+    (account, character, world): (Uuid, Uuid, Uuid),
+    item: Uuid,
+) -> Result<(Owner, Vec<BackpackEntry>), PreviewFailure> {
     let owner: Owner = sqlx::query_as(
         "SELECT r.character_revision::text AS character_revision,
                 b.item_instance_id::text AS backpack,
@@ -242,7 +255,24 @@ async fn inspect_backpack(
     if entries.len() > MAX_DIRECT_ENTRIES as usize {
         return Err(PreviewFailure::NotIssued(E::AdmLimitExceeded));
     }
-    plan_confiscation(request, character, params, &owner, &entries)
+    Ok((owner, entries))
+}
+
+fn inventory_revision(
+    request: &Request,
+    owner: &Owner,
+    entries: &[BackpackEntry],
+) -> Result<String, PreviewFailure> {
+    digest(&(
+        "character.item.backpack.revision.v1",
+        &request.target,
+        &owner.character_revision,
+        &owner.backpack,
+        &owner.backpack_placement,
+        &owner.backpack_revision,
+        entries,
+    ))
+    .map_err(|_| PreviewFailure::ReadFailed)
 }
 
 fn plan_confiscation(
@@ -256,16 +286,7 @@ fn plan_confiscation(
         .iter()
         .find(|entry| entry.item == params.item_instance_id && entry.lifecycle == 1)
         .ok_or(PreviewFailure::CustodyRefusal(C::ItemCustodyMismatch))?;
-    let revision = digest(&(
-        "character.item.backpack.revision.v1",
-        &request.target,
-        &owner.character_revision,
-        &owner.backpack,
-        &owner.backpack_placement,
-        &owner.backpack_revision,
-        entries,
-    ))
-    .map_err(|_| PreviewFailure::ReadFailed)?;
+    let revision = inventory_revision(request, owner, entries)?;
     if revision != params.expected_inventory_revision
         || entry.revision != params.expected_custody_revision
     {

@@ -102,29 +102,61 @@ one specimen of each owner refusal. Copy the fixtures from Game commit
 `SHA256SUMS` manifest. The signed Platform-facing preview envelope will be
 pinned in the negotiated GPO-0 result schema revision.
 
-## 3. Remaining executor work
+## 3. Game-side effects
 
-The base ADM verifier requires approval even for R4 previews. GPO-0 must
-allow scoped pre-approval dry runs and wire the signed typed result. The
-Platform also needs a Game-owned source of the inventory revision and
-provenance in a newly negotiated read profile.
+The dispatcher stages the Game effect inside its authorized transaction. The
+scope and approval fence, shared operation claim, ledger and receipt belong
+to GPO-0. Migration `3645` grants effect execution and effect proof writes
+only to the schema owner while that integration is pending.
 
-Confiscation execution needs GPO-0's trusted issuer identity, independent
-current requester and approver authorization, revocation fence, bound
-preview evidence, effect ledger, transactional receipt and delivery recovery.
-The deciding transaction must re-resolve the item, whole stack, provenance,
-inventory, custody, offline lease generation and restrictions under Game
-locks, then move the exact instance and its attributes to restricted Game
-custody. It must refuse escrow and preserve session-generation fencing.
-The executor must retain the same receipt for issuer, operation and intent
-replay and refuse conflicting intent with `ADM_IDEMPOTENCY_CONFLICT`.
-Game and Platform must qualify the end-to-end authority, preview, expiry,
-refusals, receipt and replay before advertising the execution profile.
+Confiscation recomputes the preview under the admission and inventory locks.
+It removes the exact backpack entry and places the existing item in
+restricted Game custody. The custody row binds the issuer, operation and
+intent to the previous placement and session lease generation. The original
+instance, definition, quantity and attributes are retained. The closed
+effect result carries the instance, quantity, resulting inventory revision
+and resulting custody revision.
 
-`character.item.compensate` remains pending. Its executor requires a
-canonical Game loss record for each authoritative loss occurrence and item
-line, ownership and definition bindings, allowance and revision checks,
-capacity admission, stack-safe grants and an atomic decrement under that
-canonical loss lock. The R3 limit and R4 escalation remain to be ratified
-alongside the admissible loss sources. Cases, aliases and new operation IDs
-must resolve to the same allowance.
+### Compensation v1
+
+`character.item.compensate` uses `game.player.item.compensate` and the same
+signed account, character, world and case controls. The Game limit is 20
+units per line at R3. A line of 21 to 100 units requires R4. The amount is
+also bounded by the exact recorded loss allowance. The closed parameters
+use the common item definition, definition revision, quantity, provenance
+and line fields, with `expected_inventory_revision`, `loss_id` and
+`expected_loss_revision`. The inventory revision refers to the Game-owned
+Character Inbox for this operation. Provenance is the exact retired item ID.
+
+A Game operator admits a loss only after reviewing a completed Game world
+reset or activity retirement of a descendant of a death drop. The native
+retirement transaction identifies the loss. The registration binds the
+eligible account, character, world and exact item definition to a curated
+content digest. A different case or line binds the same allowance and the
+native item identity can register only once. Registration caps the allowance
+at the proven retired quantity. The first profile compensates plain items;
+the Game operator vets their definition against the pinned content before
+admission.
+
+The preview binds the exact remaining allowance, current definition, Inbox
+revision and offline lease. The executor locks the same loss, checks the
+current world content activations and Inbox capacity, decrements the
+allowance and mints one whole stack into the Character Inbox in the same
+transaction. The closed effect result contains `item_instance_id`,
+`quantity`, `inventory_revision`, `custody_revision`, `loss_revision`
+and `remaining_quantity`. `QUANTITY_LIMIT`, `PROVENANCE_UNVERIFIED`,
+`LOSS_ALLOWANCE_EXCEEDED`, `INVALID_ITEM_DEFINITION` and `INVENTORY_CAPACITY`
+are terminal owner refusals. ADM expiry, stale preview, permission and
+control refusals apply as above.
+
+## 4. Remaining dispatcher integration
+
+GPO-0 must allow scoped dry runs before R4 approval, publish the typed
+preview, and bind execution to that approved preview. The Platform needs
+an authorized Game read profile for inventory, custody and loss revisions.
+The published ADM operations depend on GPO-0's commit-time authorization,
+immutable command claims, transactional receipts, effect ledger and delivery
+reconciliation. The operation claim must return the retained receipt for
+issuer, logical ID and intent replay and reject conflicting reuse with
+`ADM_IDEMPOTENCY_CONFLICT`. The production caller and its end-to-end tests
+remain pending until those shared APIs are available.

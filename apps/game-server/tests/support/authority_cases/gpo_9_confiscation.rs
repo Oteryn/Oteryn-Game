@@ -2,12 +2,12 @@ use crate::item_transfer_postgres_cases as native;
 use native::{Harness, TestResult};
 use oteryn_admin_contracts::{ConfiscationRefusal, ErrorCode, Request, digest};
 use production_server::admin_item_confiscation::{
-    ConfiscationPreviewPolicy, PreviewFailure, preview_confiscation,
+    ConfiscationPreviewPolicy, PreviewFailure, preview_confiscation, stage_confiscation,
 };
 use serde_json::{Value, json};
 use sqlx::{PgPool, types::Uuid};
 
-const REQUEST: &str =
+pub(super) const REQUEST: &str =
     include_str!("../../../../../docs/contracts/admin-control/v1/fixtures/gpo-9/request.json");
 
 #[test]
@@ -130,7 +130,7 @@ async fn exercise_owner(h: &Harness) -> TestResult {
             ConfiscationRefusal::ProvenanceUnverified
         ))
     );
-    request = good;
+    request = good.clone();
     request.params["quantity"] = json!(2);
     assert_eq!(
         preview_confiscation(&h.pool, &policy, &request).await.err(),
@@ -139,7 +139,81 @@ async fn exercise_owner(h: &Harness) -> TestResult {
         ))
     );
     assert_eq!(h.footprint().await?, before);
+    confiscation_effect_conserves_instance_and_rolls_back_with_outer_transaction(
+        &h.pool,
+        good,
+        &first.preview.digest,
+        item,
+    )
+    .await?;
     eprintln!("GPO9_CONFISCATION_OWNER_POSTGRES_EXECUTED");
+    Ok(())
+}
+
+async fn confiscation_effect_conserves_instance_and_rolls_back_with_outer_transaction(
+    pool: &PgPool,
+    mut request: Request,
+    preview: &str,
+    item: [u8; 16],
+) -> TestResult {
+    let item = Uuid::from_bytes(item);
+    request.dry_run = false;
+    request.params["preview_digest"] = json!(preview);
+    let intent = digest(&request.params).map_err(native::debug)?;
+    let original: Value = sqlx::query_scalar(
+        "SELECT to_jsonb(i) FROM game_item_instances i WHERE item_instance_id=$1",
+    )
+    .bind(item)
+    .fetch_one(pool)
+    .await?;
+
+    let mut tx = pool.begin().await?;
+    let moved = stage_confiscation(&mut tx, &request, "game-qualification", &intent)
+        .await
+        .map_err(native::debug)?;
+    let pending: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_admin_item_confiscations WHERE item_instance_id=$1)",
+    )
+    .bind(item)
+    .fetch_one(&mut *tx)
+    .await?;
+    assert!(pending);
+    tx.rollback().await?;
+
+    let mut tx = pool.begin().await?;
+    let committed = stage_confiscation(&mut tx, &request, "game-qualification", &intent)
+        .await
+        .map_err(native::debug)?;
+    assert_eq!(moved, committed);
+    tx.commit().await?;
+
+    let (retained, old_entry, custody_revision): (Value, bool, String) = sqlx::query_as(
+        "SELECT to_jsonb(i), EXISTS (
+             SELECT 1 FROM game_item_container_entries e WHERE e.item_instance_id=i.item_instance_id
+         ), c.custody_revision::text
+         FROM game_item_instances i JOIN game_admin_item_confiscations c USING(item_instance_id)
+         WHERE i.item_instance_id=$1",
+    )
+    .bind(item)
+    .fetch_one(pool)
+    .await?;
+    assert_eq!(retained, original);
+    assert!(!old_entry);
+    assert_eq!(custody_revision, committed.custody_revision);
+    assert_eq!(committed.quantity, 1);
+    assert!(
+        sqlx::query("UPDATE game_item_instances SET quantity=quantity WHERE item_instance_id=$1")
+            .bind(item)
+            .execute(pool)
+            .await
+            .is_err()
+    );
+    let runtime_can_insert: bool = sqlx::query_scalar(
+        "SELECT has_table_privilege('oteryn_game_runtime','game_admin_item_confiscations','INSERT')",
+    )
+    .fetch_one(pool)
+    .await?;
+    assert!(!runtime_can_insert);
     Ok(())
 }
 
@@ -196,6 +270,11 @@ pub(super) async fn request_for_item(pool: &PgPool, item: [u8; 16]) -> TestResul
         ))
         .map_err(native::debug)?
     );
+    refresh_window(pool, &mut request).await?;
+    Ok(request)
+}
+
+pub(super) async fn refresh_window(pool: &PgPool, request: &mut Request) -> TestResult {
     (
         request.issued_at,
         request.expires_at,
@@ -208,7 +287,7 @@ pub(super) async fn request_for_item(pool: &PgPool, item: [u8; 16]) -> TestResul
     )
     .fetch_one(pool)
     .await?;
-    Ok(request)
+    Ok(())
 }
 
 pub(super) async fn confiscation_preview_refuses_native_bazaar_custody(
