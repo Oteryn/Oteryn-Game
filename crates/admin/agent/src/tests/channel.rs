@@ -211,6 +211,7 @@ pub(super) struct FakeTransport {
     slow_results: bool,
     reject_first_result: bool,
     result_ack: Option<serde_json::Value>,
+    hello_reply: serde_json::Value,
 }
 impl Transport for FakeTransport {
     async fn post(&self, endpoint: &str, body: serde_json::Value) -> Result<serde_json::Value, E> {
@@ -220,6 +221,9 @@ impl Transport for FakeTransport {
             .push((endpoint.into(), body));
         if self.superseded {
             return Err(E::AdmAgentSuperseded);
+        }
+        if endpoint == "hello" {
+            return Ok(self.hello_reply.clone());
         }
         if endpoint == "channel" {
             let batch = self.batches.lock().map_err(|_| E::AdmInternal)?.pop_front();
@@ -279,15 +283,15 @@ nodes=["node-1"]
 build_revision="test-build"
 "#;
 pub(super) fn agent() -> Result<Agent<FakeTransport, MemoryStore, FixedClock>, WireError> {
-    Ok(Agent {
-        config: Config::parse(AGENT_CONFIG)?,
-        policy: policy()?,
-        transport: FakeTransport::default(),
-        read_pool: None,
-        store: MemoryStore::default(),
-        clock: FixedClock(NOW),
-        signing_key: key(),
-    })
+    Ok(Agent::new(
+        Config::parse(AGENT_CONFIG)?,
+        policy()?,
+        FakeTransport::default(),
+        None,
+        MemoryStore::default(),
+        FixedClock(NOW),
+        key(),
+    ))
 }
 
 fn enable_environment_trust(
@@ -1239,6 +1243,129 @@ async fn generation_only_v1_kick_is_refused_before_socket_dispatch() -> Result<(
     let calls = agent.transport.calls.lock().map_err(|_| "poisoned")?;
     let (_, body) = calls.first().ok_or("missing refusal")?;
     assert_eq!(body["error"]["code"], "ADM_PRECONDITION_FAILED");
+    assert!(agent.store.nonces.is_empty());
+    Ok(())
+}
+
+#[test]
+fn negotiated_versions_gate_dispatch_and_sign_the_result_revision() -> Result<(), WireError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    check_negotiated_dispatch_and_retry().await?;
+                    check_result_revision_default_and_incompatible_hello().await
+                })
+        })?
+        .join()
+        .map_err(|_| "negotiated agent channel worker failed")?
+}
+
+async fn check_negotiated_dispatch_and_retry() -> Result<(), WireError> {
+    let mut a = agent()?;
+    a.config = Config::parse(&format!("{AGENT_CONFIG}\nnegotiate_wire_versions = true"))?;
+    a.transport.hello_reply = json!({
+        "operations": [
+            {"operation": "admin.policy.get", "version": 2},
+            {"operation": "sanction.ban.account", "version": 1}
+        ],
+        "result_schema_revisions": [1, 2]
+    });
+    let r = request()?;
+    assert_eq!(a.hello().await, Ok(()));
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    assert!(a.store.nonces.is_empty());
+    {
+        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+        assert_eq!(calls[0].1["result_schema_revisions"], json!([1, 2]));
+        assert!(
+            calls[0].1["operations"]
+                .as_array()
+                .ok_or("operations")?
+                .contains(&json!({"operation": "admin.policy.get", "version": 1}))
+        );
+        assert_eq!(calls[1].1["error"]["code"], "ADM_UNKNOWN_OPERATION");
+    }
+
+    a.transport.hello_reply["operations"][0]["version"] = json!(1);
+    a.transport.result_ack = Some(json!({"status":"retry"}));
+    assert_eq!(a.hello().await, Ok(()));
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    let body = a.store.pending[&r.request_id]
+        .body
+        .clone()
+        .ok_or("pending body")?;
+    assert_eq!(body["status"], "succeeded");
+    assert_eq!(body["result_schema_revision"], 2);
+    verify_signature(
+        &body,
+        body["signature"].as_str().ok_or("signature")?,
+        &a.signing_key.verifying_key(),
+    )?;
+
+    a.transport.hello_reply["result_schema_revisions"] = json!([1]);
+    assert_eq!(a.hello().await, Ok(()));
+    assert_eq!(a.reconcile().await, Ok(()));
+    assert_eq!(a.transport.calls.lock().map_err(|_| "poisoned")?.len(), 5);
+
+    a.transport.hello_reply["result_schema_revisions"] = json!([1, 2]);
+    a.transport.result_ack = None;
+    assert_eq!(a.hello().await, Ok(()));
+    assert_eq!(a.reconcile().await, Ok(()));
+    assert!(a.store.pending.is_empty());
+    {
+        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+        assert_eq!(calls.last(), Some(&("results".into(), body)));
+    }
+
+    let vector = parse_json(include_bytes!(
+        "../../../../../docs/contracts/admin-control/v1/vectors/phase-2/sanction.ban.account-valid.json"
+    ))?;
+    let account_request = serde_json::from_value(vector["request"].clone())?;
+    let pending = a
+        .pending_account_result(&account_request, PendingAccountResult::Accepted, None)
+        .map_err(|e| format!("{e:?}"))?;
+    let response = ResultSchemaRevision::V2.decode(pending, &a.signing_key.verifying_key())?;
+    assert_eq!(response.status, Status::Accepted);
+    assert!(response.result.is_none());
+    Ok(())
+}
+
+async fn check_result_revision_default_and_incompatible_hello() -> Result<(), WireError> {
+    let mut a = agent()?;
+    a.transport.hello_reply = json!({
+        "operations": [{"operation": "admin.policy.get", "version": 1}],
+        "result_schema_revisions": [1, 2]
+    });
+    assert_eq!(a.hello().await, Ok(()));
+    let r = request()?;
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    {
+        let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+        assert!(calls[0].1.get("result_schema_revisions").is_none());
+        assert!(calls[1].1.get("result_schema_revision").is_none());
+        assert_eq!(calls[1].1["status"], "succeeded");
+    }
+
+    let mut a = agent()?;
+    a.config = Config::parse(&format!("{AGENT_CONFIG}\nnegotiate_wire_versions = true"))?;
+    a.transport.hello_reply = json!({
+        "operations": [{"operation": "admin.policy.get", "version": 1}],
+        "result_schema_revisions": [3]
+    });
+    assert_eq!(a.hello().await, Err(E::AdmInvalidParams));
+    assert_eq!(a.process(&r).await.err(), Some(E::AdmTargetUnavailable));
+    assert!(a.store.nonces.is_empty());
+
+    a.transport.hello_reply = serde_json::Value::Null;
+    assert_eq!(a.hello().await, Ok(()));
+    assert_eq!(a.deliver(json!([&r])).await, Ok(()));
+    let calls = a.transport.calls.lock().map_err(|_| "poisoned")?;
+    assert!(calls[2].1.get("result_schema_revision").is_none());
+    assert_eq!(calls[2].1["status"], "succeeded");
     Ok(())
 }
 

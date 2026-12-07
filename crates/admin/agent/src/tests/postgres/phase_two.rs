@@ -195,17 +195,17 @@ async fn phase_two_cases(pool: &sqlx::PgPool) -> Result<(), WireError> {
         })
         .connect_with(pool.connect_options().as_ref().clone())
         .await?;
-    let mut agent = crate::channel::Agent {
+    let mut agent = crate::channel::Agent::new(
         config,
         policy,
-        transport: base.transport,
-        read_pool: Some(read_pool),
-        store: PostgresStore {
+        base.transport,
+        Some(read_pool),
+        PostgresStore {
             pool: agent_pool.clone(),
         },
-        clock: base.clock,
-        signing_key: base.signing_key,
-    };
+        base.clock,
+        base.signing_key,
+    );
     let alert = uuid::Uuid::now_v7().to_string();
     sqlx::query("INSERT INTO admin_diagnostic_alerts(alert_id,kind,opened_at,world_id,node_id) VALUES($1::uuid,'lag',now(),$2::uuid,$3::uuid)").bind(&alert).bind(WORLD).bind(NODE).execute(pool).await?;
     let mut r = request()?;

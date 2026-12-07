@@ -276,8 +276,16 @@ impl Operation {
         Ok(())
     }
 
+    /// Payload schemas in the contract catalog. Executor support is advertised separately.
+    pub fn versions(self) -> &'static [u32] {
+        match self {
+            Self::PlayerKick => &[1, 2],
+            _ => &[1],
+        }
+    }
+
     pub fn supports_version(self, version: u32) -> bool {
-        version == 1 || (self == Self::PlayerKick && version == 2)
+        self.versions().contains(&version)
     }
 
     pub fn validate_versioned_params(self, version: u32, value: &Value) -> Result<(), WireError> {
@@ -288,6 +296,13 @@ impl Operation {
             return decode::<KickV2Params>(value);
         }
         self.validate_params(value)
+    }
+
+    pub fn validate_versioned_result(self, version: u32, value: &Value) -> Result<(), WireError> {
+        if !self.supports_version(version) {
+            return Err("unknown operation version".into());
+        }
+        self.validate_result(value)
     }
 
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {

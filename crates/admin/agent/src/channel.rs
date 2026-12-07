@@ -124,6 +124,15 @@ pub fn advertised() -> BTreeSet<String> {
         .collect()
 }
 
+/// The first implemented version is the one sent in the legacy hello.
+fn executor_versions(operation: &str) -> &'static [u32] {
+    if operation == Operation::PlayerKick.name() {
+        &[2]
+    } else {
+        &[1]
+    }
+}
+
 pub struct Agent<T, S, C> {
     pub config: Config,
     pub policy: Policy,
@@ -132,6 +141,29 @@ pub struct Agent<T, S, C> {
     pub store: S,
     pub clock: C,
     pub signing_key: SigningKey,
+    negotiated: Option<NegotiatedWireVersions>,
+}
+impl<T, S, C> Agent<T, S, C> {
+    pub fn new(
+        config: Config,
+        policy: Policy,
+        transport: T,
+        read_pool: Option<sqlx::PgPool>,
+        store: S,
+        clock: C,
+        signing_key: SigningKey,
+    ) -> Self {
+        Self {
+            config,
+            policy,
+            transport,
+            read_pool,
+            store,
+            clock,
+            signing_key,
+            negotiated: None,
+        }
+    }
 }
 impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> Agent<T, S, C> {
     fn check_environment_trust(&self) -> Result<(), E> {
@@ -177,19 +209,62 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         operations
     }
 
-    pub async fn hello(&self) -> Result<(), E> {
+    pub async fn hello(&mut self) -> Result<(), E> {
+        self.negotiated = None;
         self.check_environment_trust()?;
         let operations = self.operations();
-        self.transport.post("hello", json!({
+        let legacy = WireVersions {
+            operations: operations
+                .iter()
+                .map(|operation| OperationVersion {
+                    operation: operation.clone(),
+                    version: executor_versions(operation)[0],
+                })
+                .collect(),
+            result_schema_revisions: [ResultSchemaRevision::V1.number()].into(),
+        };
+        let mut body = json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
             "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
-            "operations":operations.iter().map(|op| {
-                json!({"operation":op,"version":if op == Operation::PlayerKick.name() { 2 } else { 1 }})
-            }).collect::<Vec<_>>(),
+            "operations":legacy.operations,
             "worlds":self.config.worlds,"nodes":self.config.nodes,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?
-        })).await?;
+        });
+        if !self.config.negotiate_wire_versions {
+            self.transport.post("hello", body).await?;
+            return Ok(());
+        }
+
+        let offer = WireVersions {
+            operations: operations
+                .iter()
+                .flat_map(|operation| {
+                    executor_versions(operation)
+                        .iter()
+                        .map(|&version| OperationVersion {
+                            operation: operation.clone(),
+                            version,
+                        })
+                })
+                .collect(),
+            result_schema_revisions: ResultSchemaRevision::ALL
+                .iter()
+                .map(|r| r.number())
+                .collect(),
+        };
+        body["operations"] = json!(offer.operations);
+        body["result_schema_revisions"] = json!(offer.result_schema_revisions);
+        let reply = self.transport.post("hello", body).await?;
+        let negotiated = if reply.is_null() {
+            legacy.clone().negotiate(&legacy)
+        } else {
+            let peer: WireVersions =
+                serde_json::from_value(reply).map_err(|_| E::AdmInvalidParams)?;
+            offer.negotiate(&peer)
+        };
+        self.negotiated = Some(negotiated.map_err(|_| E::AdmInvalidParams)?);
         Ok(())
     }
+
     pub async fn heartbeat(&self) -> Result<(), E> {
         self.transport.post("heartbeat", json!({"agent_id":self.config.agent_id,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?})).await?;
         Ok(())
@@ -238,9 +313,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
         Ok(response)
     }
-    async fn process_inner(&mut self, r: &Request) -> Result<Response, FinishError> {
-        let now = self.clock.now();
-        let op = verifier::authenticate(r, &self.policy, &self.operations(), now)?;
+    async fn process_inner(
+        &mut self,
+        r: &Request,
+        op: Operation,
+        now: i64,
+    ) -> Result<Response, FinishError> {
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
         let nonce_seen =
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
@@ -260,9 +338,6 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
-        if op == Operation::PlayerKick && r.operation_version != 2 {
-            return Err(E::AdmPreconditionFailed.into());
-        }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.
         // Keep policy-only records from previous agents readable.
@@ -501,7 +576,18 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
 
     pub async fn process(&mut self, request: &Request) -> Result<Response, E> {
         self.check_environment_trust()?;
-        match self.process_inner(request).await {
+        if self.config.negotiate_wire_versions && self.negotiated.is_none() {
+            return Err(E::AdmTargetUnavailable);
+        }
+        let now = self.clock.now();
+        let authentication = verifier::authenticate(request, &self.policy, &self.operations(), now);
+        let outcome = match authentication
+            .and_then(|op| self.require_operation_version(op, request.operation_version))
+        {
+            Ok(op) => self.process_inner(request, op, now).await,
+            Err(code) => Err(code.into()),
+        };
+        match outcome {
             Ok(response) => Ok(response),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
             Err(
@@ -540,6 +626,16 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             }
         }
     }
+
+    fn require_operation_version(&self, op: Operation, version: u32) -> Result<Operation, E> {
+        match &self.negotiated {
+            Some(versions) if versions.allows_operation(op.name(), version) => Ok(op),
+            None if Some(&version) == executor_versions(op.name()).first() => Ok(op),
+            None if op == Operation::PlayerKick => Err(E::AdmPreconditionFailed),
+            _ => Err(E::AdmUnknownOperation),
+        }
+    }
+
     pub async fn deliver(&mut self, batch: Value) -> Result<(), E> {
         let requests = batch.as_array().ok_or(E::AdmInvalidParams)?;
         if requests.len() > 32 {
@@ -559,6 +655,39 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         Ok(())
     }
+    /// Build a signed pending delivery for an admitted account command.
+    /// The executor owns its delivery and terminal receipt lifecycle.
+    pub fn pending_account_result(
+        &self,
+        request: &Request,
+        pending: PendingAccountResult,
+        game_ledger_id: Option<String>,
+    ) -> Result<Value, E> {
+        self.check_environment_trust()?;
+        let revision = self.result_schema_revision()?;
+        let response = pending
+            .sign(
+                request,
+                &self.config.agent_id,
+                &self.config.build_revision,
+                game_ledger_id,
+                &self.signing_key,
+            )
+            .map_err(|_| E::AdmInvalidParams)?;
+        let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
+        revision
+            .encode(body, &self.signing_key)
+            .map_err(|_| E::AdmInvalidParams)
+    }
+
+    fn result_schema_revision(&self) -> Result<ResultSchemaRevision, E> {
+        match &self.negotiated {
+            Some(versions) => Ok(versions.result_schema_revision()),
+            None if !self.config.negotiate_wire_versions => Ok(ResultSchemaRevision::V1),
+            None => Err(E::AdmTargetUnavailable),
+        }
+    }
+
     async fn wire(&self, request: &Request, response: Response) -> Result<Value, E> {
         let op = Operation::parse(&request.operation);
         let original = if response.game_ledger_id.is_some()
@@ -574,18 +703,34 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             Some(body) => body,
             None => serde_json::to_value(response).map_err(|_| E::AdmInternal)?,
         };
+        let revision = self.result_schema_revision()?;
         if close_read_body(op, &mut body) {
-            if self.config.environment_trust.is_some() {
+            if self.config.environment_trust.is_some() || revision == ResultSchemaRevision::V2 {
                 return Err(E::AdmInvalidParams);
             }
             body["signature"] = json!(sign(&body, &self.signing_key).map_err(|_| E::AdmInternal)?);
         }
-        Ok(body)
+        revision
+            .encode(body, &self.signing_key)
+            .map_err(|_| E::AdmInvalidParams)
     }
 
     fn result_can_be_published(&self, request: &Request, body: &Value) -> bool {
+        let Ok(revision) = ResultSchemaRevision::from_envelope(body) else {
+            return false;
+        };
+        let shared = match &self.negotiated {
+            Some(versions) => versions.allows_result_schema(revision),
+            None => !self.config.negotiate_wire_versions && revision == ResultSchemaRevision::V1,
+        };
+        if !shared {
+            return false;
+        }
         let Some(trust) = &self.config.environment_trust else {
-            return true;
+            return revision == ResultSchemaRevision::V1
+                || body["signature"].as_str().is_some_and(|sig| {
+                    verify_signature(body, sig, &self.signing_key.verifying_key()).is_ok()
+                });
         };
         trust.contains(self.clock.now())
             && body["agent_id"] == self.config.agent_id
