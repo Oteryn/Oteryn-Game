@@ -270,6 +270,35 @@ $$;
 
 REVOKE ALL ON FUNCTION game_admin_offline_release_cleanup(uuid) FROM PUBLIC;
 
+-- Fence only Character bans applied in the checked World by this transaction.
+CREATE FUNCTION game_admin_offline_fence_character_ban(
+    p_world uuid, p_stream uuid, p_revision bigint, p_account uuid, p_character uuid
+)
+RETURNS text[] LANGUAGE plpgsql SECURITY DEFINER
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+    PERFORM public.game_admin_offline_lock_world(p_world);
+    IF NOT EXISTS (
+        SELECT FROM public.game_platform_enforcement_streams e
+        JOIN public.game_character_roots r ON r.character_id=e.character_id AND r.account_id=e.account_id
+        WHERE e.sanction_stream_id=p_stream AND e.decision_revision=p_revision
+          AND e.profile='BAN_CHARACTER' AND e.admin_origin AND e.state='ACTIVE'
+          AND e.account_id=p_account AND e.character_id=p_character AND r.world_id=p_world
+          AND e.xmin=pg_current_xact_id()::xid
+    ) OR EXISTS (
+        SELECT FROM public.game_durability_reconnect_sessions s
+        WHERE s.account_id=p_account AND s.character_id=p_character
+          AND s.session_state IN (1,2) AND s.world_id<>p_world
+    ) THEN
+        RAISE EXCEPTION 'offline Character ban has no matching World custody' USING ERRCODE = 'OA005';
+    END IF;
+    RETURN public.game_admin_enforcement_fence(p_stream,p_revision,p_account,p_character);
+END;
+$$;
+
+REVOKE ALL ON FUNCTION game_admin_offline_fence_character_ban(uuid,uuid,bigint,uuid,uuid) FROM PUBLIC;
+
 DO $$
 DECLARE
     group_oid oid;
@@ -326,13 +355,13 @@ BEGIN
             ('game_admin_offline_recovery_fence()', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_lock_character(uuid,uuid,numeric,numeric)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_offline_release_cleanup(uuid)', NULL, 'FUNCTION', 'EXECUTE'),
+            ('game_admin_offline_fence_character_ban(uuid,uuid,bigint,uuid,uuid)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_durability_reconnect_attempts', 'state', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_sessions', 'session_state', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_sessions', 'current_transport_ref', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_sessions', 'prepared_attempt_ref', 'COLUMN', 'UPDATE'),
             ('game_durability_reconnect_sessions', 'boss_achievement_explicit_logout', 'COLUMN', 'UPDATE'),
             ('game_activity_session_origin_valid(uuid,uuid)', NULL, 'FUNCTION', 'EXECUTE'),
-            ('game_admin_enforcement_fence(uuid,bigint,uuid,uuid)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_enforcement_generation()', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_admin_enforcement_target(uuid,uuid,uuid[],boolean)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_platform_enforcement_now_ms()', NULL, 'FUNCTION', 'EXECUTE'),

@@ -255,15 +255,22 @@ async fn decide(
                 AdminProfile::BanCharacter | AdminProfile::BanAccount
             )
         {
-            fenced = sqlx::query_scalar(
-                "SELECT game_admin_enforcement_fence($1::uuid,$2,$3::uuid,$4::uuid)",
-            )
+            let offline = matches!(destination, ResultDestination::Offline);
+            let fence = sqlx::query_scalar(if offline {
+                "SELECT game_admin_offline_fence_character_ban($5::uuid,$1::uuid,$2,$3::uuid,$4::uuid)"
+            } else {
+                "SELECT game_admin_enforcement_fence($1::uuid,$2,$3::uuid,$4::uuid)"
+            })
             .bind(&id.sanction_stream_id)
             .bind(c.revision)
             .bind(c.account)
-            .bind(c.character)
-            .fetch_one(&mut **tx)
-            .await?;
+            .bind(c.character);
+            let fence = if offline {
+                fence.bind(input.worlds.first().ok_or(AdminDecisionError::Invalid)?)
+            } else {
+                fence
+            };
+            fenced = fence.fetch_one(&mut **tx).await?;
         }
         r.runtime_effect =
             if !fenced.is_empty() || (input.profile == AdminProfile::Mute && live_session) {

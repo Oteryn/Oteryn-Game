@@ -347,6 +347,7 @@ async fn assert_offline_login_cannot_write(connection: &mut PgConnection) -> Tes
         "INSERT INTO game_platform_enforcement_conflicts (operation_id) SELECT NULL::uuid WHERE false",
         "UPDATE game_platform_enforcement_receipts SET result_bytes = DEFAULT WHERE false",
         "INSERT INTO game_platform_enforcement_result_outbox (operation_id) SELECT NULL::uuid WHERE false",
+        "SELECT game_admin_enforcement_fence(NULL::uuid,1,NULL::uuid,NULL::uuid)",
         "UPDATE game_platform_enforcement_streams SET decision_revision = DEFAULT WHERE false",
         "DELETE FROM game_svargrond_pit_leases WHERE false",
     ] {
