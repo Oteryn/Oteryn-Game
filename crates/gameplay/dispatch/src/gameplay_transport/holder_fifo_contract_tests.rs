@@ -944,3 +944,29 @@ async fn post_commit_followup_busy_cannot_replace_a_known_result() {
     .await;
     assert!(preflight.is_err());
 }
+
+#[test]
+fn delegated_use_writers_bind_their_own_recovery_receipts() {
+    let dispenser = include_str!("item_craft/dispenser.rs");
+    let planting = include_str!("item_craft/planting.rs");
+    let skinning = include_str!("item_craft/skinning.rs");
+    let catalyst = include_str!("weapon_proficiency_select/catalyst.rs");
+    let recovery = include_str!("use_receipt_recovery.rs");
+
+    assert_eq!(
+        dispenser.matches("UseReceipt::Dispenser").count(),
+        3,
+        "each dispenser writer branch owns its receipt; the shared probe does not"
+    );
+    for (writer, binding) in [
+        (planting, "UseReceipt::Planting"),
+        (skinning, "UseReceipt::Skinning"),
+        (catalyst, "UseReceipt::Catalyst"),
+    ] {
+        assert!(writer.contains(binding), "missing writer binding {binding}");
+        assert!(
+            recovery.contains(binding),
+            "missing recovery lookup for {binding}"
+        );
+    }
+}

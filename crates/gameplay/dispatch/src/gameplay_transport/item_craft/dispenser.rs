@@ -52,12 +52,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?,
         };
-        self.mark_use_receipt(
-            command,
-            Some(super::super::session_ingress::UseReceipt::Dispenser(
-                request.intent.clone(),
-            )),
-        );
         let outcome = |disposition| {
             Some(UseOutcome {
                 disposition,
@@ -127,6 +121,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             request.source = flask;
             request.target = Some(dispenser);
+            self.mark_use_receipt(
+                command,
+                Some(super::super::session_ingress::UseReceipt::Dispenser(
+                    request.intent.clone(),
+                )),
+            );
             let Some(receipt) = self
                 .root
                 .consume_dispenser_in_house(
@@ -142,9 +142,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .map_err(|_| ())?
             else {
+                self.mark_use_receipt(command, None);
                 return Ok(None);
             };
             if receipt.disposition == UseDisposition::NothingToUse {
+                self.mark_use_receipt(command, None);
                 return Ok(None);
             }
             return self
@@ -237,6 +239,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             request.source = flask;
+            self.mark_use_receipt(
+                command,
+                Some(super::super::session_ingress::UseReceipt::Dispenser(
+                    request.intent.clone(),
+                )),
+            );
             let _ground_change =
                 super::super::loop_move::GroundChange(Some(&self.states.loop_ground));
             let receipt = match self
@@ -262,6 +270,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(_) => return Ok(outcome(UseDisposition::Rejected)),
             };
+            if receipt.is_none() {
+                self.mark_use_receipt(command, None);
+            }
             return self
                 .finish_dispenser(command.game_session_id, receipt)
                 .await;
@@ -326,6 +337,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         request.source = flask;
         request.target = Some(dispenser);
+        self.mark_use_receipt(
+            command,
+            Some(super::super::session_ingress::UseReceipt::Dispenser(
+                request.intent.clone(),
+            )),
+        );
         let _ground_change = super::super::loop_move::GroundChange(
             ground_context.as_ref().map(|_| &self.states.loop_ground),
         );
@@ -356,6 +373,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
         };
+        if receipt.as_ref().is_ok_and(Option::is_none) {
+            self.mark_use_receipt(command, None);
+        }
         self.finish_dispenser(command.game_session_id, receipt.map_err(|_| ())?)
             .await
     }

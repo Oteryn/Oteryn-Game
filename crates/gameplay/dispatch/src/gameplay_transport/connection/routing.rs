@@ -1,6 +1,7 @@
 //! Private per-mechanic command bodies. The connection owns routing order and input gates.
 
 include!(concat!(env!("OUT_DIR"), "/mechanic_routing_modules.rs"));
+pub(in crate::gameplay_transport) use receipt::probed_wire;
 
 use super::{
     AccountAchievementsReply, AttackIntentDisposition, ChatIntentResult, ContainerViewOutcome,

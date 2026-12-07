@@ -187,6 +187,12 @@ pub(in crate::gameplay_transport) async fn use_catalyst(
         source_quantity_before: source.quantity,
         flask: ItemUseFlaskPlan::None,
     };
+    owner.mark_use_receipt(
+        command,
+        Some(crate::gameplay_transport::session_ingress::UseReceipt::Catalyst(
+            occurrence,
+        )),
+    );
     let outcome = slot
         .commit_proficiency_catalyst(
             owner.root,

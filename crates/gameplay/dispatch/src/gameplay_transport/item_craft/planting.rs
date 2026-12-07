@@ -145,7 +145,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         request.source = pot;
         request.target = Some(seed);
-        self.root
+        self.mark_use_receipt(
+            command,
+            Some(super::super::session_ingress::UseReceipt::Planting(
+                request.intent.clone(),
+            )),
+        );
+        let result = self
+            .root
             .consume_transform_detailed(
                 &permit,
                 self.character,
@@ -157,8 +164,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 false,
             )
             .await
-            .map(|result| result.and_then(|result| outcome(result.disposition)))
-            .map_err(|_| ())
+            .map_err(|_| ())?;
+        if result.is_none() {
+            self.mark_use_receipt(command, None);
+        }
+        Ok(result.and_then(|result| outcome(result.disposition)))
     }
 }
 
@@ -243,6 +253,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .map_err(|_| ())?
         };
+        self.mark_use_receipt(
+            command,
+            Some(super::super::session_ingress::UseReceipt::Planting(
+                request.intent.clone(),
+            )),
+        );
         let receipt = self
             .root
             .consume_transform_on_ground(

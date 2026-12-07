@@ -10,6 +10,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     Coin,
     Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
     ConsumeTransform(Vec<u8>),
+    Catalyst(crate::durability::character_proficiency::ProficiencyOccurrence),
     Craft,
     CrystalPackage,
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
@@ -45,11 +46,13 @@ pub(in crate::gameplay_transport) enum UseReceipt {
         super::super::npc_trade_command::Mode,
     ),
     PackedNpcTrade,
+    Planting(Vec<u8>),
     PromotionScroll(PromotionScrollReceiptKey),
     QuickLoot {
         command_type: u32,
     },
     RewardBag([u8; 16]),
+    Skinning(Vec<u8>),
     TaskBoard,
     Terrain,
     TimedItem {

@@ -269,6 +269,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         request.craft.source = tool;
         request.corpse = corpse;
+        self.mark_use_receipt(
+            command,
+            Some(super::super::session_ingress::UseReceipt::Skinning(
+                request.craft.intent.clone(),
+            )),
+        );
         let result = self
             .root
             .skin_corpse(

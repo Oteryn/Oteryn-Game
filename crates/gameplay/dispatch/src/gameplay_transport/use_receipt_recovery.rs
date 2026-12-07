@@ -527,6 +527,93 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             return ingress.complete_item_use(reference, disposition);
         }
+        if let UseReceipt::Planting(intent) = receipt {
+            let result = self
+                .root
+                .read_consume_transform_receipt(self.character, fence, reference, intent)
+                .await
+                .ok()?;
+            let disposition = match result {
+                Some(result)
+                    if result
+                        .recipe
+                        .as_deref()
+                        .is_some_and(|recipe| recipe.starts_with("oteryn:planting.")) =>
+                {
+                    result.disposition
+                }
+                Some(_) | None => UseDisposition::Rejected,
+            };
+            return ingress.complete_item_use(reference, disposition);
+        }
+        if let UseReceipt::Skinning(intent) = receipt {
+            let native = self.active_generation?.native_gameplay()?;
+            let result = self
+                .root
+                .skin_corpse(
+                    &self.optional_spell_lane_permit().await?,
+                    self.character,
+                    self.holder,
+                    fence,
+                    crate::durability::item_craft::SkinningRequest {
+                        craft: ItemCraftRequest {
+                            command: reference,
+                            source: [0; 16],
+                            tool: None,
+                            ingredient: None,
+                            station: None,
+                            gathering: None,
+                            enchanting: None,
+                            intent,
+                        },
+                        corpse: [0; 16],
+                        actor_position: [0; 3],
+                        actor_map_revision_digest: [0; 32],
+                    },
+                    native,
+                    &NativeItemWeights(native).for_admission(self),
+                    self.imported_charms,
+                    true,
+                )
+                .await
+                .ok()?;
+            return ingress.complete_item_use(
+                reference,
+                result.map_or(UseDisposition::Rejected, |result| result.disposition),
+            );
+        }
+        if let UseReceipt::Catalyst(occurrence) = receipt {
+            let binding = self.progression_binding(lost.game_session_id)?;
+            let definitions = self
+                .proficiency_catalogue
+                .as_ref()?
+                .for_content(&binding.context.content)
+                as std::sync::Arc<
+                    dyn crate::durability::character_proficiency::ProficiencyDefinitions,
+                >;
+            let (_, result) = self
+                .root
+                .read_character_proficiency_with_definitions(
+                    self.character,
+                    fence.character_id,
+                    Some(occurrence),
+                    definitions,
+                )
+                .await
+                .ok()?;
+            return ingress.complete_item_use(
+                reference,
+                result.map_or(UseDisposition::Rejected, |receipt| {
+                    if receipt.cause
+                        == crate::durability::character_proficiency::ProficiencyCause::Catalyst
+                    {
+                        UseDisposition::Committed
+                    } else {
+                        UseDisposition::Rejected
+                    }
+                }),
+            );
+        }
         if let UseReceipt::Imbuement { binding } = receipt {
             let result = self
                 .root
@@ -958,6 +1045,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             UseReceipt::ItemMutation(_)
             | UseReceipt::ConsumeTransform(_)
             | UseReceipt::Dispenser(_)
+            | UseReceipt::Planting(_)
+            | UseReceipt::Skinning(_)
+            | UseReceipt::Catalyst(_)
             | UseReceipt::Imbuement { .. }
             | UseReceipt::MiningPick { .. }
             | UseReceipt::HouseTransfer { .. }
