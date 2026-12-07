@@ -61,19 +61,37 @@ rotation until its remaining observations have been accounted for. An existing
 epoch rejects a different key. The privacy policy owns the production rotation
 interval and any approved exception for abandoned streams.
 
-## Delivery boundary
+## Rollups and retention
 
-This integration slice provides the Game spool, checkpointed worker, identity
-issuance and session, death and level facts. Production collection requires
-producer integration, an approved privacy epoch and retention profile, raw
-spool/fact/mapping expiry and legal hold handling. Current facts use indexed
-tables. Daily partition maintenance and retention are pending.
+After the foundation, apply `economy.sql`, `telemetry_partitions.sql`,
+`activity.sql` and `retention.sql`, in that order, each in a transaction. Stop
+the foundation-only worker while upgrading. The worker processes telemetry and
+durable economy facts, refreshes dirty World/day rollups and runs expiry at the
+end of a spool sweep. Eligible fact days are partitioned on demand. Ordinary
+retention is 90 UTC days for telemetry and 400 UTC days for economy facts.
+Minute rollups expire after seven UTC days, hourly rollups after 400 UTC days,
+and daily rollups retain aggregate counts and sums. Holds are placed and
+released by the analytics provisioning owner in
+`analytics_private.legal_hold`. Retention preserves rows intersecting a
+live hold, and preserves the pseudonym map while a retained fact uses it.
 
-Item, currency and market ingestion need purpose-approved durable feeds and
-their own consumer checkpoints. Existing item and market retention profiles
-limit use to proof and reconciliation. ADM-G9 supplies session, death and
-level events. ADM-G14 supplies further telemetry and its fact consumers.
-Activity rollups need per-world source coverage with explicit missing-stream
-and loss semantics. Activity queries need a new schema revision and Platform
-pins alongside the existing economy query variants. This slice does not
-activate the worker or change the ADM operation catalog.
+The Game control role starts prospective economy coverage by recording
+`enabled_from` in `game_analytics_spool.economy_capture` after the source
+projection is approved. The feed derives item custody deltas, gold movement
+entries and executed Market trades in the authoritative transaction. Market
+settlements use one identifier across buyer and seller history. The feed
+carries no account, character, custody or counterparty identity. An
+acknowledgement names committed records explicitly, including records whose
+sequence was allocated before a faster transaction made a later record
+visible. There is no reconstruction of pre-activation history.
+
+The agent must have a separate `oteryn_analytics_reader` login configured by
+`OTERYN_ADMIN_ANALYTICS_READER_URL`. Set `OTERYN_ADMIN_ACTIVITY_V2=1` after the
+Platform consumer supports both new advertisements. Authorize the two
+operations with scoped `game.analytics.read` rules. The Activity executor
+reads aggregates through the read-only login. See the
+[Activity wire contract](../../../docs/contracts/admin-control/activity-v2/README.md).
+
+ADM-G9 supplies session, death and level events. ADM-G14 supplies further
+telemetry. The production retention policy and Platform advertisement remain
+deployment decisions.

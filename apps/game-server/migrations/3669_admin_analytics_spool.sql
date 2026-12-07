@@ -40,6 +40,7 @@ CREATE TABLE game_analytics_spool.streams (
         observed_through_ms BETWEEN 0 AND 9007199254740991 AND observed_through_ms % 60000 = 0
     ),
     heartbeat_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    registered_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     closed boolean NOT NULL DEFAULT false,
     rejected_batch_id uuid,
     rejected_batch_digest bytea,
@@ -60,7 +61,7 @@ REVOKE ALL ON ALL TABLES IN SCHEMA game_analytics_spool FROM PUBLIC;
 GRANT SELECT ON game_analytics_spool.events TO oteryn_game_analytics_spool_reader;
 GRANT SELECT (
     stream_id, node_id, world_id, channel_id, head, acknowledged, queue_full,
-    spool_full, publish_failed, observed_through_ms, heartbeat_at, closed
+    spool_full, publish_failed, observed_through_ms, heartbeat_at, registered_at, closed
 ) ON game_analytics_spool.streams TO oteryn_game_analytics_spool_reader;
 
 CREATE FUNCTION game_analytics_spool.register(
@@ -220,4 +221,143 @@ GRANT EXECUTE ON FUNCTION game_analytics_spool.register(uuid, uuid, uuid, uuid),
     game_analytics_spool.append(uuid, jsonb, bigint, bigint, bigint, boolean)
     TO oteryn_game_runtime;
 GRANT EXECUTE ON FUNCTION game_analytics_spool.acknowledge(uuid, bigint)
+    TO oteryn_game_analytics_spool_reader;
+
+-- Durable analytics projection. The existing ANL audit outboxes keep their
+-- original purposes. Only non-identity value fields cross this boundary.
+CREATE TABLE game_analytics_spool.economy_capture (
+    singleton boolean PRIMARY KEY CHECK (singleton),
+    enabled_from timestamptz
+);
+INSERT INTO game_analytics_spool.economy_capture VALUES (true, NULL);
+GRANT SELECT ON game_analytics_spool.economy_capture TO oteryn_game_control;
+GRANT UPDATE (enabled_from) ON game_analytics_spool.economy_capture TO oteryn_game_control;
+GRANT USAGE ON SCHEMA game_analytics_spool TO oteryn_game_control;
+
+CREATE TABLE game_analytics_spool.economy_events (
+    sequence bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    event_id uuid NOT NULL DEFAULT uuidv7(),
+    kind text NOT NULL CHECK (kind IN ('item', 'currency', 'market')),
+    world_id uuid NOT NULL,
+    occurred_at_ms bigint NOT NULL CHECK (occurred_at_ms >= 0),
+    item_key text,
+    units bigint NOT NULL CHECK (units <> 0),
+    unit_price bigint,
+    source text,
+    direction text,
+    UNIQUE (kind, event_id),
+    CHECK (CASE kind
+        WHEN 'item' THEN item_key IS NOT NULL AND num_nonnulls(unit_price, source, direction) = 0
+        WHEN 'market' THEN item_key IS NOT NULL AND units > 0 AND unit_price IS NOT NULL
+            AND unit_price > 0 AND num_nonnulls(source, direction) = 0
+        WHEN 'currency' THEN item_key IS NULL AND unit_price IS NULL AND units > 0
+            AND source IS NOT NULL AND direction IS NOT NULL
+    END)
+);
+REVOKE ALL ON game_analytics_spool.economy_capture, game_analytics_spool.economy_events FROM PUBLIC;
+GRANT SELECT ON game_analytics_spool.economy_events TO oteryn_game_analytics_spool_reader;
+
+CREATE FUNCTION game_analytics_spool.capture_item_delta() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+DECLARE
+    stamp bigint := floor(extract(epoch FROM clock_timestamp()) * 1000);
+    old_units bigint := 0;
+    new_units bigint := 0;
+    old_key text;
+    new_key text;
+    old_world uuid;
+    new_world uuid;
+BEGIN
+    IF NOT EXISTS (SELECT FROM game_analytics_spool.economy_capture WHERE enabled_from <= clock_timestamp()) THEN
+        RETURN NULL;
+    END IF;
+    IF TG_OP <> 'INSERT' THEN
+        old_world := OLD.world_id;
+        IF TG_TABLE_NAME = 'game_item_instances' THEN
+            old_key := OLD.definition_production_key;
+            old_units := CASE WHEN OLD.lifecycle = 1 THEN OLD.quantity ELSE 0 END;
+        ELSE
+            old_key := OLD.definition_key;
+            old_units := OLD.quantity;
+        END IF;
+    END IF;
+    IF TG_OP <> 'DELETE' THEN
+        new_world := NEW.world_id;
+        IF TG_TABLE_NAME = 'game_item_instances' THEN
+            new_key := NEW.definition_production_key;
+            new_units := CASE WHEN NEW.lifecycle = 1 THEN NEW.quantity ELSE 0 END;
+        ELSE
+            new_key := NEW.definition_key;
+            new_units := NEW.quantity;
+        END IF;
+    END IF;
+    IF old_world = new_world AND old_key = new_key THEN
+        new_units := new_units - old_units;
+        old_units := 0;
+    END IF;
+    INSERT INTO game_analytics_spool.economy_events (kind, world_id, occurred_at_ms, item_key, units)
+    SELECT 'item', delta.world_id, stamp, delta.item_key, delta.units
+    FROM (VALUES (old_world, old_key, -old_units), (new_world, new_key, new_units))
+        AS delta(world_id, item_key, units)
+    WHERE delta.units <> 0;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER adm_analytics_item_delta
+AFTER INSERT OR UPDATE OR DELETE ON public.game_item_instances
+FOR EACH ROW EXECUTE FUNCTION game_analytics_spool.capture_item_delta();
+CREATE TRIGGER adm_analytics_stash_delta
+AFTER INSERT OR UPDATE OR DELETE ON public.game_character_stash_balances
+FOR EACH ROW EXECUTE FUNCTION game_analytics_spool.capture_item_delta();
+
+CREATE FUNCTION game_analytics_spool.capture_currency() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+BEGIN
+    INSERT INTO game_analytics_spool.economy_events (kind, world_id, occurred_at_ms, source, direction, units)
+    SELECT 'currency', NEW.world_id, floor(extract(epoch FROM NEW.occurred_at) * 1000),
+        NEW.source, NEW.direction, NEW.total_gold_units
+    WHERE EXISTS (SELECT FROM game_analytics_spool.economy_capture WHERE enabled_from <= clock_timestamp());
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER adm_analytics_currency
+AFTER INSERT ON public.game_gold_movements
+FOR EACH ROW EXECUTE FUNCTION game_analytics_spool.capture_currency();
+
+CREATE FUNCTION game_analytics_spool.capture_market() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+BEGIN
+    INSERT INTO game_analytics_spool.economy_events
+        (kind, event_id, world_id, occurred_at_ms, item_key, units, unit_price)
+    SELECT 'market', s.transaction_id, s.world_id, NEW.occurred_at_us / 1000,
+        o.definition_key, NEW.amount, NEW.price
+    FROM public.game_market_settlements s
+    JOIN public.game_market_offers o ON o.offer_id = NEW.offer_id AND o.world_id = s.world_id
+    WHERE s.transaction_id = NEW.transaction_id AND s.kind IN (2, 5)
+      AND EXISTS (SELECT FROM game_analytics_spool.economy_capture WHERE enabled_from <= clock_timestamp())
+    ON CONFLICT (kind, event_id) DO NOTHING;
+    RETURN NULL;
+END
+$$;
+CREATE TRIGGER adm_analytics_market
+AFTER INSERT ON public.game_market_history
+FOR EACH ROW EXECUTE FUNCTION game_analytics_spool.capture_market();
+
+-- A sequence may be allocated by a slower transaction than its successor.
+-- Acknowledge only concrete IDs seen and committed by the analytics worker.
+CREATE FUNCTION game_analytics_spool.acknowledge_economy(p_sequences bigint[]) RETURNS void
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog
+AS $$
+BEGIN
+    IF p_sequences IS NULL OR cardinality(p_sequences) > 1000 THEN
+        RAISE EXCEPTION 'invalid economy acknowledgement' USING ERRCODE = '22023';
+    END IF;
+    DELETE FROM game_analytics_spool.economy_events WHERE sequence = ANY(p_sequences);
+END
+$$;
+REVOKE ALL ON ALL FUNCTIONS IN SCHEMA game_analytics_spool FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION game_analytics_spool.acknowledge_economy(bigint[])
     TO oteryn_game_analytics_spool_reader;

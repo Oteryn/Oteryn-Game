@@ -114,7 +114,7 @@ pub fn authorize(
         return Err(E::AdmForbidden);
     }
     let class = rule.min_risk_class.max(
-        op.minimum_for_params(&r.params)
+        op.minimum_for_versioned_params(r.operation_version, &r.params)
             .map_err(|_| E::AdmInvalidParams)?,
     );
     if r.risk_class < class {

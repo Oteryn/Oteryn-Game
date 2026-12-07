@@ -138,6 +138,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     fn operations(&self) -> BTreeSet<String> {
         let mut operations = advertised();
+        operations.extend(crate::read::activity::catalog_registration());
         if let Some(route) = &self.config.node_admin {
             operations.extend(
                 ACTIVE_NODE_OPERATIONS
@@ -161,7 +162,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
             "operations":operations.iter().map(|op| {
                 json!({"operation":op,"version":if op == Operation::PlayerKick.name() { 2 } else { 1 }})
-            }).collect::<Vec<_>>(),
+            }).chain(crate::read::activity::query_registration()).collect::<Vec<_>>(),
             "worlds":self.config.worlds,"nodes":self.config.nodes,"owner_epoch":self.config.owner_epoch,"clock":self.clock_text()?
         })).await?;
         Ok(())
@@ -217,6 +218,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     async fn process_inner(&mut self, r: &Request) -> Result<Response, FinishError> {
         let now = self.clock.now();
         let op = verifier::authenticate(r, &self.policy, &self.operations(), now)?;
+        crate::read::activity::check_registration(op, r.operation_version)?;
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
         let nonce_seen =
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
@@ -311,7 +313,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 }
                 return Ok((response, false));
             }
-            let result = if op == Operation::OpsAlertsAck || op.is_sanction_write() {
+            let result = if crate::read::activity::handles(op, r.operation_version) && r.dry_run {
+                crate::read::activity::validate_request(
+                    op,
+                    r,
+                    &crate::read::scoped_worlds(op, &r.target, &self.config, &self.policy)?,
+                )?;
+                None
+            } else if op == Operation::OpsAlertsAck || op.is_sanction_write() {
                 None
             } else {
                 Some(

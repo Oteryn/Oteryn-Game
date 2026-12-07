@@ -6,6 +6,7 @@ use sqlx::{PgPool, postgres::PgTransaction};
 use uuid::Uuid;
 
 const BATCH: i64 = 1_000;
+const DAY_MS: i64 = 86_400_000;
 
 /// Public errors contain no connection string, raw event or actor identifiers.
 #[derive(Debug)]
@@ -41,6 +42,7 @@ struct Stream {
     publish_failed: i64,
     observed_through_ms: Option<i64>,
     heartbeat_ms: i64,
+    registered_ms: i64,
     closed: bool,
 }
 
@@ -115,7 +117,8 @@ impl Worker {
         let streams = sqlx::query_as::<_, Stream>(
             "SELECT stream_id, node_id, world_id, channel_id, head, acknowledged, queue_full,
                     spool_full, publish_failed, observed_through_ms, closed,
-                    floor(extract(epoch FROM heartbeat_at) * 1000)::bigint AS heartbeat_ms
+                    floor(extract(epoch FROM heartbeat_at) * 1000)::bigint AS heartbeat_ms,
+                    floor(extract(epoch FROM registered_at) * 1000)::bigint AS registered_ms
              FROM game_analytics_spool.streams
              WHERE stream_id > coalesce($1, '00000000-0000-0000-0000-000000000000'::uuid)
              ORDER BY stream_id LIMIT 64",
@@ -125,6 +128,18 @@ impl Worker {
         .await?;
         for stream in &streams {
             self.consume(stream).await?;
+        }
+        if streams.is_empty() {
+            crate::economy::poll(&self.game, &self.analytics).await?;
+            sqlx::query("SELECT analytics_internal.refresh_economy()")
+                .execute(&self.analytics)
+                .await?;
+            sqlx::query("SELECT analytics_internal.refresh_activity()")
+                .execute(&self.analytics)
+                .await?;
+            sqlx::query("SELECT analytics_internal.run_retention()")
+                .execute(&self.analytics)
+                .await?;
         }
         Ok(streams.last().map(|s| s.stream_id))
     }
@@ -179,14 +194,15 @@ impl Worker {
         let mut tx = self.analytics.begin().await?;
         sqlx::query(
             "INSERT INTO analytics_internal.spool_checkpoint
-                (stream_id, node_id, world_id, channel_id, epoch)
-             VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
+                (stream_id, node_id, world_id, channel_id, epoch, registered_ms)
+             VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
         )
         .bind(stream.stream_id)
         .bind(stream.node_id)
         .bind(stream.world_id)
         .bind(stream.channel_id)
         .bind(self.identity.epoch)
+        .bind(stream.registered_ms)
         .execute(&mut *tx)
         .await?;
         let checkpoint = sqlx::query_as::<_, Checkpoint>(
@@ -232,7 +248,8 @@ impl Worker {
                  queue_full = greatest(queue_full, $5), spool_full = greatest(spool_full, $6),
                  publish_failed = greatest(publish_failed, $7),
                  observed_through_ms = greatest(observed_through_ms, $8),
-                 heartbeat_ms = greatest(heartbeat_ms, $9), closed = closed OR $10
+                 heartbeat_ms = greatest(heartbeat_ms, $9), closed = closed OR $10,
+                 registered_ms = coalesce(registered_ms, $11)
              WHERE stream_id = $1",
         )
         .bind(stream.stream_id)
@@ -245,6 +262,7 @@ impl Worker {
         .bind(stream.observed_through_ms.filter(|_| at_head))
         .bind(at_head.then_some(stream.heartbeat_ms))
         .bind(at_head && stream.closed)
+        .bind(stream.registered_ms)
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
@@ -303,6 +321,14 @@ impl Worker {
             Ok(event) => event,
             Err(rejection) => return Ok(Err(rejection)),
         };
+        let valid_date: bool =
+            sqlx::query_scalar("SELECT analytics_internal.ensure_telemetry_day($1)")
+                .bind(event.at_ms)
+                .fetch_one(&mut **tx)
+                .await?;
+        if !valid_date {
+            return Ok(Err(Rejection::Invalid));
+        }
         let character = self
             .pseudonym(tx, "character", event.actor.character_id)
             .await?;
@@ -379,6 +405,23 @@ impl Worker {
             event.generation,
             event.actor.character_id,
         );
+        sqlx::query(
+            "INSERT INTO analytics_internal.fact_session_key (stream_id, session_key, first_day_ms)
+             VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        )
+        .bind(stream)
+        .bind(key.as_slice())
+        .bind(event.at_ms / DAY_MS * DAY_MS)
+        .execute(&mut **tx)
+        .await?;
+        let first_day: i64 = sqlx::query_scalar(
+            "SELECT first_day_ms FROM analytics_internal.fact_session_key
+             WHERE stream_id = $1 AND session_key = $2",
+        )
+        .bind(stream)
+        .bind(key.as_slice())
+        .fetch_one(&mut **tx)
+        .await?;
         let account = self
             .pseudonym(tx, "account", event.actor.account_id)
             .await?;
@@ -399,9 +442,9 @@ impl Worker {
         let updated = sqlx::query(
             "INSERT INTO analytics_internal.fact_session AS f
                 (stream_id, session_key, account_actor_id, character_actor_id, started_at_ms,
-                 ended_at_ms, client_version, duration_ms, end_reason)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-             ON CONFLICT (stream_id, session_key) DO UPDATE SET
+                 ended_at_ms, client_version, duration_ms, end_reason, first_day_ms)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             ON CONFLICT (first_day_ms, stream_id, session_key) DO UPDATE SET
                 started_at_ms = coalesce(f.started_at_ms, excluded.started_at_ms),
                 ended_at_ms = coalesce(f.ended_at_ms, excluded.ended_at_ms),
                 client_version = coalesce(f.client_version, excluded.client_version),
@@ -423,6 +466,7 @@ impl Worker {
         .bind(client)
         .bind(duration)
         .bind(reason)
+        .bind(first_day)
         .execute(&mut **tx)
         .await?
         .rows_affected();

@@ -277,7 +277,7 @@ async fn gold_sources_sinks(
     serde_json::from_value(json!({
         "query_id": query.id,
         "filters": params,
-        "metric_revision": "adm-c2-fee-npc-item-and-coin-market-ledger-v2",
+        "metric_revision": revision("gold_sources_sinks"),
         "watermark": watermark,
         "completeness": Completeness::Partial,
         "context": context,
@@ -307,8 +307,9 @@ fn checked_rows(records: Vec<(Json<Value>, i64)>) -> Result<Vec<Value>, E> {
     }
     Ok(records.into_iter().map(|(Json(row), _)| row).collect())
 }
-fn revision(id: &str) -> &'static str {
+pub(super) fn revision(id: &str) -> &'static str {
     match id {
+        "gold_sources_sinks" => "adm-c2-fee-npc-item-and-coin-market-ledger-v2",
         "gold_supply" => "adm-c1-current-coins-bank-guild-item-and-coin-market-v2",
         "item_supply_by_type" => "adm-c1-current-live-plus-stash-canonical-types-v1",
         "top_wealth" => WEALTH_METRIC_REVISION,

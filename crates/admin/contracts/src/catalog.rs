@@ -139,7 +139,9 @@ macro_rules! operations {
         #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
         #[serde(untagged)]
         pub enum OperationResult {
-            $($variant($result)),+
+            $($variant($result)),+,
+            #[schemars(skip)]
+            ActivityQuery(crate::ActivityResult),
         }
     };
 }
@@ -277,17 +279,42 @@ impl Operation {
     }
 
     pub fn supports_version(self, version: u32) -> bool {
-        version == 1 || (self == Self::PlayerKick && version == 2)
+        version == 1 || (matches!(self, Self::AnalyticsQuery | Self::PlayerKick) && version == 2)
     }
 
     pub fn validate_versioned_params(self, version: u32, value: &Value) -> Result<(), WireError> {
         if !self.supports_version(version) {
             return Err("unknown operation version".into());
         }
+        if self == Self::AnalyticsQuery && version == 2 {
+            return decode::<crate::ActivityQuery>(value);
+        }
         if self == Self::PlayerKick && version == 2 {
             return decode::<KickV2Params>(value);
         }
         self.validate_params(value)
+    }
+
+    pub fn minimum_for_versioned_params(
+        self,
+        version: u32,
+        value: &Value,
+    ) -> Result<RiskClass, WireError> {
+        if self == Self::AnalyticsQuery && version == 2 {
+            self.validate_versioned_params(version, value)?;
+            return Ok(RiskClass::R0);
+        }
+        self.minimum_for_params(value)
+    }
+
+    pub fn validate_versioned_result(self, version: u32, value: &Value) -> Result<(), WireError> {
+        if !self.supports_version(version) {
+            return Err("unknown operation version".into());
+        }
+        if self == Self::AnalyticsQuery && version == 2 {
+            return decode::<crate::ActivityResult>(value);
+        }
+        self.validate_result(value)
     }
 
     pub fn validate_params(self, value: &Value) -> Result<(), WireError> {

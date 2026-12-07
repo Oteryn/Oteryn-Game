@@ -1,10 +1,12 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
+mod activity;
 mod catalog;
 mod envelope;
 mod host_lifecycle;
 mod json;
 mod node_admin;
 mod schema;
+pub use activity::*;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 pub use catalog::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
