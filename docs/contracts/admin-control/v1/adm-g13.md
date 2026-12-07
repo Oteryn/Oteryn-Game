@@ -166,10 +166,20 @@ and current-owner changes. The spawn case must also prove batch atomicity and
 fencing against a moved channel. Store PostgreSQL scenarios in the mounted
 case directories and run those scenarios on the owning runtime path.
 
-Activation depends on GPO-0's current effect authorization and revocation
-fence, distinct and scoped R4 approval evidence, canonical preview binding,
-durable effect ledger and authenticated reconciliation, and delivery attempts
-fenced by owner epoch. Raid execution also needs bounded deferred-stage
-authorization with separate deadlines and receipts. The draft types and
-examples sit outside the advertised operation catalog and frozen envelope
-schemas pending those capabilities and Platform version negotiation.
+Use GPO-0's strict `authorize_effect` API in the same transaction as the
+native trigger and ADM receipt. Save the exact target list from the fenced
+plan before staging the firing and targets. Pass the authenticated execution
+command and that list, with the signed WorldId and each resolved ChannelId
+in separate fields. Roll back the staged writes on refusal. GPO-0 checks
+current requester and approver grants against each target and fences
+revocation and expiry through commit. [GPO-0 commit-time authority]
+
+Activation also requires GPO-0's R4 approval evidence bound to the exact
+intent and canonical preview, durable effect ledger and authenticated
+reconciliation, and delivery attempts fenced by owner epoch. Raid execution
+needs bounded deferred-stage authorization with separate deadlines and
+receipts. The draft types and examples sit outside the advertised operation
+catalog and frozen envelope schemas pending those capabilities and Platform
+version negotiation.
+
+[GPO-0 commit-time authority]: https://github.com/Oteryn/Oteryn-Game/blob/12846ca6315ea0024ddf473bc7994a0ef3f82153/docs/contracts/admin-control/v1/gpo-0.md#commit-time-authority

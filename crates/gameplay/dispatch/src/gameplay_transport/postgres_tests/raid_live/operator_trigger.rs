@@ -101,7 +101,7 @@ pub(super) async fn commit_and_observe(
                         .wait_holder_retry(now, (now + Duration::from_millis(25)).min(deadline))
                         .await;
                 }
-                CheckoutOutcome::Busy(error) => return Err(debug(error).into()),
+                CheckoutOutcome::Busy(error) => return Err(debug(error)),
             }
         };
         let mut tx = connection.begin().await?;
