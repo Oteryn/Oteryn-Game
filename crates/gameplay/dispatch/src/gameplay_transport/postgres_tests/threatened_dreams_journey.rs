@@ -1,7 +1,7 @@
 //! The book chapter and wolf handoff use the ordinary NPC, chest and selected carried USE owners.
 use super::classic_quests_fixtures::{install, progress, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
-use super::{ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session};
+use super::{AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
@@ -14,6 +14,8 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 use super::quest_world_callbacks_fixtures::{input_item, local, wire};
 use oteryn_gameplay_quests::quest::world_callbacks::Offering;
 use oteryn_protocol_oteryn::world_object::{MapUseTarget, UseIntent, UseTarget};
+
+use super::threatened_dreams_treasure as fairy_treasure;
 
 const CAMP: Position = Position {
     x: 32787,
@@ -54,11 +56,23 @@ fn threatened_dreams_poacher_book_journey() -> TestResult {
         return Ok(());
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run("threatened-dreams-book", move || {
-        scenario(&admin)
+        scenario(&admin, false)
     })
 }
 
-fn scenario(configured_admin: &str) -> TestResult {
+#[test]
+fn threatened_dreams_fresh_journey_earns_feyrist_access_and_claims_the_fairy_treasure() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "threatened-dreams-full",
+        256 << 20,
+        move || scenario(&admin, true),
+    )
+}
+
+fn scenario(configured_admin: &str, claim_treasure: bool) -> TestResult {
     let trigger = CAMP;
     let chest = super::quest_catalogue_chests_fixtures::cases()?
         .into_iter()
@@ -97,6 +111,17 @@ fn scenario(configured_admin: &str) -> TestResult {
             shrine.selector.appearance.ok_or("shrine appearance")?,
             Default::default(),
         ));
+    }
+    if claim_treasure {
+        use fairy_treasure::{AGARIC, BEDS, MOSAIC, STONES};
+        for (site, stack) in STONES.into_iter().chain(BEDS) {
+            tiles.push(west(site));
+            props.extend(stack.iter().map(|&appearance| (site, appearance, Default::default())));
+        }
+        for (site, appearance) in [(MOSAIC, 25380), (AGARIC, 25385)] {
+            tiles.push(west(site));
+            props.push((site, appearance, Default::default()));
+        }
     }
     let world = super::quest_catalogue_chests_fixtures::catalogue_source_worlds(
         std::slice::from_ref(&chest),
@@ -196,6 +221,7 @@ fn scenario(configured_admin: &str) -> TestResult {
                     oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
                     oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
                     oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+                    oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
                 ],
             )
             .ok_or("poacher item-use capabilities")?;
@@ -246,20 +272,8 @@ fn scenario(configured_admin: &str) -> TestResult {
 
             // Give the fixtures a contact tile in the compact test map. The dialogue,
             // quest and chest bindings themselves are loaded from production content.
-            let [alkestios, ahmet, ikassis, wolf, irmana, swan, tereban] = install(
-                &owner,
-                &admitted,
-                [
-                    quest::ALKESTIOS,
-                    "oteryn:npc.ahmet",
-                    "oteryn:npc.ikassis",
-                    "oteryn:npc.ghostly_wolf",
-                    "oteryn:npc.irmana",
-                    "oteryn:npc.a_swan",
-                    "oteryn:npc.tereban",
-                ],
-            )
-            .await?;
+            let ([alkestios, ahmet, ikassis, wolf, irmana, swan, tereban], final_contacts) =
+                install_journey_contacts(&owner, &admitted, claim_treasure).await?;
             assert_eq!(
                 progress(&owner, &admitted, &authority, quest::ANIMALS).await?,
                 0
@@ -475,9 +489,126 @@ fn scenario(configured_admin: &str) -> TestResult {
                 &shrines,
             )
             .await?;
+            if let Some(contacts) = final_contacts {
+                earn_and_claim_treasure(&mut owner, &mut admitted, &h, &authority, contacts)
+                    .await?;
+            }
         }
         h.cleanup().await
     })
+}
+
+type EntityRef = oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+
+async fn install_journey_contacts(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    claim_treasure: bool,
+) -> TestResult<([EntityRef; 7], Option<[EntityRef; 3]>)> {
+    use super::classic_quests_fixtures::install_positions;
+
+    let camp = [
+        quest::ALKESTIOS,
+        "oteryn:npc.ahmet",
+        "oteryn:npc.ikassis",
+        "oteryn:npc.ghostly_wolf",
+        "oteryn:npc.irmana",
+        "oteryn:npc.a_swan",
+        "oteryn:npc.tereban",
+    ];
+    if !claim_treasure {
+        return Ok((install(owner, admitted, camp).await?, None));
+    }
+    let [a, b, c, d, e, f, g] = camp;
+    let mosaic = fairy_treasure::MOSAIC;
+    let position = |index| Position { x: CAMP.x + index, y: CAMP.y + 1, ..CAMP };
+    let [a, b, c, d, e, f, g, tooth_fairy, tree, stone] = install_positions(
+        owner,
+        admitted,
+        [a, b, c, d, e, f, g, "oteryn:npc.tooth_fairy", "oteryn:npc.tired_tree", "oteryn:npc.grumpy_stone"],
+        [
+            position(0), position(1), position(2), position(3), position(4), position(5), position(6),
+            south(west(mosaic)), south(mosaic), Position { y: mosaic.y - 1, ..mosaic },
+        ],
+    )
+    .await?;
+    Ok(([a, b, c, d, e, f, g], Some([tooth_fairy, tree, stone])))
+}
+
+async fn earn_and_claim_treasure(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    [tooth_fairy, tree, stone]: [EntityRef; 3],
+) -> TestResult {
+    use super::l6_native_signs_fixtures::relocate;
+    use super::quest_world_callbacks_fixtures::native_journal_description;
+    use super::rust_lottery_fixtures::exchange;
+    use fairy_treasure::{
+        COMPLETE_MAP, MAP_PARTS, MOSAIC, RAKE, STONE_TRACK, deliver_tooth_fairy_presents, earn_map_fragments,
+        use_site,
+    };
+    use oteryn_protocol_oteryn::world_object::{UseIntent, UseTarget, encode_item_use_intent};
+
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    for part in MAP_PARTS {
+        assert_eq!(quantity(h, part).await?, 0, "a fresh journey owns no fragments");
+    }
+    assert_ne!(use_site(owner, admitted, MOSAIC, 2380).await?, UseDisposition::Committed);
+    deliver_tooth_fairy_presents(owner, admitted, authority, h, tooth_fairy).await?;
+
+    let fence = owner.current_quest_fence(session).await.map_err(|()| "rake fence")?
+        .ok_or("rake fence")?;
+    input_item(
+        owner,
+        fence.item_fence(),
+        &Offering { position: west(MOSAIC), item: RAKE.into(), count: 1 },
+        11,
+        true,
+    ).await?;
+    earn_map_fragments(owner, admitted, h, authority, [tree, stone]).await?;
+    for part in MAP_PARTS {
+        assert_eq!(quantity(h, part).await?, 1, "each fragment was earned on this character");
+    }
+    let part = owner.active_generation.and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", MAP_PARTS[0], "definition-r1"))
+        .ok_or("carried map fragment")?;
+    let assemble = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(std::num::NonZeroU64::MIN),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }).map_err(debug)?;
+    let command = admitted.continuity.next_command_id;
+    let (session, disposition, _) =
+        exchange(owner, *admitted, command, &assemble, Some(part), None).await?;
+    *admitted = session;
+    assert_eq!(disposition, UseDisposition::Committed);
+    for part in MAP_PARTS {
+        assert_eq!(quantity(h, part).await?, 0);
+    }
+    assert_eq!(quantity(h, COMPLETE_MAP).await?, 1);
+    assert_eq!(progress(owner, admitted, authority, STONE_TRACK).await?, 4);
+
+    assert_eq!(use_site(owner, admitted, MOSAIC, 2381).await?, UseDisposition::Committed);
+    assert_eq!(use_site(owner, admitted, MOSAIC, 2382).await?, UseDisposition::Rejected);
+    assert_eq!(progress(owner, admitted, authority, STONE_TRACK).await?, 5);
+    for (item, count) in [
+        ("oteryn:item.tibia.i24390", 5),
+        ("oteryn:item.tibia.i25698", 1),
+        ("oteryn:item.tibia.i25737", 5),
+    ] {
+        assert_eq!(quantity(h, item).await?, count);
+    }
+    let journal = native_journal_description(
+        owner, *admitted, "Threatened Dreams Quest", "Beset Stones", true,
+    ).await?;
+    assert!(journal.to_ascii_lowercase().contains("treasure"), "{journal:?}");
+    Ok(())
 }
 
 async fn wolf_chapter(

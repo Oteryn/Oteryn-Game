@@ -98,6 +98,52 @@ async fn walk(
     step(owner, admitted, command, to).await
 }
 
+fn ratha_ash_appearance(owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<u16> {
+    use crate::map::view::{MapEntryKey, compose_tile, placement_key};
+
+    let map = owner.bundle_map().ok_or("Cook source map")?;
+    let at = tile(DUST);
+    let placement = MapEntryKey::Base(placement_key(at, 1).ok_or("Ratha ash placement")?);
+    let current = compose_tile(&map.overlay, &map.facts, at)
+        .map_err(debug)?
+        .ok_or("Ratha ash tile")?;
+    current
+        .entries
+        .iter()
+        .find(|entry| entry.source.key() == placement)
+        .map(|entry| entry.facts.appearance_id)
+        .ok_or_else(|| "Ratha ash appearance".into())
+}
+
+async fn wait_for_ratha_ashes(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    previous: i64,
+) -> TestResult {
+    let shutdown = oteryn_foundation::CancellationToken::new();
+    let wait = async {
+        let result = tokio::time::timeout(std::time::Duration::from_secs(9), async {
+            let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
+            loop {
+                if ratha_ash_appearance(owner)? == 3134 {
+                    match owner.root.read_quest_clock().await {
+                        Ok(now) if now >= previous + 6 => return Ok(()),
+                        Ok(_) => {}
+                        Err(error) if error.is_holder_unavailable() => {}
+                        Err(error) => return Err(Box::<dyn std::error::Error>::from(error)),
+                    }
+                }
+                poll.tick().await;
+            }
+        })
+        .await;
+        shutdown.cancel();
+        result?
+    };
+    // The in-process connection does not start the Channel's source timer owner.
+    let ((), result) = tokio::join!(owner.run_source_owner_cycles(&shutdown), wait);
+    result
+}
+
 async fn use_world(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
@@ -266,20 +312,15 @@ pub(super) async fn exercise(
     for total in 1..=3 {
         if total > 1 {
             let previous = stage(h, HARP_AT).await?.ok_or("previous harp cue")?;
-            tokio::time::timeout(std::time::Duration::from_secs(9), async {
-                let mut poll = tokio::time::interval(std::time::Duration::from_millis(100));
-                while h.root.read_quest_clock().await? < previous + 6 {
-                    poll.tick().await;
-                }
-                Ok::<(), Box<dyn std::error::Error>>(())
-            })
-            .await??;
+            wait_for_ratha_ashes(owner, previous).await?;
         }
         arrive(owner, admitted, tile(extract_start)).await?;
         assert_eq!(
             apply_tool(owner, admitted, EMPTY, HARP).await?,
-            UseDisposition::Committed
+            UseDisposition::Committed,
+            "Harp cue for essence {total}",
         );
+        assert_eq!(ratha_ash_appearance(owner)?, 44598);
         assert_eq!(
             apply_tool(owner, admitted, EMPTY, DUST).await?,
             UseDisposition::Committed
