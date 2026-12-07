@@ -345,7 +345,8 @@ async fn make_believe_contacts(
     const QUEST: &str = "oteryn:quest.authored.make_believe_quest";
     const START: &str = "oteryn:quest-reward/make-believe/accept";
     const READY: &str = "oteryn:quest-reward/make-believe/storehouse-ready";
-    const DEFENCE: &str = "oteryn:quest-reward/make-believe/salgadara-defence";
+    const DEFENCE: &str = "oteryn:quest-reward/make-believe/salgadora-defence";
+    const DEFENCE_TRACK: &str = "oteryn:quest-progress/make-believe/salgadora";
     let [wayland, pocaro] = super::classic_quests_fixtures::install_positions(
         owner,
         admitted,
@@ -376,7 +377,9 @@ async fn make_believe_contacts(
         (wayland, "yes", 2, Some(0)),
         (wayland, "bye", 2, None),
         (pocaro, "hi", 2, None),
-        (pocaro, "help", 2, None),
+        (pocaro, "help", 3, None),
+        (pocaro, "help", 3, None),
+        (pocaro, "success", 3, None),
     ];
     let commands = words
         .into_iter()
@@ -424,7 +427,7 @@ async fn make_believe_contacts(
                     "Wayland topic after {word} at command {index}",
                 );
             }
-            let expected = &[START, READY][..stage];
+            let expected = &[START, READY, DEFENCE][..stage];
             assert_eq!(receipts, expected, "progress after NPC command {index}");
             let QuestLogObservation::Changed(journal) =
                 owner.quest_log_observation(actor, session, None).await
@@ -439,8 +442,13 @@ async fn make_believe_contacts(
             assert!(journal.copy.quest_state(QUEST).is_none_or(|state| !state.completed));
             assert_eq!(
                 journal.copy.track_value("oteryn:quest-progress/make-believe/story").unwrap_or(0),
-                i64::try_from(expected.len())?,
+                i64::try_from(stage.min(2))?,
                 "the live track stops at the confirmed briefing",
+            );
+            assert_eq!(
+                journal.copy.track_value(DEFENCE_TRACK).unwrap_or(0),
+                i64::from(stage == 3),
+                "Pocaro starts the defence objective exactly once",
             );
             assert_eq!(
                 owner.runtime.lock().await.read_actor_position(actor).map_err(debug)?.position(),
@@ -448,8 +456,8 @@ async fn make_believe_contacts(
                 "the NPC commands do not relocate the player",
             );
             if word == "bye" {
-                // Also prove Pocaro refuses progression for a character already
-                // near him with a saved briefing, independent of the held passage.
+                // The passage has its own STEP cases. Exercise the conversation
+                // from an enterable approach tile next to the published NPC.
                 for (x, y) in [
                     (MAYOR_POCARO.x - 1, MAYOR_POCARO.y), (MAYOR_POCARO.x + 1, MAYOR_POCARO.y),
                     (MAYOR_POCARO.x, MAYOR_POCARO.y - 1), (MAYOR_POCARO.x, MAYOR_POCARO.y + 1),

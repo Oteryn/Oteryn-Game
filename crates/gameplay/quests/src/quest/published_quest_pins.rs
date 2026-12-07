@@ -534,13 +534,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         HERO_OF_RATHLETON_WITH_CORRECT_REWARD,
         &[HERO_OF_RATHLETON_BEFORE_REWARD_CORRECTION],
     ),
-    // Origin/staging 8da51e1ce, measured with quest_definition_hashes.
+    // Keep both published warehouse briefing definitions when adding Pocaro.
     (
         "oteryn:quest.authored.make_believe_quest",
-        hash(b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b"),
-        &[hash(
-            b"2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c",
-        )],
+        hash(b"15309125e84cb779518e15e7f0a30de3fc78983e9e0937de4b7b091ce9ee0465"),
+        &[
+            hash(b"2499cbae32c26b754dc40eaec5ba104f016ee2a51288bd47bf04b1fa91d9de1c"),
+            hash(b"3efa6a339c59b388b64f62f51d5c1ba850a8fb952cd3408478ed4cdb27e34b2b"),
+        ],
     ),
     (
         "oteryn:quest.cradle_of_monsters",
