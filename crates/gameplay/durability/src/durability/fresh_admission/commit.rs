@@ -322,12 +322,13 @@ impl FreshAdmissionStore {
             super::admission_journal::commit_pass_transaction(tx, deadline).await?;
             return Ok(FreshAdmissionDurableOutcomeV1::ExistingCommitted(receipt));
         }
-        let character = checked(b.initial_commit())?.character_id();
+        let initial = checked(b.initial_commit())?;
+        let character = initial.character_id();
         if super::platform_streams::enforcement::namelock::is_active(&mut tx, character.as_bytes()).await? {
-            return Err(DurabilityError::CharacterNamelocked);
+            return Ok(FreshAdmissionDurableOutcomeV1::RejectedNamelock);
         }
         let service_blocked: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid AND lifecycle IN(3,4))")
-            .bind(checked(b.initial_commit())?.character_id().as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+            .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
         if service_blocked { return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority); }
         if let Some(revalidate) = revalidate {
             match revalidate(&mut tx).await?.into() {
@@ -343,7 +344,6 @@ impl FreshAdmissionStore {
         if store.receipt_locked(&mut tx, &replay).await?.is_some() {
             return Ok(FreshAdmissionDurableOutcomeV1::RejectedReplayConflict);
         }
-        let initial = checked(b.initial_commit())?;
         let use_state = session_use_state(&mut tx, initial.character_id()).await?;
         if !use_state.complete { return Ok(FreshAdmissionDurableOutcomeV1::RejectedStaleAuthority); }
         let used: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM game_durability_session_use_memberships WHERE game_session_id = encode($1,'hex')::uuid)")

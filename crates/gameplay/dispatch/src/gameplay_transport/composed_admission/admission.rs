@@ -421,7 +421,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         _ => N8::AdmissionGrantRuntimeGenerationStale,
                     }));
                 }
-                Err(crate::durability::DurabilityError::CharacterNamelocked) => {
+                Ok(FreshAdmissionDurableOutcomeV1::RejectedNamelock) => {
                     self.rollback_runtime_player(reservation).await?;
                     connection::join_recovery::clear_join();
                     return Err(Classified(N8::AdmissionGrantSecurityStateRevoked));
