@@ -68,3 +68,5 @@ Copy the request, success, refusal envelopes and fixture public keys from [fixtu
 The [params schema](character.outfit.correct.params.schema.json) and [result schema](character.outfit.correct.result.schema.json) are pinned with the fixtures. The result schema version is **1**. Existing v1 operation result bodies retain their existing members.
 
 Game qualification uses the agent's `outfit_correction` and GameServer's `gpo_8_executor` test filters. The mounted `character_authority_postgres` cases cover atomic writes, replay, refusals and session fencing. Live qualification of the registered delivery and shared no-effect proof requires migration 3636, migration 3644 and `OTERYN_TEST_POSTGRES_ADMIN_URL`.
+
+Cloud verification passed the contract and signed-fixture tests, the schema golden check and both focused runtime filters. It compiled the PostgreSQL target with the 23 mounted GPO-8 cases.
