@@ -60,6 +60,22 @@ pub(super) fn recycles_visit(callback: &str) -> bool {
     matches!(callback, FIND_RATHA | RETURN_TO_RATHA | ISLAND)
 }
 
+pub(super) fn left_ratha_apartment(
+    before: MovementLocalPosition,
+    after: MovementLocalPosition,
+) -> bool {
+    // The native Kazordoon exit returns from the apartment to the approach portal.
+    before.floor == 15
+        && (33389..=33394).contains(&before.x)
+        && (31452..=31454).contains(&before.y)
+        && after
+            == (MovementLocalPosition {
+                x: 32592,
+                y: 31938,
+                floor: 5,
+            })
+}
+
 pub(super) fn ratha_present(
     cohorts: &personal_encounter::Cohorts,
     runtime: &ChannelRuntimeV1,

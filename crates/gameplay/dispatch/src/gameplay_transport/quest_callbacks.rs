@@ -2418,8 +2418,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
     ) -> MovementPositionSnapshot {
-        self.run_step_quest_callbacks(permit, actor, session, origin, entered, None)
-            .await
+        let position = self
+            .run_step_quest_callbacks(permit, actor, session, origin, entered, None)
+            .await;
+        if cook_quest::left_ratha_apartment(origin.position(), position.position()) {
+            self.retire_departed_visit(actor, session, origin, position)
+                .await;
+        }
+        position
     }
 
     pub(super) async fn step_blocked_quest_callback(

@@ -1288,6 +1288,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         });
     }
 
+    pub(super) async fn retire_departed_visit(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        destination: MovementPositionSnapshot,
+    ) {
+        let (mut runtime, states) = self.lock_callback_guards().await;
+        if runtime.bound_attacker_lease(actor, session).is_err()
+            || runtime.read_actor_position(actor) != Ok(destination)
+        {
+            return;
+        }
+        if let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() {
+            visits.live.retain_mut(|visit| {
+                if visit.participants.contains(&(actor, session))
+                    && room_contains(&visit.room, origin.position())
+                    && !room_contains(&visit.room, destination.position())
+                {
+                    return visit.retain_after_departure(&mut runtime, &states);
+                }
+                true
+            });
+        }
+    }
+
     fn project_encounter_movements(
         &self,
         runtime: &mut ChannelRuntimeV1,

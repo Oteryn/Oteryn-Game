@@ -233,6 +233,13 @@ pub(super) async fn exercise(
     arrive(owner, admitted, tile(RATHA_EXIT_APPROACH)).await?;
     walk(owner, admitted, StepDirection::South).await?;
     assert_eq!(at(owner, admitted).await?, RATHA_EXIT_ARRIVAL);
+    assert!(
+        !owner
+            .runtime
+            .lock()
+            .await
+            .contains_live_creature(survey_ratha)
+    );
     arrive(owner, admitted, tile(DRACCOON_CONTACT)).await?;
     talk(owner, admitted, draccoon, 400, "hi").await?;
     talk(owner, admitted, draccoon, 401, "mission").await?;
@@ -244,13 +251,6 @@ pub(super) async fn exercise(
     walk(owner, admitted, StepDirection::East).await?;
     let ratha = single_live_creature(owner, RATHA).await?;
     assert_ne!(ratha, survey_ratha);
-    assert!(
-        !owner
-            .runtime
-            .lock()
-            .await
-            .contains_live_creature(survey_ratha)
-    );
     let extract_start = position(33392, 31453, -15);
     arrive(owner, admitted, tile(extract_start)).await?;
     assert_eq!(
