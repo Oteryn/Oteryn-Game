@@ -5,9 +5,9 @@
 Accepted for test, pre-production and staging. Production activation requires a
 separate owner decision. This is the Character Services revision 3 staff
 rename profile, carried only as the ADM command `character.rename.staff`
-operation version **1**. Existing Character Services revision 2 owner-service
-requests and receipts retain their wire shapes. The Character Authority and
-its global name registry own the effect. Platform attests the decision in a
+operation version **1**. The native mapping is `RenameCharacter` under the
+staff issuer, with the ADM operation ID serving as its Character Services
+operation ID. Character Authority and its global name registry own the effect. Platform attests the decision in a
 signed ADM request. Its agent delivers the request to the private GameNode
 socket and publishes the signed Game result.
 
@@ -22,8 +22,8 @@ grant for the local environment, signer, actor and World. Migration 3643
 installs an empty grant roster. Game control enables a scope by installing
 the actor's environment-specific public key and its validity window in
 `game_character_staff_rename_grants`. Revocation deletes the grant. A replacement
-gets a new authority revision. Platform credentials own neither the grant
-roster nor the Character tables.
+gets a new authority revision. Game control owns the grant roster, and
+Character Authority owns the Character tables.
 
 ## 2. Closed request
 
@@ -45,9 +45,9 @@ GameNode and checks its separate Channel custody. `reason.code` and
 | `preview_digest` | Optional unpadded base64url SHA-256. Omit or set null when `dry_run` is true. Required for execution. |
 
 Optional parameters accept null or omission. Unknown members, including
-duplicated envelope facts in `params`, are rejected. This authority profile
-carries no price or reservation. A moderation change uses its own operation
-and receipt.
+duplicated envelope facts in `params`, are rejected. The signed staff decision
+and Game grant authorize the correction independently of paid-service
+reservations. A moderation change uses its own operation and receipt.
 
 ## 3. Preview, result and refusals
 
@@ -93,10 +93,9 @@ This bounded operation emits a terminal response. Refusals have null
 | `ADM_INVALID_PARAMS`, `ADM_UNKNOWN_OPERATION`, `ADM_LIMIT_EXCEEDED`, `ADM_REPLAY` | Invalid envelope or typed fields, disabled or unknown operation/version, oversized frame, or reused transport nonce. |
 | `ADM_BUSY`, `ADM_TARGET_UNAVAILABLE`, `ADM_INTERNAL` | Retryable operational refusals when the node can prove no effect. |
 
-Platform never resubmits a logical operation ID. The retryability flag
-describes the refusal and does not authorize reissuance. Failed evidence
-reads and issued-but-unknown commits remain unresolved on the base ADM
-delivery path. Game distinguishes those outcomes from proven refusal and
+Platform assigns a fresh logical operation ID for each submission. The
+retryability flag describes the refusal. Failed evidence reads and
+issued-but-unknown commits remain unresolved on the base ADM delivery path. Game distinguishes those outcomes from proven refusal and
 recovers a committed result from the original receipt.
 
 ## 4. Durable ownership and hand-off
@@ -110,7 +109,7 @@ service, or a change of ownership. The name lock and global registry
 serialize the requested key across Worlds. A staff correction keeps the
 existing history and revision chain, old-name hold, and projection triggers.
 The success receipt, change history, projection and ADM ledger commit
-together. The history binds the grant revision and receipt; the restricted
+together. The history binds the grant revision and receipt. The restricted
 ledger retains the signed case, evidence and namelock facts. Replay uses the
 issuer's logical operation ID plus the canonical intent digest. The requester
 still needs a current scoped grant to retrieve an exact receipt.
@@ -119,12 +118,18 @@ The `lock_effect_authorization` seam uses a locked Game-local roster on the
 ADM-01 executor base. GPO-0 supplies shared environment trust, the Platform
 effect-authorization revision and revocation fence, and portable
 delivery-attempt evidence. Integration must connect the seam to that
-authority before panel rollout with Platform-managed grants. This operation
-has no R4 approver. Previews and effect receipts use the existing ADM ledger
-and result reconciliation.
+authority before panel rollout with Platform-managed grants. Previews and
+effect receipts use the existing ADM ledger and result reconciliation.
 
-Copy the JSON under [fixtures/gpo-7](fixtures/gpo-7/) from the Game revision
-identified in the hand-off. The corpus includes two signed requests, both
-success variants, a signed response for each refusal, and public fixture keys.
-The result schema is **character.rename.staff v1**, using the ADM v1
-envelope.
+Copy the JSON under [fixtures/gpo-7](fixtures/gpo-7/) from Game commit
+`185a2e6fc9177a372b20f38f760a4fc6f4f23e86` (fixture tree
+`dfa9acec3df421c0d29ab7fa390349e16154c0b7`). The corpus includes two signed
+requests, both success variants, a signed response for each refusal, and
+public fixture keys. The result schema is **character.rename.staff v1**,
+using the ADM v1 envelope.
+[Result schema](character.rename.staff.result.schema.json)
+
+The Platform consumer references are the GM character rename proposal in §3
+and the character authority rename row in the panel capability matrix.
+[Platform proposal](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md#3-gm-character-rename)
+[Platform capability matrix](https://github.com/Oteryn/Oteryn-Platform/blob/ebc8a14d5e4ddee046f5994f13d4e7068c4bddd7/docs/architecture/PANELS_CAPABILITY_MATRIX.md)

@@ -123,6 +123,9 @@ pub(super) async fn prepare<'a>(
     }
 
     grant.check_window(&mut tx, &window).await?;
+    if !request.dry_run && params.preview_digest.is_none() {
+        return Err(refused(E::AdmPreviewStale));
+    }
     scope
         .staff_rename_recovery
         .as_ref()

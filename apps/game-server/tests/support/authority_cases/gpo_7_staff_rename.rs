@@ -37,7 +37,14 @@ fn fixture_case(admin: String, in_session: bool) -> TestResult {
                 .enable_all()
                 .build()
                 .map_err(debug)?
-                .block_on(fixture_scenario(admin, in_session))
+                .block_on(async {
+                    tokio::time::timeout(
+                        std::time::Duration::from_secs(180),
+                        fixture_scenario(admin, in_session),
+                    )
+                    .await
+                    .map_err(|_| "staff rename PostgreSQL fixture exceeded its deadline")?
+                })
                 .map_err(debug)
         })?
         .join()
@@ -141,6 +148,14 @@ async fn check_refusals(h: &Harness, route: &StaffRenameRoute, request: &Request
     let mut wrong = request.clone();
     wrong.params["namelock_ref"] = json!({"sanction_stream_id": uuid(id(18)), "decision_revision": "1"});
     assert_refused(route_call(h, route, wrong).await?, E::CharCmdStalePrecondition);
+
+    let mut unscoped = request.clone();
+    unscoped.actor.permission = "game.player.read".into();
+    assert_refused(route_call(h, route, unscoped).await?, E::AdmForbidden);
+
+    let mut unstamped = request.clone();
+    unstamped.actor.step_up_at = None;
+    assert_refused(route_call(h, route, unstamped).await?, E::AdmControlMissing);
 
     let mut wrong = request.clone();
     wrong.target.account_ref = Some(uuid(id(23)));

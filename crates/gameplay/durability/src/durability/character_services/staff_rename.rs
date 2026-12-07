@@ -81,10 +81,13 @@ pub async fn plan_staff_rename<'a>(
     let blocked: bool = sqlx::query_scalar(
         "SELECT game_account_closure_closed($1::uuid)
           OR EXISTS(SELECT 1 FROM game_store_character_service_reservations
-                    WHERE character_id=$2::uuid AND state=1)",
+                    WHERE character_id=$2::uuid AND state=1)
+          OR NOT EXISTS(SELECT 1 FROM game_character_progression_state
+                     WHERE character_id=$2::uuid AND character_revision=$3::numeric)",
     )
     .bind(target.account)
     .bind(target.character)
+    .bind(revision)
     .fetch_one(&mut **tx)
     .await?;
     if blocked {
