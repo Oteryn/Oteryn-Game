@@ -26,6 +26,7 @@ OBJECTIVES = "content/quests/authored-death-objectives.json"
 RULES = "content/quests/authored-death-loot.json"
 REQUIREMENTS = "tools/content-schema/native-gameplay/quest-corpse-objectives.json"
 CREATURES = "content/creatures/definitions/spell-native-profiles.json"
+NATIVE_ITEMS = "content/items/definitions/spell-native-profiles.json"
 # CORPSE48 (owner 2026-11-17): every corpse holds up to 48 entries, as in Tibia Global;
 # crates/gameplay/domain/src/domain/loot_data.rs CORPSE_CONTAINER_ENTRIES_MAX.
 CORPSE_CAPACITY_MAX = 48
@@ -34,6 +35,8 @@ BUTTERFLY_REMAINS = 4378
 GROUPS = ("physical", "stack", "container", "temporal", "classification")
 # The Dwarf Letter bodies share root 6007, and Koshei adds root 7535.
 MAX_RULES, MAX_ROOTS, MAX_CHAIN, MAX_ITEMS = 32, 74, 8, 256
+# Match the authored death-loot reader in gameplay dispatch.
+MAX_AUTHORED_DROP_RULES = 48
 # Classic quests qualify eight additional roots and 26 additional stages.
 CLASSIC_ROOTS, CLASSIC_STAGES = 8, 26
 RAT_DEATH_BODY = 5964
@@ -67,10 +70,36 @@ def required(root=ROOT, creatures=None):
     return roots
 
 
+def validate_native_drop_corpses(mapping, native):
+    expected = {f"oteryn:item.tibia.i{number}" for number in mapping.values()}
+    for row in native["records"]:
+        production = row["production_definition"]
+        key = production["production_key"]
+        if key not in expected:
+            continue
+        container = row["semantics"]["container"]
+        capacity = container.get("value", {}).get("capacity", {})
+        if (
+            production["family"] != "Item"
+            or production["revision_ref"] != "definition-r1"
+            or not row["admission"]["materializable"]
+            or row["admission"]["stack_class"] != "NonStackable"
+            or "Ground" not in row["admission"]["legal_destinations"]
+            or container["state"] != "KNOWN"
+            or capacity.get("state") != "KNOWN"
+            or type(capacity.get("value")) is not int
+            or capacity["value"] <= 0
+        ):
+            raise ValueError(f"QUEST_CORPSE_NATIVE_DROP_CUSTODY:{key}")
+        expected.remove(key)
+    if expected:
+        raise ValueError(f"QUEST_CORPSE_NATIVE_DROP_MISSING:{sorted(expected)}")
+
+
 def required_with_loot_scope(root, creatures):
     rules = json.loads((root / RULES).read_bytes())
     objectives = json.loads((root / OBJECTIVES).read_bytes())
-    if rules.get("schema") != 1 or objectives.get("schema") != 1 or len(rules["rules"]) > MAX_RULES:
+    if rules.get("schema") != 1 or objectives.get("schema") != 1 or len(rules["rules"]) > MAX_AUTHORED_DROP_RULES:
         raise ValueError("QUEST_CORPSE_RULE_BOUNDS")
     by_objective = {row["key"]: row for row in objectives["objectives"]}
     if len(by_objective) != len(objectives["objectives"]):
@@ -89,6 +118,7 @@ def required_with_loot_scope(root, creatures):
             "sources",
             "capacity_projections",
             "loot_creatures",
+            "native_drop_corpses",
             "source_loot_probabilities_ppm",
         }
         or ordinary.get("schema") != 1
@@ -107,6 +137,16 @@ def required_with_loot_scope(root, creatures):
         )
     ):
         raise ValueError("QUEST_CORPSE_ORDINARY_REQUIREMENTS")
+    native_drops = ordinary.get("native_drop_corpses", {})
+    if (
+        not isinstance(native_drops, dict)
+        or not native_drops.keys() <= {rule["objective"] for rule in rules["rules"]}
+        or len(rules["rules"]) - len(native_drops) > MAX_RULES
+        or any(type(value) is not int or not 1 <= value <= 65535 for value in native_drops.values())
+    ):
+        raise ValueError("QUEST_CORPSE_NATIVE_DROP_REQUIREMENTS")
+    if native_drops:
+        validate_native_drop_corpses(native_drops, json.loads((root / NATIVE_ITEMS).read_bytes()))
     roots, seen = set(), set()
     for rule in rules["rules"]:
         key = rule["objective"]
@@ -124,7 +164,12 @@ def required_with_loot_scope(root, creatures):
         corpse = profile["data"]["profile"]["details"].get("corpse_item")
         if corpse is None:
             raise ValueError("QUEST_CORPSE_REQUIRED_SOURCE_ABSENT")
-        roots.add(item_id(corpse))
+        number = item_id(corpse)
+        if key in native_drops:
+            if native_drops[key] != number:
+                raise ValueError("QUEST_CORPSE_NATIVE_DROP_BODY_CHANGED")
+        else:
+            roots.add(number)
     for key in ordinary["objectives"]:
         if key not in by_objective:
             raise ValueError("QUEST_CORPSE_ORDINARY_OBJECTIVE_BINDING")

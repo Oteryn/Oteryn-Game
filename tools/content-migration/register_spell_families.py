@@ -2293,6 +2293,12 @@ def _outputs(
         spell_import.canonical_bytes,
     )
 
+    corpse_requirements = json.loads((root / quest_corpse_profiles.REQUIREMENTS).read_bytes())
+    native_drop_corpses = corpse_requirements.get("native_drop_corpses", {})
+    if native_drop_corpses:
+        quest_corpse_profiles.validate_native_drop_corpses(
+            native_drop_corpses, json.loads(generated[item_path]),
+        )
     shared_corpse_keys = quest_corpse_profiles.shared_ordinary_stages(root)
     if shared_corpse_keys:
         quest_corpse_profiles.validate_shared_stages(
