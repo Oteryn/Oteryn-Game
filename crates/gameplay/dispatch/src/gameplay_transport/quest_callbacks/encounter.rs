@@ -725,7 +725,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             );
         }
         let room_return = if let Some(delay) = encounter.return_after_ms {
-            let Ok(Some(exit)) = STEP_ORIGIN.try_with(|position| *position) else {
+            let Some(exit) = encounter
+                .return_position
+                .map(local)
+                .or_else(|| STEP_ORIGIN.try_with(|position| *position).ok().flatten())
+            else {
                 return UseDisposition::Rejected;
             };
             if room_contains(encounter, exit) {
@@ -768,6 +772,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || !room_contains(encounter, at.position())
                     || !states.is_dead(*actor)
             });
+        }
+        if preflight
+            && callback.key == oteryn_gameplay_quests::quest::threatened_dreams::KROAZUR_ENTRY
+            && !census.iter().any(|(_, at, session)| {
+                session.is_some() && room_contains(encounter, at.position())
+            })
+        {
+            let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
+                return UseDisposition::Rejected;
+            };
+            let scope = runtime.encounter_owner_scope();
+            // Crystal movement_kroazur_room.lua:53–64 clears the empty room
+            // before the next admitted encounter, including after an early exit.
+            let mut retired_defender = false;
+            visits.returns.cancel_where(|pending| {
+                pending.timer.scope == scope
+                    && pending.visit.same_room(encounter)
+                    && pending.visit.creatures.iter().copied().all(|creature| {
+                        if !runtime.contains_live_creature(creature) {
+                            return true;
+                        }
+                        let removed = runtime.remove_encounter_actor(creature).is_ok();
+                        retired_defender |= removed;
+                        removed
+                    })
+            });
+            drop(visits);
+            if retired_defender {
+                let Ok(current) = runtime.positioned_melee_census() else {
+                    return UseDisposition::Rejected;
+                };
+                census = current;
+            }
         }
         if self.states.quest_callbacks.boss_room_occupied(
             runtime,

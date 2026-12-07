@@ -1493,11 +1493,12 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
         ],
     ),
-    // Preserve Threatened Dreams saves from before the hunt report and earlier rewards.
+    // Preserve Threatened Dreams saves from before Kroazur's encounter and earlier rewards.
     (
         "oteryn:quest.threatened_dreams_quest",
-        hash(b"a806becff3e5c37fbe977b4b56e2cd23c0f80fc34f91a3f25aec5f519c66971c"),
+        hash(b"17e20baa75f9e647e62fa2182e8daed4eed2377ddee554651493e0d5be6df40a"),
         &[
+            hash(b"a806becff3e5c37fbe977b4b56e2cd23c0f80fc34f91a3f25aec5f519c66971c"),
             hash(b"35612757baaef03c4aff76cead8a8b4a1523a5f958f715bcf275aca8662b02d9"),
             hash(b"f7cb4cd099cf8375db64f7a1b09c540c9af27edd7d8224563bca97f6c76f7c2d"),
             hash(b"6b607c13c25624eca1a845f79957af6f0dbb916a99c78048ed4b6a7f9b52089e"),

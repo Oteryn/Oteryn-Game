@@ -715,6 +715,7 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
         // Counterpart adapters retain a separately authoritative legacy route.
         // Native-only selectors must never become an unconstrained fallback.
         if matched
+            || callback.key == oteryn_gameplay_quests::quest::threatened_dreams::KROAZUR_ENTRY
             || callback.effects.step_in_transition.is_some()
             || (callback.selector.position.is_none()
                 && callback.selector.unique.is_none()

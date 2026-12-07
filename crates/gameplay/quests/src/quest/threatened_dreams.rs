@@ -3,6 +3,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 pub const ALKESTIOS: &str = "oteryn:npc.alkestios";
+pub const KROAZUR_ENTRY: &str = "oteryn:quest-callback/threatened-dreams-kroazur-entry";
 pub const ANIMALS: &str =
     "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission01/troubled_animals";
 pub const QUESTLINE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/quest_line";

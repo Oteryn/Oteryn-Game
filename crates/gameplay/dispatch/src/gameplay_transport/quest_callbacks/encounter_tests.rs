@@ -103,6 +103,7 @@ impl RoomFixture {
             },
             spectator_bounds: None,
             return_after_ms: None,
+            return_position: None,
             timing: None,
             phase: None,
         };

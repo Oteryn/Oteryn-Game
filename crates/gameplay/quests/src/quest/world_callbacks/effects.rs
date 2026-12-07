@@ -380,9 +380,12 @@ pub struct Encounter {
     pub room_max: Position,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spectator_bounds: Option<[Position; 2]>,
-    /// A personal step-in encounter returns its hunter to the approach tile.
+    /// A personal step-in encounter returns its hunter once the visit expires.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub return_after_ms: Option<u32>,
+    /// The source's fixed return tile, when it gives one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_position: Option<Position>,
     /// A value-free source switch schedules native monsters without moving a party.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<EncounterTiming>,
@@ -1180,6 +1183,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
             !(1..=3_600_000).contains(&delay)
                 || source_party
                 || callback.personal_room_entry().is_none()
+        }) || encounter.return_position.is_some_and(|destination| {
+            encounter.return_after_ms.is_none() || !pos(destination) || in_room(destination)
         }) || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())

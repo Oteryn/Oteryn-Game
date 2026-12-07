@@ -2,7 +2,7 @@
 use super::classic_quests_fixtures::{install_with_offsets, progress, talk, talk_expecting};
 use super::fixture::{Harness, debug, id, run};
 use super::l6_native_signs_fixtures::relocate;
-use super::quest_world_callbacks_fixtures::{input_item, wire, world_cells};
+use super::quest_world_callbacks_fixtures::{input_item, local, wire, world_cells};
 use super::rust_lottery_fixtures::exchange;
 use super::{
     AdmittedSession, ComposedFreshAdmission, Dependencies, TestResult, prepare_current_session,
@@ -140,6 +140,7 @@ enum Journey {
     CollectTeeth,
     UnlikelyCouple,
     NightmareReport,
+    Kroazur,
 }
 
 fn scenario(journey: Journey) -> TestResult {
@@ -158,16 +159,18 @@ fn scenario(journey: Journey) -> TestResult {
         .into_iter()
         .chain(BEDS)
         .flat_map(|(site, props)| props.iter().map(move |&appearance| (site, appearance)))
-        .chain([(AGARIC, 25385)])
+        .chain([(AGARIC, 25385), (KROAZUR_ENTRY, 10840), (KROAZUR_EXIT, 10840)])
         .collect();
     let cells: Vec<_> = STONES
         .into_iter()
         .chain(BEDS)
         .map(|(site, _)| west(site))
-        .chain([west(AGARIC), PANPIPE_SITE])
+        .chain([
+            west(AGARIC), PANPIPE_SITE, west(KROAZUR_ENTRY), west(KROAZUR_EXIT),
+            KROAZUR_LANDING, KROAZUR_POSITION, KROAZUR_RETURN,
+        ])
         .collect();
     let world = world_cells(&callback, trigger, 25380, 1, &objects, &[], None, &cells)?;
-    let local = super::quest_world_callbacks_fixtures::local;
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "quest_world_callbacks", false, false)
             .await?;
@@ -227,6 +230,15 @@ fn scenario(journey: Journey) -> TestResult {
             pin,
         )
         .map_err(debug)?;
+        if journey == Journey::Kroazur {
+            use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+            generation
+                .native_gameplay()
+                .ok_or("native Kroazur generation")?
+                .install_companion_policies(&mut runtime)
+                .map_err(debug)?;
+            runtime.companion_policy("oteryn:creature.kroazur").map_err(debug)?;
+        }
         let reservation = runtime
             .reserve_fresh_session(deps.admitted.game_session_id)
             .map_err(debug)?;
@@ -347,6 +359,9 @@ fn scenario(journey: Journey) -> TestResult {
             return help_the_unlikely_couple(&mut owner, &mut admitted, &h, &authority, [aurita, taegen]).await;
         }
 
+        if journey == Journey::Kroazur {
+            return exercise_kroazur_room(&mut owner, &mut admitted, &h, &authority, maelyrra).await;
+        }
         if journey == Journey::NightmareReport {
             return report_the_nightmare_hunt(&mut owner, &admitted, &h, &authority, maelyrra).await;
         }
@@ -521,6 +536,193 @@ fn scenario(journey: Journey) -> TestResult {
         );
         Ok(())
     })
+}
+
+const KROAZUR_ENTRY: Position = Position {
+    x: 33619,
+    y: 32304,
+    floor: -9,
+};
+const KROAZUR_EXIT: Position = Position {
+    x: 33591,
+    y: 32321,
+    floor: -10,
+};
+const KROAZUR_RETURN: Position = Position {
+    x: 33619,
+    y: 32306,
+    floor: -9,
+};
+const KROAZUR_LANDING: Position = Position {
+    x: 33591,
+    y: 32315,
+    floor: -10,
+};
+const KROAZUR_POSITION: Position = Position {
+    x: 33591,
+    y: 32305,
+    floor: -10,
+};
+
+#[test]
+fn kroazur_room_needs_access_and_throttles_reentry_after_timed_ejection() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("kroazur-room", || {
+        scenario(Journey::Kroazur)
+    })
+}
+
+async fn exercise_kroazur_room(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    maelyrra: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("player actor")?;
+    let session = admitted.game_session_id;
+    let start = west(KROAZUR_ENTRY);
+    let fence = owner
+        .current_quest_fence(session)
+        .await
+        .map_err(|()| "quest fence")?
+        .ok_or("quest fence")?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(
+            actor,
+            session,
+            crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                    .map_err(debug)?,
+                fence.character_lease_generation,
+            )
+            .map_err(debug)?,
+        )
+        .map_err(debug)?;
+    let read_position = |runtime: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>| {
+        runtime
+            .read_actor_position(actor)
+            .map(|snapshot| snapshot.position())
+            .map_err(debug)
+    };
+    h.root.set_test_quest_clock(1_700_000_000)?;
+
+    relocate(owner, actor, session, start).await?;
+    step_east(owner, admitted).await?;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(start),
+        "access is required"
+    );
+
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    talk(owner, admitted, maelyrra, 2450, "hi").await?;
+    talk(owner, admitted, maelyrra, 2451, "mission").await?;
+    talk(owner, admitted, maelyrra, 2452, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority,
+        "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/kroazur_access"
+    ).await?, 1);
+
+    relocate(owner, actor, session, start).await?;
+    step_east(owner, admitted).await?;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(KROAZUR_LANDING)
+    );
+    let defender = |runtime: tokio::sync::MutexGuard<'_, ChannelRuntimeV1>| -> TestResult<_> {
+        let mut matches = runtime
+            .positioned_melee_census()
+            .map_err(debug)?
+            .into_iter()
+            .filter(|(_, at, session)| {
+                session.is_none() && at.position() == local(KROAZUR_POSITION)
+            });
+        let first = matches.next().map(|(actor, _, _)| actor);
+        assert!(matches.next().is_none(), "a visit has one Kroazur");
+        Ok(first)
+    };
+    assert!(
+        defender(owner.runtime.lock().await)?.is_some(),
+        "the encounter publishes its defender at the source position"
+    );
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(590))
+        .ok_or("before ejection")?;
+    owner.drain_quest_encounter_deadlines().await;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(KROAZUR_LANDING)
+    );
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(11))
+        .ok_or("ejection deadline")?;
+    owner.drain_quest_encounter_deadlines().await;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(KROAZUR_RETURN)
+    );
+    assert_eq!(defender(owner.runtime.lock().await)?, None);
+
+    h.root.advance_test_quest_clock(7199)?;
+    relocate(owner, actor, session, start).await?;
+    step_east(owner, admitted).await?;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(start),
+        "the two-hour cooldown survives the ejection"
+    );
+    h.root.advance_test_quest_clock(1)?;
+    step_east(owner, admitted).await?;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(KROAZUR_LANDING)
+    );
+
+    let abandoned = defender(owner.runtime.lock().await)?.ok_or("second Kroazur")?;
+    relocate(owner, actor, session, west(KROAZUR_EXIT)).await?;
+    step_east(owner, admitted).await?;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(KROAZUR_RETURN)
+    );
+
+    h.root.advance_test_quest_clock(7200)?;
+    relocate(owner, actor, session, start).await?;
+    step_east(owner, admitted).await?;
+    assert_eq!(
+        read_position(owner.runtime.lock().await)?,
+        local(KROAZUR_LANDING)
+    );
+    let replacement = defender(owner.runtime.lock().await)?.ok_or("third Kroazur")?;
+    assert_ne!(replacement, abandoned, "a new visit replaces the abandoned defender");
+    assert!(!owner.runtime.lock().await.contains_live_creature(abandoned));
+    Ok(())
+}
+
+async fn step_east(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::{
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, StepDirection, encode_step_intent,
+    };
+    owner.clock_origin -= std::time::Duration::from_secs(2);
+    wire(
+        owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+        encode_step_intent(StepDirection::East),
+    )
+    .await?;
+    Ok(())
 }
 
 async fn report_the_nightmare_hunt(
