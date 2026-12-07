@@ -497,6 +497,7 @@ fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
 // Crystal 201189f8 NPC scripts with literal or default focus and ordinary shop handling.
 const LITERAL_SHOP_FOCUS: &[&str] = &[
     "oteryn:npc.alexander",
+    "oteryn:npc.arito",
     "oteryn:npc.ashtamor",
     "oteryn:npc.asima",
     "oteryn:npc.augustin",
@@ -916,6 +917,13 @@ impl NpcTalkBook {
                 (
                     "Hello, |PLAYERNAME|. Welcome to the Academy of Rookgaard. May I sign you up as a student?".into(),
                     "Good bye, |PLAYERNAME|! And remember: No running up and down in the academy!".into(),
+                    None,
+                    Vec::new(),
+                )
+            } else if reference.key == "oteryn:npc.arito" {
+                (
+                    crate::quest_greetings::ARITO_GREETING.into(),
+                    crate::quest_greetings::ARITO_FAREWELL.into(),
                     None,
                     Vec::new(),
                 )

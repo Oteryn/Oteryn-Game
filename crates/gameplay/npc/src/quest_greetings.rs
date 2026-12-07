@@ -92,24 +92,36 @@ pub fn get(npc: &str) -> Option<&'static Greeting> {
     DATA.as_ref()?.iter().find(|entry| entry.npc == npc)
 }
 
-/// Existing canonical tracks for the two source-owned conditional greetings.
+const ARITO_TASK: &str = "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task";
+pub(crate) const ARITO_GREETING: &str = "Be mourned, pilgrim in flesh. Be mourned in my tavern.";
+pub(crate) const ARITO_FAREWELL: &str = "Do visit us again.";
+
+/// Existing canonical tracks for the source-owned conditional greetings.
 /// zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8:
-/// data-global/npc/a_sleeping_dragon.lua:50-53; data-global/npc/jack_springer.lua:64-67.
-pub const CONDITIONAL_QUEST_TRACKS: [&str; 2] = [
+/// a_sleeping_dragon.lua:50-53, jack_springer.lua:64-67, arito.lua:53-60.
+pub const CONDITIONAL_QUEST_TRACKS: [&str; 3] = [
     "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
     "oteryn:quest-progress/quest/u12_20/grave_danger/questline",
+    ARITO_TASK,
 ];
 
 pub fn uses_quest_progress(npc: &str) -> bool {
     matches!(
         npc,
-        "oteryn:npc.a_sleeping_dragon" | "oteryn:npc.jack_springer"
+        "oteryn:npc.a_sleeping_dragon" | "oteryn:npc.arito" | "oteryn:npc.jack_springer"
     )
 }
 
 /// `None` cache is unreadable, not a new character. A readable copy with an
 /// absent track selects the source's default branch; neither guard treats -1 as started.
 pub fn select(npc: &str, tracks: Option<&BTreeMap<String, i64>>) -> Option<&'static str> {
+    if npc == "oteryn:npc.arito" {
+        return Some(if tracks?.get(ARITO_TASK) == Some(&2) {
+            "Thank god you are back!! Did you find....err...what we were talking about??"
+        } else {
+            ARITO_GREETING
+        });
+    }
     let source = get(npc)?;
     let variant = match npc {
         "oteryn:npc.a_sleeping_dragon" => {
@@ -131,6 +143,9 @@ pub fn select(npc: &str, tracks: Option<&BTreeMap<String, i64>>) -> Option<&'sta
 
 /// The source distinguishes an explicit farewell from leaving the talk radius.
 pub fn walkaway(npc: &str) -> Option<&'static str> {
+    if npc == "oteryn:npc.arito" {
+        return Some(ARITO_FAREWELL);
+    }
     if npc == "oteryn:npc.spectulus" {
         return None;
     }

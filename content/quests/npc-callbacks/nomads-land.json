@@ -2,6 +2,86 @@
   "schema": 1,
   "callbacks": [
     {
+      "key": "oteryn:quest-reward/aritos-task/accept",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "yes"
+      ],
+      "msg_contains": true,
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/default_start",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i7533",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "Thank you thousand times! I was one of them before I opened this tavern.",
+        "Go north to the cave in the mountains. Stand in front of the rock, place a scimitar to your left and pour water on the floor to your right.",
+        "Tell their leader that I will not spoil their secret. Now hurry up before they get here!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arito.lua:73-96:sha256:72036db5c28bae5fabb54a43657cb83f57a550665def3fc01b33357a652d79f1"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/aritos-task/acquitted",
+      "quest": "oteryn:quest.tibia_tales",
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "acquitted"
+      ],
+      "msg_contains": true,
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 50,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "requires_premium": true,
+      "reply": [
+        "These are great news!! Thank you for your help! I don't have much, but without you I wouldn't have anything so please take this as a reward."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/arito.lua:97-105:sha256:72036db5c28bae5fabb54a43657cb83f57a550665def3fc01b33357a652d79f1",
+        "https://tibia.fandom.com/wiki/Arito%27s_Task_Quest/Spoiler"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/nomads-land-assignment",
       "quest": "oteryn:quest.tibia_tales",
       "npc": "oteryn:npc.muhad",
