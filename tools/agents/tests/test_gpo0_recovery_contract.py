@@ -204,3 +204,38 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
                     self.assertEqual(case["response"], {"status": 200, "body": {"status": "recorded"}})
                     self.assertEqual(case["v1_response"], case["response"])
         self.assertEqual(terminal_transitions, 1)
+
+    def test_bare_dispatch_706_uses_audited_phase_two_v1_issuance(self):
+        fixtures = CONTRACT.parent / "fixtures/delivery-dispositions"
+        wire = json.loads((fixtures / "wire.json").read_text(encoding="utf-8"))
+        exchanges = json.loads((fixtures / "control.json").read_text(encoding="utf-8"))
+        sequence = self.vector("prepared_bare_post_requires_attested_receipt")
+        fallback = self.vector("install_failure_after_mapping_commit_then_fallback_retry_settles")
+        original = wire[sequence["attested_history"]["dispatch_ref"]]
+        request = original["historical_request"]
+        lookup = exchanges["lookup_bare_issuance"]
+        bridge = exchanges["bridge_bare_delivery"]["response"]
+        recovery_frame = exchanges["recover_bare_disposition"]["frame"]
+        self.assertEqual(lookup["response"]["request"], request)
+        self.assertEqual(request["operation"], "world.state.set")
+        self.assertEqual(request["operation_version"], 1)
+        self.assertEqual(request["request_id"], request["admin_operation_id"])
+        self.assertIn("historical_signing_audit", original)
+        self.assertEqual(original["historical_signing_audit"], {
+            "actor": request["actor"]["admin_id"], "action": "admin.control.phase2.signed",
+            "target": request["request_id"], "before": None, "after": None, "request_id": request["request_id"],
+        })
+        self.assertEqual(bridge["dispatch_ref"], "706")
+        self.assertEqual(fallback["dispatch_ref_before_retry"], bridge["dispatch_ref"])
+        self.assertEqual(sequence["dispatch_ref"], bridge["dispatch_ref"])
+        self.assertEqual(recovery_frame["dispatch_ref"], bridge["dispatch_ref"])
+        self.assertEqual(recovery_frame["request_id"], request["request_id"])
+        self.assertEqual(recovery_frame["request_fingerprint"], bridge["request_fingerprint"])
+        self.assertEqual(sequence["original_request_fingerprint"], bridge["request_fingerprint"])
+        match = sequence["posts"]["matching_success"]
+        self.assertEqual(match["body"]["request_id"], request["request_id"])
+        self.assertEqual(match["body"]["admin_operation_id"], request["admin_operation_id"])
+        self.assertEqual(match["body"]["result"]["state"], request["params"]["state"])
+        self.assertEqual(match["v1_response"], {"status": 200, "body": {"status": "recorded"}})
+        self.assertEqual(match["terminal_transitions"], 1)
+        self.assertIn("The pinned `/results` path qualifies the bare POST using that audit", self.contract)

@@ -232,7 +232,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(_jcs(node["receipt"]), _unb64(history["receipt_base64url"]))
         self.assertFalse(_check_schema({**node, "extra": True}, schema, schema["$defs"]))
 
-    def test_bare_lookup_uses_verified_world_v2_import(self):
+    def test_bare_lookup_uses_phase_two_world_v1_issuance(self):
         world = self.wire["704"]
         original = world["historical_request"]
         exchanges = _load(FIXTURES / "control.json")
@@ -245,14 +245,35 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(lookup["response"]["original_owner_epoch"], bridge["response"]["original_owner_epoch"])
         self.assertEqual(bridge["response"]["request_fingerprint"], _digest(_jcs(original)))
         self.assertEqual(bridge["request"]["evidence"]["original_request_fingerprint"], _digest(_jcs(original)))
-        self.assertIn("corroborated v2 import", self.contract)
+        catalogue = (ROOT / "README.md").read_text(encoding="utf-8")
+        entry = re.search(
+            r"^\| `world\.state\.set` \| C \| R3 \| `([^`]+)` \| 2 \|$", catalogue, re.MULTILINE
+        )
+        self.assertIsNotNone(entry, "world.state.set must be a phase-2 command")
+        self.assertIn("The Platform issuer stamps wire version 1, which Game accepts.", self.contract)
         for request in (original, world["request"]):
             self.assertEqual(request["operation"], "world.state.set")
-            self.assertEqual(request["operation_version"], 2)
+            self.assertEqual(request["operation_version"], 1)
+            self.assertEqual(request["actor"]["permission"], entry[1])
             actor = request["actor"]["admin_id"]
             self.assertEqual(str(UUID(actor)), actor)
             self.assertEqual(request["nonce"], _b64(UUID(request["request_id"]).bytes))
-            self.assertTrue(request["params"]["expected_revision"])
+            params = request["params"]
+            self.assertEqual(params["preview_digest"], _digest(_jcs([
+                request["target"]["world_id"], params["expected_revision"], params["state"], [],
+            ])))
+            self.assertEqual(str(UUID(params["expected_revision"])), params["expected_revision"])
+            self.assertFalse(request["dry_run"])
+            approval, = request["approvals"]
+            self.assertNotEqual(approval["admin_id"], actor)
+            for field in ("admin_id", "approval_id"):
+                self.assertEqual(str(UUID(approval[field])), approval[field])
+            approved_at = datetime.fromisoformat(approval["approved_at"])
+            issued_at = datetime.fromisoformat(request["issued_at"])
+            self.assertGreaterEqual(issued_at, approved_at)
+            self.assertLess((issued_at - approved_at).total_seconds(), 1800)
+        self.assertEqual(original["request_id"], original["admin_operation_id"])
+        self.assertEqual(world["request"]["admin_operation_id"], original["admin_operation_id"])
         self.assertEqual(world["request"]["actor"], original["actor"])
         self.assertEqual(world["request"]["params"], original["params"])
         params = dict(original["params"])
@@ -285,7 +306,10 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         self.assertEqual(action, {
             "method": "POST", "path": f"/console/commands/{original['request_id']}/authorize-recovery",
             "dispatch_ref": mapping["dispatch_ref"], "session_id": authorization["session_id"],
-            "step_up": {"verifier": "verify_sudo", "factors": ["password", "totp"], "under_account_lock": True},
+            "step_up": {
+                "verifier": "pinned_console_step_up", "factors": ["password", "totp"],
+                "confirmation": "record_sudo_confirmation", "under_account_lock": True,
+            },
             "csrf_required": True, "status": 204, "audit_action": "console.command.recovery_authorized", "rows_created": 1,
         })
         self.assertTrue(self.check("bare_recovery_authorization", authorization))
@@ -348,7 +372,8 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         ])
         section = self.contract.split("#### Platform operator authorization for bare recovery", 1)[1]
         section = section.split("## Agent-initiated control evidence exchange", 1)[0]
-        for phrase in ("fresh `verify_sudo`", "Under the account lock", "sole live candidate",
+        for phrase in ("pinned console step-up (password and TOTP)", "`record_sudo_confirmation`",
+                       "Under the account lock", "sole live candidate",
                        "its own transaction", "row `FOR UPDATE`", "unexpired, unconsumed row",
                        "still-active admin with current RBAC", "unexpired, unrevoked session",
                        "No authorization ID, operator session credential or bearer token goes to Game",
