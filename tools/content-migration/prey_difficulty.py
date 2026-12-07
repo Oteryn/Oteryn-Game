@@ -204,6 +204,9 @@ def known(value):
 def model_input(root, profiles=None):
     config = authoring(root)
     profiles = read(root, PROFILES) if profiles is None else profiles
+    from tibiadrome_combat_profiles import prey_model_profiles
+
+    profiles = prey_model_profiles(root, profiles)
     # These two encounter-only bodies have no Prey eligibility or spawn points.
     # Qualify their source bodies before keeping the existing model input stable.
     from nrwicked_profiles import HARD_CREATURE, HARD_LOOT, ROLES, inventory_extension

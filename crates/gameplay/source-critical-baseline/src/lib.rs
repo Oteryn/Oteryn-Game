@@ -12,6 +12,7 @@ pub const CRITICAL_BASELINE_QUALIFICATION: &str =
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceCriticalBaseline {
     chance_ppm: u32,
+    bonus_basis_points: u32,
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SourceCriticalEvent {
@@ -28,8 +29,26 @@ impl SourceCriticalBaseline {
         reason = "mechanical crate extraction preserves the existing unit-error API"
     )]
     pub fn qualify(key: &str, chance_ppm: u32, auto_attack: bool) -> Result<Option<Self>, ()> {
+        // W17's poison hit has a separate authored critical policy. Ordinary
+        // Scissorion melee retains the Global auto-attack floor.
+        if key == "oteryn:creature.scissorion" && chance_ppm == 100_000 {
+            return Ok(Some(if auto_attack {
+                Self {
+                    chance_ppm: 10_000,
+                    bonus_basis_points: 0,
+                }
+            } else {
+                Self {
+                    chance_ppm,
+                    bonus_basis_points: 2500,
+                }
+            }));
+        }
         if chance_ppm == 0 {
-            return Ok(auto_attack.then_some(Self { chance_ppm: 10_000 }));
+            return Ok(auto_attack.then_some(Self {
+                chance_ppm: 10_000,
+                bonus_basis_points: 0,
+            }));
         }
         let expected = match key {
             "oteryn:creature.doctor_marrow" | "oteryn:creature.the_monster" => 100_000,
@@ -39,10 +58,20 @@ impl SourceCriticalBaseline {
         if chance_ppm != expected {
             return Err(());
         }
-        Ok(Some(Self { chance_ppm }))
+        Ok(Some(Self {
+            chance_ppm,
+            bonus_basis_points: 0,
+        }))
     }
     pub fn fingerprint_parts(self) -> (u32, &'static str) {
-        (self.chance_ppm, CRITICAL_BASELINE_QUALIFICATION)
+        (self.chance_ppm, self.qualification())
+    }
+    fn qualification(self) -> &'static str {
+        if self.bonus_basis_points == 0 {
+            CRITICAL_BASELINE_QUALIFICATION
+        } else {
+            "Oteryn.ARENA1.ScissorionPoisonCritical"
+        }
     }
     /// Distinct deterministic decision-purpose keyed by the ORIGINAL owner-issued cast/swing
     /// occurrence. Native memoized outcomes suppress replay; no extra attack/target occurrence.
@@ -61,8 +90,8 @@ impl SourceCriticalBaseline {
             .map_err(|_| ())?;
         Ok(SourceCriticalEvent {
             critical: draw % 10_000 < u64::from(self.chance_ppm / 100),
-            bonus_basis_points: 0,
-            qualification: CRITICAL_BASELINE_QUALIFICATION,
+            bonus_basis_points: self.bonus_basis_points,
+            qualification: self.qualification(),
         })
     }
 }

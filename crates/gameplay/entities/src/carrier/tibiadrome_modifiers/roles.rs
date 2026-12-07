@@ -60,6 +60,7 @@ pub(super) struct DromeRoleState {
     key: Box<str>,
     revision: Box<str>,
     next_paralyze: Option<u64>,
+    next_invisibility: Option<u64>,
 }
 impl DromeRoleState {
     pub(super) fn native(
@@ -92,6 +93,7 @@ impl DromeRoleState {
                 .clone()
                 .into_boxed_str(),
             next_paralyze: None,
+            next_invisibility: None,
         }
     }
     fn current(&self, state: &crate::carrier::runtime_actor_companion::CompanionState) -> bool {
@@ -148,6 +150,8 @@ impl ChannelRuntimeV1 {
         let role = self.drome_role_state_mut(actor)?;
         role.next_paralyze =
             (role.kind == DromeCreatureRole::Murmillion).then(|| now.saturating_add(10_000_000));
+        role.next_invisibility =
+            (role.kind == DromeCreatureRole::Scissorion).then(|| now.saturating_add(1_000_000));
         Ok(true)
     }
     /// Explicit mechanics grant preserves the fixture's real immutable creature policy.
@@ -305,6 +309,23 @@ impl ChannelRuntimeV1 {
             .map_err(|_| CarrierError::InvalidDamage)?;
         self.commit_actor_condition(&plan, time)
             .map_err(|_| CarrierError::InvalidDamage)?;
+        Ok(true)
+    }
+    pub fn begin_due_drome_invisibility(
+        &mut self,
+        actor: ExactActorRef,
+        target: ExactActorRef,
+        now: u64,
+    ) -> Result<bool, CarrierError> {
+        if !self.same_tibiadrome_run(actor, target)
+            || !self
+                .drome_role_state(actor)
+                .is_some_and(|role| role.next_invisibility.is_some_and(|due| now >= due))
+        {
+            return Ok(false);
+        }
+        self.drome_scissorion_invisible(actor, now)?;
+        self.drome_role_state_mut(actor)?.next_invisibility = Some(now.saturating_add(6_000_000));
         Ok(true)
     }
     pub fn drome_role_attack_started(

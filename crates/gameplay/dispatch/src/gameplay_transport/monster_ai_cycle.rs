@@ -824,6 +824,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 continue;
             };
+            let _ = runtime.begin_due_drome_invisibility(*actor, target, now.get());
             let _ = states.apply_drome_murmillion_paralyze(
                 &mut runtime,
                 target,

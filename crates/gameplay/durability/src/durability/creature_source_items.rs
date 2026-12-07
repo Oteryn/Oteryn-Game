@@ -1214,58 +1214,101 @@ async fn prepare_creature_source_removals_in_transaction<
         )
         .await;
     }
-    if items.iter().map(|r| r.key.as_str()).collect::<Vec<_>>()
-        != ["oteryn:item.tibia.i2130", "oteryn:item.tibia.i2129"]
-    {
-        return Err(SpellItemError::Rejected(
-            "source Anomaly ordered Item identities",
-        ));
-    }
+    let drome = runtime.is_tibiadrome(proposal.issuer);
+    let keys = items.iter().map(|r| r.key.as_str());
+    let offsets = if drome {
+        use crate::content::ProjectV2AbilityArea;
+        use crate::content::creature_attack_geometry::{Facing, offsets};
+        if !runtime.same_tibiadrome_run(proposal.issuer, proposal.target)
+            || !keys.eq([
+                "oteryn:item.tibia.i2128",
+                "oteryn:item.tibia.i2129",
+                "oteryn:item.tibia.i2130",
+                "oteryn:item.tibia.i10181",
+                "oteryn:item.tibia.i10182",
+            ])
+        {
+            return Err(SpellItemError::Rejected("Drome field removal binding"));
+        }
+        let Some(
+            area @ ProjectV2AbilityArea::Circle {
+                radius_tiles: 2..=5,
+            },
+        ) = &details.area
+        else {
+            return Err(SpellItemError::Rejected("Drome field removal area"));
+        };
+        let mut positions = offsets(area, Facing::North)
+            .map_err(|_| SpellItemError::Rejected("Drome field removal offsets"))?;
+        positions.sort_unstable();
+        positions
+    } else {
+        if !keys.eq(["oteryn:item.tibia.i2130", "oteryn:item.tibia.i2129"]) {
+            return Err(SpellItemError::Rejected(
+                "source Anomaly ordered Item identities",
+            ));
+        }
+        (-1..=1)
+            .flat_map(|dx| (-1..=1).map(move |dy| (dx, dy)))
+            .collect()
+    };
     let current = runtime
         .read_actor_position(proposal.issuer)
         .map_err(|_| SpellItemError::Rejected("Creature removal current caster"))?;
     let fp = current.position();
     let mut operations = Vec::new();
     // Actual source x-major/y-minor, one first-listed Item per current tile.
-    for dx in -1i32..=1 {
-        for dy in -1i32..=1 {
-            let pos = crate::foundation::MovementLocalPosition {
-                x: fp
-                    .x
-                    .checked_add(dx)
-                    .ok_or(SpellItemError::Rejected("Creature removal x"))?,
-                y: fp
-                    .y
-                    .checked_add(dy)
-                    .ok_or(SpellItemError::Rejected("Creature removal y"))?,
-                floor: fp.floor,
-            };
-            let _tile = crate::durability::native_world_read::qualified_creature_source_tile_in_transaction(
-                tx, authority, room, runtime, objects, pos,
-            )
-            .await
-            .map_err(|_| SpellItemError::Rejected("Creature removal source tile qualification"))?;
-            let address = SpellGroundTarget::for_native_tile_read(room, runtime, pos)
-                .map_err(SpellItemError::Rejected)?;
-            let existing = read_creature_scope_tile_in_transaction(tx, authority, &address).await?;
-            let selected = items.iter().find_map(|wanted| {
-                existing.items.iter().find(|i| {
-                    i.definition.family == "Item"
-                        && i.definition.production_key == wanted.key
-                        && i.definition.revision_ref == wanted.revision
-                })
-            });
-            if let Some(selected) = selected {
-                operations.push(SpellItemOperation::RemoveGround(
-                    prepare_creature_scope_removal_in_transaction(
-                        tx,
-                        authority,
-                        &address,
-                        selected.item_instance_id,
-                    )
-                    .await?,
+    for (dx, dy) in offsets {
+        let pos = crate::foundation::MovementLocalPosition {
+            x: fp
+                .x
+                .checked_add(dx)
+                .ok_or(SpellItemError::Rejected("Creature removal x"))?,
+            y: fp
+                .y
+                .checked_add(dy)
+                .ok_or(SpellItemError::Rejected("Creature removal y"))?,
+            floor: fp.floor,
+        };
+        if drome && !runtime.tibiadrome_field_tile(proposal.issuer, proposal.target, pos) {
+            continue;
+        }
+        match crate::durability::native_world_read::qualified_creature_source_tile_in_transaction(
+            tx, authority, room, runtime, objects, pos,
+        )
+        .await
+        {
+            Ok(tile) if drome && tile.protection_zone() => continue,
+            Ok(_) => {}
+            Err(
+                crate::durability::native_world_read::NativeWorldReadError::MissingTileMetadata,
+            ) if drome => continue,
+            Err(_) => {
+                return Err(SpellItemError::Rejected(
+                    "Creature removal source tile qualification",
                 ));
             }
+        }
+        let address = SpellGroundTarget::for_native_tile_read(room, runtime, pos)
+            .map_err(SpellItemError::Rejected)?;
+        let existing = read_creature_scope_tile_in_transaction(tx, authority, &address).await?;
+        let selected = items.iter().find_map(|wanted| {
+            existing.items.iter().find(|i| {
+                i.definition.family == "Item"
+                    && i.definition.production_key == wanted.key
+                    && i.definition.revision_ref == wanted.revision
+            })
+        });
+        if let Some(selected) = selected {
+            operations.push(SpellItemOperation::RemoveGround(
+                prepare_creature_scope_removal_in_transaction(
+                    tx,
+                    authority,
+                    &address,
+                    selected.item_instance_id,
+                )
+                .await?,
+            ));
         }
     }
     Ok(PreparedCreatureGroundOperations {

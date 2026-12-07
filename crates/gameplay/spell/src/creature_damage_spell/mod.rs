@@ -2764,9 +2764,25 @@ impl DamageSpellOwner {
                 .map_err(|_| AttackError::InvalidPlan)?,
             };
         let critical_roll = source_overpower_roll(source, proposal)?;
-        let (requested, soulpit_critical) = runtime
-            .encounter_source_damage(proposal.issuer, u64::from(requested), critical_roll)
-            .map_err(|_| AttackError::NumericOverflow)?;
+        let spell_critical = source
+            .critical
+            .map(|policy| {
+                policy
+                    .draw(&root, id, source.entry_index as u64)
+                    .map_err(|_| AttackError::InvalidPlan)
+            })
+            .transpose()?;
+        let scale = |amount: u32| {
+            let bonus = spell_critical
+                .filter(|event| event.critical)
+                .map_or(0, |event| event.bonus_basis_points);
+            // Resolve source critical damage before the encounter and wave multipliers.
+            let amount = (u64::from(amount) * u64::from(10_000 + bonus) + 5_000) / 10_000;
+            runtime
+                .encounter_source_damage(proposal.issuer, amount, critical_roll)
+                .map_err(|_| AttackError::NumericOverflow)
+        };
+        let (requested, soulpit_critical) = scale(requested)?;
         let requested = u32::try_from(requested).map_err(|_| AttackError::NumericOverflow)?;
         let source_critical = if runtime
             .soulpit_variant(proposal.issuer)
@@ -2780,14 +2796,7 @@ impl DamageSpellOwner {
                 qualification: "Crystal201189f.Soulpit.Overpower",
             })
         } else {
-            source
-                .critical
-                .map(|policy| {
-                    policy
-                        .draw(&root, id, source.entry_index as u64)
-                        .map_err(|_| AttackError::InvalidPlan)
-                })
-                .transpose()?
+            spell_critical
         };
         // Preflight every source/policy/geometry before the first HP mutation. HP commits are
         // independent per target, not a durable all-target transaction. Partial receipts retained.
@@ -2841,13 +2850,9 @@ impl DamageSpellOwner {
                 target_draw,
                 Some(target),
             )? {
-                Some(amount) => u32::try_from(
-                    runtime
-                        .encounter_source_damage(proposal.issuer, u64::from(amount), critical_roll)
-                        .map_err(|_| AttackError::NumericOverflow)?
-                        .0,
-                )
-                .map_err(|_| AttackError::NumericOverflow)?,
+                Some(amount) => {
+                    u32::try_from(scale(amount)?.0).map_err(|_| AttackError::NumericOverflow)?
+                }
                 None => requested,
             };
             let reference_multiplier = monster_reference_level_damage_multiplier(

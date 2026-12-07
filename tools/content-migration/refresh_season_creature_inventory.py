@@ -18,7 +18,9 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def ctgap_inventory(root, rows, native):
     """Qualify the promoted cohort against the original Wiki authoring bundles."""
+    from copy import deepcopy
     from ctgap_creature_admission import SPELL_APPEARANCES, illusion_targets, native_authoring, stage
+    from tibiadrome_combat_profiles import KITS, bind_drome_creature
 
     cohort, _ = stage(root)
     canonical = {cake.identity(row["definition"]["identity"]): row for row in rows}
@@ -43,6 +45,22 @@ def ctgap_inventory(root, rows, native):
             authoring, profiles[cake.identity(definition["presentation"])]["data"], key in linked_illusions
         )
         behavior = profiles[cake.identity(definition["behavior"])]
+        attack_profiles = profiles
+        species = key[1].removeprefix("oteryn:creature.")
+        if species in KITS:
+            expected = deepcopy(creature)
+            expected["profile"]["data"] = deepcopy(native_profile)
+            expected["behavior"] = deepcopy(behavior)
+            bind_drome_creature(species, expected)
+            if (expected["attack_definitions"] != creature["attack_definitions"]
+                or expected["source_item_abilities"] != creature["source_item_abilities"]):
+                raise ValueError(f"Drome native attack closure drift: {key}")
+            native_profile = expected["profile"]["data"]
+            behavior = expected["behavior"]
+            attack_profiles = {
+                cake.identity(row["target"]): row
+                for row in expected["attack_definitions"]["profiles"]
+            }
         if (
             row["definition"] != definition
             or cake.source_profile({"target": definition["identity"], "data": row["authoring"]})["data"]
@@ -55,7 +73,7 @@ def ctgap_inventory(root, rows, native):
         schedule = behavior["data"]["profile"]
         schedules += sum(len(schedule.get(group, [])) for group in ("attacks", "defenses"))
         for attack in schedule.get("attacks", []):
-            details = profiles[cake.identity(attack["ability"])]["data"]["profile"]["details"]
+            details = attack_profiles[cake.identity(attack["ability"])]["data"]["profile"]["details"]
             operations = [
                 effect["effect"]["operation"]
                 for effect in details.get("effects", [])
@@ -64,7 +82,7 @@ def ctgap_inventory(root, rows, native):
             # The generic spell parser requires a qualified variant parent and
             # delegates item and summon operations to their own owners.
             unsupported = details.get("variants") or any(
-                operation["operation"] in {"CreateItem", "SummonCreature"}
+                operation["operation"] in {"CreateItem", "RemoveItems", "SummonCreature"}
                 or (
                     operation.get("condition", {}).get("condition_type") == "paralyze"
                     and "speed_formula" not in operation["condition"]
