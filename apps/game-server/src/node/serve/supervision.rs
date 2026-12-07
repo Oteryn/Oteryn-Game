@@ -116,6 +116,18 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         premium,
         shutdown,
     )));
+    use super::super::admin_socket;
+    let mut admin = holder_family(Box::pin(admin_socket::serve(
+        config.admin.as_ref(),
+        root,
+        admin_socket::Scope {
+            world: config.scope.world_id.clone(),
+            channel: config.scope.channel_id.clone(),
+            registration: proof.fact(),
+            generation,
+        },
+        &loops_stop,
+    )));
     let mut expiry = holder_family(Box::pin(both(
         both(
             audit_expiry_loop(root, authority, &loops_stop),
@@ -273,6 +285,8 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     let mut commands_done = false;
     let mut signal = pin!(signalled.cancelled());
     let mut serve_error = None;
+    let mut admin_done = false;
+    let mut admin_failed = false;
     // A loop that ended is never polled again.
     let (mut gameplay_done, mut control_done, mut expiry_done) = (false, false, false);
     let reason = poll_fn(|context| {
@@ -283,6 +297,11 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             serve_error = result.err();
             gameplay_done = true;
             return Poll::Ready("gameplay loop ended");
+        }
+        if let Poll::Ready(result) = admin.as_mut().poll(context) {
+            admin_done = true;
+            admin_failed = result.is_err();
+            return Poll::Ready("admin socket ended");
         }
         if control_task.as_mut().poll(context).is_ready() {
             control_done = true;
@@ -376,6 +395,9 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     }
     shutdown.cancel();
     loops_stop.cancel();
+    if !admin_done {
+        let _ = admin.await;
+    }
     // In-flight admissions and an in-flight bootstrap are never cancelled
     // midway: each runs to its own outcome under the bounds of its durability
     // passes and Platform exchanges. The supervisor's stop timeout is the
@@ -402,6 +424,9 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     }
     let _ = std::fs::remove_file(&config.control.socket_path);
     event("event=shutdown state=complete");
+    if admin_failed {
+        return Err(BootError::Bind("admin socket"));
+    }
     world_reset::classify_exit(&reset_watch, serve_error)
 }
 

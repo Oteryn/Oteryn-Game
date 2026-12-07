@@ -3,6 +3,12 @@
   "title": "World",
   "type": "object",
   "properties": {
+    "admission_revision": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
     "channels": {
       "type": "array",
       "items": {

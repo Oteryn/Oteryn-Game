@@ -142,6 +142,18 @@ fn check_vector_pair(
         };
         assert_eq!(vector["expected_error"], expected_error, "{file}");
         assert_eq!(op.validate_params(&request.params).is_ok(), valid, "{file}");
+        if NodeCommand::OPERATIONS.contains(&op) {
+            assert_eq!(NodeCommand::decode(&request).is_ok(), valid, "{file}");
+            assert_eq!(
+                serde_json::from_value::<NodeResult>(json!({
+                    "operation": op.name(),
+                    "result": vector["result"]
+                }))
+                .is_ok(),
+                valid,
+                "{file}"
+            );
+        }
         if let Some(query) = query {
             assert_eq!(request.params["query_id"], query, "{file}");
             assert_eq!(vector["result"]["query_id"], query, "{file}");

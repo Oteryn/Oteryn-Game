@@ -1805,6 +1805,26 @@
         "gold_received_from_npc"
       ]
     },
+    "OnlineSession": {
+      "type": "object",
+      "properties": {
+        "game_session_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "node_id": {
+          "type": "string"
+        },
+        "session_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "game_session_id",
+        "session_generation",
+        "node_id"
+      ]
+    },
     "OperationResult": {
       "anyOf": [
         {
@@ -2012,6 +2032,16 @@
           "type": "integer",
           "format": "uint32",
           "minimum": 0
+        },
+        "live_session": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnlineSession"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "name": {
           "type": "string"
@@ -2695,6 +2725,12 @@
     "World": {
       "type": "object",
       "properties": {
+        "admission_revision": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "channels": {
           "type": "array",
           "items": {

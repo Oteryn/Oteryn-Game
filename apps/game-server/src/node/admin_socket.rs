@@ -1,0 +1,613 @@
+//! Private ADM-01 endpoint. Database-backed handlers commit their receipts and
+//! append-only ledger in the same transaction as the authoritative change.
+use super::{
+    config::AdminConfig,
+    secure_file::{effective_uid, open_read_directory},
+    uuid_text,
+};
+use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
+use crate::durability::{CheckoutOutcome, DurabilityRoot};
+use oteryn_admin_contracts::{
+    Effect, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME, NodeAdminReply as Reply,
+    NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation, Preview, WorldState,
+    WorldStateParams, WorldStateResult, digest, parse_json, signed_bytes,
+};
+use oteryn_foundation::CancellationToken;
+use serde_json::{Value, json};
+use sqlx::{Acquire, PgConnection, PgTransaction};
+use std::{
+    io,
+    os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{UnixListener, UnixStream},
+    time::timeout,
+};
+
+const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
+const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
+
+pub(super) struct Scope {
+    pub world: String,
+    pub channel: String,
+    pub registration: NodeRegistrationFact,
+    pub generation: u64,
+}
+
+struct Socket {
+    listener: UnixListener,
+    path: PathBuf,
+    _lock: std::fs::File,
+}
+
+impl Socket {
+    async fn bind(config: &AdminConfig) -> io::Result<Self> {
+        let parent = config
+            .socket_path
+            .parent()
+            .ok_or(io::ErrorKind::InvalidInput)?;
+        let uid = effective_uid();
+        let directory =
+            open_read_directory(parent, uid).map_err(|_| io::ErrorKind::PermissionDenied)?;
+        let metadata = rustix::fs::fstat(&directory)?;
+        if metadata.st_uid != uid
+            || metadata.st_mode & 0o007 != 0
+            || !peer_allowed(uid, config.agent_uid, config.agent_uid)
+        {
+            return Err(io::ErrorKind::PermissionDenied.into());
+        }
+        let mut lock_path = config.socket_path.as_os_str().to_owned();
+        lock_path.push(".lock");
+        let lock = std::fs::File::from(rustix::fs::open(
+            Path::new(&lock_path),
+            rustix::fs::OFlags::RDWR
+                | rustix::fs::OFlags::CREATE
+                | rustix::fs::OFlags::NOFOLLOW
+                | rustix::fs::OFlags::CLOEXEC,
+            rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR,
+        )?);
+        lock.try_lock().map_err(io::Error::from)?;
+        match std::fs::symlink_metadata(&config.socket_path) {
+            Ok(entry) if entry.uid() == uid && entry.file_type().is_socket() => {
+                match timeout(FRAME_TIMEOUT, UnixStream::connect(&config.socket_path)).await {
+                    Ok(Err(error)) if error.kind() == io::ErrorKind::ConnectionRefused => {
+                        std::fs::remove_file(&config.socket_path)?;
+                    }
+                    _ => return Err(io::ErrorKind::AddrInUse.into()),
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+            Err(error) => return Err(error),
+            Ok(_) => return Err(io::ErrorKind::AddrInUse.into()),
+        }
+        let socket = Self {
+            listener: UnixListener::bind(&config.socket_path)?,
+            path: config.socket_path.clone(),
+            _lock: lock,
+        };
+        // The provisioned directory grants traversal. The kernel peer UID
+        // below is the authorization boundary and is checked before parsing.
+        std::fs::set_permissions(&socket.path, std::fs::Permissions::from_mode(0o666))?;
+        Ok(socket)
+    }
+}
+
+impl Drop for Socket {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn peer_allowed(node_uid: u32, agent_uid: u32, peer: u32) -> bool {
+    peer != 0 && peer != node_uid && peer == agent_uid
+}
+
+pub(super) async fn serve(
+    config: Option<&AdminConfig>,
+    root: &DurabilityRoot,
+    scope: Scope,
+    stop: &CancellationToken,
+) -> io::Result<()> {
+    let Some(config) = config else {
+        stop.cancelled().await;
+        return Ok(());
+    };
+    let socket = Socket::bind(config).await?;
+    loop {
+        let (mut stream, _) = tokio::select! {
+            () = stop.cancelled() => return Ok(()),
+            accepted = socket.listener.accept() => accepted?,
+        };
+        if !stream
+            .peer_cred()
+            .is_ok_and(|peer| peer_allowed(effective_uid(), config.agent_uid, peer.uid()))
+        {
+            continue;
+        }
+        let Ok(Ok(request)) = timeout(FRAME_TIMEOUT, read_request(&mut stream)).await else {
+            continue;
+        };
+        // After issuance the operation runs to its own bounded conclusion even
+        // if the client closes the socket. A retry consults the durable receipt.
+        let reply = timeout(COMMAND_TIMEOUT, execute(root, &scope, request))
+            .await
+            .unwrap_or(Reply::IssuedUnknown);
+        if let Ok(bytes) = serde_json::to_vec(&reply)
+            && let Ok(length) = u32::try_from(bytes.len())
+            && bytes.len() <= NODE_ADMIN_MAX_FRAME
+        {
+            let _ = timeout(FRAME_TIMEOUT, async {
+                stream.write_u32(length).await?;
+                stream.write_all(&bytes).await
+            })
+            .await;
+        }
+    }
+}
+
+async fn read_request(stream: &mut UnixStream) -> io::Result<NodeAdminRequest> {
+    let length = stream.read_u32().await? as usize;
+    if length > NODE_ADMIN_MAX_FRAME {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let mut bytes = vec![0; length];
+    stream.read_exact(&mut bytes).await?;
+    parse_json(&bytes)
+        .and_then(serde_json::from_value)
+        .map_err(|_| io::ErrorKind::InvalidData.into())
+}
+
+struct Validated {
+    envelope: NodeAdminRequest,
+    command: NodeCommand,
+    binding: String,
+}
+
+impl Validated {
+    fn new(scope: &Scope, envelope: NodeAdminRequest) -> Result<Self, E> {
+        let request = &envelope.request;
+        let command = NodeCommand::decode(request)?;
+        let node = uuid_text(scope.registration.node_id().as_bytes());
+        let op = Operation::parse(&request.operation).ok_or(E::AdmUnknownOperation)?;
+        if !oteryn_admin_contracts::ACTIVE_NODE_OPERATIONS.contains(&op) {
+            return Err(E::AdmUnknownOperation);
+        }
+        if request.target.world_id.as_deref() != Some(scope.world.as_str())
+            || request
+                .target
+                .node_id
+                .as_ref()
+                .is_some_and(|id| *id != node)
+        {
+            return Err(E::AdmTargetNotFound);
+        }
+        if (request.dry_run && op != Operation::WorldStateSet) || request.risk_class < op.minimum()
+        {
+            return Err(E::AdmPreconditionFailed);
+        }
+        if request.target.account_ref.is_some()
+            || (op != Operation::PlayerKick && request.target.character_id.is_some())
+        {
+            return Err(E::AdmInvalidParams);
+        }
+        let binding = digest(&(
+            &request.operation,
+            request.operation_version,
+            request.dry_run,
+            &request.target,
+            &request.actor.admin_id,
+            &request.params,
+        ))
+        .map_err(|_| E::AdmInvalidParams)?;
+        Ok(Self {
+            envelope,
+            command,
+            binding,
+        })
+    }
+}
+
+async fn execute(root: &DurabilityRoot, scope: &Scope, envelope: NodeAdminRequest) -> Reply {
+    let input = match Validated::new(scope, envelope) {
+        Ok(input) => input,
+        Err(code) => return Reply::NotIssued { code },
+    };
+    let mut holder = match root.checkout_ready().checkout_outcome() {
+        CheckoutOutcome::Acquired(holder) => holder,
+        CheckoutOutcome::Busy(_) => return Reply::NotIssued { code: E::AdmBusy },
+        CheckoutOutcome::Failed(_) => return Reply::ReadFailed,
+    };
+    match prepare(&mut holder, scope, input).await {
+        Ok(Prepared::Recorded(receipt)) => Reply::Completed {
+            receipt: Box::new(receipt),
+        },
+        Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
+            Ok(()) => Reply::Completed {
+                receipt: Box::new(receipt),
+            },
+            Err(_) => Reply::IssuedUnknown,
+        },
+        Err(reply) => reply,
+    }
+}
+
+enum Prepared<'a> {
+    Recorded(NodeReceipt),
+    Commit(PgTransaction<'a>, NodeReceipt),
+}
+
+async fn prepare<'a>(
+    holder: &'a mut PgConnection,
+    scope: &Scope,
+    input: Validated,
+) -> Result<Prepared<'a>, Reply> {
+    let request = &input.envelope.request;
+    let mut tx = holder.begin().await.map_err(read_error)?;
+    sqlx::query("SET LOCAL lock_timeout = '100ms';")
+        .execute(&mut *tx)
+        .await
+        .map_err(read_error)?;
+    // Serialize both replay and conflicting world/character work. The
+    // transaction-scoped lock is released on commit, refusal or cancellation.
+    let locked: bool =
+        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("admin-world:{}", scope.world))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(read_error)?;
+    if !locked {
+        return Err(refused(E::AdmBusy));
+    }
+    let retained: Vec<(String, Value)> = sqlx::query_as(
+        "SELECT binding,receipt FROM admin_node_receipts
+         WHERE operation_id = $1::text::uuid OR request_id = $2::text::uuid LIMIT 2",
+    )
+    .bind(&request.admin_operation_id)
+    .bind(&request.request_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(read_error)?;
+    if let [(binding, receipt)] = retained.as_slice() {
+        let receipt: NodeReceipt =
+            serde_json::from_value(receipt.clone()).map_err(|_| Reply::ReadFailed)?;
+        return if binding == &input.binding && receipt.operation_id == request.admin_operation_id {
+            Ok(Prepared::Recorded(receipt))
+        } else {
+            Err(refused(E::AdmIdempotencyConflict))
+        };
+    }
+    if !retained.is_empty() {
+        return Err(refused(E::AdmIdempotencyConflict));
+    }
+
+    // Match the admission relation ordering. A join, transfer, reconnect or
+    // logout cannot cross this boundary between selection and the effect.
+    sqlx::query(
+        "LOCK TABLE game_durability_admission_account_guards, game_durability_admission_character_guards,
+                    game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT",
+    )
+    .execute(&mut *tx)
+    .await
+    .map_err(read_error)?;
+    check_custody(&mut tx, scope).await?;
+    check_expiry(&mut tx, &request.expires_at).await?;
+    let (result, preview) = match input.command {
+        NodeCommand::PlayerKick(params) => (
+            kick(
+                &mut tx,
+                scope,
+                request.target.character_id.as_deref(),
+                params,
+            )
+            .await?,
+            None,
+        ),
+        NodeCommand::WorldStateSet(params) => {
+            set_world_state(
+                &mut tx,
+                scope,
+                &request.admin_operation_id,
+                params,
+                request.dry_run,
+            )
+            .await?
+        }
+        _ => return Err(refused(E::AdmUnknownOperation)),
+    };
+
+    let (ledger_id, completed_at) = append_ledger(&mut tx, &input.envelope, &result).await?;
+    let receipt = NodeReceipt {
+        ledger_id,
+        request_id: request.request_id.clone(),
+        operation_id: request.admin_operation_id.clone(),
+        completed_at,
+        preview,
+        result,
+    };
+    sqlx::query(
+        "INSERT INTO admin_node_receipts(operation_id,request_id,binding,receipt)
+         VALUES($1::text::uuid,$2::text::uuid,$3,$4)",
+    )
+    .bind(&receipt.operation_id)
+    .bind(&receipt.request_id)
+    .bind(input.binding)
+    .bind(sqlx::types::Json(&receipt))
+    .execute(&mut *tx)
+    .await
+    .map_err(write_error)?;
+    check_expiry(&mut tx, &request.expires_at).await?;
+    Ok(Prepared::Commit(tx, receipt))
+}
+
+async fn check_custody(tx: &mut PgConnection, scope: &Scope) -> Result<(), Reply> {
+    let owned: Option<bool> = sqlx::query_scalar(
+        "SELECT true FROM game_runtime_scope_assignments a
+         JOIN game_durability_admission_runtime_guards g USING (scope_key, ownership_generation)
+         WHERE a.scope_key = '\\x01'::bytea || uuid_send($1::text::uuid) || uuid_send($2::text::uuid)
+           AND a.holder_node_id = $3::text::uuid AND a.holder_registration_revision = $4::text::numeric
+           AND a.ownership_generation = $5::text::numeric AND a.state = 1 AND g.ready
+           AND game_node_lock_current_registration(a.holder_node_id,a.holder_registration_revision)
+         FOR SHARE OF a,g",
+    )
+    .bind(&scope.world).bind(&scope.channel)
+    .bind(uuid_text(scope.registration.node_id().as_bytes()))
+    .bind(scope.registration.registration_revision().to_string()).bind(scope.generation.to_string())
+    .fetch_optional(tx).await.map_err(read_error)?;
+    if owned != Some(true) {
+        return Err(refused(E::AdmTargetUnavailable));
+    }
+    Ok(())
+}
+
+async fn check_expiry(tx: &mut PgConnection, expires: &str) -> Result<(), Reply> {
+    let fresh = sqlx::query_scalar::<_, bool>("SELECT clock_timestamp() < $1::text::timestamptz")
+        .bind(expires)
+        .fetch_one(tx)
+        .await
+        .map_err(read_error)?;
+    if !fresh {
+        return Err(refused(E::AdmExpired));
+    }
+    Ok(())
+}
+
+async fn kick(
+    tx: &mut PgConnection,
+    scope: &Scope,
+    character: Option<&str>,
+    params: KickParams,
+) -> Result<NodeResult, Reply> {
+    let character = character
+        .filter(|id| super::uuid_bytes(id).is_some())
+        .ok_or_else(|| refused(E::AdmInvalidParams))?;
+    let session = params
+        .expected_game_session_id
+        .ok_or_else(|| refused(E::AdmPreconditionFailed))?;
+    let fenced = sqlx::query(
+        "UPDATE game_durability_reconnect_sessions s SET security_revoked = true
+         FROM game_durability_admission_character_guards c
+         JOIN game_durability_admission_account_guards a ON a.account_id = c.account_id
+             AND a.holder_game_session_id = c.holder_game_session_id AND a.presence_character_id = c.character_id
+         WHERE c.character_id = $1::text::uuid AND c.world_id = $2::text::uuid
+           AND c.holder_game_session_id = s.game_session_id AND c.lease_generation = s.character_lease_generation
+           AND c.account_id = s.account_id AND s.character_id = c.character_id AND s.world_id = c.world_id
+           AND s.game_session_id = $3::text::uuid AND s.current_generation = $4::text::numeric
+           AND (s.runtime_scope_kind <> 1 OR s.runtime_scope_channel_id = $5::text::uuid)
+           AND s.session_state = 2 AND s.current_transport_ref IS NOT NULL
+           AND NOT s.security_revoked
+           AND EXISTS (
+               SELECT 1 FROM game_runtime_scope_assignments x
+               JOIN game_durability_admission_runtime_guards g ON g.scope_key =
+                    CASE WHEN s.runtime_scope_kind = 1 THEN x.scope_key ELSE
+                         '\\x02'::bytea || uuid_send(s.runtime_scope_world_id)
+                         || uuid_send(s.runtime_scope_instance_id) END
+               WHERE x.scope_key = game_admin_session_assignment_key(
+                   s.runtime_scope_world_id,s.runtime_scope_channel_id,s.runtime_scope_house_key,
+                   s.runtime_scope_instance_id)
+                 AND x.world_id = c.world_id AND x.state = 1 AND g.ready
+                 AND x.ownership_generation = s.scope_ownership_generation
+                 AND g.ownership_generation = x.ownership_generation
+                 AND x.holder_node_id = $6::text::uuid AND x.holder_registration_revision = $7::text::numeric
+               FOR SHARE OF x,g
+           )",
+    )
+    .bind(character).bind(&scope.world).bind(session.as_str())
+    .bind(params.expected_session_generation.as_str())
+    .bind(&scope.channel)
+    .bind(uuid_text(scope.registration.node_id().as_bytes()))
+    .bind(scope.registration.registration_revision().to_string())
+    .execute(tx).await.map_err(write_error)?;
+    if fenced.rows_affected() != 1 {
+        return Err(refused(E::AdmPreconditionFailed));
+    }
+    Ok(NodeResult::PlayerKick(KickResult {
+        fenced_session_generation: params.expected_session_generation,
+    }))
+}
+
+async fn set_world_state(
+    tx: &mut PgConnection,
+    scope: &Scope,
+    revision: &str,
+    params: WorldStateParams,
+    dry_run: bool,
+) -> Result<(NodeResult, Option<Preview>), Reply> {
+    let previous: Option<(String, String)> = sqlx::query_as(
+        "SELECT state,revision::text FROM admin_world_admission WHERE world_id = $1::text::uuid",
+    )
+    .bind(&scope.world)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(read_error)?;
+    let previous_revision = previous.as_ref().map(|(_, rev)| rev.as_str());
+    if let Some(expected) = params.expected_revision.as_deref()
+        && previous_revision != Some(expected)
+    {
+        return Err(refused(E::AdmPreconditionFailed));
+    }
+    let previous_state = previous
+        .as_ref()
+        .map_or(Ok(WorldState::Open), |(state, _)| {
+            serde_json::from_value(Value::String(state.clone())).map_err(|_| Reply::ReadFailed)
+        })?;
+    let captured: Vec<(String, String)> = if params.kick_sessions == Some(true) {
+        sqlx::query_as(
+            "SELECT r.game_session_id::text,r.current_generation::text
+             FROM game_durability_admission_character_guards c
+             JOIN game_durability_reconnect_sessions r ON r.game_session_id = c.holder_game_session_id
+             JOIN game_durability_admission_account_guards a ON a.account_id = c.account_id
+               AND a.holder_game_session_id = c.holder_game_session_id AND a.presence_character_id = c.character_id
+             WHERE c.world_id = $1::text::uuid AND r.world_id = c.world_id
+               AND r.character_id = c.character_id AND r.account_id = c.account_id
+               AND r.character_lease_generation = c.lease_generation
+               AND r.session_state IN (1,2) AND NOT r.security_revoked
+             ORDER BY r.game_session_id LIMIT 1025",
+        )
+        .bind(&scope.world).fetch_all(&mut *tx).await.map_err(read_error)?
+    } else {
+        Vec::new()
+    };
+    if captured.len() > 1024 {
+        return Err(refused(E::AdmLimitExceeded));
+    }
+    let result = NodeResult::WorldStateSet(WorldStateResult {
+        previous_state,
+        state: params.state,
+        sessions_kicked: captured.len() as u32,
+    });
+    let preview_digest = digest(&(&scope.world, previous_revision, params.state, &captured))
+        .map_err(|_| refused(E::AdmInternal))?;
+    if dry_run {
+        let mut effects = vec![Effect {
+            aggregate: "world_admission".into(),
+            id: scope.world.clone(),
+            before_revision: previous_revision.map(str::to_owned),
+            after_revision: None,
+        }];
+        if !captured.is_empty() {
+            effects.push(Effect {
+                aggregate: "world_session_fence".into(),
+                id: scope.world.clone(),
+                before_revision: None,
+                after_revision: None,
+            });
+        }
+        return Ok((
+            result,
+            Some(Preview {
+                effects,
+                digest: preview_digest,
+            }),
+        ));
+    }
+    if params
+        .preview_digest
+        .is_some_and(|expected| expected != preview_digest)
+    {
+        return Err(refused(E::AdmPreviewStale));
+    }
+
+    let state = serde_json::to_value(params.state).map_err(|_| refused(E::AdmInternal))?;
+    sqlx::query(
+        "INSERT INTO admin_world_admission(world_id,state,revision) VALUES($1::text::uuid,$2,$3::text::uuid)
+         ON CONFLICT(world_id) DO UPDATE SET state = EXCLUDED.state, revision = EXCLUDED.revision",
+    )
+    .bind(&scope.world).bind(state.as_str()).bind(revision)
+    .execute(&mut *tx).await.map_err(write_error)?;
+    if !captured.is_empty() {
+        let sessions: Vec<_> = captured.into_iter().map(|(id, _)| id).collect();
+        let changed = sqlx::query(
+            "UPDATE game_durability_reconnect_sessions SET security_revoked = true
+             WHERE game_session_id = ANY($1::text[]::uuid[])",
+        )
+        .bind(&sessions)
+        .execute(&mut *tx)
+        .await
+        .map_err(write_error)?;
+        if changed.rows_affected() != sessions.len() as u64 {
+            return Err(refused(E::AdmPreconditionFailed));
+        }
+    }
+    Ok((result, None))
+}
+
+async fn append_ledger(
+    tx: &mut PgConnection,
+    input: &NodeAdminRequest,
+    result: &NodeResult,
+) -> Result<(String, String), Reply> {
+    let r = &input.request;
+    let canonical = signed_bytes(r).map_err(|_| refused(E::AdmInvalidParams))?;
+    let params_digest = digest(&r.params).map_err(|_| refused(E::AdmInvalidParams))?;
+    let (ledger, completed_at): (String, String) = sqlx::query_as(
+        r#"SELECT uuidv7()::text, to_char(clock_timestamp() AT TIME ZONE 'UTC',
+                                      'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')"#,
+    )
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(write_error)?;
+    sqlx::query(
+        "INSERT INTO admin_command_ledger(
+             ledger_id,request_id,admin_operation_id,operation,operation_version,params_digest,
+             canonical_request,signer_key_id,admin_id,risk_class,target,status,effects,
+             started_at,finished_at,agent_id)
+         VALUES($12::text::uuid,$1::text::uuid,$2::text::uuid,$3,1,$4,$5,$6,$7,$8,$9,'succeeded',$10,
+                transaction_timestamp(),$13::text::timestamptz,$11)",
+    )
+    .bind(&r.request_id)
+    .bind(&r.admin_operation_id)
+    .bind(&r.operation)
+    .bind(params_digest)
+    .bind(canonical)
+    .bind(&r.signer_key_id)
+    .bind(&r.actor.admin_id)
+    .bind(format!("{:?}", r.risk_class))
+    .bind(sqlx::types::Json(&r.target))
+    .bind(if r.dry_run { json!([]) } else { json!([result]) })
+    .bind(&input.agent_id)
+    .bind(&ledger)
+    .bind(&completed_at)
+    .execute(tx)
+    .await
+    .map_err(write_error)?;
+    Ok((ledger, completed_at))
+}
+
+fn refused(code: E) -> Reply {
+    Reply::NotIssued { code }
+}
+
+fn busy(error: &sqlx::Error) -> bool {
+    matches!(error, sqlx::Error::Database(db) if matches!(db.code().as_deref(), Some("55P03" | "40P01")))
+}
+
+fn read_error(error: sqlx::Error) -> Reply {
+    if busy(&error) {
+        refused(E::AdmBusy)
+    } else {
+        Reply::ReadFailed
+    }
+}
+
+fn write_error(error: sqlx::Error) -> Reply {
+    if busy(&error) {
+        refused(E::AdmBusy)
+    } else if matches!(&error, sqlx::Error::Database(db) if db.code().as_deref() == Some("23505")) {
+        refused(E::AdmIdempotencyConflict)
+    } else {
+        refused(E::AdmTargetUnavailable)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn peer_must_be_the_distinct_nonroot_agent() {
+    assert!(peer_allowed(10, 11, 11));
+    assert!(!peer_allowed(10, 11, 10));
+    assert!(!peer_allowed(10, 11, 12));
+    assert!(!peer_allowed(10, 0, 0));
+    assert!(!peer_allowed(10, 10, 10));
+}

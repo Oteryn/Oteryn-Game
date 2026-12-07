@@ -30,6 +30,8 @@ pub enum FinishError {
     Rejected(E),
     /// COMMIT was attempted and the durable outcome needs confirmation.
     CommitUnknown,
+    /// The node could not read the durable outcome.
+    ReadFailed,
 }
 
 impl From<E> for FinishError {

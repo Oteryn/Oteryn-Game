@@ -616,3 +616,113 @@ async fn stalled_nonce_and_rejection_audit_cannot_hold_delivery() -> Result<(), 
     assert!(!a.store.commit_attempted);
     Ok(())
 }
+
+#[tokio::test]
+async fn node_executor_preserves_ledger_evidence_and_ambiguous_outcomes() -> Result<(), WireError> {
+    use crate::config::NodeAdminConfig;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::{UnixListener, UnixStream};
+
+    struct SocketPath(std::path::PathBuf);
+    impl Drop for SocketPath {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_file(&self.0);
+        }
+    }
+
+    let path = SocketPath(std::env::temp_dir().join(format!("adm-{}.sock", uuid::Uuid::now_v7())));
+    let listener = UnixListener::bind(&path.0)?;
+    let (peer, _other) = UnixStream::pair()?;
+    let node = uuid::Uuid::now_v7().to_string();
+    let world = uuid::Uuid::now_v7().to_string();
+    let mut agent = agent()?;
+    agent.config.worlds = vec![world.clone()];
+    agent.config.nodes = vec![node.clone()];
+    agent.config.node_admin = Some(NodeAdminConfig {
+        socket_path: path.0.clone(),
+        world_id: world.clone(),
+        node_id: node.clone(),
+        node_uid: peer.peer_cred()?.uid(),
+    });
+    let op = Operation::PlayerKick;
+    agent.policy.operations.insert(
+        op.name().into(),
+        crate::policy::OperationPolicy {
+            min_risk_class: op.minimum(),
+            allowed_permissions: [op.permission().into()].into(),
+            worlds: [world.clone()].into(),
+        },
+    );
+    let mut r = request()?;
+    r.operation = op.name().into();
+    r.kind = Kind::Command;
+    r.risk_class = op.minimum();
+    r.actor.permission = op.permission().into();
+    r.reason = Some(Reason {
+        code: "TEST".into(),
+        text: "socket outcome conformance".into(),
+        ticket_ref: None,
+    });
+    r.target.world_id = Some(world);
+    r.target.node_id = Some(node);
+    r.target.character_id = Some(uuid::Uuid::now_v7().to_string());
+    r.params = json!({
+        "expected_game_session_id":uuid::Uuid::now_v7().to_string(),
+        "expected_session_generation":"2"
+    });
+
+    let ledger = uuid::Uuid::now_v7().to_string();
+    let receipt = NodeReceipt {
+        ledger_id: ledger.clone(),
+        request_id: r.request_id.clone(),
+        operation_id: r.admin_operation_id.clone(),
+        completed_at: r.issued_at.clone(),
+        preview: None,
+        result: NodeResult::PlayerKick(KickResult {
+            fenced_session_generation: SessionGeneration::try_from("2".to_string())?,
+        }),
+    };
+    for (nonce, reply) in [
+        (2, NodeAdminReply::ReadFailed),
+        (3, NodeAdminReply::IssuedUnknown),
+        (
+            4,
+            NodeAdminReply::Completed {
+                receipt: Box::new(receipt),
+            },
+        ),
+    ] {
+        r.nonce = URL_SAFE_NO_PAD.encode([nonce; 16]);
+        resign(&mut r)?;
+        let serve = async {
+            let (mut socket, _) = listener.accept().await?;
+            let length = socket.read_u32().await? as usize;
+            assert!(length <= NODE_ADMIN_MAX_FRAME);
+            let mut bytes = vec![0; length];
+            socket.read_exact(&mut bytes).await?;
+            let sent: NodeAdminRequest = serde_json::from_value(parse_json(&bytes)?)?;
+            assert_eq!(sent.request.signature, r.signature);
+            let bytes = serde_json::to_vec(&reply)?;
+            socket.write_u32(u32::try_from(bytes.len())?).await?;
+            socket.write_all(&bytes).await?;
+            Ok::<_, WireError>(())
+        };
+        let (served, result) = tokio::join!(serve, agent.process(&r));
+        served?;
+        match nonce {
+            2 | 3 => assert!(matches!(result, Err(E::AdmTargetUnavailable))),
+            _ => {
+                let response = result.map_err(|e| format!("{e:?}"))?;
+                assert_eq!(response.game_ledger_id.as_deref(), Some(ledger.as_str()));
+                assert_eq!(response.completed_at, Some(r.issued_at.clone()));
+                assert!(response.result.as_ref().is_some_and(|result| {
+                    matches!(result, OperationResult::PlayerKick(kick) if kick.fenced_session_generation.as_str() == "2")
+                }));
+                verify_signature(&response, &response.signature, &key().verifying_key())?;
+            }
+        }
+    }
+    assert!(agent.store.results.is_empty());
+    assert_eq!(agent.store.rejected_audits, 0);
+    Ok(())
+}

@@ -176,8 +176,8 @@ rules apply to the data returned by a future executor.
 
 - Use the envelope's character and world target for kick, teleport, and
   private message. Kick takes the expected session generation as a decimal
-  string. The future executor must atomically compare that generation and
-  fence only the matching session. Teleport takes a tagged temple or coordinate
+  string. The local executor compares the game session ID and generation
+  atomically and fences the matching session. Teleport takes a tagged temple or coordinate
   destination. The executor checks walkability and house access.
 - Private message, broadcast, and MOTD use a maximum of 255 Unicode
   characters. An empty MOTD clears it. Broadcast uses the envelope world
@@ -248,3 +248,50 @@ The explicit `ADMIN_PG_EXECUTED` marker is emitted only after real store,
 append-only trigger, transaction rollback and role privilege checks succeed.
 Migration 0956 retains ledger rows indefinitely (at least two years), includes
 legal-hold metadata, and grants the agent no gameplay table privileges.
+
+## Local GameNode socket
+
+Set `[admin]` in the GameNode configuration with `socket_path` and
+`agent_uid`. Use a dedicated absolute path in a directory owned by the node
+service user, with group or ACL traversal for the agent service user,
+write access for the directory owner and no access for other users. The peer UID must equal `agent_uid` and
+must differ from root and the game service UID. The bootstrap socket has its
+own path and credentials.
+
+Set `[node_admin]` on the agent with the same `socket_path`, the local
+`node_id` and `world_id` from its configured node and world lists, and the
+game service account's `node_uid`. Enable operations and their World scopes
+in the pinned policy. The agent verifies the node peer UID before dispatch.
+The socket exchanges one bounded JSON request and reply per connection,
+each prefixed by an unsigned four-byte big-endian length. The request
+envelope uses the existing ADM-01 parameters, which the socket decodes
+against the closed `node-admin.command.schema.json` operation union.
+
+- `player.search` exposes the optional `live_session` selectors used by
+  `player.kick`. Send the game session ID as `expected_game_session_id` and
+  its connection generation as `expected_session_generation`. The local
+  kick executor requires both. A replacement game session may start at the
+  same numeric connection generation. The selectors carry no transport
+  authentication material.
+- `world.state.set` changes World login admission to open, closed or
+  maintenance. The gate applies to fresh logins and reconnect commits
+  across Channels. Native handoffs and terminal cleanup retain their
+  existing owners. Optional kicks capture only the current durable holders
+  and reject atomically when the bounded kick count would be exceeded.
+  `world.get` and `world.list` expose the admission state and
+  `admission_revision`. A successful mutation returns the new revision
+  in the envelope's `effective_revision`. Dry runs return the projected state
+  and kick count. Their preview digest binds the current admission revision
+  and captured session generations.
+- A completed socket reply carries the ledger and request IDs, typed result
+  and completion time. Identical retries return that receipt. Reused request
+  or operation IDs with a changed binding are rejected. An explicit
+  `not_issued` response reports a refusal before effect commit.
+  `read_failed` means there was no authoritative read of the outcome.
+  `issued_unknown` means the result may have committed. The last two leave
+  Platform delivery unresolved so a fresh authenticated replay can reconcile
+  the same IDs.
+- The live executor advertises kick and World admission state. The closed
+  local adapter also defines teleport, private message, broadcast, MOTD,
+  save, drain and restart for the gameplay owners that supply their effects.
+  They stay disabled while this build lacks the corresponding runtime hooks.

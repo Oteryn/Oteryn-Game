@@ -5036,6 +5036,7 @@ dependencies = [
  "base64 0.22.1",
  "console-subscriber",
  "ed25519-dalek",
+ "oteryn-admin-contracts",
  "oteryn-dev-client",
  "oteryn-error-codes",
  "oteryn-foundation",

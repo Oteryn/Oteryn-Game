@@ -117,8 +117,26 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .format(&Rfc3339)
             .map_err(|_| E::AdmInternal)
     }
+    fn operations(&self) -> BTreeSet<String> {
+        let mut operations = advertised();
+        if let Some(route) = &self.config.node_admin {
+            operations.extend(
+                ACTIVE_NODE_OPERATIONS
+                    .iter()
+                    .filter(|op| {
+                        self.policy
+                            .operations
+                            .get(op.name())
+                            .is_some_and(|rule| rule.worlds.contains(&route.world_id))
+                    })
+                    .map(|op| op.name().into()),
+            );
+        }
+        operations
+    }
+
     pub async fn hello(&self) -> Result<(), E> {
-        let operations = advertised();
+        let operations = self.operations();
         self.transport.post("hello", json!({
             "agent_id":self.config.agent_id, "build_revision":self.config.build_revision,
             "catalog_digest":digest(&schemas().map_err(|_| E::AdmInternal)?).map_err(|_| E::AdmInternal)?,
@@ -173,7 +191,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     }
     async fn process_inner(&mut self, r: &Request) -> Result<Response, FinishError> {
         let now = self.clock.now();
-        let op = verifier::authenticate(r, &self.policy, &advertised(), now)?;
+        let op = verifier::authenticate(r, &self.policy, &self.operations(), now)?;
         // Step 4 is atomic across agents/restarts; a failed later check still burns the nonce.
         let nonce_seen =
             !tokio::time::timeout(DATABASE_REPLY_BUDGET, self.store.claim_nonce(&r.nonce, now))
@@ -184,6 +202,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             ..Evidence::default()
         };
         let params_digest = verifier::authorize(r, &self.policy, op, &evidence, now)?;
+        if ACTIVE_NODE_OPERATIONS.contains(&op) {
+            return self.process_node(op, r).await;
+        }
         // A targeted read's result belongs to its signed operation and scope.
         // Keep policy-only records from previous agents readable.
         let replay_digest = if op == Operation::AdminPolicyGet {
@@ -322,11 +343,67 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         }
         finished
     }
+    async fn process_node(
+        &self,
+        op: Operation,
+        request: &Request,
+    ) -> Result<Response, FinishError> {
+        use crate::node_admin::Outcome;
+        let route = self
+            .config
+            .node_admin
+            .as_ref()
+            .ok_or(E::AdmTargetUnavailable)?;
+        let rule = self
+            .policy
+            .operations
+            .get(op.name())
+            .ok_or(E::AdmForbidden)?;
+        if !rule.worlds.contains(&route.world_id)
+            || request
+                .target
+                .world_id
+                .as_ref()
+                .is_some_and(|id| id != &route.world_id)
+            || request
+                .target
+                .node_id
+                .as_ref()
+                .is_some_and(|id| id != &route.node_id)
+        {
+            return Err(E::AdmTargetNotFound.into());
+        }
+        let expires = crate::policy::timestamp(&request.expires_at).ok_or(E::AdmExpired)?;
+        let deadline =
+            tokio::time::Instant::now() + self.clock.until(expires).min(Duration::from_secs(5));
+        let receipt =
+            match crate::node_admin::execute(route, &self.config.agent_id, request, deadline).await
+            {
+                Outcome::Completed(receipt) => receipt,
+                Outcome::NotIssued(code) => return Err(code.into()),
+                Outcome::ReadFailed => return Err(FinishError::ReadFailed),
+                Outcome::IssuedUnknown => return Err(FinishError::CommitUnknown),
+            };
+        let mut response = self.response(request, Ok(receipt.result.into()))?;
+        response.request_id = receipt.request_id;
+        response.game_ledger_id = Some(receipt.ledger_id);
+        response.completed_at = Some(receipt.completed_at);
+        if let Some(preview) = receipt.preview {
+            response.dry_run_preview = Some(preview);
+        } else if op == Operation::WorldStateSet {
+            response.effective_revision = Some(receipt.operation_id);
+        }
+        response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
+        Ok(response)
+    }
+
     pub async fn process(&mut self, request: &Request) -> Result<Response, E> {
         match self.process_inner(request).await {
             Ok(response) => Ok(response),
             // Leave delivery unresolved unless durable evidence establishes the outcome.
-            Err(FinishError::CommitUnknown) => Err(E::AdmTargetUnavailable),
+            Err(FinishError::CommitUnknown | FinishError::ReadFailed) => {
+                Err(E::AdmTargetUnavailable)
+            }
             Err(FinishError::Rejected(error)) => {
                 let mut response = self.response(request, Err(error))?;
                 // A failure is audited without retaining an idempotent result.

@@ -22,6 +22,9 @@ pub fn schemas() -> Result<BTreeMap<String, String>, WireError> {
     let mut out = BTreeMap::new();
     insert::<Request>(&mut out, "request.schema.json".into())?;
     insert::<Response>(&mut out, "result.schema.json".into())?;
+    insert::<crate::NodeCommand>(&mut out, "node-admin.command.schema.json".into())?;
+    insert::<crate::NodeAdminRequest>(&mut out, "node-admin.request.schema.json".into())?;
+    insert::<crate::NodeAdminReply>(&mut out, "node-admin.reply.schema.json".into())?;
     Operation::insert_schemas(&mut out)?;
     Ok(out)
 }
