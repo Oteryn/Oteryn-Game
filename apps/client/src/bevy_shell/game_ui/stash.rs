@@ -183,7 +183,7 @@ fn perform(owner: &HostOwner, state: &mut State, kind: Kind) {
                 state.amount = Some(Amount {
                     target: AmountTarget::Withdraw(row),
                     value: 1,
-                    max: item.quantity,
+                    max: item.withdraw_maximum(),
                 });
                 state.dirty = true;
             }

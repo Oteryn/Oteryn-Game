@@ -505,10 +505,14 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 )
                 && super::super::gameplay_idle::meaningful(command, selected.as_slice());
             let mut effects = None;
+            let mut replayed_stash = None;
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
             let (next, payload, status) = if let Some(dispatch) = replayed {
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
+                if let Dispatch::Stash(reply) = dispatch {
+                    replayed_stash = Some(reply);
+                }
                 (None, payload, status)
             } else if permit.is_some()
                 && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
@@ -636,6 +640,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     )
                     .await
                     {
+                        Ok(None) if super::stash_recovery::covers(command.command_type) => {
+                            super::stash_recovery::finish(
+                                authority, None, &admitted, &commands, command,
+                            )
+                            .await?
+                        }
                         Ok(dispatch) => dispatch.ok_or(ServeEnd::Disconnected)?,
                         Err(busy) => Dispatch::Retry(busy),
                     }
@@ -740,6 +750,11 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 return Err(ServeEnd::LoggedOut);
             }
             super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
+            if let Some(reply) = replayed_stash {
+                services
+                    .replayed_stash(stream, &mut admitted, &reply)
+                    .await?;
+            }
             if second_logout {
                 return Err(close(
                     stream,

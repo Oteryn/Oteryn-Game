@@ -295,9 +295,14 @@ where
             })
             .ok_or(ServeEnd::Disconnected)?;
         session.admitted.continuity.next_command_id = session.commands.next_command_id();
-        return outbound::write_frame(stream, &result)
+        outbound::write_frame(stream, &result)
             .await
-            .map_err(|_| ServeEnd::Disconnected);
+            .map_err(|_| ServeEnd::Disconnected)?;
+        if let Dispatch::Stash(reply) = dispatch {
+            session.stash_rows = None;
+            outbound::stash_delta(stream, session, &reply).await?;
+        }
+        return Ok(());
     }
     if limited && early_bank.is_none() && !session.reconcile_original_bank {
         if selected_hotkey {

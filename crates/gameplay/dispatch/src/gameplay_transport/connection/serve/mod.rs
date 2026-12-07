@@ -34,6 +34,7 @@ mod sidecar;
 mod snapshot;
 mod spell_catalog;
 mod spell_repair;
+pub(in crate::gameplay_transport) mod stash_recovery;
 mod target_move;
 use command::CommandOutcome;
 mod cooldowns;

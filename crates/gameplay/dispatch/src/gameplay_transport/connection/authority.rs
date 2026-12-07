@@ -1123,12 +1123,19 @@ pub trait FreshAdmissionAuthority {
         filter: Option<oteryn_protocol_oteryn::stash::StashFilter>,
         item: Option<ItemKey>,
         row_open: bool,
-    ) -> impl Future<Output = Option<oteryn_protocol_oteryn::stash::StashReply>> {
+    ) -> impl Future<
+        Output = Result<
+            oteryn_protocol_oteryn::stash::StashReply,
+            crate::durability::DurabilityError,
+        >,
+    > {
         async move {
             if filter.is_some() {
-                return None;
+                return Err(crate::durability::DurabilityError::Unavailable);
             }
-            self.stash(actor, command, intent, item, row_open).await
+            self.stash(actor, command, intent, item, row_open)
+                .await
+                .ok_or(crate::durability::DurabilityError::Unavailable)
         }
     }
 
