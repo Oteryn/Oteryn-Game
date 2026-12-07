@@ -124,6 +124,7 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
         name,
         super::ordinary_corpse_decay_fixtures::DRAG_SCENARIO
             | super::ordinary_corpse_decay_fixtures::MINT_SCENARIO
+            | super::s06_frosty_sleighs_fixtures::UPGRADES
             | super::s06_ripptor_fixtures::NAME
     ) {
         // These composed PostgreSQL fixtures overflowed the 128 MiB scenario thread in
@@ -1089,6 +1090,10 @@ pub(super) async fn exercise(
     // Keep each route's future state out of this shared dispatcher's inline state.
     if name == super::s06_ripptor_fixtures::NAME {
         return pin_reward_fixture!(super::s06_ripptor_fixtures::exercise(owner, admitted, h)).await;
+    }
+    if name == super::s06_frosty_sleighs_fixtures::UPGRADES {
+        return pin_reward_fixture!(super::s06_frosty_sleighs_fixtures::upgrades(owner, admitted, h))
+            .await;
     }
     if matches!(
         name,
