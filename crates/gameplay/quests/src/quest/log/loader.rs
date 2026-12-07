@@ -345,8 +345,9 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
     let track = lowered
         .catalogue()
         .track("oteryn:quest-progress/make-believe/story")?;
-    // Keep the journal open and show the hold for any saved opening stage.
+    // The passage accepts both saved briefing stages, and the quest continues in Salgadora.
     let end_value = track.max.checked_add(1)?;
+    let handoff = "Use the Venore storehouse passage to reach Thalassara. Ask Mayor Pocaro in Salgadora about defending the settlement.";
     Some(QuestLogQuest {
         key: track.quest.clone(),
         title: "Make Believe".into(),
@@ -365,11 +366,8 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
                         1,
                         "Ask Wayland about infiltration to hear the Venore storehouse briefing.",
                     ),
-                    (
-                        2,
-                        "Wayland has briefed you. Passage to Thalassara is currently unavailable.",
-                    ),
-                    (3, "Passage to Thalassara is currently unavailable."),
+                    (2, handoff),
+                    (3, handoff),
                 ]
                 .into_iter()
                 .map(|(value, text)| (value, JournalText::Text(text.into())))
