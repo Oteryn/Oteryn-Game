@@ -1,5 +1,6 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
 mod catalog;
+mod effect;
 mod envelope;
 mod gpo_9;
 #[cfg(test)]
@@ -11,6 +12,7 @@ mod schema;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 pub use catalog::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
+pub use effect::*;
 pub use envelope::*;
 pub use gpo_9::*;
 pub use host_lifecycle::*;

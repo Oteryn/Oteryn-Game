@@ -57,3 +57,137 @@ pub fn authority_deadline_elapsed(error: &sqlx::Error) -> bool {
         .as_database_error()
         .is_some_and(|db| db.code().as_deref() == Some("AD001"))
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Attempt {
+    Legacy,
+    Registered,
+    Recorded,
+}
+
+#[derive(Debug)]
+pub enum AttemptError {
+    Conflict,
+    Superseded,
+    Database(sqlx::Error),
+}
+
+/// Reserve the exact signed delivery under its immutable command and current
+/// route owner. Call in the same transaction as the durable delivery journal.
+pub async fn register_effect_attempt(
+    tx: &mut PgConnection,
+    request: &Value,
+    intent_digest: &str,
+    agent: &str,
+    owner_epoch: i64,
+) -> Result<Attempt, AttemptError> {
+    let status: String =
+        sqlx::query_scalar("SELECT game_admin_register_effect_attempt($1,$2,$3,$4)")
+            .bind(Json(request))
+            .bind(intent_digest)
+            .bind(agent)
+            .bind(owner_epoch)
+            .fetch_one(tx)
+            .await
+            .map_err(AttemptError::Database)?;
+    attempt_status(&status)
+}
+
+/// Fence the attempt at the durable owner. Recorded deliveries are read-only.
+pub async fn lock_effect_attempt(
+    tx: &mut PgConnection,
+    request: &Value,
+    agent: &str,
+) -> Result<Attempt, AttemptError> {
+    let status: String = sqlx::query_scalar("SELECT game_admin_lock_effect_attempt($1,$2)")
+        .bind(Json(request))
+        .bind(agent)
+        .fetch_one(tx)
+        .await
+        .map_err(AttemptError::Database)?;
+    attempt_status(&status)
+}
+
+/// Persist the original receipt in the same transaction as the effect.
+pub async fn record_effect_attempt(
+    tx: &mut PgConnection,
+    request: &Value,
+    agent: &str,
+    receipt: &Value,
+) -> Result<(), AttemptError> {
+    let status: String = sqlx::query_scalar("SELECT game_admin_record_effect_attempt($1,$2,$3)")
+        .bind(Json(request))
+        .bind(agent)
+        .bind(Json(receipt))
+        .fetch_one(tx)
+        .await
+        .map_err(AttemptError::Database)?;
+    match attempt_status(&status)? {
+        Attempt::Legacy | Attempt::Registered => Ok(()),
+        Attempt::Recorded => Err(AttemptError::Conflict),
+    }
+}
+
+fn attempt_status(status: &str) -> Result<Attempt, AttemptError> {
+    match status {
+        "disabled" => Ok(Attempt::Legacy),
+        "registered" => Ok(Attempt::Registered),
+        "recorded" => Ok(Attempt::Recorded),
+        "superseded" => Err(AttemptError::Superseded),
+        _ => Err(AttemptError::Conflict),
+    }
+}
+
+/// Save the exact typed artifact while the preview authorization and attempt
+/// are still in the caller's transaction.
+pub async fn store_effect_preview(
+    tx: &mut PgConnection,
+    request: &Value,
+    digest: &str,
+    preview: &Value,
+) -> Result<(), AuthorityError> {
+    let saved: bool = sqlx::query_scalar("SELECT game_admin_store_effect_preview($1,$2,$3)")
+        .bind(Json(request))
+        .bind(digest)
+        .bind(Json(preview))
+        .fetch_one(tx)
+        .await
+        .map_err(AuthorityError::Database)?;
+    if saved {
+        Ok(())
+    } else {
+        Err(AuthorityError::Forbidden)
+    }
+}
+
+/// The authenticated control caller supplies the expected command, original
+/// delivery and current route owner. Missing evidence remains unresolved.
+pub struct EffectLedgerRead<'a> {
+    pub issuer: &'a str,
+    pub operation_id: &'a str,
+    pub intent_digest: &'a str,
+    pub previous_request_id: &'a str,
+    pub agent_id: &'a str,
+    pub owner_epoch: i64,
+}
+
+/// Obtain an authoritative cut. A closure reason can seal a pending attempt;
+/// an effect committed before the cut is returned unchanged.
+pub async fn read_effect_ledger(
+    tx: &mut PgConnection,
+    read: &EffectLedgerRead<'_>,
+    close_reason: Option<&str>,
+) -> Result<Option<Value>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT game_admin_reconcile_effect_ledger($1,$2::uuid,$3,$4::uuid,$5,$6,$7)",
+    )
+    .bind(read.issuer)
+    .bind(read.operation_id)
+    .bind(read.intent_digest)
+    .bind(read.previous_request_id)
+    .bind(read.agent_id)
+    .bind(read.owner_epoch)
+    .bind(close_reason)
+    .fetch_one(tx)
+    .await
+}

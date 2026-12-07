@@ -14,25 +14,42 @@ impl PostgresStore {
     pub(super) async fn journal(
         &self,
         agent: &str,
+        owner_epoch: u64,
         request: &Request,
         binding: &str,
     ) -> Result<(), E> {
+        let mut tx = self.pool.begin().await.map_err(ack_error)?;
+        if request.kind == oteryn_admin_contracts::Kind::Command {
+            let envelope = serde_json::to_value(request).map_err(|_| E::AdmInternal)?;
+            let intent = oteryn_admin_contracts::effect_command_digest(request)
+                .map_err(|_| E::AdmInvalidParams)?;
+            oteryn_gameplay_durability::admin_effects::register_effect_attempt(
+                &mut tx,
+                &envelope,
+                &intent,
+                agent,
+                i64::try_from(owner_epoch).map_err(|_| E::AdmInvalidParams)?,
+            )
+            .await
+            .map_err(attempt_error)?;
+        }
         let journaled: Option<String> = sqlx::query_scalar(
             "INSERT INTO admin_result_delivery AS d(agent_id,request_id,request,binding)
              VALUES ($1,$2::uuid,$3,$4)
              ON CONFLICT (agent_id,request_id) DO UPDATE SET binding=d.binding
              WHERE d.binding=excluded.binding
-               AND d.request->>'admin_operation_id'=excluded.request->>'admin_operation_id'
+               AND d.request=excluded.request
              RETURNING request_id::text",
         )
         .bind(agent)
         .bind(&request.request_id)
         .bind(Json(request))
         .bind(binding)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *tx)
         .await
         .map_err(ack_error)?;
-        journaled.map(|_| ()).ok_or(E::AdmIdempotencyConflict)
+        journaled.ok_or(E::AdmIdempotencyConflict)?;
+        tx.commit().await.map_err(ack_error)
     }
 
     pub(super) async fn due(&self, agent: &str) -> Result<Vec<PendingResult>, E> {
