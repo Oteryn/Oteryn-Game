@@ -262,6 +262,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     atelier::v2::CAPABILITY_GEM_RESHAPE_CHOICE,
     spell_catalog::CAPABILITY_ACTOR_SPELL_CATALOG_TARGET_OR_DIRECTION_V1,
     stash::CAPABILITY_STASH_STACK_MAXIMUM_V1,
+    oteryn_protocol_oteryn::weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
     premium_refusal::CAPABILITY_PREMIUM_REFUSAL_V1,
     oteryn_protocol_oteryn::refusal_detail::CAPABILITY_HOUSE_ITEM_MOVE_REFUSAL_V1,
     task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_CLAIMED_V1,
@@ -381,6 +382,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     death_protection::CAPABILITY_DEATH_PROTECTION_V1,
     party::CAPABILITY_PARTY_MEMBER_EFFECTS_V1,
     oteryn_protocol_oteryn::weapon_proficiency_state::CAPABILITY_WEAPON_PROFICIENCY_STATE_V1,
+    oteryn_protocol_oteryn::weapon_proficiency_receipt::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1,
     spell_catalog::spellbook_details::CAPABILITY_SPELLBOOK_DETAILS_V1,
     oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1,
     oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
@@ -486,6 +488,88 @@ mod creature_push_tests {
 #[cfg(test)]
 mod weapon_proficiency_tests {
     use super::*;
+
+    #[test]
+    fn proficiency_receipt_capability_is_advertised_and_owns_query()
+    -> Result<(), crate::tests::BoxError> {
+        use crate::tests::{admission_with, block_on, join_peer_with, spatial};
+        use oteryn_protocol_oteryn::weapon_proficiency_receipt::{
+            CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1 as CAPABILITY,
+            COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT as LOOKUP, Request, Submission,
+        };
+        use std::num::NonZeroU64;
+
+        assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY));
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                block_on(async {
+                    let mut original_session = [0; 16];
+                    original_session[6] = 0x70;
+                    original_session[8] = 0x80;
+                    let request = Request {
+                        actor_placement: [42; 16],
+                        original_session: GameSessionId::decode(&original_session)?,
+                        original_command_id: NonZeroU64::MIN,
+                        submission: Submission::Modify,
+                    }
+                    .encode();
+                    for selected in [false, true] {
+                        let (client, mut server) = tokio::io::duplex(64 * 1024);
+                        let peer = tokio::spawn(async move {
+                            join_peer_with(
+                                &mut server,
+                                CLIENT_SUPPORTED_CAPABILITIES,
+                                if selected { &[448, CAPABILITY] } else { &[448] },
+                                &[],
+                                (1, spatial(0)),
+                                &[],
+                            )
+                            .await?;
+                            if selected {
+                                let frame = read_frame(&mut server).await?;
+                                let envelope =
+                                    oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+                                let command = envelope.client_command(1)?;
+                                assert_eq!(command.command_type, LOOKUP);
+                                assert_eq!(command.payload, request);
+                                let reply = oteryn_protocol_oteryn::encode_command_result(
+                                    1,
+                                    41,
+                                    command.command_id,
+                                    CommandStatus::Accepted,
+                                    &[0],
+                                )?;
+                                write_frame(&mut server, &reply).await?;
+                            }
+                            Ok::<_, crate::tests::BoxError>(())
+                        });
+                        let mut session =
+                            Session::admit(client, admission_with(CLIENT_SUPPORTED_CAPABILITIES)?)
+                                .await?;
+                        assert!(matches!(
+                            session.gated_command(448, LOOKUP, &request).await,
+                            Err(SessionError::CapabilityNotSelected { capability: 448 })
+                        ));
+                        let result = session.gated_command(CAPABILITY, LOOKUP, &request).await;
+                        if selected {
+                            assert_eq!(result?.payload, [0]);
+                        } else {
+                            assert!(matches!(
+                                result,
+                                Err(SessionError::CapabilityNotSelected {
+                                    capability: CAPABILITY
+                                })
+                            ));
+                        }
+                        peer.await??;
+                    }
+                    Ok(())
+                })?
+            })?
+            .join()
+            .map_err(|_| "proficiency receipt capability test thread panicked")?
+    }
 
     #[test]
     fn proficiency_browse_is_advertised_and_routed_with_item_identity() {

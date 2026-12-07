@@ -200,6 +200,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (693, &[6466], &[]),
         (694, &[6467], &[]),
         (733, &[6475], &[]),
+        (736, &[6476], &[]),
     ];
     let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();
     let derived: std::collections::BTreeSet<_> = gated_routes().collect();

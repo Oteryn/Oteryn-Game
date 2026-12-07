@@ -7,6 +7,7 @@ use oteryn_client_runtime::weapon_proficiency::{
 };
 use oteryn_client_runtime::weapon_proficiency_state::State;
 use oteryn_client_ui::weapon_proficiency::Intent;
+use oteryn_protocol_oteryn::weapon_proficiency_receipt::{Reply, Request, Submission};
 use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -32,15 +33,52 @@ fn catalogue() -> ProficiencyCataloguePage {
 
 struct Peer {
     paid: Arc<Mutex<Option<ModificationRequest>>>,
+    receipt: Option<ReceiptPeer>,
+}
+
+struct ReceiptPeer {
+    session: u8,
+    next_command_id: u64,
+    response: Option<Reply>,
+    selected: bool,
+    queries: Arc<Mutex<Vec<Request>>>,
+}
+
+fn receipt_session(id: u8) -> [u8; 16] {
+    let mut bytes = [0; 16];
+    bytes[6] = 0x70;
+    bytes[8] = 0x80;
+    bytes[15] = id;
+    bytes
 }
 impl Stepper for Peer {
     fn feature_selected(&self, capability: u32) -> bool {
         matches!(capability, 195 | 448)
+            || (capability == 736 && self.receipt.as_ref().is_some_and(|peer| peer.selected))
+    }
+    fn game_session_id(&self) -> Option<[u8; 16]> {
+        self.receipt
+            .as_ref()
+            .map(|peer| receipt_session(peer.session))
     }
     async fn feature(
         &mut self,
         command: &FeatureCommand,
     ) -> Result<GatedCommandResult, SessionError> {
+        let command_id = self
+            .receipt
+            .as_mut()
+            .map_or(u64::from(command.kind), |peer| {
+                let command_id = peer.next_command_id;
+                peer.next_command_id += 1;
+                command_id
+            });
+        let accepted = |payload| GatedCommandResult {
+            command_id,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload,
+        };
         let payload = match (command.capability, command.kind) {
             (195, 660) => {
                 assert_eq!(command.payload, 0u32.to_be_bytes());
@@ -48,7 +86,7 @@ impl Stepper for Peer {
             }
             (448, 732) => {
                 assert_eq!(command.payload, 258u32.to_be_bytes());
-                State {
+                let mut payload = State {
                     definition: 258,
                     revision: 123,
                     slots: [None, None],
@@ -59,7 +97,25 @@ impl Stepper for Peer {
                     orbs: 1,
                 }
                 .encode()
-                .ok_or(SessionError::SessionUnusable)?
+                .ok_or(SessionError::SessionUnusable)?;
+                if self.feature_selected(736) {
+                    payload.extend([42; 16]);
+                }
+                payload
+            }
+            (736, 6476) => {
+                let peer = self.receipt.as_ref().ok_or(SessionError::SessionUnusable)?;
+                assert!(peer.selected);
+                let request =
+                    Request::decode(&command.payload).ok_or(SessionError::SessionUnusable)?;
+                peer.queries
+                    .lock()
+                    .map_err(|_| SessionError::SessionUnusable)?
+                    .push(request);
+                peer.response
+                    .as_ref()
+                    .and_then(Reply::encode)
+                    .ok_or(SessionError::SessionUnusable)?
             }
             (195, 379) => {
                 let paid = ModificationRequest::decode(command.kind, &command.payload)
@@ -72,6 +128,9 @@ impl Stepper for Peer {
                     .paid
                     .lock()
                     .map_err(|_| SessionError::SessionUnusable)? = Some(paid);
+                if self.receipt.is_some() {
+                    return Err(std::io::Error::from(std::io::ErrorKind::ConnectionReset).into());
+                }
                 ModificationReply {
                     result: ModificationResult::Accepted,
                     slot: None,
@@ -80,12 +139,7 @@ impl Stepper for Peer {
             }
             _ => return Err(SessionError::SessionUnusable),
         };
-        Ok(GatedCommandResult {
-            command_id: u64::from(command.kind),
-            status: CommandStatus::Accepted,
-            server_sequence: 1,
-            payload,
-        })
+        Ok(accepted(payload))
     }
     async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
         Err(SessionError::SessionUnusable)
@@ -120,6 +174,7 @@ fn proficiency_session_routes_state_from_native_selection_into_exact_paid_revisi
                 let task = tokio::spawn(run_session(
                     Peer {
                         paid: Arc::clone(&paid),
+                        receipt: None,
                     },
                     commands,
                     outbox,
@@ -170,4 +225,214 @@ fn proficiency_session_routes_state_from_native_selection_into_exact_paid_revisi
         })?
         .join()
         .map_err(|_| "proficiency session thread panicked")?
+}
+
+type TestResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+#[test]
+fn proficiency_lost_reply_recovers_original_once() -> TestResult {
+    proficiency_receipt_reconnect(
+        "original-character",
+        false,
+        Some(Reply::Modified(ModificationReply {
+            result: ModificationResult::Accepted,
+            slot: None,
+        })),
+    )
+}
+
+#[test]
+fn proficiency_lost_reply_not_found_clears_without_applying() -> TestResult {
+    proficiency_receipt_reconnect("missing-character", false, Some(Reply::NotFound))
+}
+
+#[test]
+fn proficiency_reconnect_without_receipt_capability_uses_legacy_path() -> TestResult {
+    proficiency_receipt_reconnect("legacy-character", true, None)
+}
+
+#[test]
+fn proficiency_stale_receipt_is_ignored_after_outstanding_clears() -> TestResult {
+    proficiency_receipt_reconnect("stale-character", true, Some(Reply::NotFound))
+}
+
+fn proficiency_receipt_reconnect(
+    character: &'static str,
+    readmit: bool,
+    reply: Option<Reply>,
+) -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    let paid = Arc::new(Mutex::new(None));
+                    let queries = Arc::new(Mutex::new(Vec::new()));
+                    let (link, commands, outbox) = play_channel();
+                    link.world_channels(character, "", &[]);
+                    let task = tokio::spawn(run_session(
+                        Peer {
+                            paid: paid.clone(),
+                            receipt: Some(ReceiptPeer {
+                                session: 1,
+                                next_command_id: 31,
+                                response: None,
+                                selected: true,
+                                queries: queries.clone(),
+                            }),
+                        },
+                        commands,
+                        outbox,
+                    ));
+                    tokio::time::timeout(Duration::from_secs(2), async {
+                        while !link.weapon_proficiency_panel().state_selected {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await?;
+                    link.weapon_proficiency_request(Intent::Catalogue);
+                    tokio::time::timeout(Duration::from_secs(2), async {
+                        while link.weapon_proficiency_panel().catalogue.is_none() {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await?;
+                    link.weapon_proficiency_select_weapon(0);
+                    tokio::time::timeout(Duration::from_secs(2), async {
+                        while link.weapon_proficiency_panel().shaping.is_none() {
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await?;
+                    link.weapon_proficiency_request(Intent::Modify);
+                    tokio::time::timeout(Duration::from_secs(2), task).await??;
+                    assert!(paid.lock().map_err(|_| "paid command lock")?.is_some());
+                    drop(link);
+
+                    let (link, commands, outbox) = play_channel();
+                    link.world_channels(character, "", &[]);
+                    let task = tokio::spawn(run_session(
+                        Peer {
+                            paid,
+                            receipt: Some(ReceiptPeer {
+                                session: 2,
+                                next_command_id: 51,
+                                response: reply.clone(),
+                                selected: reply.is_some(),
+                                queries: queries.clone(),
+                            }),
+                        },
+                        commands,
+                        outbox,
+                    ));
+                    tokio::time::timeout(Duration::from_secs(2), async {
+                        loop {
+                            let panel = link.weapon_proficiency_panel();
+                            if panel.state_selected
+                                && !panel.pending
+                                && (reply.is_none()
+                                    || panel.result.is_some()
+                                    || panel.feedback.is_some())
+                            {
+                                break;
+                            }
+                            tokio::task::yield_now().await;
+                        }
+                    })
+                    .await?;
+                    let panel = link.weapon_proficiency_panel();
+                    match &reply {
+                        Some(Reply::Modified(_)) => {
+                            assert!(
+                                panel
+                                    .result
+                                    .as_deref()
+                                    .is_some_and(|v| v.contains("Accepted"))
+                            );
+                            assert!(panel.state_refresh_needed);
+                        }
+                        Some(Reply::NotFound) => {
+                            assert!(panel.result.is_none());
+                            assert!(panel.shaping.is_none());
+                            assert_eq!(panel.revision, 0);
+                            assert_eq!(
+                                panel.feedback,
+                                Some("The server refused the proficiency action")
+                            );
+                        }
+                        _ => {
+                            assert!(panel.result.is_none());
+                            assert!(panel.feedback.is_none());
+                        }
+                    }
+                    let expected = Request {
+                        actor_placement: [42; 16],
+                        original_session: oteryn_protocol_oteryn::GameSessionId::decode(
+                            &receipt_session(1),
+                        )?,
+                        original_command_id: std::num::NonZeroU64::new(34).ok_or("mutation id")?,
+                        submission: Submission::Modify,
+                    };
+                    assert_eq!(
+                        queries
+                            .lock()
+                            .map_err(|_| "receipt queries lock")?
+                            .as_slice(),
+                        if reply.is_some() {
+                            std::slice::from_ref(&expected)
+                        } else {
+                            &[]
+                        },
+                    );
+                    drop(link);
+                    task.await?;
+
+                    if readmit {
+                        let (link, commands, outbox) = play_channel();
+                        link.world_channels(character, "", &[]);
+                        let task = tokio::spawn(run_session(
+                            Peer {
+                                paid: Arc::new(Mutex::new(None)),
+                                receipt: Some(ReceiptPeer {
+                                    session: 3,
+                                    next_command_id: 71,
+                                    response: Some(Reply::Modified(ModificationReply {
+                                        result: ModificationResult::Accepted,
+                                        slot: None,
+                                    })),
+                                    selected: true,
+                                    queries: queries.clone(),
+                                }),
+                            },
+                            commands,
+                            outbox,
+                        ));
+                        tokio::time::timeout(Duration::from_secs(2), async {
+                            while !link.weapon_proficiency_panel().state_selected {
+                                tokio::task::yield_now().await;
+                            }
+                        })
+                        .await?;
+                        link.weapon_proficiency_request(Intent::Catalogue);
+                        tokio::time::timeout(Duration::from_secs(2), async {
+                            while link.weapon_proficiency_panel().catalogue.is_none() {
+                                tokio::task::yield_now().await;
+                            }
+                        })
+                        .await?;
+                        assert_eq!(
+                            queries.lock().map_err(|_| "receipt queries lock")?.len(),
+                            usize::from(reply.is_some()),
+                        );
+                        assert!(link.weapon_proficiency_panel().result.is_none());
+                        drop(link);
+                        task.await?;
+                    }
+                    Ok(())
+                })
+        })?
+        .join()
+        .map_err(|_| "proficiency receipt session thread panicked")?
 }
