@@ -14,6 +14,9 @@ macro_rules! closed {
 #[path = "phase2.rs"]
 mod phase2;
 pub use phase2::*;
+#[path = "restore_lifecycle.rs"]
+mod restore_lifecycle;
+pub use restore_lifecycle::*;
 
 closed!(ReadParams { preview_digest: Option<String> });
 closed!(Page { #[schemars(range(min = 1, max = 100))] limit: u16, cursor: Option<String> });
@@ -162,11 +165,14 @@ operations! {
     AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
+    DbMigrationsApply => ("db.migrations.apply", 4, Command, R4, "game.db.admin", ApplyMigrationsParams, ApplyMigrationsResult),
+    DbRestore => ("db.restore", 4, Command, R4, "game.db.admin", DatabaseRestoreParams, DatabaseRestoreResult),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
     OpsAlertsAck => ("ops.alerts.ack", 2, Command, R2, "game.ops.write", AlertAckParams, AlertAckResult),
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
     OpsLogsTail => ("ops.logs.tail", 2, Query, R1, "game.ops.logs.read", LogsParams, LogsResult),
     OpsMetricsSeries => ("ops.metrics.series", 2, Query, R0, "game.ops.read", MetricsParams, MetricsResult),
+    PlayerCharacterRestore => ("player.character.restore", 4, Command, R4, "game.player.value.write", CharacterRestoreParams, CharacterRestoreResult),
     PlayerGmGrant => ("player.gm.grant", 3, Command, R3, "game.staff.admin", GmGrantParams, GmGrantResult),
     PlayerKick => ("player.kick", 2, Command, R2, "game.player.moderate", KickParams, KickResult),
     PlayerMessage => ("player.message", 2, Command, R2, "game.player.moderate", MessageParams, MessageResult),
@@ -238,6 +244,7 @@ impl Operation {
             | Self::WorldStateSet => present(&target.world_id),
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::PlayerCharacterGet
+            | Self::PlayerCharacterRestore
             | Self::PlayerInventoryGet
             | Self::PlayerKick
             | Self::PlayerMessage
@@ -257,7 +264,11 @@ impl Operation {
         let incompatible = match self {
             Self::PlayerGmGrant | Self::PlayerStatsSet => target.node_id.is_some(),
             op if op.is_sanction_write() => target.node_id.is_some(),
-            Self::AdminPolicyGet | Self::DbMigrationsList | Self::DbStatus => {
+            Self::AdminPolicyGet
+            | Self::DbMigrationsApply
+            | Self::DbMigrationsList
+            | Self::DbRestore
+            | Self::DbStatus => {
                 target.world_id.is_some()
                     || target.node_id.is_some()
                     || target.character_id.is_some()
@@ -272,6 +283,9 @@ impl Operation {
                     || target.account_ref.is_some()
                     || (matches!(self, Self::WorldGet | Self::WorldList)
                         && target.node_id.is_some())
+            }
+            Self::PlayerCharacterRestore => {
+                target.node_id.is_some() || target.account_ref.is_some()
             }
             Self::PlayerCharacterGet
             | Self::PlayerInventoryGet

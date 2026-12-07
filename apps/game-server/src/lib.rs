@@ -105,6 +105,7 @@ pub use oteryn_gameplay_world::map;
 )]
 #[allow(unused_imports, reason = "preserve the former server module path")]
 use oteryn_gameplay_world::movement;
+pub mod adm_g18_staging;
 pub mod node;
 pub use oteryn_gameplay_progression::wheel_gem_data;
 pub use oteryn_gameplay_social::premium;

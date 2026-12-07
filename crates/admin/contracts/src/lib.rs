@@ -6,6 +6,8 @@ mod envelope;
 mod host_lifecycle;
 mod json;
 mod node_admin;
+#[cfg(test)]
+mod restore_lifecycle_tests;
 mod schema;
 mod world_lifecycle;
 mod wire_versions;

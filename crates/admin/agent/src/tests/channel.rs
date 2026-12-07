@@ -1,4 +1,6 @@
 use super::*;
+mod adm_g18_migrations;
+
 #[path = "adm_g10.rs"]
 mod adm_g10;
 use crate::{
