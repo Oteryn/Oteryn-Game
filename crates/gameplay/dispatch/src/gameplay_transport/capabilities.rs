@@ -114,12 +114,10 @@ const BUNDLE_WORLD_UNTIMED_ARRAY: [OfferedCapability; BUNDLE_WORLD_UNTIMED_LEN] 
 pub(super) const BUNDLE_WORLD_UNTIMED_OFFERED_CAPABILITIES: &[OfferedCapability] =
     &BUNDLE_WORLD_UNTIMED_ARRAY;
 
-/// Bound of one session's selection. A test keeps the production offered set within it.
-/// CAPCAP-1 raised it from 32 to 64, CAPCAP-2 to 112, CAPCAP-4 to 128 and the WU26 native-client
-/// batch to 160. The combined package and capabilities 615–617 fit within 224, with room for
-/// conditional offers such as Training, Store, rule-violation and character presentation.
-/// A selection larger than this bound fails as `SelectionUnavailable`.
-pub const SELECTED_CAPACITY: usize = 224;
+/// Bound of one session's selection. The bundle with Training and Store already
+/// needs 225 slots, before additional mechanic offers. Keep the selection below
+/// the wire limit. Larger selections fail as `SelectionUnavailable`.
+pub const SELECTED_CAPACITY: usize = 255;
 const _: () = {
     assert!(BUNDLE_WORLD_OFFERED_CAPABILITIES.len() <= SELECTED_CAPACITY);
     assert!(SELECTED_CAPACITY < oteryn_protocol_oteryn::MAX_CAPABILITY_COUNT);

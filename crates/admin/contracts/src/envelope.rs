@@ -109,6 +109,25 @@ pub enum ErrorCode {
     DeletionScheduleSuperseded,
     DeletionStatusUnavailable,
     ScopeDenied,
+    AudienceNotAllowed,
+    BroadcastExpired,
+    BroadcastRateLimited,
+    MessageInvalid,
+    TemplateStale,
+    CaseScopeRequired,
+    CursorStale,
+    EventFamilyDenied,
+    EvidenceCutIncomplete,
+    WindowOutsideRetention,
+    CharCmdCharacterInSession,
+    CharCmdNameInvalid,
+    CharCmdNameUnavailable,
+    CharCmdOwnerMismatch,
+    CharCmdStalePrecondition,
+    SessionGenerationMismatch,
+    SessionNotActive,
+    SessionOwnerSuperseded,
+    SessionTerminationUnconfirmed,
 }
 impl ErrorCode {
     pub fn retryable(self) -> bool {
@@ -117,6 +136,8 @@ impl ErrorCode {
             Self::AdmTargetUnavailable
                 | Self::AdmBusy
                 | Self::AdmInternal
+                | Self::BroadcastRateLimited
+                | Self::SessionTerminationUnconfirmed
                 | Self::DeletionStatusUnavailable
         )
     }
