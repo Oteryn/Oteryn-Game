@@ -135,8 +135,12 @@ pub(super) fn physical_context(
             case,
             Physical::PublicNativeWave | Physical::PublicNativeCombat
         );
-        let source_hall =
-            public_native || matches!(case, Physical::Source | Physical::RotationRestart);
+        // The public-wave case uses the donor hall. The combat case uses the
+        // open arena bundle so line-of-sight remains available to the spell kits.
+        let source_hall = matches!(
+            case,
+            Physical::PublicNativeWave | Physical::Source | Physical::RotationRestart
+        );
         let mechanics_test_context = mechanics_test_context && !matches!(case, Physical::Source);
         let unqualified_pool = !mechanics_test_context && !public_native;
         let world = if source_hall {

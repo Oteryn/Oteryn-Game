@@ -401,10 +401,17 @@ pub(super) async fn execute_proposals(
                 continue;
             }
         };
-        if source.chain.is_some() {
-            let prepared =
-                timers::prepare_chain_map(runtime, map, &reader, proposal, stamp, attack, now)
-                    .await;
+        if let Some(chain) = &source.chain {
+            let prepared = timers::prepare_chain_map(
+                runtime,
+                map,
+                &reader,
+                chain.chain_asset_binding.is_some(),
+                stamp,
+                attack,
+                now,
+            )
+            .await;
             let mut facts = match prepared {
                 Ok(facts) => facts,
                 Err(PreparationError::Unavailable) => return Err(()),
