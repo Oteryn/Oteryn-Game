@@ -176,6 +176,7 @@ operations! {
     SanctionRevoke => ("sanction.revoke", 2, Command, R3, "game.sanction.ban", RevokeParams, RevokeResult),
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
+    WorldMaintenanceControl => ("world.maintenance.control", 3, Command, R4, "game.world.maintenance.set", crate::MaintenanceParams, crate::MaintenanceResult),
     WorldMotdSet => ("world.motd.set", 2, Command, R2, "game.world.ops", MotdParams, MotdResult),
     WorldRestart => ("world.restart", 2, Command, R3, "game.world.ops", RestartParams, RestartResult),
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
@@ -224,6 +225,7 @@ impl Operation {
         let valid = match self {
             Self::AnalyticsQuery
             | Self::WorldGet
+            | Self::WorldMaintenanceControl
             | Self::WorldMotdSet
             | Self::WorldRestart
             | Self::WorldSaveNow

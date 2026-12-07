@@ -77,6 +77,7 @@ commands! {
     PlayerMessage("player.message"): MessageParams => MessageResult,
     PlayerTeleport("player.teleport"): TeleportParams => TeleportResult,
     WorldBroadcast("world.broadcast"): MessageParams => BroadcastResult,
+    WorldMaintenanceControl("world.maintenance.control"): MaintenanceParams => MaintenanceResult,
     WorldMotdSet("world.motd.set"): MotdParams => MotdResult,
     WorldRestart("world.restart"): RestartParams => RestartResult,
     WorldSaveNow("world.save_now"): ReadParams => SaveReceipt,
@@ -112,4 +113,8 @@ pub enum NodeAdminReply {
 }
 
 /// Operations with a runtime owner wired on this build.
-pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[Operation::PlayerKick, Operation::WorldStateSet];
+pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
+    Operation::PlayerKick,
+    Operation::WorldMaintenanceControl,
+    Operation::WorldStateSet,
+];

@@ -170,6 +170,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                             .operations
                             .get(op.name())
                             .is_some_and(|rule| rule.worlds.contains(&route.world_id))
+                            && (**op != Operation::WorldMaintenanceControl
+                                || self.config.environment_trust.is_some())
                     })
                     .map(|op| op.name().into()),
             );
@@ -485,7 +487,8 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         request: &Request,
         receipt: NodeReceipt,
     ) -> Result<Response, FinishError> {
-        let result = (!request.dry_run).then(|| receipt.result.into());
+        let result = (!request.dry_run || op == Operation::WorldMaintenanceControl)
+            .then(|| receipt.result.into());
         let mut response = self.response(request, Ok(result))?;
         response.request_id = receipt.request_id;
         response.game_ledger_id = Some(receipt.ledger_id);

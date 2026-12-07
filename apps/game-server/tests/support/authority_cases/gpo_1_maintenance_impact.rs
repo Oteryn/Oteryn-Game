@@ -535,3 +535,204 @@ fn run_case(
         .map_err(|_| "maintenance impact test thread failed")?
         .map_err(Into::into)
 }
+
+#[test]
+fn gpo_1_job_admission_binds_the_approved_plan_and_commits_with_the_attempt_receipt() -> TestResult
+{
+    run_case("gpo_1_job_admission", |h| {
+        Box::pin(async move {
+            use oteryn_gameplay_durability::admin_effects::{
+                Attempt, authorize_effect, lock_effect_attempt, record_effect_attempt,
+                register_effect_attempt, store_effect_preview,
+            };
+            let target = json!({"world_id": WORLD, "node_id": null, "character_id": null, "account_ref": null});
+            let grants = ["requester", "approver"].map(|admin_id| {
+                json!({
+                    "admin_id":admin_id,"operation":"world.maintenance.control","version":1,
+                    "permission":"game.world.maintenance.set","target":target
+                })
+            });
+            let active: bool =
+                sqlx::query_scalar("SELECT game_admin_replace_effect_authority('test',1,$1)")
+                    .bind(sqlx::types::Json(grants))
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert!(active);
+            let owned: bool =
+                sqlx::query_scalar("SELECT game_admin_set_effect_owner('world/'||$1,'agent',1)")
+                    .bind(WORLD)
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert!(owned);
+            let provisioned: String = sqlx::query_scalar(
+                "SELECT game_register_maintenance_window_v1($1::text::uuid,$2::text::uuid,
+                    statement_timestamp()-interval '1 hour',statement_timestamp()+interval '1 hour')",
+            ).bind(WINDOW).bind(WORLD).fetch_one(&h.pool).await?;
+            assert_eq!(provisioned, "created");
+
+            let (issued, expires): (String, String) = sqlx::query_as(
+                "SELECT clock_timestamp()::text,(clock_timestamp()+interval '5 minutes')::text",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            let (starts_at, ends_at): (String, String) = sqlx::query_as(
+                "SELECT (extract(epoch FROM starts_at)*1000000)::numeric(30,0)::text,
+                        (extract(epoch FROM ends_at)*1000000)::numeric(30,0)::text
+                   FROM public.game_read_maintenance_window_v1($1::text::uuid,$2::text::uuid)",
+            )
+            .bind(WINDOW)
+            .bind(WORLD)
+            .fetch_one(&h.pool)
+            .await?;
+            let impact: Value = serde_json::from_str(FIXTURES)?;
+            let channel = &impact["snapshot"];
+            let plan: oteryn_admin_contracts::MaintenancePlan = serde_json::from_value(json!({
+                "action":"ENTER_MAINTENANCE","world_id":WORLD,"node_id":channel["scope"]["node_id"],
+                "build_revision":oteryn_error_codes::build_id(env!("CARGO_PKG_VERSION")),
+                "window":{"window_id":WINDOW,"starts_at_unix_us":starts_at,"ends_at_unix_us":ends_at},
+                "channels":[{
+                    "channel_id":channel["scope"]["channel_id"],"node_id":channel["scope"]["node_id"],
+                    "registration_revision":channel["scope"]["registration_revision"],
+                    "scope_ownership_generation":channel["scope"]["scope_ownership_generation"],
+                    "admission_state":channel["game_admission"]["state"],
+                    "admission_revision":channel["game_admission"]["revision"],
+                    "runtime_revision":channel["runtime"]["publication_revision"],
+                    "ready":channel["runtime"]["ready"],
+                    "active_sessions":channel["resident_sessions"]["active"],
+                    "reconnecting_sessions":channel["resident_sessions"]["reconnecting"]
+                }],
+                "stages":[{"stage":"close_admission","permission":"game.world.maintenance.set","deadline_unix_us":ends_at}]
+            }))?;
+            let mut typed: oteryn_admin_contracts::Request = serde_json::from_value(json!({
+                "contract":oteryn_admin_contracts::CONTRACT,
+                "operation":"world.maintenance.control","kind":"command","operation_version":1,
+                "request_id":"0197b300-8000-7000-8000-000000000051",
+                "admin_operation_id":"0197b300-8000-7000-8000-000000000052",
+                "risk_class":"R4","dry_run":true,"target":target,
+                "actor":{"admin_id":"requester","permission":"game.world.maintenance.set","step_up_at":issued,
+                         "roles":["game_operator"],"mfa_at":issued,"ip_hash":"fixture-operator","session_ref":"fixture-session"},
+                "reason":{"code":"TEST","text":"maintenance","ticket_ref":"case-1"},
+                "approvals":[],"issued_at":issued,"expires_at":expires,
+                "params":{"maintenance_window_id":WINDOW,"action":"ENTER_MAINTENANCE",
+                    "expected_runtime_revision":channel["runtime"]["publication_revision"],
+                    "expected_owner_epoch":channel["scope"]["scope_ownership_generation"],
+                    "expected_build_revision":plan.build_revision,"readiness_ref":null},
+                "nonce":"KSkpKSkpKSkpKSkpKSkpKQ","signer_key_id":"fixture-key","signature":""
+            }))?;
+            typed.signature = oteryn_admin_contracts::sign(
+                &typed,
+                &ed25519_dalek::SigningKey::from_bytes(&[41; 32]),
+            )
+            .map_err(debug)?;
+            let preview = oteryn_admin_contracts::EffectPreview::new(
+                &typed,
+                oteryn_admin_contracts::PreviewImpact::WorldMaintenance { plan: plan.clone() },
+            )
+            .map_err(debug)?;
+            let preview_digest = preview.digest().map_err(debug)?;
+            let intent = oteryn_admin_contracts::effect_command_digest(&typed).map_err(debug)?;
+            let plan_digest = oteryn_admin_contracts::digest(&plan).map_err(debug)?;
+            let mut request = serde_json::to_value(typed)?;
+            let plan = serde_json::to_value(plan)?;
+            let artifact = serde_json::to_value(preview)?;
+            let targets = [target];
+            let mut preview = h.pool.begin().await?;
+            register_effect_attempt(&mut preview, &request, &intent, "agent", 1)
+                .await
+                .map_err(debug)?;
+            authorize_effect(&mut preview, &request, &targets)
+                .await
+                .map_err(debug)?;
+            store_effect_preview(&mut preview, &request, &preview_digest, &artifact)
+                .await
+                .map_err(debug)?;
+            record_effect_attempt(&mut preview,&request,"agent",&json!({
+                "request_id":request["request_id"],"admin_operation_id":request["admin_operation_id"]
+            })).await.map_err(debug)?;
+            preview.commit().await?;
+
+            let approved_at: String = sqlx::query_scalar("SELECT clock_timestamp()::text")
+                .fetch_one(&h.pool)
+                .await?;
+            request["request_id"] = json!("0197b300-8000-7000-8000-000000000053");
+            request["admin_operation_id"] = json!("0197b300-8000-7000-8000-000000000054");
+            request["dry_run"] = json!(false);
+            request["issued_at"] = json!(approved_at);
+            request["params"]["preview_digest"] = json!(preview_digest);
+            request["approvals"] = json!([{"admin_id":"approver","approval_id":"window-approval","approved_at":approved_at}]);
+            let mut execution: oteryn_admin_contracts::Request = serde_json::from_value(request)?;
+            execution.signature = oteryn_admin_contracts::sign(
+                &execution,
+                &ed25519_dalek::SigningKey::from_bytes(&[41; 32]),
+            )
+            .map_err(debug)?;
+            let execution_intent =
+                oteryn_admin_contracts::effect_command_digest(&execution).map_err(debug)?;
+            let request = serde_json::to_value(execution)?;
+            let saved: bool = sqlx::query_scalar("SELECT game_admin_record_effect_approval($1)")
+                .bind(sqlx::types::Json(json!({
+                    "contract":"oteryn.admin-effect-approval.v1",
+                    "approval_id":"window-approval","operation_id":request["admin_operation_id"],
+                    "requester":"requester","approver":"approver","approved_at":approved_at,
+                    "approver_step_up_at":issued,"authority_revision":1,"approval_revision":1,
+                    "preview_digest":preview_digest
+                })))
+                .fetch_one(&h.pool)
+                .await?;
+            assert!(saved);
+
+            let admission =
+                "SELECT status,job_id::text FROM public.game_admit_maintenance_job_v1($1,$2,$3,$4)";
+            let mut tx = h.pool.begin().await?;
+            register_effect_attempt(&mut tx, &request, &execution_intent, "agent", 1)
+                .await
+                .map_err(debug)?;
+            assert_eq!(
+                lock_effect_attempt(&mut tx, &request, "agent")
+                    .await
+                    .map_err(debug)?,
+                Attempt::Registered
+            );
+            let mut altered_plan = plan.clone();
+            altered_plan["node_id"] = json!(WORLD);
+            let stale: (String, Option<String>) = sqlx::query_as(admission)
+                .bind(sqlx::types::Json(&request))
+                .bind(sqlx::types::Json(&targets))
+                .bind(sqlx::types::Json(altered_plan))
+                .bind(&plan_digest)
+                .fetch_one(&mut *tx)
+                .await?;
+            assert_eq!(stale, ("ADM_PREVIEW_STALE".to_owned(), None));
+            let (status, job): (String, Option<String>) = sqlx::query_as(admission)
+                .bind(sqlx::types::Json(&request))
+                .bind(sqlx::types::Json(&targets))
+                .bind(sqlx::types::Json(&plan))
+                .bind(&plan_digest)
+                .fetch_one(&mut *tx)
+                .await?;
+            assert_eq!(status, "admitted");
+            let job = job.ok_or("admission receipt needs a Job ID")?;
+            record_effect_attempt(&mut tx,&request,"agent",&json!({
+                "request_id":request["request_id"],"admin_operation_id":request["admin_operation_id"],
+                "result":{"maintenance_job_id":job}
+            })).await.map_err(debug)?;
+            tx.commit().await?;
+
+            let mut replay = h.pool.begin().await?;
+            assert_eq!(
+                lock_effect_attempt(&mut replay, &request, "agent")
+                    .await
+                    .map_err(debug)?,
+                Attempt::Recorded
+            );
+            replay.rollback().await?;
+            let (count, durable_id): (i64, String) = sqlx::query_as(
+                "SELECT count(*),min(job_id::text) FROM public.admin_maintenance_jobs",
+            )
+            .fetch_one(&h.pool)
+            .await?;
+            assert_eq!((count, durable_id), (1, job));
+            Ok(())
+        })
+    })
+}

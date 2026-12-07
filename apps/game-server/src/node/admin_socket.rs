@@ -32,6 +32,9 @@ use tokio::{
     time::timeout,
 };
 
+#[path = "world_maintenance.rs"]
+mod world_maintenance;
+
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -336,13 +339,15 @@ async fn prepare<'a>(
         target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
         target["channel_id"] = json!(scope.channel);
     }
-    authorize_legacy_effect(&mut tx, &request_json, &[target])
-        .await
-        .map_err(|error| match error {
-            AuthorityError::Forbidden => refused(E::AdmForbidden),
-            AuthorityError::Expired => refused(E::AdmExpired),
-            AuthorityError::Database(error) => read_error(error),
-        })?;
+    if !matches!(input.command, NodeCommand::WorldMaintenanceControl(_)) {
+        authorize_legacy_effect(&mut tx, &request_json, &[target])
+            .await
+            .map_err(|error| match error {
+                AuthorityError::Forbidden => refused(E::AdmForbidden),
+                AuthorityError::Expired => refused(E::AdmExpired),
+                AuthorityError::Database(error) => read_error(error),
+            })?;
+    }
     let canonical_preview = attempt != Attempt::Legacy;
     let (result, preview) = match input.command {
         NodeCommand::PlayerKick(mut params) => {
@@ -379,6 +384,17 @@ async fn prepare<'a>(
                 fence_kick(&mut tx, &session, &result).await?;
             }
             (NodeResult::PlayerKick(result), preview)
+        }
+        NodeCommand::WorldMaintenanceControl(params) => {
+            world_maintenance::prepare(
+                &mut tx,
+                scope,
+                request,
+                &request_json,
+                params,
+                canonical_preview,
+            )
+            .await?
         }
         NodeCommand::WorldStateSet(params) => {
             set_world_state(&mut tx, scope, request, params, canonical_preview).await?

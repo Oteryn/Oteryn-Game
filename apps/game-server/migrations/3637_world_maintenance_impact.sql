@@ -262,3 +262,119 @@ END;
 $$;
 
 REVOKE ALL ON FUNCTION public.game_maintenance_scope_impact_v1(uuid, uuid, uuid) FROM PUBLIC;
+
+CREATE TABLE public.admin_maintenance_jobs (
+    job_id uuid PRIMARY KEY,
+    admission_request_id uuid NOT NULL UNIQUE,
+    operation_id uuid NOT NULL UNIQUE,
+    window_id uuid NOT NULL REFERENCES public.admin_maintenance_windows (window_id),
+    world_id uuid NOT NULL,
+    deadline timestamptz NOT NULL,
+    plan_digest text NOT NULL CHECK (plan_digest ~ '^[A-Za-z0-9_-]{43}$'),
+    plan jsonb NOT NULL CHECK (jsonb_typeof(plan) = 'object'),
+    admitted_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
+CREATE INDEX admin_maintenance_jobs_window ON public.admin_maintenance_jobs (window_id);
+
+-- Freeze only the Game-owned topology evidence used by the admission plan.
+-- The enclosing node transaction already holds the admission-relation fence.
+CREATE FUNCTION public.game_lock_maintenance_topology_v1()
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    LOCK TABLE public.game_runtime_scope_assignments,
+        public.game_durability_admission_runtime_guards IN SHARE MODE NOWAIT;
+END;
+$$;
+
+CREATE FUNCTION public.game_maintenance_job_deadline_v1()
+RETURNS trigger LANGUAGE plpgsql SET search_path = pg_catalog, pg_temp AS $$
+BEGIN
+    IF clock_timestamp() >= NEW.deadline THEN
+        RAISE EXCEPTION USING ERRCODE = 'AD001', MESSAGE = 'Game maintenance window elapsed';
+    END IF;
+    RETURN NULL;
+END;
+$$;
+
+CREATE CONSTRAINT TRIGGER admin_maintenance_job_deadline
+AFTER INSERT ON public.admin_maintenance_jobs DEFERRABLE INITIALLY DEFERRED
+FOR EACH ROW EXECUTE FUNCTION public.game_maintenance_job_deadline_v1();
+
+REVOKE ALL ON public.admin_maintenance_jobs FROM PUBLIC;
+REVOKE ALL ON FUNCTION public.game_lock_maintenance_topology_v1(),
+    public.game_maintenance_job_deadline_v1() FROM PUBLIC;
+
+-- The node has already authenticated the envelope and reconstructed the
+-- preview under its topology and admission locks. This durable owner also
+-- compares the retained plan so a receipt cannot admit a different job.
+CREATE FUNCTION public.game_admit_maintenance_job_v1(
+    p_request jsonb, p_targets jsonb, p_plan jsonb, p_plan_digest text
+) RETURNS TABLE (status text, job_id uuid)
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+    v_deadline timestamptz;
+    v_authority text;
+    v_job_id uuid;
+BEGIN
+    IF p_request->>'operation' IS DISTINCT FROM 'world.maintenance.control'
+        OR p_request->>'risk_class' IS DISTINCT FROM 'R4'
+        OR p_request->>'dry_run' IS DISTINCT FROM 'false'
+        OR p_request #>> '{target,world_id}' IS DISTINCT FROM p_plan->>'world_id'
+        OR (p_request #>> '{target,node_id}' IS NOT NULL
+            AND p_request #>> '{target,node_id}' IS DISTINCT FROM p_plan->>'node_id')
+        OR p_request #>> '{params,action}' IS DISTINCT FROM p_plan->>'action'
+        OR p_request #>> '{params,maintenance_window_id}' IS DISTINCT FROM p_plan #>> '{window,window_id}'
+        OR jsonb_typeof(p_plan->'stages') IS DISTINCT FROM 'array'
+        OR jsonb_array_length(p_plan->'stages') = 0
+    THEN
+        RETURN QUERY SELECT 'ADM_INVALID_PARAMS'::text, NULL::uuid;
+        RETURN;
+    END IF;
+
+    -- Multi-permission plans require the shared stage-authorization profile.
+    IF EXISTS (
+        SELECT 1 FROM jsonb_array_elements(p_plan->'stages') AS stage
+        WHERE stage->>'permission' IS DISTINCT FROM p_request #>> '{actor,permission}'
+    ) THEN
+        RETURN QUERY SELECT 'ADM_FORBIDDEN'::text, NULL::uuid;
+        RETURN;
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM public.admin_effect_previews p
+        WHERE p.preview_digest = p_request #>> '{params,preview_digest}'
+          AND p.preview #> '{impact,plan}' = p_plan
+          AND p.valid_until > clock_timestamp()
+    ) THEN
+        RETURN QUERY SELECT 'ADM_PREVIEW_STALE'::text, NULL::uuid;
+        RETURN;
+    END IF;
+
+    SELECT ends_at INTO v_deadline FROM public.game_lock_maintenance_window_v1(
+        (p_plan #>> '{window,window_id}')::uuid, (p_plan->>'world_id')::uuid);
+    IF NOT FOUND THEN
+        RETURN QUERY SELECT 'ADM_PRECONDITION_FAILED'::text, NULL::uuid;
+        RETURN;
+    END IF;
+
+    v_authority := public.game_admin_authorize_effect(p_request, p_targets, true);
+    IF v_authority <> 'authorized' THEN
+        RETURN QUERY SELECT
+            CASE WHEN v_authority = 'expired' THEN 'ADM_EXPIRED' ELSE 'ADM_FORBIDDEN' END,
+            NULL::uuid;
+        RETURN;
+    END IF;
+
+    INSERT INTO public.admin_maintenance_jobs AS job
+        (job_id, admission_request_id, operation_id, window_id, world_id, deadline, plan_digest, plan)
+    VALUES (
+        uuidv7(), (p_request->>'request_id')::uuid, (p_request->>'admin_operation_id')::uuid,
+        (p_plan #>> '{window,window_id}')::uuid, (p_plan->>'world_id')::uuid,
+        v_deadline, p_plan_digest, p_plan
+    )
+    RETURNING job.job_id INTO v_job_id;
+    RETURN QUERY SELECT 'admitted'::text, v_job_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION public.game_admit_maintenance_job_v1(jsonb, jsonb, jsonb, text) FROM PUBLIC;

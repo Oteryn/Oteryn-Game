@@ -92,6 +92,23 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "world.maintenance.control"
+        },
+        "params": {
+          "$ref": "#/$defs/MaintenanceParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "world.motd.set"
         },
         "params": {
@@ -215,6 +232,55 @@
       "additionalProperties": false,
       "required": [
         "expected_session_generation"
+      ]
+    },
+    "MaintenanceAction": {
+      "type": "string",
+      "enum": [
+        "ENTER_MAINTENANCE",
+        "EXIT_MAINTENANCE",
+        "DRAIN",
+        "RESTART"
+      ]
+    },
+    "MaintenanceParams": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/MaintenanceAction"
+        },
+        "expected_build_revision": {
+          "type": "string"
+        },
+        "expected_owner_epoch": {
+          "type": "string"
+        },
+        "expected_runtime_revision": {
+          "type": "string"
+        },
+        "maintenance_window_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "readiness_ref": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "action",
+        "maintenance_window_id",
+        "expected_runtime_revision",
+        "expected_owner_epoch",
+        "expected_build_revision"
       ]
     },
     "MessageParams": {

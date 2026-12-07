@@ -49,6 +49,9 @@ pub enum PreviewImpact {
         channel_id: String,
         session: PreviewSession,
     },
+    WorldMaintenance {
+        plan: crate::MaintenancePlan,
+    },
     WorldState {
         world_id: String,
         previous_revision: Option<String>,
@@ -75,6 +78,7 @@ impl EffectPreview {
     pub fn new(request: &Request, impact: PreviewImpact) -> Result<Self, WireError> {
         let operation = match &impact {
             PreviewImpact::PlayerKick { .. } => crate::Operation::PlayerKick,
+            PreviewImpact::WorldMaintenance { .. } => crate::Operation::WorldMaintenanceControl,
             PreviewImpact::WorldState { .. } => crate::Operation::WorldStateSet,
         };
         if request.operation != operation.name()
