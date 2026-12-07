@@ -1,0 +1,13 @@
+{
+  "operation": "world.state.set",
+  "operation_version": 1,
+  "params": {
+    "kick_sessions": false,
+    "state": "maintenance"
+  },
+  "result": {
+    "previous_state": "open",
+    "sessions_kicked": 0,
+    "state": "maintenance"
+  }
+}

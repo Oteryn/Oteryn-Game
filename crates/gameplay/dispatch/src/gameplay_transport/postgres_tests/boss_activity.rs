@@ -66,6 +66,7 @@ enum Case {
     SecurityActive,
     SecurityLost,
     Entry,
+    WideSelectionEntry,
     Difficulty,
     RadiantScraps(summer_scraps::Fight),
     EssenceUse,
@@ -117,6 +118,11 @@ fn srx3_rotten_essence_activity_scope_real_handoff_postgres() -> TestResult {
 #[test]
 fn boss_activity_postgres_real_wire_native_entry_and_scope_barrier() -> TestResult {
     run_scenario(Case::Entry)
+}
+
+#[test]
+fn capability_handoff_225_boss_entry_postgres() -> TestResult {
+    run_scenario(Case::WideSelectionEntry)
 }
 
 #[test]
@@ -796,6 +802,41 @@ fn scenario(case: Case) -> TestResult {
                 ),
                 "the fresh room contains its exact authored living boss before entry"
             );
+        }
+        if case == Case::WideSelectionEntry {
+            use crate::gameplay_transport::{loop_training, store};
+            let offered = store::with_store_offer(
+                loop_training::with_training_offer(BUNDLE_WORLD_OFFERED_CAPABILITIES),
+                true,
+            );
+            let supported: Vec<_> = offered.iter().map(|row| row.id).collect();
+            let selected = SelectedCapabilities::select(offered, &supported)
+                .ok_or("fully offered boss selection")?;
+            assert_eq!(selected.as_slice().len(), 225);
+            admitted.continuity.selected_capabilities = selected;
+
+            assert!(owner.remember_activity_connection(admitted));
+            let payload = wire::encode_boss_key(&boss_key).map_err(debug)?;
+            let (status, reply) = owner.boss_activity_wire(
+                admitted, admitted.continuity.next_command_id, wire::COMMAND_TYPE_BOSS_LEVER, &payload,
+            ).await.ok_or("boss entry with 225 capabilities was unavailable")?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let reply = wire::decode_boss_activity_reply(&reply).map_err(debug)?;
+            let BossActivityReply::Accepted { handoff, .. } = reply else {
+                return Err(format!("boss entry with 225 capabilities refused: {reply:?}").into());
+            };
+            let persisted: Vec<i64> = sqlx::query_scalar(
+                "SELECT selected_capabilities FROM game_activity_runtime_placements WHERE handoff_id=encode($1,'hex')::uuid",
+            )
+            .bind(handoff.as_slice())
+            .fetch_one(&h.pool)
+            .await?;
+            assert!(persisted.iter().copied().eq(selected.as_slice().iter().copied().map(i64::from)));
+            eprintln!("CAPABILITY_HANDOFF POSTGRES_CASE_COMPLETED boss_entry selected={}", persisted.len());
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
         }
         if let Some(key) = endgame_creature {
             let (_, reply, barrier) = exchange(&owner, &mut admitted, &boss_key, false).await?;

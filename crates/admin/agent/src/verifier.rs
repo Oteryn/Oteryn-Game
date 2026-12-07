@@ -159,6 +159,11 @@ pub fn authorize(
             return Err(E::AdmPreviewStale);
         }
     }
+    if op == Operation::CharacterSessionDisconnect {
+        serde_json::from_value::<CharacterDisconnectParams>(r.params.clone())
+            .map_err(|_| E::AdmInvalidParams)?
+            .validate_controls(r)?;
+    }
     if let Some(error) = state.precondition_error {
         return Err(error);
     }

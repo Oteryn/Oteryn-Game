@@ -688,7 +688,9 @@ pub(super) fn offer(
     with_training_offer(base)
 }
 
-fn with_training_offer(base: &'static [OfferedCapability]) -> &'static [OfferedCapability] {
+pub(super) fn with_training_offer(
+    base: &'static [OfferedCapability],
+) -> &'static [OfferedCapability] {
     type Cache = Vec<(&'static [OfferedCapability], &'static [OfferedCapability])>;
     static CACHE: std::sync::Mutex<Cache> = std::sync::Mutex::new(Vec::new());
     let Ok(mut cache) = CACHE.lock() else {

@@ -21,6 +21,10 @@ pub struct NodeAdminConfig {
 }
 
 pub(crate) enum Outcome {
+    CharacterDisconnectPending,
+    CharacterDisconnectPreview {
+        preview: Preview,
+    },
     Completed(Box<NodeReceipt>),
     KickPreview {
         generation: String,
@@ -79,6 +83,18 @@ pub(crate) async fn execute(
         return Outcome::IssuedUnknown;
     };
     match parse_json(&reply).and_then(serde_json::from_value) {
+        Ok(NodeAdminReply::CharacterDisconnectPending)
+            if !request.dry_run
+                && request.operation == Operation::CharacterSessionDisconnect.name() =>
+        {
+            Outcome::CharacterDisconnectPending
+        }
+        Ok(NodeAdminReply::CharacterDisconnectPreview { preview })
+            if request.dry_run
+                && request.operation == Operation::CharacterSessionDisconnect.name() =>
+        {
+            Outcome::CharacterDisconnectPreview { preview }
+        }
         Ok(NodeAdminReply::Completed { receipt })
             if receipt.operation_id == request.admin_operation_id
                 && receipt.result.operation().name() == request.operation
