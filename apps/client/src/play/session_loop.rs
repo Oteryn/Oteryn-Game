@@ -4,7 +4,7 @@ use super::{
     Outbox, feature_0043_vip::protocol::send_vip, public_class, session_stepper::publish,
     step_direction,
 };
-use crate::combat_input::PlayCommand;
+use crate::{combat_input::PlayCommand, support_delivery::DeliveryResult};
 use oteryn_session::LogoutResult;
 use std::time::Duration;
 use tokio::sync::mpsc::UnboundedReceiver;
@@ -219,14 +219,18 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
             Ok(PlayCommand::SupportDelivery(command, path)) => {
                 if !session.feature_selected(command.capability) {
+                    outbox.support_delivery_notice(&path, &command, DeliveryResult::Unavailable);
                     continue;
                 }
                 match session.feature(&command).await {
                     Ok(result) => {
-                        crate::support_delivery::acknowledge(&path, &command, &result);
+                        outbox.support_delivery_notice(&path, &command, DeliveryResult::Reply(result));
                         continue;
                     }
-                    Err(error) => error,
+                    Err(error) => {
+                        outbox.support_delivery_notice(&path, &command, DeliveryResult::Interrupted);
+                        error
+                    }
                 }
             },
             Ok(PlayCommand::Feature(command)) => {

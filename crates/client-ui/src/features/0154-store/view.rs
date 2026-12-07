@@ -4,9 +4,9 @@ use std::fmt::Write;
 
 pub fn purchase_notice(code: StorePurchaseCode) -> &'static str {
     match code {
-        StorePurchaseCode::Accepted => "Purchase accepted.",
+        StorePurchaseCode::Accepted => "Purchase completed.",
         StorePurchaseCode::StaleQuote => {
-            "The price quote expired or changed. Refresh the Store and review the new price."
+            "The price quote expired or the catalogue changed. Refresh the Store and review the new price."
         }
         StorePurchaseCode::OfferUnavailable => {
             "This offer is no longer available. Refresh the Store to see current offers."
@@ -78,6 +78,23 @@ pub fn panel_text(panel: &StorePanel) -> String {
         let _ = write!(text, "\n{feedback}");
     }
     text
+}
+
+pub fn purchase_result_text(code: StorePurchaseCode) -> &'static str {
+    match code {
+        StorePurchaseCode::Accepted => "Purchase completed.",
+        StorePurchaseCode::StaleQuote => {
+            "The price or catalogue changed. Refresh the Store and review the offer."
+        }
+        StorePurchaseCode::OfferUnavailable => "This offer is no longer available.",
+        StorePurchaseCode::PurchaseDisabled => "Store purchases are currently disabled.",
+        StorePurchaseCode::InsufficientBalance => {
+            "You do not have enough currency for this purchase."
+        }
+        StorePurchaseCode::AccountRestricted => {
+            "Your account is restricted from making this purchase."
+        }
+    }
 }
 
 /// Why a Cosmetic Token purchase is disabled: the selected quote costs more than the balance.

@@ -251,7 +251,7 @@ fn e10_real_server_payloads_replay_into_store_panels() -> Result<(), Error> {
         accepted.operation_id.map(|id| hex(&id)).as_deref(),
         Some(*operation)
     );
-    assert!(panel_text(&panel).ends_with("\nPurchase accepted."));
+    assert!(panel_text(&panel).ends_with("\nPurchase completed."));
 
     panel.purchase_confirmed = true;
     purchase(&mut panel).ok_or("stale purchase request")?;

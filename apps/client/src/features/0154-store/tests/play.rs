@@ -135,6 +135,27 @@ fn store_hireling_confirmation_queues_server_modal_selection()
     let (_, custom) =
         decode_purchase_request_with_hireling(&command.payload).map_err(|_| "request")?;
     assert_eq!(custom.and_then(|c| c.name), Some("Morgan".into()));
+    outbox.store_result(
+        &oteryn_client_runtime::server_mechanic::ServerMechanicResponse {
+            command_id: 1,
+            server_sequence: 1,
+            status: oteryn_session::CommandStatus::Rejected,
+            payload: Vec::new(),
+        },
+    );
+    let refused = link.store_panel();
+    assert!(!refused.pending);
+    assert_eq!(
+        refused.feedback.as_deref(),
+        Some(
+            "The server refused the Hireling selection. Use Retry purchase to request the selection again."
+        )
+    );
+    assert!(link.store_confirm_purchase(&page, "Morgan", "1", ""));
+    assert!(matches!(
+        commands.try_recv()?,
+        crate::combat_input::PlayCommand::ServerMechanic(retry) if retry == command
+    ));
     let answer = oteryn_client_runtime::server_modal::Answer {
         dialog_id: 42,
         button_id: 1,
@@ -241,7 +262,10 @@ fn native_store_confirmation_and_server_quote() -> Result<(), Box<dyn std::error
         .map_err(|_| "invalid fixture")?,
     };
     oteryn_client_ui::store::apply_result(&mut p, &response);
-    assert!(native::panel_text(&p).contains("Purchase accepted."));
+    assert_eq!(
+        native::panel_text(&p).lines().next(),
+        Some("Purchase completed.")
+    );
     assert!(!p.pending);
     oteryn_client_ui::store::apply_result(
         &mut p,
@@ -455,18 +479,26 @@ fn store_inbox_waits_for_pending_browse_before_requesting_claims()
 -> Result<(), Box<dyn std::error::Error>> {
     use crate::combat_input::PlayCommand;
     use oteryn_client_runtime::{
-        cui3::store::{COMMAND_TYPE_STORE_INBOX_CLAIM, StoreInboxEntry, browse, encode_inbox_query, encode_inbox_entries},
+        cui3::store::{
+            COMMAND_TYPE_STORE_INBOX_CLAIM, StoreInboxEntry, browse, encode_inbox_entries,
+            encode_inbox_query,
+        },
         server_mechanic::{CommandStatus, ServerMechanicResponse},
     };
 
     let (link, mut commands, outbox) = play_channel();
     outbox.store_initialize(true, false);
     link.store_set_open(true);
-    assert!(matches!(commands.try_recv(), Ok(PlayCommand::ServerMechanic(command))
-        if command.command_type == browse::COMMAND_TYPE));
+    assert!(
+        matches!(commands.try_recv(), Ok(PlayCommand::ServerMechanic(command))
+        if command.command_type == browse::COMMAND_TYPE)
+    );
     link.store_set_open(false);
     link.store_inbox_set_open(true);
-    assert!(commands.try_recv().is_err(), "the browse still owns the Store request slot");
+    assert!(
+        commands.try_recv().is_err(),
+        "the browse still owns the Store request slot"
+    );
 
     outbox.store_result(&ServerMechanicResponse {
         command_id: 1,
@@ -475,10 +507,12 @@ fn store_inbox_waits_for_pending_browse_before_requesting_claims()
         payload: Vec::new(),
     });
     link.pump_store_inbox_refresh();
-    assert!(matches!(commands.try_recv(), Ok(PlayCommand::ServerMechanic(command))
+    assert!(
+        matches!(commands.try_recv(), Ok(PlayCommand::ServerMechanic(command))
         if command.command_type == COMMAND_TYPE_STORE_INBOX_CLAIM
             && command.payload == encode_inbox_query(None)),
-        "opening the Inbox must enqueue one claim query after the browse reply");
+        "opening the Inbox must enqueue one claim query after the browse reply"
+    );
     let entry = StoreInboxEntry {
         fulfilment_unit_id: [0, 0, 0, 0, 0, 0, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 2],
         item_id: 28552,

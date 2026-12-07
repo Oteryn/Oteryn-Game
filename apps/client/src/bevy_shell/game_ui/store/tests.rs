@@ -120,6 +120,170 @@ fn text(app: &mut App) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+fn specialized_store(
+    tokens: bool,
+    offer_key: &str,
+    category: &str,
+) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
+    let (link, mut rx, outbox) = play_channel();
+    outbox.bevy_store_specialize(tokens, !tokens);
+    link.store_set_open(true);
+    assert_eq!(command(&mut rx)?.command_type, browse::COMMAND_TYPE);
+    let mut page = page(250);
+    page.products[0].offer.offer_key = offer_key.into();
+    page.products[0].category = category.into();
+    reply(
+        &outbox,
+        page.encode().map_err(|e| format!("{e:?}"))?,
+        CommandStatus::Accepted,
+    );
+    Ok((store_app(App::new(), link)?, rx, outbox))
+}
+
+#[test]
+fn native_store_token_balance_refusal_explains_refresh() -> ResultTest {
+    let (mut app, mut rx, outbox) =
+        specialized_store(true, "store:outfit:field-surgeon", "cosmetics.outfits")?;
+    for (status, expected) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the Cosmetic Token balance request. Use Refresh token balance to try again.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "The Cosmetic Token balance reply expired. Use Refresh token balance to try again.",
+        ),
+    ] {
+        let sent = command(&mut rx)?;
+        assert_eq!((sent.capability, sent.command_type), (479, 6187));
+        assert!(sent.payload.is_empty());
+        reply(&outbox, Vec::new(), status);
+        app.update();
+        assert!(text(&mut app).contains(expected), "{}", text(&mut app));
+        click(&mut app, Kind::TokenPayment)?;
+    }
+    assert_eq!(command(&mut rx)?.command_type, 6187);
+    reply(
+        &outbox,
+        250_u64.to_le_bytes().to_vec(),
+        CommandStatus::Accepted,
+    );
+    app.update();
+    assert!(text(&mut app).contains("Cosmetic Tokens (this character): 250"));
+    Ok(())
+}
+
+#[test]
+fn native_store_token_purchase_shows_every_result() -> ResultTest {
+    use wire::StorePurchaseCode as Code;
+    let (mut app, mut rx, outbox) =
+        specialized_store(true, "store:outfit:field-surgeon", "cosmetics.outfits")?;
+    assert_eq!(command(&mut rx)?.command_type, 6187);
+    reply(
+        &outbox,
+        250_u64.to_le_bytes().to_vec(),
+        CommandStatus::Accepted,
+    );
+    app.update();
+    click(&mut app, Kind::TokenPayment)?;
+
+    for (code, expected) in [
+        (
+            Code::StaleQuote,
+            "The price quote expired or the catalogue changed. Refresh the Store and review the new price.",
+        ),
+        (Code::OfferUnavailable, "This offer is no longer available. Refresh the Store to see current offers."),
+        (
+            Code::PurchaseDisabled,
+            "Store purchases are currently disabled.",
+        ),
+        (
+            Code::InsufficientBalance,
+            "You do not have enough of the selected currency for this purchase.",
+        ),
+        (
+            Code::AccountRestricted,
+            "Your account is restricted from making this purchase.",
+        ),
+        (Code::Accepted, "Purchase completed."),
+    ] {
+        click(&mut app, Kind::Buy)?;
+        click(&mut app, Kind::Confirm)?;
+        let original = command(&mut rx)?;
+        assert_eq!((original.capability, original.command_type), (479, 6188));
+        let purchase =
+            wire::decode_purchase_request(&original.payload).map_err(|e| format!("{e:?}"))?;
+        assert_eq!(purchase.currency, "COSMETIC_TOKEN");
+
+        for (status, expected) in [
+            (
+                CommandStatus::Rejected,
+                "The server refused the Cosmetic Token purchase. Use Retry purchase to try again.",
+            ),
+            (
+                CommandStatus::DuplicateOutcomeExpired,
+                "The Cosmetic Token purchase receipt expired. Use Retry purchase to check the original purchase.",
+            ),
+        ] {
+            reply(&outbox, Vec::new(), status);
+            app.update();
+            assert!(text(&mut app).contains(expected), "{}", text(&mut app));
+            click(&mut app, Kind::RetryPurchase)?;
+            assert_eq!(command(&mut rx)?, original);
+        }
+
+        let id = (code == Code::Accepted).then_some(purchase.purchase_request_id);
+        reply(
+            &outbox,
+            wire::encode_purchase_result(&wire::StorePurchaseResult {
+                code,
+                order_id: id,
+                operation_id: id,
+            })
+            .map_err(|e| format!("{e:?}"))?,
+            CommandStatus::Accepted,
+        );
+        app.update();
+        assert!(text(&mut app).contains(expected), "{}", text(&mut app));
+    }
+    Ok(())
+}
+
+#[test]
+fn native_store_hireling_selection_refusal_offers_retry() -> ResultTest {
+    let (mut app, mut rx, outbox) = specialized_store(false, "store:hireling:25438", "featured")?;
+    for (field, mut value) in app
+        .world_mut()
+        .query::<(&Field, &mut EditableText)>()
+        .iter_mut(app.world_mut())
+    {
+        if field.0 == 0 {
+            *value = EditableText::new("Morgan");
+        }
+    }
+    click(&mut app, Kind::Buy)?;
+    click(&mut app, Kind::Confirm)?;
+    let original = command(&mut rx)?;
+    assert_eq!((original.capability, original.command_type), (450, 6196));
+    for (status, expected) in [
+        (
+            CommandStatus::Rejected,
+            "The server refused the Hireling selection. Use Retry purchase to request the selection again.",
+        ),
+        (
+            CommandStatus::DuplicateOutcomeExpired,
+            "The Hireling selection reply expired. Use Retry purchase to request the selection again.",
+        ),
+    ] {
+        reply(&outbox, Vec::new(), status);
+        app.update();
+        assert!(text(&mut app).contains(expected), "{}", text(&mut app));
+        click(&mut app, Kind::RetryPurchase)?;
+        assert_eq!(command(&mut rx)?, original);
+    }
+    Ok(())
+}
+
 #[test]
 fn store_category_selects_products() -> ResultTest {
     let (mut app, mut rx, outbox) = fixture(250)?;
@@ -325,7 +489,7 @@ fn store_purchase_receipt_explains_stale_quote() -> ResultTest {
     );
     app.update();
     assert!(text(&mut app).contains(
-        "The price quote expired or changed. Refresh the Store and review the new price."
+        "The price quote expired or the catalogue changed. Refresh the Store and review the new price."
     ));
     Ok(())
 }
