@@ -80,23 +80,6 @@ pub fn panel_text(panel: &StorePanel) -> String {
     text
 }
 
-pub fn purchase_result_text(code: StorePurchaseCode) -> &'static str {
-    match code {
-        StorePurchaseCode::Accepted => "Purchase completed.",
-        StorePurchaseCode::StaleQuote => {
-            "The price or catalogue changed. Refresh the Store and review the offer."
-        }
-        StorePurchaseCode::OfferUnavailable => "This offer is no longer available.",
-        StorePurchaseCode::PurchaseDisabled => "Store purchases are currently disabled.",
-        StorePurchaseCode::InsufficientBalance => {
-            "You do not have enough currency for this purchase."
-        }
-        StorePurchaseCode::AccountRestricted => {
-            "Your account is restricted from making this purchase."
-        }
-    }
-}
-
 /// Why a Cosmetic Token purchase is disabled: the selected quote costs more than the balance.
 pub fn token_purchase_disabled_reason(panel: &StorePanel) -> Option<&'static str> {
     let balance = panel.cosmetic_tokens?;
