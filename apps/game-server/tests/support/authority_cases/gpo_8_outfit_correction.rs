@@ -78,7 +78,7 @@ impl OutfitEffectAuthorization for Grant {
         tx: &mut Transaction<'_, Postgres>,
         intent: &OutfitCorrectionIntent,
         effect: OutfitAuthorizationEffect<'_>,
-    ) -> Result<bool, DurabilityError> {
+    ) -> Result<Result<(), Refusal>, DurabilityError> {
         let row: Option<i32> = sqlx::query_scalar(
             "SELECT 1 FROM fixture_outfit_grant
              WHERE admin_id=$1 AND permission=$2 AND world_id=$3 AND account_id=$4 AND character_id=$5
@@ -99,7 +99,7 @@ impl OutfitEffectAuthorization for Grant {
             .execute(&mut **tx)
             .await?;
         }
-        Ok(row.is_some())
+        Ok(row.map_or(Err(Refusal::Forbidden), |_| Ok(())))
     }
 }
 
@@ -275,14 +275,25 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
                 sqlx::query("UPDATE game_durability_reconnect_sessions SET security_revoked=true WHERE game_session_id=$1")
                     .bind(Uuid::from_bytes(*current.game_session_id.as_bytes())).execute(&h.pool).await?;
             }
-            let result = apply_channel(h, channel, intent).await?;
+            let result = apply_channel(h, channel, intent.clone()).await?;
             if matches!(case, Case::ResolveChannelCustody) {
                 let expected = CurrentCharacterGameplayFence {
                     expected_character_revision: CharacterRevision::new(3).map_err(debug)?,
                     ..current
                 };
                 assert_eq!(result.committed_fence, Some(expected));
-                assert!(matches!(result.outcome, Outcome::Committed(_)));
+                let Outcome::Committed(receipt) = result.outcome else {
+                    return Err(debug(result.outcome).into());
+                };
+                sqlx::query(
+                    "UPDATE game_durability_reconnect_sessions SET security_revoked=true WHERE game_session_id=$1",
+                )
+                .bind(Uuid::from_bytes(*current.game_session_id.as_bytes()))
+                .execute(&h.pool)
+                .await?;
+                let replay = apply_channel(h, channel, intent).await?;
+                assert_eq!(replay.committed_fence, None);
+                assert_eq!(replay.outcome, Outcome::Committed(receipt));
                 assert_eq!(h.count("game_admin_outfit_corrections").await?, 1);
             } else {
                 assert_eq!(result.committed_fence, None);

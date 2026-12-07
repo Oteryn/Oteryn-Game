@@ -2,21 +2,21 @@
 use crate::content::ActiveGeneration;
 use crate::domain::appearance::AppearanceSelection;
 use crate::domain::{AccountId, CharacterId, CharacterRevision};
-use crate::durability::DurabilityRoot;
 use crate::durability::character_appearance::admin_correction::{
-    OutfitCorrectionChannel, OutfitCorrectionIntent, OutfitCorrectionOutcome,
-    OutfitCorrectionRefusal, OutfitEffectAuthorization,
+    OutfitAuthorizationEffect, OutfitCorrectionChannel, OutfitCorrectionIntent,
+    OutfitCorrectionOutcome, OutfitCorrectionRefusal, OutfitEffectAuthorization,
 };
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::character_revision_sequencer::CharacterRevisionSequencer;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
-use crate::foundation::{ChannelRuntimeV1, NodeId, WorldId};
+use crate::durability::{DurabilityError, DurabilityRoot};
+use crate::foundation::{ChannelRuntimeV1, NodeId, RuntimeScopeRefV1, WorldId};
 use crate::gameplay_transport::GameplaySeamOwners;
 use oteryn_admin_contracts::{
     ErrorCode, NodeCommand, OutfitCorrectionResult, OutfitDisplayLook, Request,
 };
-use sqlx::types::Uuid;
+use sqlx::{Postgres, Transaction, types::Uuid};
 use std::sync::Arc;
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use tokio::sync::Mutex;
@@ -105,7 +105,11 @@ impl<'a, 'f, 's> OutfitCorrectionExecutor<'a, 'f, 's> {
                 channel,
                 intent,
                 (content.clone(), content.content_revision().into()),
-                delivery.authorization,
+                GameOutfitEffectAuthorization {
+                    request: delivery.request,
+                    node_id: self.node.fact().node_id(),
+                    delivery_authorization: delivery.authorization,
+                },
             )
             .await;
         match executed.outcome {
@@ -168,6 +172,71 @@ impl<'a, 'f, 's> OutfitCorrectionExecutor<'a, 'f, 's> {
             let _ = runtime.set_riding(actor, fence.game_session_id, mount.0, mount.1);
         }
     }
+}
+
+/// Call the shared authority installed by GPO-0 in the same transaction as
+/// the appearance receipt. The delivery owner still proves the attempt and
+/// supplies its ledger evidence through the existing authorization seam.
+struct GameOutfitEffectAuthorization<'a, A> {
+    request: &'a Request,
+    node_id: NodeId,
+    delivery_authorization: A,
+}
+
+impl<A: OutfitEffectAuthorization> OutfitEffectAuthorization
+    for GameOutfitEffectAuthorization<'_, A>
+{
+    async fn recheck(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        intent: &OutfitCorrectionIntent,
+        effect: OutfitAuthorizationEffect<'_>,
+    ) -> Result<Result<(), OutfitCorrectionRefusal>, DurabilityError> {
+        if let OutfitAuthorizationEffect::Commit { fence, .. } = &effect {
+            let Some(target) = authority_target(self.node_id, intent, fence.runtime_scope) else {
+                return Ok(Err(OutfitCorrectionRefusal::Busy));
+            };
+            let targets = [target];
+            let decision: String =
+                sqlx::query_scalar("SELECT game_admin_authorize_effect($1,$2,true)")
+                    .bind(sqlx::types::Json(self.request))
+                    .bind(sqlx::types::Json(&targets))
+                    .fetch_one(&mut **tx)
+                    .await?;
+            match decision.as_str() {
+                "authorized" => {}
+                "expired" => return Ok(Err(OutfitCorrectionRefusal::Expired)),
+                _ => return Ok(Err(OutfitCorrectionRefusal::Forbidden)),
+            }
+        }
+        self.delivery_authorization
+            .recheck(tx, intent, effect)
+            .await
+    }
+}
+
+fn authority_target(
+    node_id: NodeId,
+    intent: &OutfitCorrectionIntent,
+    scope: RuntimeScopeRefV1,
+) -> Option<serde_json::Value> {
+    let RuntimeScopeRefV1::Channel {
+        world_id,
+        channel_id,
+    } = scope
+    else {
+        return None;
+    };
+    if world_id != intent.world_id {
+        return None;
+    }
+    Some(serde_json::json!({
+        "node_id": super::uuid_text(node_id.as_bytes()),
+        "world_id": super::uuid_text(world_id.as_bytes()),
+        "channel_id": super::uuid_text(channel_id.as_bytes()),
+        "account_ref": super::uuid_text(intent.account_id.as_bytes()),
+        "character_id": super::uuid_text(intent.character_id.as_bytes()),
+    }))
 }
 
 fn decode_intent<A>(
@@ -290,6 +359,29 @@ mod tests {
         assert_eq!(intent.signed_intent_digest, [87; 32]);
         assert_eq!(intent.selection.colours, [1, 2, 3, 4]);
         assert_eq!(intent.expected_appearance_revision.get(), 17);
+        let channel = crate::foundation::ChannelId::decode(&[
+            1, 0, 0, 0, 0, 4, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 4,
+        ])
+        .map_err(|error| format!("{error:?}"))?;
+        let target = authority_target(
+            node,
+            &intent,
+            RuntimeScopeRefV1::channel(intent.world_id, channel),
+        )
+        .ok_or("target binding")?;
+        assert_eq!(
+            target["world_id"],
+            request.target.world_id.as_deref().ok_or("world")?
+        );
+        assert_eq!(
+            target["channel_id"],
+            super::super::uuid_text(channel.as_bytes())
+        );
+        assert_eq!(
+            target["character_id"],
+            request.target.character_id.as_deref().ok_or("character")?
+        );
+
         assert_eq!(intent.expires_at_ms - intent.issued_at_ms, 60_000);
         assert_eq!(
             bound_millis("1970-01-01T00:00:00.000001Z", MillisBound::Lower),

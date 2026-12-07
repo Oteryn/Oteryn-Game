@@ -40,7 +40,7 @@ pub trait OutfitEffectAuthorization: Send + Sync {
         tx: &mut Transaction<'_, Postgres>,
         intent: &OutfitCorrectionIntent,
         effect: OutfitAuthorizationEffect<'_>,
-    ) -> impl Future<Output = Result<bool, DurabilityError>> + Send;
+    ) -> impl Future<Output = Result<Result<(), OutfitCorrectionRefusal>, DurabilityError>> + Send;
 }
 
 pub enum OutfitAuthorizationEffect<'a> {
@@ -330,7 +330,7 @@ impl DurabilityRoot {
                                 Ok(receipt) => receipt,
                                 Err(code) => return Ok(without_session(Outcome::NotIssued(code))),
                             };
-                        if !effect_authorization
+                        if let Err(refusal) = effect_authorization
                             .recheck(
                                 &mut tx,
                                 &intent,
@@ -341,7 +341,7 @@ impl DurabilityRoot {
                             )
                             .await?
                         {
-                            return Ok(without_session(Outcome::NotIssued(Refusal::Forbidden)));
+                            return Ok(without_session(Outcome::NotIssued(refusal)));
                         }
                         if !in_window(&mut tx, &intent).await? {
                             return Ok(without_session(Outcome::NotIssued(Refusal::Expired)));
@@ -465,11 +465,11 @@ async fn retained(
     let Some((snapshot_ref, stored, projection_revision)) = row else {
         return Ok(None);
     };
-    if !authorization
+    if let Err(refusal) = authorization
         .recheck(tx, intent, OutfitAuthorizationEffect::ReadReceipt)
         .await?
     {
-        return Ok(Some(Outcome::NotIssued(Refusal::Forbidden)));
+        return Ok(Some(Outcome::NotIssued(refusal)));
     }
     if stored != binding.as_slice() {
         return Ok(Some(Outcome::NotIssued(Refusal::IdempotencyConflict)));
