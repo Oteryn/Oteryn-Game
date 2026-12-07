@@ -141,6 +141,7 @@ enum Journey {
     UnlikelyCouple,
     NightmareReport,
     Kroazur,
+    CapturedFairies,
 }
 
 fn scenario(journey: Journey) -> TestResult {
@@ -159,18 +160,27 @@ fn scenario(journey: Journey) -> TestResult {
         .into_iter()
         .chain(BEDS)
         .flat_map(|(site, props)| props.iter().map(move |&appearance| (site, appearance)))
-        .chain([(AGARIC, 25385), (KROAZUR_ENTRY, 10840), (KROAZUR_EXIT, 10840)])
+        .chain(CAPTURED_FAIRIES.map(|site| (site, 25796)))
+        .chain([
+            (AGARIC, 25385),
+            (KROAZUR_ENTRY, 10840),
+            (KROAZUR_EXIT, 10840),
+            (MIRROR_STUMP, 25762),
+        ])
         .collect();
     let cells: Vec<_> = STONES
         .into_iter()
         .chain(BEDS)
         .map(|(site, _)| west(site))
+        .chain(CAPTURED_FAIRIES.map(west))
         .chain([
+            west(MIRROR_STUMP),
             west(AGARIC), PANPIPE_SITE, west(KROAZUR_ENTRY), west(KROAZUR_EXIT),
             KROAZUR_LANDING, KROAZUR_POSITION, KROAZUR_RETURN,
         ])
         .collect();
-    let world = world_cells(&callback, trigger, 25380, 1, &objects, &[], None, &cells)?;
+    let appearances = if journey == Journey::CapturedFairies { &[25797][..] } else { &[] };
+    let world = world_cells(&callback, trigger, 25380, 1, &objects, appearances, None, &cells)?;
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "quest_world_callbacks", false, false)
             .await?;
@@ -255,26 +265,34 @@ fn scenario(journey: Journey) -> TestResult {
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
-        owner.quest_catalogue = Some(std::sync::Arc::new(
-            oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                .map_err(debug)?
-                .catalogue()
-                .clone(),
-        ));
+        let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?;
+        if journey == Journey::CapturedFairies {
+            let log = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&quests)?;
+            owner.quest_log_content = Some(
+                crate::gameplay_transport::quest_log::QuestLogLines::new(log.content)
+                    .ok_or("Threatened Dreams journal bounds")?,
+            );
+        }
+        owner.quest_catalogue = Some(std::sync::Arc::new(quests.catalogue().clone()));
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
+        let mut capabilities = vec![
+            oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+            oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
+            CAPABILITY_ITEM_USE_V1,
+            oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+        ];
+        if journey == Journey::CapturedFairies {
+            capabilities.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
+        }
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(
                 owner.offered_capabilities(),
-                &[
-                    oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
-                    oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
-                    oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
-                    CAPABILITY_ITEM_USE_V1,
-                    oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
-                ],
+                &capabilities,
             )
-            .ok_or("fairy treasure item-use capabilities")?;
+            .ok_or("Threatened Dreams wire capabilities")?;
         let fence = owner
             .current_quest_fence(admitted.game_session_id)
             .await
@@ -361,6 +379,9 @@ fn scenario(journey: Journey) -> TestResult {
 
         if journey == Journey::Kroazur {
             return exercise_kroazur_room(&mut owner, &mut admitted, &h, &authority, maelyrra).await;
+        }
+        if journey == Journey::CapturedFairies {
+            return release_the_captured_fairies(&mut owner, &admitted, &h, &authority, maelyrra).await;
         }
         if journey == Journey::NightmareReport {
             return report_the_nightmare_hunt(&mut owner, &admitted, &h, &authority, maelyrra).await;
@@ -723,6 +744,295 @@ async fn step_east(
     )
     .await?;
     Ok(())
+}
+
+const CAPTURED_FAIRIES: [Position; 5] = [
+    Position {
+        x: 33576,
+        y: 32185,
+        floor: -8,
+    },
+    Position {
+        x: 33621,
+        y: 32214,
+        floor: -8,
+    },
+    Position {
+        x: 33559,
+        y: 32203,
+        floor: -9,
+    },
+    Position {
+        x: 33505,
+        y: 32286,
+        floor: -8,
+    },
+    Position {
+        x: 33440,
+        y: 32217,
+        floor: -8,
+    },
+];
+const MIRROR_STUMP: Position = Position {
+    x: 33594,
+    y: 32214,
+    floor: -9,
+};
+
+#[test]
+fn maelyrra_requires_five_distinct_fairy_releases_and_the_hidden_mirror() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("captured-fairies", || {
+        scenario(Journey::CapturedFairies)
+    })
+}
+
+async fn release_the_captured_fairies(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    maelyrra: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    const PHASE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders";
+    const FAIRIES: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter";
+    const MIRROR: &str = "oteryn:item.tibia.i25729";
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    let first = CAPTURED_FAIRIES[0];
+    relocate(owner, actor, session, west(first)).await?;
+    assert_ne!(
+        use_site(owner, admitted, first, 2640).await?,
+        UseDisposition::Committed
+    );
+    relocate(owner, actor, session, west(MIRROR_STUMP)).await?;
+    assert_ne!(
+        use_site(owner, admitted, MIRROR_STUMP, 2641).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, MIRROR).await?, 0);
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(PHASE.into(), 2)],
+        0xb3,
+    )
+    .await?;
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    talk(owner, admitted, maelyrra, 2642, "hi").await?;
+    talk(owner, admitted, maelyrra, 2643, "mission").await?;
+    talk(owner, admitted, maelyrra, 2644, "yes").await?;
+    talk(owner, admitted, maelyrra, 2645, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority, PHASE).await?, 3);
+
+    for (index, site) in CAPTURED_FAIRIES.into_iter().enumerate() {
+        relocate(owner, actor, session, west(site)).await?;
+        let command = 2650 + u64::try_from(index)?;
+        assert_eq!(
+            use_site(owner, admitted, site, command).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(
+            progress(owner, admitted, authority, FAIRIES).await?,
+            i64::try_from(index)? + 1
+        );
+        if index == 0 {
+            let free_fairy = owner
+                .active_generation
+                .and_then(|generation| generation.native_gameplay())
+                .ok_or("native fairy generation")?
+                .item_profiles()
+                .find(|profile| {
+                    profile.production_definition.production_key == "oteryn:item.tibia.i25797"
+                })
+                .ok_or("published free fairy profile")?;
+            assert_eq!(free_fairy.attributes.blocks_movement, Some(true));
+            assert!(!free_fairy.admission.materializable);
+
+            let map = owner.bundle_map().ok_or("captured fairy map")?;
+            let position = crate::map::overlay::TilePos {
+                x: site.x,
+                y: site.y,
+                floor: site.floor,
+            };
+            let tile = map
+                .overlay
+                .base()
+                .tile(site.x, site.y, site.floor)
+                .ok_or("captured fairy tile")?;
+            let object = tile
+                .ids()
+                .iter()
+                .zip(tile.depths())
+                .filter(|(_, depth)| **depth == 0)
+                .nth(1)
+                .map(|(&id, _)| id)
+                .ok_or("captured fairy placement")?;
+            let appearance = || {
+                map.facts
+                    .base_entry(position, 1, object)
+                    .map(|entry| entry.appearance_id)
+                    .ok_or("active fairy appearance")
+            };
+            assert_eq!(appearance()?, 25797);
+            let cues: Vec<_> = map
+                .facts
+                .movement_effects_since(0)
+                .into_iter()
+                .filter_map(|(_, at, cue)| (at == position).then_some(cue))
+                .collect();
+            assert_eq!(cues, [170, 15]);
+            let due = map.facts.next_movement_decay_time().ok_or("fairy reset")?;
+            let remaining = due.saturating_sub(owner.owner_now().get());
+            assert!((29_000_000..=30_000_000).contains(&remaining));
+            assert_eq!(map.facts.expire_movement_items(due - 1), 0);
+            assert_eq!(map.facts.expire_movement_items(due), 1);
+            assert_eq!(appearance()?, 25796);
+            assert_eq!(object_target(owner, site, 1)?.expected_revision, 2);
+            assert_ne!(
+                use_site(owner, admitted, site, 2660).await?,
+                UseDisposition::Committed
+            );
+            assert_eq!(progress(owner, admitted, authority, FAIRIES).await?, 1);
+        }
+    }
+
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    talk(owner, admitted, maelyrra, 2661, "hi").await?;
+    talk(owner, admitted, maelyrra, 2662, "mission").await?;
+    talk(owner, admitted, maelyrra, 2663, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority, PHASE).await?, 3);
+
+    relocate(owner, actor, session, west(MIRROR_STUMP)).await?;
+    assert_eq!(
+        use_site(owner, admitted, MIRROR_STUMP, 2664).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, MIRROR).await?, 1);
+    assert_ne!(
+        use_site(owner, admitted, MIRROR_STUMP, 2665).await?,
+        UseDisposition::Committed
+    );
+    assert_eq!(quantity(h, MIRROR).await?, 1);
+    relocate(owner, actor, session, west(MOSAIC)).await?;
+    talk(owner, admitted, maelyrra, 2666, "hi").await?;
+    talk(owner, admitted, maelyrra, 2667, "mission").await?;
+    talk(owner, admitted, maelyrra, 2668, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority, PHASE).await?, 4);
+    talk(owner, admitted, maelyrra, 2669, "yes").await?;
+    assert_eq!(progress(owner, admitted, authority, PHASE).await?, 5);
+    let description = native_nightmare_journal(owner, *admitted).await?;
+    let description = description.to_ascii_lowercase();
+    assert!(description.contains("starlight vial"), "{description}");
+    assert!(description.contains("sun catcher"), "{description}");
+    Ok(())
+}
+
+async fn native_nightmare_journal(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> TestResult<String> {
+    use crate::gameplay_transport::quest_log::QuestLogObservation;
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_client_ui::quest_log::{
+        CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY, QuestLogQuery, QuestPanel, QuestState,
+        STATE_DOMAIN_QUEST_LOG, decode_quest_log, panel_text, request,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, MessageType, decode_snapshot_chunk, decode_state_delta,
+        decode_wire_envelope, encode_client_command,
+    };
+    let actor = admitted.runtime_actor.ok_or("native journal actor")?;
+    let QuestLogObservation::Changed(source) = owner
+        .observe_quest_log(actor, admitted.game_session_id, None)
+        .await
+    else {
+        return Err("Threatened Dreams journal unavailable".into());
+    };
+    // The client title index is conveyed by Content. Quest visibility and the
+    // mission line come from the connection's live Quest Log domain.
+    let titles: std::collections::BTreeMap<_, _> = source.titles().into_iter().collect();
+    let quest_index = titles
+        .iter()
+        .find(|(_, title)| title.as_str() == "Threatened Dreams Quest")
+        .map(|(&index, _)| index)
+        .ok_or("Threatened Dreams title")?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let play = async move {
+        let mut panel = QuestPanel { titles, ..QuestPanel::default() };
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::SnapshotChunk => {
+                    let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+                    if let Some(domain) = domains.into_iter().find(|d| d.domain_id == STATE_DOMAIN_QUEST_LOG) {
+                        panel.state = QuestState::from_snapshot(&[CAPABILITY_QUEST_LOG_V1], Some(&oteryn_session::GatedSnapshot {
+                            domain_id: domain.domain_id,
+                            snapshot_type: domain.snapshot_type,
+                            revision: domain.revision,
+                            payload: domain.payload.to_vec(),
+                        })).map_err(debug)?;
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let queries = [QuestLogQuery::List, QuestLogQuery::Quest { quest_index }];
+        for (offset, query) in queries.into_iter().enumerate() {
+            let payload = request(&mut panel, &query).map_err(debug)?;
+            let command = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: admitted.continuity.next_command_id.checked_add(u64::try_from(offset)?).ok_or("Quest Log command overflow")?,
+                    command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+                    payload: &payload,
+                },
+            )
+            .map_err(debug)?;
+            write_frame(&mut client, &command).await?;
+            loop {
+                let frame = read_frame(&mut client).await?;
+                let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                if envelope.message_type() != MessageType::StateDelta {
+                    continue;
+                }
+                let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id != STATE_DOMAIN_QUEST_LOG {
+                    continue;
+                }
+                panel.state.apply(&oteryn_session::AppliedDelta {
+                    server_sequence: envelope.server_sequence(),
+                    base_revision: delta.base_revision,
+                    new_revision: delta.new_revision,
+                    value: decode_quest_log(delta.payload).map_err(debug)?,
+                }).map_err(debug)?;
+                break;
+            }
+        }
+        let mission = panel
+            .journal_line()
+            .filter(|line| line.quest_index == quest_index)
+            .and_then(|line| line.missions.iter().find(|mission| mission.name == "Nightmare Intruders"))
+            .ok_or("Nightmare Intruders native mission")?;
+        let description = mission.text.clone();
+        assert!(!description.is_empty());
+        panel.mission = Some(mission.mission_index);
+        let text = panel_text(&panel);
+        assert!(text.contains("Threatened Dreams Quest") && text.contains("Nightmare Intruders"));
+        assert!(text.contains(&description));
+        Ok(description)
+    };
+    let (_, result) = tokio::join!(
+        super::quest_world_callbacks_fixtures::boxed_quest_connection(&mut server, admitted, owner),
+        tokio::time::timeout(std::time::Duration::from_secs(30), play)
+    );
+    result?
 }
 
 async fn report_the_nightmare_hunt(

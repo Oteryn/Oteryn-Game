@@ -2687,6 +2687,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(tile)
                 .or_else(|| native(expected.position()))
         {
+            if callback.effects.transform == Some(25797)
+                && callback
+                    .selector
+                    .native
+                    .as_ref()
+                    .is_some_and(|source| source.appearance == 25796)
+                && callback
+                    .key
+                    .starts_with("oteryn:quest-callback/authored-threatened-dreams/fairy-release-")
+            {
+                // Crystal action_fairies_release.lua:49–51 emits purple smoke before green light.
+                map.facts.emit_movement_effect(position, 170);
+            }
             map.facts.emit_movement_effect(position, magic.effect);
             // The map publication can follow a recovered durable commit.
             // A repeat belongs to that publication, just like the immediate cue.

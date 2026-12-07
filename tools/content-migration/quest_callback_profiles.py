@@ -156,6 +156,9 @@ def admit_route_scenery(root, generated, profile_path, manifest_path, order, can
     # second Alawar door also needs its unlocked and open counterparts.
     doors = {6251: True, 7033: True, 7034: True, 7035: False, 7042: True}
     movement.update(doors)
+    # Crystal action_fairies_release.lua:46–48 transforms the solid captive
+    # fairy into a solid free fairy until the thirty-second reset.
+    movement[25797] = True
     key_doors = {
         row["production_definition"]["production_key"]: row
         for row in json.loads((root / key_door_item_profiles.PATH).read_bytes())[

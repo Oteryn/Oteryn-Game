@@ -644,7 +644,12 @@ pub(super) fn shared_transitions() -> Result<Vec<super::QuestTransition>, String
                         | "oteryn:quest-transition/threatened-dreams/taegen-start"
                         | "oteryn:quest-transition/threatened-dreams/fairy-spell"
                         | "oteryn:quest-transition/threatened-dreams/cloak-offer"
+                        | "oteryn:quest-transition/threatened-dreams/maelyrra-start"
                         | NIGHTMARE_REPORT
+                        | "oteryn:quest-transition/threatened-dreams/maelyrra-fairies"
+                        | "oteryn:quest-transition/threatened-dreams/maelyrra-fairies-report"
+                        | "oteryn:quest-transition/threatened-dreams/maelyrra-vessels"
+                        | "oteryn:quest-transition/threatened-dreams/maelyrra-gather-lights"
                 )
         })
         .cloned()

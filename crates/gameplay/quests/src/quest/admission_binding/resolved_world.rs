@@ -154,6 +154,9 @@ mod tests {
             "oteryn:quest-transition/threatened-dreams/aurita-start",
             "oteryn:quest-transition/threatened-dreams/cloak-offer",
             "oteryn:quest-transition/threatened-dreams/fairy-spell",
+            "oteryn:quest-transition/threatened-dreams/maelyrra-fairies",
+            "oteryn:quest-transition/threatened-dreams/maelyrra-fairies-report",
+            "oteryn:quest-transition/threatened-dreams/maelyrra-vessels",
             "oteryn:quest-transition/threatened-dreams/taegen-start",
             "oteryn:quest-transition/threatened-dreams/tree-start",
             "oteryn:quest-transition/threatened-dreams/stone-start",
@@ -216,8 +219,8 @@ mod tests {
         }
         // The train 8 registry (including both Gnomebase portals and the Marapur ramp)
         // also publishes train 9's skull pickup, twelve Unnatural Selection viewpoints
-        // and train 5's World callbacks, including the Pocaro approach.
-        assert_eq!(base.len(), 1_708);
+        // and train 5's World callbacks, including the Pocaro approach, plus Kroazur's entry.
+        assert_eq!(base.len(), 1_709);
         for key in [
             "oteryn:quest-callback/authored-make-believe-pocaro-approach",
             "oteryn:quest-callback/authored-windward-survey-entry",
@@ -227,10 +230,10 @@ mod tests {
             assert!(base.iter().any(|callback| callback.key == key));
         }
         // The authored bindings include the lake panpipes, three present
-        // deliveries, five sentient stones, and the fly agaric.
-        assert_eq!(bindings.world_callbacks().count(), 147);
+        // deliveries, five sentient stones, the fly agaric, and six fairy rescue uses.
+        assert_eq!(bindings.world_callbacks().count(), 153);
         // The composed runtime registry returned by world_callbacks::load_for().
-        assert_eq!(callbacks.len(), 1_855);
+        assert_eq!(callbacks.len(), 1_862);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(
