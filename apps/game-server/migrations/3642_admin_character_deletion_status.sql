@@ -2,7 +2,7 @@
 CREATE FUNCTION admin_read.character_deletion_status(
     subject_world uuid, subject_account uuid, subject_character uuid, schedule uuid
 ) RETURNS jsonb
-LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
     SELECT CASE
         WHEN r.character_id IS NULL THEN to_jsonb('SCOPE_DENIED'::text)
         WHEN s.operation_id IS NULL THEN to_jsonb('DELETION_STATUS_UNAVAILABLE'::text)
@@ -76,7 +76,7 @@ GRANT EXECUTE ON FUNCTION admin_read.character_deletion_status(uuid,uuid,uuid,uu
 -- The existing ADM store inserts the receipt and audit in one transaction. Keep
 -- the subject and the observed evidence stable through that transaction's commit.
 CREATE FUNCTION admin_read.guard_character_deletion_status_receipt()
-RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public AS $$
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
 DECLARE
     request_body jsonb := convert_from(NEW.canonical_request, 'UTF8')::jsonb;
     subject_world uuid := (NEW.target->>'world_id')::uuid;

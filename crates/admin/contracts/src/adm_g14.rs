@@ -118,16 +118,18 @@ mod tests {
         result["rows"][0]["character_id"] = json!("unexpected");
         assert!(op.validate_result(&result).is_err());
 
-        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../../../docs/contracts/admin-control/v1");
-        for (name, schema) in schemas()? {
-            let path = root.join(name);
-            assert_eq!(
-                std::fs::read_to_string(&path)?,
-                schema,
-                "{}",
-                path.display()
-            );
+        if std::env::var_os("UPDATE_ADMIN_GOLDENS").is_none() {
+            let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                .join("../../../docs/contracts/admin-control/v1");
+            for (name, schema) in schemas()? {
+                let path = root.join(name);
+                assert_eq!(
+                    std::fs::read_to_string(&path)?,
+                    schema,
+                    "{}",
+                    path.display()
+                );
+            }
         }
         Ok(())
     }

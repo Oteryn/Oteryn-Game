@@ -124,6 +124,10 @@ before sending a request.
 | `ADM_FORBIDDEN` | Check the private key modes and owners. Provision regular files. Use `0640` with the private agent group or `0600` if the agent owns the file. |
 | `ADM_CONTROL_MISSING` | Install the Game policy at `policy_file_path`. |
 
+The agent exits with status 3 on a startup refusal or supersession, which
+prevents an automatic restart. The service retries status 1 failures after
+10 seconds, including Platform transport errors and database connection failures.
+
 Stop the unit to suspend staging activity. Remove operation rules and restart
 to withdraw local enables. On supersession, reconcile the Platform owner
 binding and unresolved deliveries before restarting. Keep each operation ID

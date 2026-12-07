@@ -3,31 +3,78 @@ use oteryn_admin_agent::{
     startup,
     store::PostgresStore,
 };
-use oteryn_admin_contracts::WireError;
+use oteryn_admin_contracts::{ErrorCode, WireError};
+use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+use std::process::ExitCode;
+
+const REFUSAL_STATUS: u8 = 3;
+
+enum AgentFailure {
+    Startup(WireError),
+    DatabaseUnavailable,
+    Channel(ErrorCode),
+}
+
+impl AgentFailure {
+    fn startup(error: impl Into<WireError>) -> Self {
+        Self::Startup(error.into())
+    }
+}
+
 #[tokio::main]
-async fn main() -> Result<(), WireError> {
-    let (config, policy, signing_key) = startup::load_from_args()?;
-    let transport = HttpsTransport::new(&config)?;
+async fn main() -> ExitCode {
+    exit_status(run().await)
+}
+
+fn exit_status(outcome: Result<(), AgentFailure>) -> ExitCode {
+    match outcome {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(AgentFailure::Startup(error)) => {
+            eprintln!("Error: {error:?}");
+            ExitCode::from(REFUSAL_STATUS)
+        }
+        Err(AgentFailure::DatabaseUnavailable) => {
+            eprintln!("admin DB connection failed");
+            ExitCode::FAILURE
+        }
+        Err(AgentFailure::Channel(code)) => {
+            eprintln!("admin agent stopped: {code:?}");
+            if code == ErrorCode::AdmAgentSuperseded {
+                ExitCode::from(REFUSAL_STATUS)
+            } else {
+                ExitCode::FAILURE
+            }
+        }
+    }
+}
+
+async fn run() -> Result<(), AgentFailure> {
+    let (config, policy, signing_key) = startup::load_from_args().map_err(AgentFailure::startup)?;
+    let transport = HttpsTransport::new(&config).map_err(AgentFailure::startup)?;
     let url = std::env::var(&config.db_url_env_name)
-        .map_err(|_| "configured DB URL environment variable missing")?;
-    let pool = sqlx::postgres::PgPoolOptions::new()
-        .max_connections(2)
-        .connect(&url)
-        .await
-        .map_err(|_| "admin DB connection failed")?;
+        .map_err(|_| AgentFailure::startup("configured DB URL environment variable missing"))?;
+    let options = url
+        .parse::<PgConnectOptions>()
+        .map_err(|_| AgentFailure::startup("invalid DB connection configuration"))?;
     let read_pool = config
         .read_db_url_env_name
         .as_ref()
         .map(|name| {
             let url = std::env::var(name)
                 .map_err(|_| "configured read DB URL environment variable missing")?;
-            sqlx::postgres::PgPoolOptions::new()
+            PgPoolOptions::new()
                 .max_connections(2)
                 .acquire_timeout(std::time::Duration::from_secs(5))
                 .connect_lazy(&url)
                 .map_err(|_| "invalid read DB connection configuration")
         })
-        .transpose()?;
+        .transpose()
+        .map_err(AgentFailure::startup)?;
+    let pool = PgPoolOptions::new()
+        .max_connections(2)
+        .connect_with(options)
+        .await
+        .map_err(|_| AgentFailure::DatabaseUnavailable)?;
     let mut agent = Agent {
         config,
         policy,
@@ -37,8 +84,31 @@ async fn main() -> Result<(), WireError> {
         clock: SystemClock,
         signing_key,
     };
-    agent
-        .run()
-        .await
-        .map_err(|code| format!("admin agent stopped: {code:?}").into())
+    agent.run().await.map_err(AgentFailure::Channel)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn process_exit_status_distinguishes_refusals_from_failures() {
+        assert_eq!(exit_status(Ok(())), ExitCode::SUCCESS);
+        assert_eq!(
+            exit_status(Err(AgentFailure::startup("startup refused"))),
+            ExitCode::from(3)
+        );
+        assert_eq!(
+            exit_status(Err(AgentFailure::Channel(ErrorCode::AdmAgentSuperseded))),
+            ExitCode::from(3)
+        );
+        assert_eq!(
+            exit_status(Err(AgentFailure::DatabaseUnavailable)),
+            ExitCode::FAILURE
+        );
+        assert_eq!(
+            exit_status(Err(AgentFailure::Channel(ErrorCode::AdmTargetUnavailable))),
+            ExitCode::FAILURE
+        );
+    }
 }
