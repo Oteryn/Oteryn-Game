@@ -1,5 +1,6 @@
 mod analytics;
 mod channel;
+mod metrics_exporter;
 mod ops;
 mod postgres;
 mod verifier;

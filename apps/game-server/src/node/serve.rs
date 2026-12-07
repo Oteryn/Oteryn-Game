@@ -267,6 +267,7 @@ pub fn emit(process: &str, line: &oteryn_error_codes::Line<'_>) {
 }
 
 fn record_error(line: &oteryn_error_codes::Line<'_>) {
+    super::metrics_exporter::record_error(line);
     if let Some(code) = line.code {
         let errors = LAST_ERRORS.get_or_init(Default::default);
         let mut errors = errors
@@ -4376,8 +4377,17 @@ async fn boot_and_serve(
         stopped_before_ready();
         return Ok(());
     }
-    // D3 step 7: both sockets are bound before readiness.
+    // D3 step 7: bind configured listeners before publishing readiness.
     boot_report::start(Step::Bind);
+    let metrics_listener = match &config.metrics {
+        Some(metrics) => Some(
+            super::metrics_http::bind(metrics.address)
+                .await
+                .map_err(|_| BootError::Bind("metrics listener"))?,
+        ),
+        None => None,
+    };
+    let runtime = std::sync::Arc::new(runtime);
     let listener = TcpListener::bind(config.listener.address)
         .await
         .map_err(|_| BootError::Bind("gameplay listener"))?;
@@ -4580,6 +4590,15 @@ async fn boot_and_serve(
     // Keep the authenticated clients prepared before readiness for this serving lifetime.
     let _platform_streams = crate::gameplay_transport::spawn_platform_streams(root, stream_pullers);
     let (requests, receiver) = store_channel();
+    let metrics = metrics_listener.map(|listener| {
+        super::metrics_exporter::ExporterTask::start(
+            listener,
+            root.clone(),
+            std::sync::Arc::clone(&runtime),
+            (material.world, material.channel),
+            requests.queue_depth_probe(),
+        )
+    });
     boot_report::start(Step::Schedulers);
     boot_report::loaded(Step::Schedulers, 0);
     if enforcement_clients.is_some() {
@@ -4663,7 +4682,7 @@ async fn boot_and_serve(
         }
         std::future::pending::<()>().await;
     };
-    first(
+    let result = first(
         first(
             first(first(serving, enforcement_owner), catalogue),
             Box::pin(receipts),
@@ -4674,7 +4693,11 @@ async fn boot_and_serve(
     .flatten()
     .flatten()
     .flatten()
-    .unwrap_or(Err(BootError::Serve))
+    .unwrap_or(Err(BootError::Serve));
+    if let Some(metrics) = metrics {
+        metrics.stop().await;
+    }
+    result
 }
 
 #[cfg(test)]
