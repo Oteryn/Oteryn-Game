@@ -42,7 +42,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-2/refusals.json` | `3543bed8d89b48db444754834f7e3f0b772aff0dc05dbf668b15ae2229073fe6` |
 | `fixtures/gpo-2/scheduled-result.json` | `3ce6bf90f8c7a497a803d4f79810baffaf75020d5c5b4aeaab61131265c7a69b` |
 | `fixtures/gpo-2/signer.json` | `dac61a0ab17a11e6b46db6efb365d2fa178ec6c74d0a568d5b34cbd342bbb864` |
-| `gpo-2.md` | `49833716edaab3a897f4f0dc920c9d3f9e252b08004f0a5a77c2c0147a8be467` |
+| `gpo-2.md` | `4e65ffda6ac79c2a02a278f0e4788886116734a8c020f6d89acb191587d09d76` |
 | `node-admin.command.schema.json` | `412820613447186f8f8b580a0c5b4625c12bb48a8dc7aadd1b3daf5528f13b0e` |
 | `node-admin.reply.schema.json` | `a39f16edf0e7427aab1feb46ef848b38cabe64e5212b9809601d4b6d0a59c748` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |

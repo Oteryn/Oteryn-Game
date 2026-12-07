@@ -39,6 +39,14 @@ Admission binds the authenticated issuer, logical operation ID and intent digest
 
 Rate policy is one broadcast per channel per rolling 60 seconds and one whole-world broadcast per world per rolling five minutes. Admission must account for overlapping reserved start times. Dispatch checks the same intervals against actual stage publication and applies the world limit once to the broadcast. Stage publication requires the admitted schedule and an independent Game stage fence, current topology and custody, matching channel and message and current rate policy. Publication is allowed from the scheduled start until the earlier of stage deadline and broadcast expiry. Changed audience or risk stops remaining work. An expired ADM envelope grants no stage authority. Persist an attempt before publication, deduplicate at the publication owner, and require durable evidence for a terminal publication receipt. At deadline, reconcile an uncertain attempt without issuing again. Require a fresh preview and any applicable approval for reconciled unpublished work under a new operation ID.
 
+Both legacy `world.broadcast` and `world.broadcast.publish` must call the GameNode's
+`publish_channel_broadcast` effect for each authorized Channel stage. It
+checks the live runtime scope and ownership generation and uses the existing
+Channel notification queue. The wrappers supply a stable per-Channel
+publication ID and keep the current durable assignment and authorization
+fences held through the call. The queue retains a replay result in the live
+owner. Durable outcome evidence and reconciliation belong to the stage owner.
+
 `NotIssued` is a definitive pre-effect disposition. `ReadFailed` identifies an unavailable evidence read. `IssuedUnknown` requires reconciliation by Game. `Committed` requires authoritative receipt evidence. Platform does not resend operation IDs. Application-layer retryability permits a fresh request after definitive refusal and any applicable controls.
 
 ### Refusals
