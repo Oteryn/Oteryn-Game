@@ -66,7 +66,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-9/result-signer.json` | `2b5e6e7d997de2f016e8ba5b5eb6325946edfcf0e00323ec110b961bbaa4377d` |
 | `fixtures/gpo-9/snapshot.json` | `9e0e835e13e929678d28a3b361ba084977aaa37d90650b6e1cd76330143b062a` |
 | `gpo-0.md` | `c4fb34baba56bd9ca2918d8bf8282f311a988e07be13a8e10f1d005cec1c27f1` |
-| `gpo-9.md` | `f0ce644129c71085e85a572fea1b876e376d8184ded233aef39c291a83ac0e10` |
+| `gpo-9.md` | `94c52498101481a3196eb4127778d700eafb9cf11053ddc11626161b78cc035e` |
 | `node-admin.command.schema.json` | `476b6b3f04513887169a4f1018f81af2ed63ba20a1dd376a524cacdd810dead1` |
 | `node-admin.reply.schema.json` | `744243bd16a59f57ca230ac7498797168cf4a33dbcd7d7c567856e0688902d12` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |

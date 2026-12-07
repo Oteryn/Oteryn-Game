@@ -99,8 +99,10 @@ owned by the shared effect path.
 
 The fixture set contains signed ADM requests and preview, success and refusal
 responses for both operations, plus canonical preview artifacts, the R4
-approval and the test public key. Use the Game commit containing this revision
-and verify the co-located `SHA256SUMS` manifest when copying the files. [fixtures/gpo-9](fixtures/gpo-9/)
+approval and the test public key. Copy the files from Game commit
+`432d3076756eec54aff25e8b1cb4a8bdf7311ef1` and verify the co-located
+`SHA256SUMS` manifest. Its SHA-256 is
+`39ba4a2d274738d3161f70c0c0d134df94a86e70ceea75170de6f5ac8bbfa8b2`. [fixtures/gpo-9](fixtures/gpo-9/)
 
 ## 3. Game-side effects
 
