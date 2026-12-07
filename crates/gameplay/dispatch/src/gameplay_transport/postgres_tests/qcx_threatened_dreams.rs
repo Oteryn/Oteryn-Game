@@ -142,6 +142,7 @@ enum Journey {
     NightmareReport,
     Kroazur,
     CapturedFairies,
+    Barrier,
 }
 
 fn scenario(journey: Journey) -> TestResult {
@@ -199,6 +200,11 @@ fn scenario(journey: Journey) -> TestResult {
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
+        let (world, start) = if journey == Journey::Barrier {
+            (native_barrier_world(generation)?, BARRIER_CAMP)
+        } else {
+            (world, west(trigger))
+        };
         let cells = world
             .movement_cells(activated.qualified_room().movement_cells())
             .map_err(debug)?;
@@ -210,9 +216,9 @@ fn scenario(journey: Journey) -> TestResult {
             activated.frame_binding().digest(),
             world.map_revision_digest(),
             (
-                i32::from(trigger.x) - 1,
-                i32::from(trigger.y),
-                -i16::from(trigger.floor),
+                i32::from(start.x),
+                i32::from(start.y),
+                -i16::from(start.floor),
             ),
         );
         let room = activated
@@ -222,9 +228,9 @@ fn scenario(journey: Journey) -> TestResult {
                 activated.frame_binding().digest(),
                 world.map_revision_digest(),
                 crate::content::NativeEntryStart {
-                    x: i32::from(trigger.x) - 1,
-                    y: i32::from(trigger.y),
-                    floor: -i16::from(trigger.floor),
+                    x: i32::from(start.x),
+                    y: i32::from(start.y),
+                    floor: -i16::from(start.floor),
                 },
             )
             .ok_or("mosaic bundle room")?;
@@ -253,10 +259,7 @@ fn scenario(journey: Journey) -> TestResult {
             .reserve_fresh_session(deps.admitted.game_session_id)
             .map_err(debug)?;
         deps.actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
-        let origin = local(Position {
-            x: trigger.x - 1,
-            ..trigger
-        });
+        let origin = local(start);
         runtime
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
@@ -267,7 +270,7 @@ fn scenario(journey: Journey) -> TestResult {
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
         let quests = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
             .map_err(debug)?;
-        if journey == Journey::CapturedFairies {
+        if matches!(journey, Journey::CapturedFairies | Journey::Barrier) {
             let log = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&quests)?;
             owner.quest_log_content = Some(
                 crate::gameplay_transport::quest_log::QuestLogLines::new(log.content)
@@ -284,7 +287,7 @@ fn scenario(journey: Journey) -> TestResult {
             CAPABILITY_ITEM_USE_V1,
             oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
         ];
-        if journey == Journey::CapturedFairies {
+        if matches!(journey, Journey::CapturedFairies | Journey::Barrier) {
             capabilities.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
         }
         admitted.continuity.selected_capabilities =
@@ -337,6 +340,19 @@ fn scenario(journey: Journey) -> TestResult {
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
         owner.admit_quest_session(&admitted).await;
+
+        if journey == Journey::Barrier {
+            let [alkestios, maelyrra] = install_with_offsets(
+                &owner,
+                &admitted,
+                [quest::ALKESTIOS, "oteryn:npc.maelyrra"],
+                Some([(0, -1), (1, -1)]),
+            ).await?;
+            talk(&mut owner, &admitted, alkestios, 2200, "hi").await?;
+            talk(&mut owner, &admitted, alkestios, 2201, "mission").await?;
+            talk(&mut owner, &admitted, alkestios, 2202, "yes").await?;
+            return restore_feyrist_barrier(&mut owner, &mut admitted, &h, &authority, maelyrra).await;
+        }
 
         let fairy_key = "oteryn:npc.dancing_fairy";
         let wolf_key = "oteryn:npc.ghostly_wolf";
@@ -893,10 +909,17 @@ async fn release_the_captured_fairies(
             assert_eq!(map.facts.expire_movement_items(due), 1);
             assert_eq!(appearance()?, 25796);
             assert_eq!(object_target(owner, site, 1)?.expected_revision, 2);
-            assert_ne!(
+            let before = owner.bundle_map().ok_or("fairy map")?
+                .facts.movement_effects_since(0).last().map_or(0, |(sequence, ..)| *sequence);
+            assert_eq!(
                 use_site(owner, admitted, site, 2660).await?,
                 UseDisposition::Committed
             );
+            let repeated: Vec<_> = owner.bundle_map().ok_or("fairy map")?
+                .facts.movement_effects_since(before).into_iter()
+                .filter_map(|(_, at, cue)| (at == position).then_some(cue)).collect();
+            assert_eq!(repeated, [170]);
+            assert_eq!(object_target(owner, site, 1)?.expected_revision, 2);
             assert_eq!(progress(owner, admitted, authority, FAIRIES).await?, 1);
         }
     }
@@ -925,16 +948,518 @@ async fn release_the_captured_fairies(
     assert_eq!(progress(owner, admitted, authority, PHASE).await?, 4);
     talk(owner, admitted, maelyrra, 2669, "yes").await?;
     assert_eq!(progress(owner, admitted, authority, PHASE).await?, 5);
-    let description = native_nightmare_journal(owner, *admitted).await?;
+    let description = native_nightmare_journal(owner, *admitted, false).await?;
     let description = description.to_ascii_lowercase();
     assert!(description.contains("starlight vial"), "{description}");
     assert!(description.contains("sun catcher"), "{description}");
     Ok(())
 }
 
+const NIGHTMARE_PHASE: &str = "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders";
+const BARRIER_CAMP: Position = ground(32367, 32417);
+const BLOSSOM_BAG: &str = "oteryn:item.tibia.i25780";
+
+struct LightVesselRoute {
+    gathering: Position,
+    vessels: [&'static str; 3],
+    charges: &'static str,
+    minute: u64,
+    cue: u16,
+    protection: crate::content::ReferenceResistanceKind,
+    targets: [(Position, u8); 5],
+}
+
+const LIGHT_SITES: [LightVesselRoute; 3] = [
+    LightVesselRoute {
+        gathering: ground(33518, 32209),
+        vessels: [
+            "oteryn:item.tibia.i25729",
+            "oteryn:item.tibia.i25730",
+            "oteryn:item.tibia.i25975",
+        ],
+        charges: "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+        minute: 0,
+        cue: 73,
+        protection: crate::content::ReferenceResistanceKind::Death,
+        targets: [
+            (ground(33386, 32215), 1),
+            (
+                Position {
+                    x: 33511,
+                    y: 32320,
+                    floor: -6,
+                },
+                2,
+            ),
+            (ground(33518, 32193), 1),
+            (ground(33549, 32219), 1),
+            (ground(33597, 32182), 1),
+        ],
+    },
+    LightVesselRoute {
+        gathering: Position {
+            x: 33526,
+            y: 32298,
+            floor: -4,
+        },
+        vessels: [
+            "oteryn:item.tibia.i25731",
+            "oteryn:item.tibia.i25732",
+            "oteryn:item.tibia.i25976",
+        ],
+        charges: "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+        minute: 0,
+        cue: 10,
+        protection: crate::content::ReferenceResistanceKind::ManaDrain,
+        targets: [
+            (ground(33442, 32201), 1),
+            (ground(33458, 32299), 1),
+            (ground(33562, 32256), 1),
+            (ground(33541, 32244), 1),
+            (ground(33529, 32187), 1),
+        ],
+    },
+    LightVesselRoute {
+        gathering: ground(33508, 32163),
+        vessels: [
+            "oteryn:item.tibia.i25733",
+            "oteryn:item.tibia.i25734",
+            "oteryn:item.tibia.i25977",
+        ],
+        charges: "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+        minute: 1110,
+        cue: 182,
+        protection: crate::content::ReferenceResistanceKind::Fire,
+        targets: [
+            (ground(33419, 32242), 1),
+            (ground(33484, 32192), 1),
+            (ground(33546, 32155), 1),
+            (ground(33547, 32206), 1),
+            (ground(33568, 32243), 1),
+        ],
+    },
+];
+
+#[test]
+fn maelyrra_repairs_all_fifteen_sources_and_awards_permanent_light_once() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("feyrist-barrier", || {
+        scenario(Journey::Barrier)
+    })
+}
+
+fn native_barrier_world(
+    generation: &crate::content::ActiveGeneration,
+) -> TestResult<crate::map::boot::BundleWorld> {
+    let native = generation
+        .native_gameplay()
+        .ok_or("barrier native generation")?;
+    super::questpc8_native_slice::world(
+        native,
+        &[
+            (32360, 32414, 32370, 32418, -7),
+            (33385, 32214, 33387, 32216, -7),
+            (33418, 32241, 33420, 32243, -7),
+            (33441, 32200, 33443, 32202, -7),
+            (33457, 32298, 33459, 32300, -7),
+            (33483, 32154, 33598, 32257, -7),
+            (33510, 32319, 33512, 32321, -6),
+            (33525, 32297, 33533, 32304, -4),
+        ],
+        &[],
+        crate::map::overlay::TilePos {
+            x: BARRIER_CAMP.x,
+            y: BARRIER_CAMP.y,
+            floor: BARRIER_CAMP.floor,
+        },
+    )
+}
+
+async fn barrier_arrive(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    position: Position,
+    direct: bool,
+) -> TestResult {
+    use crate::content::{CollisionClass, LogicalCell};
+    let cells = &owner.movement_cells;
+    let approach = [
+        (1, 0),
+        (0, 1),
+        (1, 1),
+        (-1, 0),
+        (0, -1),
+        (-1, -1),
+        (1, -1),
+        (-1, 1),
+    ];
+    // The direct-use rectangles all extend south-east of their anchor.
+    let candidates = if direct {
+        (0..=3).flat_map(|x| (0..=3).map(move |y| (x, y))).collect()
+    } else {
+        approach.to_vec()
+    };
+    for (dx, dy) in candidates {
+        let at = Position {
+            x: position.x.checked_add_signed(dx).ok_or("barrier x")?,
+            y: position.y.checked_add_signed(dy).ok_or("barrier y")?,
+            floor: position.floor,
+        };
+        let at_local = local(at);
+        if cells.index().lookup(
+            cells.scope(),
+            LogicalCell {
+                x: at_local.x,
+                y: at_local.y,
+                z: i32::from(at_local.floor),
+            },
+        ) == Ok(CollisionClass::Walkable)
+        {
+            return relocate(
+                owner,
+                admitted.runtime_actor.ok_or("actor")?,
+                admitted.game_session_id,
+                at,
+            )
+            .await;
+        }
+    }
+    Err(format!("no walkable approach at {position:?}").into())
+}
+
+async fn apply_light(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    vessel: &str,
+    target: Option<(Position, u8)>,
+    minute: u64,
+) -> TestResult<UseDisposition> {
+    let source = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", vessel, "definition-r1"))
+        .ok_or("published light vessel")?;
+    let map_target = target
+        .map(|(position, ordinal)| object_target(owner, position, ordinal))
+        .transpose()?;
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::ItemByDefinition(source),
+        use_with: None,
+        use_with_map_item: map_target.map(MapUseTarget::Object),
+        use_with_position: None,
+    })
+    .map_err(debug)?;
+    owner.clock_origin = owner
+        .clock_origin
+        .checked_sub(std::time::Duration::from_secs(2))
+        .ok_or("clock")?;
+    let command = admitted.continuity.next_command_id;
+    let result = crate::gameplay_transport::quest_callbacks::threatened_dreams::LIGHT_TEST_TIME
+        .scope(
+            minute * crate::world_clock::TIBIAN_MINUTE_MS,
+            wire(owner, admitted, command, COMMAND_TYPE_USE_INTENT, payload),
+        )
+        .await?;
+    decode_use_result(&result).map_err(debug)
+}
+
+async fn restore_feyrist_barrier(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    authority: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    maelyrra: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+) -> TestResult {
+    const COUPLE: &str = "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission03_1";
+    assert!(crate::gameplay_transport::npc_command::validate_quest_reward_offers());
+    // Resume after the independently exercised captive fairy and Couple hand-offs.
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h,
+        owner,
+        admitted,
+        &[(NIGHTMARE_PHASE.into(), 5), (COUPLE.into(), 4)],
+        0xb4,
+    )
+    .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    for (index, route) in LIGHT_SITES.iter().enumerate() {
+        let [empty, _, _] = route.vessels;
+        input_item(
+            owner,
+            fence,
+            &Offering {
+                position: BARRIER_CAMP,
+                item: empty.into(),
+                count: 1,
+            },
+            2700 + u64::try_from(index)?,
+            true,
+        )
+        .await?;
+    }
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let session = admitted.game_session_id;
+    talk(owner, admitted, maelyrra, 2710, "hi").await?;
+    talk(owner, admitted, maelyrra, 2711, "mission").await?;
+    talk(owner, admitted, maelyrra, 2712, "yes").await?;
+    assert_eq!(
+        progress(owner, admitted, authority, NIGHTMARE_PHASE).await?,
+        6
+    );
+    assert_ne!(
+        apply_light(owner, admitted, LIGHT_SITES[0].vessels[0], None, 0).await?,
+        UseDisposition::Committed
+    );
+
+    for (index, route) in LIGHT_SITES.iter().enumerate() {
+        let LightVesselRoute {
+            gathering: site,
+            vessels: [empty, charged, permanent],
+            charges: track,
+            minute: correct,
+            ..
+        } = *route;
+        barrier_arrive(owner, admitted, site, true).await?;
+        let wrong = if correct == 0 { 720 } else { 0 };
+        assert_ne!(
+            apply_light(owner, admitted, empty, None, wrong).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, empty).await?, 1);
+        assert_eq!(quantity(h, charged).await?, 0);
+        let cue_before = owner
+            .bundle_map()
+            .ok_or("light site map")?
+            .facts
+            .movement_effects_since(0)
+            .last()
+            .map_or(0, |(sequence, ..)| *sequence);
+        assert_eq!(
+            apply_light(owner, admitted, empty, None, correct).await?,
+            UseDisposition::Committed,
+            "gather light at {site:?}"
+        );
+        assert!(
+            owner
+                .bundle_map()
+                .ok_or("light site map")?
+                .facts
+                .movement_effects_since(cue_before)
+                .into_iter()
+                .any(
+                    |(_, at, cue)| at == crate::gameplay_transport::quest_callbacks::tile(site)
+                        && cue == route.cue
+                )
+        );
+
+        assert_eq!(quantity(h, empty).await?, 0);
+        assert_eq!(quantity(h, charged).await?, 1);
+        assert_eq!(quantity(h, permanent).await?, 0);
+        assert_eq!(progress(owner, admitted, authority, track).await?, 5);
+        if index == 0 {
+            relocate(owner, actor, session, BARRIER_CAMP).await?;
+            talk(owner, admitted, maelyrra, 2736, "hi").await?;
+            let prompt = talk(owner, admitted, maelyrra, 2713, "mission").await?;
+            assert!(prompt.iter().any(|line| line.contains("gather the three lights")), "{prompt:?}");
+            let reply = talk_expecting(
+                owner,
+                admitted,
+                maelyrra,
+                2714,
+                "yes",
+                NpcIntentDisposition::Rejected,
+            )
+            .await?;
+            assert!(
+                reply.iter().any(|line| line.contains("catch the respective lights")),
+                "{reply:?}"
+            );
+            assert_eq!(
+                progress(owner, admitted, authority, NIGHTMARE_PHASE).await?,
+                6
+            );
+        }
+    }
+    relocate(owner, actor, session, BARRIER_CAMP).await?;
+    talk(owner, admitted, maelyrra, 2715, "hi").await?;
+    talk(owner, admitted, maelyrra, 2716, "mission").await?;
+    talk(owner, admitted, maelyrra, 2717, "yes").await?;
+    assert_eq!(
+        progress(owner, admitted, authority, NIGHTMARE_PHASE).await?,
+        7
+    );
+    let prompt = talk(owner, admitted, maelyrra, 2718, "mission").await?;
+    assert!(prompt.iter().any(|line| line.contains("repaired the magical barrier")), "{prompt:?}");
+    let refusal = talk(owner, admitted, maelyrra, 2719, "yes").await?;
+    assert!(
+        refusal
+            .iter()
+            .any(|line| line.contains("all fifteen arcane sources"))
+    );
+    assert_eq!(progress(owner, admitted, authority, NIGHTMARE_PHASE).await?, 7);
+
+    for route in &LIGHT_SITES {
+        let LightVesselRoute {
+            vessels: [empty, charged, _],
+            charges: track,
+            minute: correct,
+            targets: sites,
+            ..
+        } = *route;
+        let wrong = if correct == 0 { 720 } else { 0 };
+        for (index, target) in sites.into_iter().enumerate() {
+            barrier_arrive(owner, admitted, target.0, false).await?;
+            if index == 0 {
+                assert_ne!(
+                    apply_light(owner, admitted, charged, Some(target), wrong).await?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(progress(owner, admitted, authority, track).await?, 5);
+            }
+            assert_eq!(
+                apply_light(owner, admitted, charged, Some(target), correct).await?,
+                UseDisposition::Committed,
+                "charge source {target:?}"
+            );
+            let charges = 4 - i64::try_from(index)?;
+            assert_eq!(progress(owner, admitted, authority, track).await?, charges);
+            assert_eq!(quantity(h, empty).await?, i64::from(charges == 0));
+            assert_eq!(quantity(h, charged).await?, i64::from(charges != 0));
+            if index == 0 {
+                assert_ne!(
+                    apply_light(owner, admitted, charged, Some(target), correct).await?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(progress(owner, admitted, authority, track).await?, charges);
+            }
+        }
+    }
+    assert_eq!(quantity(h, BLOSSOM_BAG).await?, 0);
+    relocate(owner, actor, session, BARRIER_CAMP).await?;
+    talk(owner, admitted, maelyrra, 2720, "hi").await?;
+    talk(owner, admitted, maelyrra, 2721, "mission").await?;
+    talk(owner, admitted, maelyrra, 2722, "yes").await?;
+    assert_eq!(
+        progress(owner, admitted, authority, NIGHTMARE_PHASE).await?,
+        8
+    );
+    assert_eq!(quantity(h, BLOSSOM_BAG).await?, 1);
+    talk(owner, admitted, maelyrra, 2723, "mission").await?;
+    talk(owner, admitted, maelyrra, 2724, "yes").await?;
+    assert_eq!(quantity(h, BLOSSOM_BAG).await?, 1);
+    for (index, route) in LIGHT_SITES.iter().enumerate() {
+        let LightVesselRoute {
+            gathering: site,
+            vessels: [empty, charged, permanent],
+            charges: track,
+            minute: correct,
+            protection,
+            ..
+        } = *route;
+        barrier_arrive(owner, admitted, site, true).await?;
+        assert_eq!(
+            apply_light(owner, admitted, empty, None, correct).await?,
+            UseDisposition::Committed
+        );
+        assert_eq!(quantity(h, empty).await?, 0);
+        assert_eq!(quantity(h, charged).await?, 0);
+        assert_eq!(quantity(h, permanent).await?, 1);
+        assert_eq!(progress(owner, admitted, authority, track).await?, 0);
+        equip_permanent_light(
+            owner,
+            admitted,
+            h,
+            permanent,
+            protection,
+            2730 + 2 * u64::try_from(index)?,
+        )
+        .await?;
+    }
+    let description = native_nightmare_journal(owner, *admitted, true).await?;
+    assert!(description.contains("is safe again"), "{description}");
+    Ok(())
+}
+
+async fn equip_permanent_light(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    definition: &str,
+    kind: crate::content::ReferenceResistanceKind,
+    command_id: u64,
+) -> TestResult {
+    use crate::gameplay_transport::item_move::{EquipmentMove, EquipmentMoveResult};
+    use crate::gameplay_transport::item_view::ItemKey;
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+
+    let instance: sqlx::types::Uuid = sqlx::query_scalar(
+        "SELECT item_instance_id FROM game_item_instances WHERE lifecycle=1 AND definition_production_key=$1",
+    )
+    .bind(definition)
+    .fetch_one(&h.pool)
+    .await?;
+    let actor = admitted.runtime_actor.ok_or("light bearer")?;
+    let session = admitted.game_session_id;
+    let item = ItemKey::Instance(*instance.as_bytes());
+    for (offset, request) in [
+        EquipmentMove::Equip {
+            item,
+            to: EquipmentSlot::Ammo,
+        },
+        EquipmentMove::Unequip {
+            item,
+            from: EquipmentSlot::Ammo,
+        },
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let fence = owner
+            .current_quest_fence(session)
+            .await
+            .map_err(|()| "light bearer fence")?
+            .ok_or("light bearer fence")?;
+        assert_eq!(
+            crate::gameplay_transport::equipment_move::move_equipment(
+                owner,
+                actor,
+                UseCommand {
+                    game_session_id: session,
+                    command_id: command_id + u64::try_from(offset)?,
+                    item_fence: Some(fence.item_fence())
+                },
+                request,
+            )
+            .await,
+            EquipmentMoveResult::Committed
+        );
+        let runtime = owner.runtime.lock().await;
+        let spells = owner.states.spell_states.lock().await;
+        let state = spells
+            .get(&runtime, actor, session)
+            .ok_or("light protection owner")?;
+        assert_eq!(
+            state.equipped_element_protection(kind),
+            (offset == 0).then_some(crate::content::ReferenceRationalPercent {
+                numerator: 5,
+                denominator: 1
+            }),
+            "{definition} protection must follow EXTRA-slot custody"
+        );
+    }
+    Ok(())
+}
+
 async fn native_nightmare_journal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
+    completed: bool,
 ) -> TestResult<String> {
     use crate::gameplay_transport::quest_log::QuestLogObservation;
     use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
@@ -1020,12 +1545,14 @@ async fn native_nightmare_journal(
             .filter(|line| line.quest_index == quest_index)
             .and_then(|line| line.missions.iter().find(|mission| mission.name == "Nightmare Intruders"))
             .ok_or("Nightmare Intruders native mission")?;
+        assert_eq!(mission.done, completed);
         let description = mission.text.clone();
         assert!(!description.is_empty());
         panel.mission = Some(mission.mission_index);
         let text = panel_text(&panel);
         assert!(text.contains("Threatened Dreams Quest") && text.contains("Nightmare Intruders"));
         assert!(text.contains(&description));
+        assert_eq!(text.contains("Nightmare Intruders (completed)"), completed);
         Ok(description)
     };
     let (_, result) = tokio::join!(

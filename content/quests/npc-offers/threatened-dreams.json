@@ -123,6 +123,71 @@
       ]
     },
     {
+      "npc": "oteryn:npc.maelyrra",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 7,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6,
+          "preserve": true
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "Could you already gather the three lights?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.maelyrra",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 8,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "Have you repaired the magical barrier? Is Feyrist safe?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.maelyrra",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+          "minimum": 7,
+          "maximum": 7,
+          "set": 7,
+          "preserve": true
+        }
+      ],
+      "msg_contains": true,
+      "reply": [
+        "If you charge all fifteen arcane sources with the respective light, Feyrist's protection will be ensured again."
+      ]
+    },
+    {
       "npc": "oteryn:npc.taegen",
       "keywords": [
         "sun catcher"

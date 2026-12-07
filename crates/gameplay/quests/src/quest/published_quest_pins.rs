@@ -1493,11 +1493,12 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
             hash(b"cb5d7d7008e10821fc65677dec2475d278235b7f5c82ac1f99a2e615873b9e1c"),
         ],
     ),
-    // Preserve Threatened Dreams saves from before the fairy releases and earlier rewards.
+    // Preserve Threatened Dreams saves from before Feyrist’s barrier was restored.
     (
         "oteryn:quest.threatened_dreams_quest",
-        hash(b"336c2775a763ae75629ef88a71507507c49cae97e4d0187230f8b0f5c827935a"),
+        hash(b"478a0f2b0931b6cbe833639175463833379228326e07cabb52ef521fdaf6f356"),
         &[
+            hash(b"336c2775a763ae75629ef88a71507507c49cae97e4d0187230f8b0f5c827935a"),
             hash(b"17e20baa75f9e647e62fa2182e8daed4eed2377ddee554651493e0d5be6df40a"),
             hash(b"a806becff3e5c37fbe977b4b56e2cd23c0f80fc34f91a3f25aec5f519c66971c"),
             hash(b"35612757baaef03c4aff76cead8a8b4a1523a5f958f715bcf275aca8662b02d9"),

@@ -1182,6 +1182,7 @@ fn install_prepared_effects(
         Kind::Holy,
         Kind::Earth,
         Kind::Death,
+        Kind::ManaDrain,
     ] {
         state.install_equipped_element_protection(kind, effects.protections.get(&kind).copied());
     }

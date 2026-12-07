@@ -60,6 +60,114 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 5
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 5
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 5
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos01",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos02",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos03",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos04",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos05",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos01",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos02",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos03",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos04",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos05",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos01",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos02",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos03",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos04",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
+          "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos05",
+          "initial": -1,
+          "minimum": -1,
+          "maximum": 1
+        },
+        {
           "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/dark_moon_mirror",
           "initial": -1,
           "minimum": -1,
@@ -103,6 +211,12 @@
         },
         {
           "key": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 8
+        },
+        {
+          "key": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission02_1",
           "initial": 0,
           "minimum": 0,
           "maximum": 8
@@ -1643,6 +1757,341 @@
           }
         },
         {
+          "key": "fairy-release-1-repeat",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-release-1-repeat",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33576,
+                    "y": 32185,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy01",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "set": 0,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "My tainted siblings locked me up in the dark far too long. Now I'm finally free! Thank you, mortal being!",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_fairies_release.lua:1-66",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33576,32185,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "position": {
+                    "x": 33576,
+                    "y": 32185,
+                    "floor": -8
+                  },
+                  "effect": 170
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-release-2-repeat",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-release-2-repeat",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33621,
+                    "y": 32214,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy02",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "set": 0,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "My tainted siblings locked me up in the dark far too long. Now I'm finally free! Thank you, mortal being!",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_fairies_release.lua:1-66",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33621,32214,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "position": {
+                    "x": 33621,
+                    "y": 32214,
+                    "floor": -8
+                  },
+                  "effect": 170
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-release-3-repeat",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-release-3-repeat",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33559,
+                    "y": 32203,
+                    "floor": -9
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy03",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "set": 0,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "My tainted siblings locked me up in the dark far too long. Now I'm finally free! Thank you, mortal being!",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_fairies_release.lua:1-66",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33559,32203,9",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "position": {
+                    "x": 33559,
+                    "y": 32203,
+                    "floor": -9
+                  },
+                  "effect": 170
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-release-4-repeat",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-release-4-repeat",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33505,
+                    "y": 32286,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy04",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "set": 0,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "My tainted siblings locked me up in the dark far too long. Now I'm finally free! Thank you, mortal being!",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_fairies_release.lua:1-66",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33505,32286,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "position": {
+                    "x": 33505,
+                    "y": 32286,
+                    "floor": -8
+                  },
+                  "effect": 170
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "fairy-release-5-repeat",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/fairy-release-5-repeat",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33440,
+                    "y": 32217,
+                    "floor": -8
+                  },
+                  "ordinal": 1,
+                  "appearance": 25796
+                }
+              },
+              "reversible": false,
+              "requires_world_admission": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 3,
+                  "maximum": 3,
+                  "set": 3,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairy05",
+                  "minimum": 1,
+                  "maximum": 1,
+                  "set": 1,
+                  "read_only": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/fairies_counter",
+                  "minimum": 0,
+                  "maximum": 4,
+                  "set": 0,
+                  "read_only": true
+                }
+              ],
+              "offerings": [],
+              "return_on_failure": false,
+              "success_message": "My tainted siblings locked me up in the dark far too long. Now I'm finally free! Thank you, mortal being!",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_fairies_release.lua:1-66",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/world/world.otbm:33440,32217,8",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "position": {
+                    "x": 33440,
+                    "y": 32217,
+                    "floor": -8
+                  },
+                  "effect": 170
+                }
+              }
+            }
+          }
+        },
+        {
           "key": "play-lake-panpipes",
           "completes": false,
           "trigger": {
@@ -1936,6 +2385,2880 @@
               "sources": [
                 "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/aurita.lua:80-94",
                 "https://tibia.fandom.com/?curid=81363&oldid=1202454#An_Unlikely_Couple"
+              ],
+              "msg_contains": true
+            }
+          }
+        },
+        {
+          "key": "light-moon-1",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-1",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33386,
+                    "y": 32215,
+                    "floor": -7
+                  },
+                  "appearance": 25498,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos01",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. The barrier strengthens.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-1-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-1-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33386,
+                    "y": 32215,
+                    "floor": -7
+                  },
+                  "appearance": 25498,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos01",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25729",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. This was the last sculpture.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-2",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-2",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33511,
+                    "y": 32320,
+                    "floor": -6
+                  },
+                  "appearance": 25496,
+                  "ordinal": 2
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos02",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. The barrier strengthens.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-2-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-2-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33511,
+                    "y": 32320,
+                    "floor": -6
+                  },
+                  "appearance": 25496,
+                  "ordinal": 2
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos02",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25729",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. This was the last sculpture.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-3",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-3",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33518,
+                    "y": 32193,
+                    "floor": -7
+                  },
+                  "appearance": 25496,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos03",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. The barrier strengthens.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-3-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-3-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33518,
+                    "y": 32193,
+                    "floor": -7
+                  },
+                  "appearance": 25496,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos03",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25729",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. This was the last sculpture.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-4",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-4",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33549,
+                    "y": 32219,
+                    "floor": -7
+                  },
+                  "appearance": 25496,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos04",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. The barrier strengthens.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-4-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-4-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33549,
+                    "y": 32219,
+                    "floor": -7
+                  },
+                  "appearance": 25496,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos04",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25729",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. This was the last sculpture.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-5",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-5",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33597,
+                    "y": 32182,
+                    "floor": -7
+                  },
+                  "appearance": 25496,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos05",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. The barrier strengthens.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-5-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-5-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33597,
+                    "y": 32182,
+                    "floor": -7
+                  },
+                  "appearance": 25496,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/moon_mirror_pos05",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25730",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25729",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're touching the moon sculpture with the mirror the sculpture is infused with moonlight. This was the last sculpture.",
+              "failure_message": "The moon has to be shining. Wait for the night. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 73
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-moon-gather",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-gather",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33518,
+                    "y": 32209,
+                    "floor": -7
+                  },
+                  "appearance": 18460,
+                  "ordinal": 0
+                },
+                "position": {
+                  "x": 33518,
+                  "y": 32209,
+                  "floor": -7
+                },
+                "appearance": 18460,
+                "ordinal": 0
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 6,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 5
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25729",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25730",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "The mirror is shining with the moonlight now.",
+              "failure_message": "The moon is not shining. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:1-48",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "direct_use_area": [
+                  {
+                    "x": 33518,
+                    "y": 32209,
+                    "floor": -7
+                  },
+                  {
+                    "x": 33527,
+                    "y": 32215,
+                    "floor": -7
+                  }
+                ],
+                "magic": {
+                  "effect": 73
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "light-moon-permanent",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-moon-permanent",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33518,
+                    "y": 32209,
+                    "floor": -7
+                  },
+                  "appearance": 18460,
+                  "ordinal": 0
+                },
+                "position": {
+                  "x": 33518,
+                  "y": 32209,
+                  "floor": -7
+                },
+                "appearance": 18460,
+                "ordinal": 0
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25729",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25975",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "The mirror is shining with the moonlight now.",
+              "failure_message": "The moon is not shining. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_moon_mirror.lua:1-48",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "direct_use_area": [
+                  {
+                    "x": 33518,
+                    "y": 32209,
+                    "floor": -7
+                  },
+                  {
+                    "x": 33527,
+                    "y": 32215,
+                    "floor": -7
+                  }
+                ],
+                "magic": {
+                  "effect": 73
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "light-star-1",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-1",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33442,
+                    "y": 32201,
+                    "floor": -7
+                  },
+                  "appearance": 25492,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos01",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. The barrier strengthens.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-1-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-1-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33442,
+                    "y": 32201,
+                    "floor": -7
+                  },
+                  "appearance": 25492,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos01",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25731",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. This was the last tree.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-2",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-2",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33458,
+                    "y": 32299,
+                    "floor": -7
+                  },
+                  "appearance": 25494,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos02",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. The barrier strengthens.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-2-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-2-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33458,
+                    "y": 32299,
+                    "floor": -7
+                  },
+                  "appearance": 25494,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos02",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25731",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. This was the last tree.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-3",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-3",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33562,
+                    "y": 32256,
+                    "floor": -7
+                  },
+                  "appearance": 25494,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos03",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. The barrier strengthens.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-3-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-3-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33562,
+                    "y": 32256,
+                    "floor": -7
+                  },
+                  "appearance": 25494,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos03",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25731",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. This was the last tree.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-4",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-4",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33541,
+                    "y": 32244,
+                    "floor": -7
+                  },
+                  "appearance": 25492,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos04",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. The barrier strengthens.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-4-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-4-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33541,
+                    "y": 32244,
+                    "floor": -7
+                  },
+                  "appearance": 25492,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos04",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25731",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. This was the last tree.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-5",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-5",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33529,
+                    "y": 32187,
+                    "floor": -7
+                  },
+                  "appearance": 25492,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos05",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. The barrier strengthens.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-5-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-5-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33529,
+                    "y": 32187,
+                    "floor": -7
+                  },
+                  "appearance": 25492,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/starlight_pos05",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25732",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25731",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're pouring out the vial over the dreambird tree the plant is infused with starlight. This was the last tree.",
+              "failure_message": "The stars has to be glittering in order to strengthen the barrier. Wait for the night.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 10
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-star-gather",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-gather",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33526,
+                    "y": 32298,
+                    "floor": -4
+                  },
+                  "appearance": 4400,
+                  "ordinal": 0
+                },
+                "position": {
+                  "x": 33526,
+                  "y": 32298,
+                  "floor": -4
+                },
+                "appearance": 4400,
+                "ordinal": 0
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 6,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 5
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25731",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25732",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "The vial is glittering with starlight now.",
+              "failure_message": "You are rubbing the opaque glass of the vial but nothing happens.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:1-48",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "direct_use_area": [
+                  {
+                    "x": 33526,
+                    "y": 32298,
+                    "floor": -4
+                  },
+                  {
+                    "x": 33532,
+                    "y": 32303,
+                    "floor": -4
+                  }
+                ],
+                "magic": {
+                  "effect": 10
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "light-star-permanent",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-star-permanent",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33526,
+                    "y": 32298,
+                    "floor": -4
+                  },
+                  "appearance": 4400,
+                  "ordinal": 0
+                },
+                "position": {
+                  "x": 33526,
+                  "y": 32298,
+                  "floor": -4
+                },
+                "appearance": 4400,
+                "ordinal": 0
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25731",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25976",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "The vial is glittering with starlight now.",
+              "failure_message": "You are rubbing the opaque glass of the vial but nothing happens.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_starlight_vial.lua:1-48",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "direct_use_area": [
+                  {
+                    "x": 33526,
+                    "y": 32298,
+                    "floor": -4
+                  },
+                  {
+                    "x": 33532,
+                    "y": 32303,
+                    "floor": -4
+                  }
+                ],
+                "magic": {
+                  "effect": 10
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "light-sun-1",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-1",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33419,
+                    "y": 32242,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos01",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. The barrier strengthens.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-1-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-1-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33419,
+                    "y": 32242,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos01",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25733",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. This was the last mosaic.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-2",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-2",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33484,
+                    "y": 32192,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos02",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. The barrier strengthens.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-2-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-2-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33484,
+                    "y": 32192,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos02",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25733",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. This was the last mosaic.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-3",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-3",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33546,
+                    "y": 32155,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos03",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. The barrier strengthens.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-3-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-3-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33546,
+                    "y": 32155,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos03",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25733",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. This was the last mosaic.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-4",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-4",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33547,
+                    "y": 32206,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos04",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. The barrier strengthens.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-4-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-4-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33547,
+                    "y": 32206,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos04",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25733",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. This was the last mosaic.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-5",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-5",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33568,
+                    "y": 32243,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos05",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": null,
+                "reusable": true,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. The barrier strengthens.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 2,
+                    "maximum": 5
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-5-last",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-5-last",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33568,
+                    "y": 32243,
+                    "floor": -7
+                  },
+                  "appearance": 25380,
+                  "ordinal": 1
+                }
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 7,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/sun_catcher_pos05",
+                  "minimum": -1,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25734",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25733",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "As soon as you're placing the sun catcher on the stone the pattern the mosaic is infused with sunlight. This was the last mosaic.",
+              "failure_message": "The sun has to be shining in order to strengthen the barrier. Wait for the day.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:10-89",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "magic": {
+                  "effect": 182
+                }
+              },
+              "state_ops": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "from": {
+                    "kind": "between",
+                    "minimum": 1,
+                    "maximum": 1
+                  },
+                  "effect": {
+                    "kind": "add",
+                    "value": -1
+                  }
+                }
+              ]
+            }
+          }
+        },
+        {
+          "key": "light-sun-gather",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-gather",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33508,
+                    "y": 32163,
+                    "floor": -7
+                  },
+                  "appearance": 4632,
+                  "ordinal": 0
+                },
+                "position": {
+                  "x": 33508,
+                  "y": 32163,
+                  "floor": -7
+                },
+                "appearance": 4632,
+                "ordinal": 0
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 6,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 5
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25733",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25734",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "The sun catcher is shining with sunlight now.",
+              "failure_message": "You are rubbing the gem in the sun catcher's centre but nothing happens.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:1-48",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "direct_use_area": [
+                  {
+                    "x": 33508,
+                    "y": 32163,
+                    "floor": -7
+                  },
+                  {
+                    "x": 33522,
+                    "y": 32173,
+                    "floor": -7
+                  }
+                ],
+                "magic": {
+                  "effect": 182
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "light-sun-permanent",
+          "completes": false,
+          "trigger": {
+            "kind": "map_use",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-threatened-dreams/light-sun-permanent",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "trigger": "use",
+              "selector": {
+                "native": {
+                  "position": {
+                    "x": 33508,
+                    "y": 32163,
+                    "floor": -7
+                  },
+                  "appearance": 4632,
+                  "ordinal": 0
+                },
+                "position": {
+                  "x": 33508,
+                  "y": 32163,
+                  "floor": -7
+                },
+                "appearance": 4632,
+                "ordinal": 0
+              },
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 8,
+                  "maximum": 8,
+                  "set": 8
+                }
+              ],
+              "offerings": [],
+              "item_on_target": {
+                "item": "oteryn:item.tibia.i25733",
+                "count": 1,
+                "replacement": "oteryn:item.tibia.i25977",
+                "reusable": false,
+                "selected_instance": true
+              },
+              "return_on_failure": false,
+              "success_message": "The sun catcher is shining with sunlight now.",
+              "failure_message": "You are rubbing the gem in the sun catcher's centre but nothing happens.",
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/action_sun_catcher.lua:1-48",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "effects": {
+                "direct_use_area": [
+                  {
+                    "x": 33508,
+                    "y": 32163,
+                    "floor": -7
+                  },
+                  {
+                    "x": 33522,
+                    "y": 32173,
+                    "floor": -7
+                  }
+                ],
+                "magic": {
+                  "effect": 182
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "maelyrra-barrier-start",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/maelyrra-barrier-start",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.maelyrra",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 7,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 6,
+                  "maximum": 6,
+                  "set": 7
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission02_1",
+                  "minimum": 0,
+                  "maximum": 8,
+                  "set": 7
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 5
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 5
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "minimum": 0,
+                  "maximum": 5,
+                  "set": 5
+                }
+              ],
+              "take": [],
+              "give": null,
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "That's wonderful! Now you will be able to repair the magical barrier. You have to strengthen the arcane sources that power this mystic shield. There are three different arcane sources: the moon sculptures, the dream bird trees and the sun mosaics. ...",
+                "There are five of each of them and you have to find them all to repair the barrier. Spread the gathered moon rays on the moon sculptures. Pour out the starlight over the dream bird trees and let the sunlight shine on the mosaics. ...",
+                "If you charge all fifteen arcane sources with the respective light, Feyrist's protection will be ensured again."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/maelyrra.lua:144-156",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
+              ],
+              "msg_contains": true,
+              "present": [
+                {
+                  "item": "oteryn:item.tibia.i25730",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i25732",
+                  "count": 1
+                },
+                {
+                  "item": "oteryn:item.tibia.i25734",
+                  "count": 1
+                }
+              ],
+              "inventory": [
+                {
+                  "item": "oteryn:item.tibia.i25730",
+                  "minimum": 1,
+                  "maximum": 4294967295
+                },
+                {
+                  "item": "oteryn:item.tibia.i25732",
+                  "minimum": 1,
+                  "maximum": 4294967295
+                },
+                {
+                  "item": "oteryn:item.tibia.i25734",
+                  "minimum": 1,
+                  "maximum": 4294967295
+                }
+              ],
+              "failure_reply": [
+                "You have to catch the respective lights and store it in the corresponding vessel."
+              ],
+              "failure_topic": 0
+            }
+          }
+        },
+        {
+          "key": "maelyrra-barrier-restored",
+          "completes": false,
+          "trigger": {
+            "kind": "npc_dialogue",
+            "callback": {
+              "key": "oteryn:quest-reward/threatened-dreams/maelyrra-barrier-restored",
+              "quest": "oteryn:quest.threatened_dreams_quest",
+              "npc": "oteryn:npc.maelyrra",
+              "keywords": [
+                "yes"
+              ],
+              "topic": 8,
+              "next_topic": 0,
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/nightmare_intruders",
+                  "minimum": 7,
+                  "maximum": 7,
+                  "set": 8
+                },
+                {
+                  "track": "oteryn:quest-progress/quest/u11_40/threatened_dreams/mission02_1",
+                  "minimum": 0,
+                  "maximum": 8,
+                  "set": 8
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_moon_mirror",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_starlight_vial",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/crystalserver/quest/u11_40/threatened_dreams/mission02/charged_sun_catcher",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 0,
+                  "preserve": true
+                }
+              ],
+              "take": [],
+              "give": {
+                "item": "oteryn:item.tibia.i25780",
+                "count": 1
+              },
+              "outfit": null,
+              "achievement": null,
+              "reply": [
+                "Thank you, mortal being! The fae will be forever grateful. Take this blossom bag as a little thank-you gift. Such blossoms grow on our trees just once in a decade, so they are quite rare."
+              ],
+              "sources": [
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/maelyrra.lua:157-166",
+                "https://tibia.fandom.com/?curid=81363&oldid=1202454#A_Dream_Come_True"
               ],
               "msg_contains": true
             }

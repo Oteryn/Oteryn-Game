@@ -70,6 +70,107 @@ pub(super) fn retains_panpipes(callback: &super::world_callbacks::Callback) -> b
         })
 }
 
+/// Crystal's three vessels fill only from their own World gathering areas.
+pub(super) fn fills_light_vessel(callback: &super::world_callbacks::Callback) -> bool {
+    let Some(tool) = &callback.item_on_target else {
+        return false;
+    };
+    let (source, replacement) = match callback.key.as_str() {
+        "oteryn:quest-callback/authored-threatened-dreams/light-moon-gather" => {
+            ("oteryn:item.tibia.i25729", "oteryn:item.tibia.i25730")
+        }
+        "oteryn:quest-callback/authored-threatened-dreams/light-moon-permanent" => {
+            ("oteryn:item.tibia.i25729", "oteryn:item.tibia.i25975")
+        }
+        "oteryn:quest-callback/authored-threatened-dreams/light-star-gather" => {
+            ("oteryn:item.tibia.i25731", "oteryn:item.tibia.i25732")
+        }
+        "oteryn:quest-callback/authored-threatened-dreams/light-star-permanent" => {
+            ("oteryn:item.tibia.i25731", "oteryn:item.tibia.i25976")
+        }
+        "oteryn:quest-callback/authored-threatened-dreams/light-sun-gather" => {
+            ("oteryn:item.tibia.i25733", "oteryn:item.tibia.i25734")
+        }
+        "oteryn:quest-callback/authored-threatened-dreams/light-sun-permanent" => {
+            ("oteryn:item.tibia.i25733", "oteryn:item.tibia.i25977")
+        }
+        _ => return false,
+    };
+    callback.quest == "oteryn:quest.threatened_dreams_quest"
+        && tool.item == source
+        && tool.replacement.as_deref() == Some(replacement)
+        && tool.count == 1
+        && tool.selected_instance
+        && !tool.reusable
+        && tool.target_replacement.is_none()
+        && !tool.target_remove
+        && tool.alternatives.is_empty()
+        && tool.ingredients.is_empty()
+}
+
+/// The source reports a previously released fairy without changing its state.
+pub(super) fn repeats_fairy_release(callback: &super::world_callbacks::Callback) -> bool {
+    use super::world_callbacks::CallbackEffects;
+    let Some(number) = callback
+        .key
+        .strip_prefix("oteryn:quest-callback/authored-threatened-dreams/fairy-release-")
+        .and_then(|suffix| suffix.strip_suffix("-repeat"))
+    else {
+        return false;
+    };
+    matches!(number, "1" | "2" | "3" | "4" | "5")
+        && callback.quest == "oteryn:quest.threatened_dreams_quest"
+        && !callback.requires_world_admission
+        && callback.success_message.is_some()
+        && callback
+            .selector
+            .native
+            .as_ref()
+            .zip(callback.effects.magic.as_ref())
+            .is_some_and(|(native, magic)| {
+                native.appearance == 25796
+                    && native.ordinal == 1
+                    && magic.position == Some(native.position)
+                    && magic.effect == 170
+            })
+        && callback.effects
+            == CallbackEffects {
+                magic: callback.effects.magic.clone(),
+                ..CallbackEffects::default()
+            }
+            .into()
+}
+
+/// Applying stored light produces its source effect at the acting player.
+pub(super) fn light_charge_cue(callback: &super::world_callbacks::Callback, cue: u16) -> bool {
+    use super::reward_callbacks::{StateCondition, StateMutation};
+    let Some((kind, _)) = callback
+        .key
+        .strip_prefix("oteryn:quest-callback/authored-threatened-dreams/light-")
+        .and_then(|suffix| suffix.split_once('-'))
+    else {
+        return false;
+    };
+    let Some(tool) = &callback.item_on_target else {
+        return false;
+    };
+    let mut operations = callback.operations();
+    callback.quest == "oteryn:quest.threatened_dreams_quest"
+        && callback.requires_world_admission
+        && callback.selector.native.is_some()
+        && tool.selected_instance
+        && matches!(
+            (kind, tool.item.as_str(), cue),
+            ("moon", "oteryn:item.tibia.i25730", 73)
+                | ("star", "oteryn:item.tibia.i25732", 10)
+                | ("sun", "oteryn:item.tibia.i25734", 182)
+        )
+        && matches!((operations.next(), operations.next()), (Some(operation), None)
+            if matches!(operation.from, StateCondition::Between { minimum: 1, maximum: 1 }
+                | StateCondition::Between { minimum: 2, maximum: 5 })
+                && operation.effect == (StateMutation::Add { value: -1 }))
+}
+
 /// Crystal maelyrra.lua:94–100 sums the two species and requires Kroazur separately.
 pub fn nightmare_report_ready(tracks: &BTreeMap<String, i64>) -> bool {
     let observed = |key: &str| tracks.get(key).copied().unwrap_or_default();

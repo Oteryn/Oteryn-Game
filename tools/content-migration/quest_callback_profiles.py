@@ -512,18 +512,27 @@ def _requested_inputs(root, extra_keys=()):
             items.discard("oteryn:item.tibia.i637")
             authored_keys.update(items)
             keys.update(items)
-    # The Fairy Treasure beds and carried map assembly use the canonical Item custody owner.
+    # Feyrist uses the exact qualified custody owner for Fairy Treasure and
+    # the barrier's new rewards. The six ordinary vessel forms already have
+    # native source profiles, including their verified movement attributes.
     journey = root / "content/quests/authored-bindings/threatened_dreams_journey.json"
     if journey.is_file():
         for quest in json.loads(journey.read_bytes())["quests"]:
             for stage in quest["stages"]:
                 trigger = stage["trigger"]
-                if trigger["kind"] == "carried_use" or stage["key"].startswith("deliver-present-"):
+                key = stage["key"]
+                if trigger["kind"] == "carried_use" or key.startswith("deliver-present-"):
                     callback = trigger["callback"]
                     authored_callbacks.append(callback)
                     items = set(callback_items(callback))
-                    authored_keys.update(items)
-                    keys.update(items)
+                elif key in {"light-moon-permanent", "light-star-permanent", "light-sun-permanent"}:
+                    items = {trigger["callback"]["item_on_target"]["replacement"]}
+                elif key == "maelyrra-barrier-restored":
+                    items = {trigger["callback"]["give"]["item"]}
+                else:
+                    continue
+                authored_keys.update(items)
+                keys.update(items)
     classic_pickups = root / "content/quests/world-callbacks/cursed-crystal.json"
     if classic_pickups.is_file():
         keys.update(

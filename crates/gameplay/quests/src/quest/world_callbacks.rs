@@ -1350,7 +1350,9 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         && tool.selected_instance
                         && matches!(tool.item.as_str(), "oteryn:item.tibia.i27307" | "oteryn:item.tibia.i27308")
                 });
-            !(gnome_survey || super::threatened_dreams::retains_panpipes(callback))
+            !(gnome_survey
+                || super::threatened_dreams::retains_panpipes(callback)
+                || super::threatened_dreams::fills_light_vessel(callback))
                 || callback.trigger != Trigger::Use
                 || callback.actor_kind != ActorKind::Player
                 || !callback.requires_world_admission
@@ -1602,6 +1604,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
                         && !callback.effects.force_failure_teleport
+                        && !(callback.trigger == Trigger::Use
+                            && super::threatened_dreams::repeats_fairy_release(callback))
                         && !(callback.trigger == Trigger::Use
                             && callback.effects.is_empty()
                             && callback.success_message.is_some()

@@ -957,8 +957,15 @@ pub(super) fn valid(callback: &Callback) -> bool {
         || (effects.facing.is_some() && callback.teleport.is_none())
         || effects.magic.as_ref().is_some_and(|m| {
             m.effect == 0
-                || m.position
-                    .map_or(effects.direct_use_area.is_none(), |at| !pos(at))
+                || m.position.map_or_else(
+                    || {
+                        effects.direct_use_area.is_none()
+                            && !super::super::threatened_dreams::light_charge_cue(
+                                callback, m.effect,
+                            )
+                    },
+                    |at| !pos(at),
+                )
         })
         || (callback.trigger == Trigger::StepOut && callback.return_on_failure)
     {

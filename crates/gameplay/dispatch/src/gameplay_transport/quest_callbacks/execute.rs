@@ -2700,7 +2700,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Crystal action_fairies_release.lua:49–51 emits purple smoke before green light.
                 map.facts.emit_movement_effect(position, 170);
             }
-            map.facts.emit_movement_effect(position, magic.effect);
+            if !super::threatened_dreams::publish_gathering_cues(map, callback, magic.effect) {
+                map.facts.emit_movement_effect(position, magic.effect);
+            }
             // The map publication can follow a recovered durable commit.
             // A repeat belongs to that publication, just like the immediate cue.
             if let Some(delay) = callback.effects.magic_repeat_after_ms

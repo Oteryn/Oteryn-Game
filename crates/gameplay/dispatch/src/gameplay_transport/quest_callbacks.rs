@@ -50,6 +50,7 @@ pub(super) use shared_gate::TIMED_GATE_READ;
 mod owner_tests;
 mod soul_war_reward;
 mod source_transforms;
+pub(super) mod threatened_dreams;
 mod timed_encounter;
 mod timed_passages;
 
@@ -1912,6 +1913,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let mut refusal = None;
             selected.retain(|callback| {
+                // Choosing the fifth vessel use uses the fenced charge count.
+                // The Character transaction still rechecks its bounded decrement.
+                if threatened_dreams::is_light_use(callback)
+                    && !callback
+                        .operations()
+                        .all(|charge| charge.advisory_holds(catalogue, snapshot.tracks()))
+                {
+                    return false;
+                }
                 let mut failed = callback.storage.iter().filter(|guard| {
                     !snapshot
                         .tracks()
@@ -2254,6 +2264,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             if !reaches {
                 return UseDisposition::TooFar;
+            }
+            if !threatened_dreams::admits_light(self, callback) {
+                if let Some(message) = &callback.failure_message {
+                    self.states.chat.push_quest_feedback(command.game_session_id, message);
+                }
+                return UseDisposition::Rejected;
             }
             if changes_carried_items(callback)
                 && !self.states.player_trades.physical_service(command.game_session_id)
