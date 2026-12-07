@@ -1,4 +1,5 @@
 //! Versioned, gameplay-independent admin control-plane wire contract.
+pub mod adm_g10;
 mod catalog;
 mod envelope;
 mod host_lifecycle;
