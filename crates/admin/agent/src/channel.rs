@@ -10,6 +10,10 @@ use serde_json::{Value, json};
 use std::{collections::BTreeSet, future::Future, time::Duration};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+#[cfg(test)]
+#[path = "tests/channel/http_fixture.rs"]
+pub(crate) mod http_fixture;
+
 pub const PREFIX: &str = "/internal/v1/admin-control";
 pub trait Transport {
     fn post(&self, endpoint: &str, body: Value) -> impl Future<Output = Result<Value, E>> + Send;
