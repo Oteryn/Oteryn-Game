@@ -700,6 +700,36 @@ impl SessionCommandStream {
         self.next
     }
 
+    pub(super) fn acknowledge_unselected_replay(
+        &self,
+        command: u64,
+        generation: u64,
+        sequence: u64,
+    ) -> Option<Vec<u8>> {
+        let mut state = self.state.as_ref()?.lock().ok()?;
+        let id = CommandId::new(command).ok()?;
+        if self
+            .selected
+            .command_selected(state.retained_command?.command_type)
+            || !matches!(
+                state.ingress.classify_duplicate(id, &semantic(id)?),
+                DuplicateDisposition::ReplayRetainedOutcome(_)
+            )
+        {
+            return None;
+        }
+        let frame = oteryn_protocol_oteryn::encode_command_result(
+            generation,
+            sequence,
+            command,
+            oteryn_protocol_oteryn::CommandStatus::DuplicateReplay,
+            &[],
+        )
+        .ok()?;
+        state.result_sequence_floor = sequence;
+        Some(frame)
+    }
+
     pub(super) fn retain_owner_receipt(
         &self,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,

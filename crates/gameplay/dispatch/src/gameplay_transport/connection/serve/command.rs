@@ -339,7 +339,32 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
-    let selected = selected_for_controller(authority, session.admitted, command).await?;
+    let selected = match selected_for_controller(authority, session.admitted, command).await {
+        Ok(selected) => selected,
+        Err(stale) => {
+            // A current transport can acknowledge a retained ordinal whose
+            // payload is unselected, without dispatching to the actor.
+            if buffered_original
+                || command.command_id >= session.commands.next_command_id()
+                || !Box::pin(authority.reconnect_controller_current(session.admitted)).await
+            {
+                return Err(stale);
+            }
+            let sequence = session
+                .sequence
+                .checked_add(1)
+                .ok_or(ServeEnd::Disconnected)?;
+            let frame = session
+                .commands
+                .acknowledge_unselected_replay(command.command_id, session.generation, sequence)
+                .ok_or(stale)?;
+            session.sequence = sequence;
+            session.admitted.continuity.server_sequence = sequence;
+            return write_frame(stream, &frame)
+                .await
+                .map_err(|_| ServeEnd::Disconnected);
+        }
+    };
     if !selected
         && session.reconcile_original_bank
         && command.command_id == session.commands.next_command_id()
