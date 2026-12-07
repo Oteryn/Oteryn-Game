@@ -9,11 +9,12 @@ mod gpo_9_tests;
 mod host_lifecycle;
 mod json;
 mod node_admin;
+mod placement;
 #[cfg(test)]
 mod restore_lifecycle_tests;
 mod schema;
-mod world_lifecycle;
 mod wire_versions;
+mod world_lifecycle;
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 pub use catalog::*;
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
@@ -23,12 +24,13 @@ pub use gpo_9::*;
 pub use host_lifecycle::*;
 pub use json::parse_json;
 pub use node_admin::*;
+pub use placement::*;
 pub use schema::{result_schema_v2, schemas};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
-pub use world_lifecycle::*;
 pub use wire_versions::*;
+pub use world_lifecycle::*;
 
 pub const CONTRACT: &str = "oteryn.admin-control.v1";
 pub type WireError = Box<dyn std::error::Error + Send + Sync>;

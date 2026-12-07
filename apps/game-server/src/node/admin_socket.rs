@@ -32,10 +32,11 @@ use tokio::{
     time::timeout,
 };
 
+pub(super) mod adm_g10;
 #[path = "admin_item_corrections.rs"]
 mod item_corrections;
-
-pub(super) mod adm_g10;
+#[path = "admin_placement.rs"]
+pub(super) mod placement;
 
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
@@ -214,6 +215,8 @@ impl Validated {
         }
         if adm_g10::handles(op) {
             adm_g10::validate(scope, request, op)?;
+        } else if let NodeCommand::CharacterTransferPlacement(params) = &command {
+            placement::validate(request, params)?;
         } else if !op.is_item_correction()
             && (request.target.account_ref.is_some()
                 || (op != Operation::PlayerKick && request.target.character_id.is_some()))
@@ -247,7 +250,7 @@ async fn execute(root: &DurabilityRoot, scope: &Scope<'_>, envelope: NodeAdminRe
             });
         }
     };
-    match prepare(&mut holder, scope, input).await {
+    match prepare(root, &mut holder, scope, input).await {
         Ok(Prepared::Replied(reply)) => reply,
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
             Ok(()) => Reply::Completed { receipt },
@@ -264,6 +267,7 @@ enum Prepared<'a> {
 }
 
 async fn prepare<'a>(
+    root: &DurabilityRoot,
     holder: &'a mut PgConnection,
     scope: &Scope<'_>,
     input: Validated,
@@ -278,6 +282,11 @@ async fn prepare<'a>(
     let attempt = lock_effect_attempt(&mut tx, &request_json, &input.envelope.agent_id)
         .await
         .map_err(attempt_error)?;
+    if matches!(input.command, NodeCommand::CharacterTransferPlacement(_))
+        && attempt == Attempt::Legacy
+    {
+        return Err(refused(E::AdmForbidden));
+    }
     // Serialize both replay and conflicting world/character work. The
     // transaction-scoped lock is released on commit, refusal or cancellation.
     let locked: bool =
@@ -329,33 +338,35 @@ async fn prepare<'a>(
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
-    // Match the admission relation ordering. A join, transfer, reconnect or
-    // logout cannot cross this boundary between selection and the effect.
-    sqlx::query(
+    if !matches!(input.command, NodeCommand::CharacterTransferPlacement(_)) {
+        // Match the admission relation ordering. A join, transfer, reconnect or
+        // logout cannot cross this boundary between selection and the effect.
+        sqlx::query(
         "LOCK TABLE game_durability_admission_account_guards, game_durability_admission_character_guards,
                     game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT",
     )
     .execute(&mut *tx)
     .await
     .map_err(read_error)?;
-    check_custody(&mut tx, scope).await?;
-    check_expiry(&mut tx, &request.expires_at).await?;
-    if !Operation::parse(&request.operation)
-        .is_some_and(|op| adm_g10::handles(op) || op.is_item_correction())
-    {
-        let mut target =
-            serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
-        if matches!(input.command, NodeCommand::PlayerKick(_)) {
-            target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
-            target["channel_id"] = json!(scope.channel);
+        check_custody(&mut tx, scope).await?;
+        check_expiry(&mut tx, &request.expires_at).await?;
+        if !Operation::parse(&request.operation)
+            .is_some_and(|op| adm_g10::handles(op) || op.is_item_correction())
+        {
+            let mut target =
+                serde_json::to_value(&request.target).map_err(|_| refused(E::AdmInternal))?;
+            if matches!(input.command, NodeCommand::PlayerKick(_)) {
+                target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
+                target["channel_id"] = json!(scope.channel);
+            }
+            authorize_legacy_effect(&mut tx, &request_json, &[target])
+                .await
+                .map_err(|error| match error {
+                    AuthorityError::Forbidden => refused(E::AdmForbidden),
+                    AuthorityError::Expired => refused(E::AdmExpired),
+                    AuthorityError::Database(error) => read_error(error),
+                })?;
         }
-        authorize_legacy_effect(&mut tx, &request_json, &[target])
-            .await
-            .map_err(|error| match error {
-                AuthorityError::Forbidden => refused(E::AdmForbidden),
-                AuthorityError::Expired => refused(E::AdmExpired),
-                AuthorityError::Database(error) => read_error(error),
-            })?;
     }
     let canonical_preview = attempt != Attempt::Legacy;
     let (result, preview) = match input.command {
@@ -366,6 +377,9 @@ async fn prepare<'a>(
         NodeCommand::CharacterItemConfiscate(_) => {
             item_corrections::confiscate(&mut tx, request, &input.envelope.agent_id, attempt)
                 .await?
+        }
+        NodeCommand::CharacterTransferPlacement(params) => {
+            placement::execute(root, &mut tx, scope, request, &request_json, *params).await?
         }
         command @ NodeCommand::PlayerGmGrant(_) => {
             adm_g10::prepare(&mut tx, scope, request, &request_json, command, attempt).await?
@@ -963,7 +977,13 @@ mod tests {
                      WHERE game_session_id=$1::text::uuid")
             .bind(&logged_out).execute(&mut *connection).await?;
         assert!(matches!(
-            prepare(&mut connection, &scope, input(request.clone())?).await,
+            prepare(
+                &harness.root,
+                &mut connection,
+                &scope,
+                input(request.clone())?
+            )
+            .await,
             Err(Reply::NotIssued {
                 code: E::AdmTargetNotFound
             })
@@ -1002,7 +1022,7 @@ mod tests {
             let mut preview = request.clone();
             preview.dry_run = true;
             let Prepared::Replied(Reply::KickPreview { preview, .. }) =
-                prepare(&mut connection, &scope, input(preview)?)
+                prepare(&harness.root, &mut connection, &scope, input(preview)?)
                     .await
                     .map_err(|e| format!("{e:?}"))?
             else {
@@ -1013,9 +1033,10 @@ mod tests {
                 .bind(CURRENT).fetch_one(&mut *connection).await?);
         }
 
-        let Prepared::Commit(tx, _) = prepare(&mut connection, &scope, input(request)?)
-            .await
-            .map_err(|e| format!("{e:?}"))?
+        let Prepared::Commit(tx, _) =
+            prepare(&harness.root, &mut connection, &scope, input(request)?)
+                .await
+                .map_err(|e| format!("{e:?}"))?
         else {
             return Err("expected a durable kick".into());
         };

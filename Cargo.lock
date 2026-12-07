@@ -5259,6 +5259,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
+ "oteryn-admin-contracts",
  "oteryn-error-codes",
  "oteryn-gameplay-admission-evidence",
  "oteryn-gameplay-character-recovery-fence",

@@ -15,6 +15,9 @@ use crate::native_admission_source::character_services_v2::{
 use serde_json::{Value, json};
 use sqlx::Row;
 
+mod paid_world_transfer_receipt;
+mod placement;
+pub use placement::{PreparedPlacement, placement_lock_busy};
 mod world_transfer;
 
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
@@ -204,9 +207,14 @@ fn text<'a>(intent: &'a CharacterCommandIntentV2, key: &str) -> Result<&'a str, 
         .and_then(Value::as_str)
         .ok_or(DurabilityError::Unavailable)
 }
-async fn replay_receipt(tx:&mut Tx<'_>,command:&str,operation:&str,raw:&[u8],recovery:u64)->Result<Option<Decision>,DurabilityError> {
+async fn lock_service_operation(tx: &mut Tx<'_>, operation: &str) -> Result<(), DurabilityError> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('oteryn:character-operation:'||replace($1,'-',''),0))")
         .bind(operation).execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn replay_receipt(tx:&mut Tx<'_>,command:&str,operation:&str,raw:&[u8],recovery:u64)->Result<Option<Decision>,DurabilityError> {
+    lock_service_operation(tx, operation).await?;
     if let Some(stored) = sqlx::query("SELECT command,intent,receipt,result_code FROM game_character_service_receipts WHERE operation_id=$1::uuid")
         .bind(operation).fetch_optional(&mut **tx).await? {
         let stopped:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_service_receipt_stops WHERE operation_id=$1::uuid AND recovery_generation>=$2::numeric)").bind(operation).bind(recovery.to_string()).fetch_one(&mut **tx).await?;
@@ -216,6 +224,17 @@ async fn replay_receipt(tx:&mut Tx<'_>,command:&str,operation:&str,raw:&[u8],rec
         } else { Decision::Conflict }));
     }
     Ok(None)
+}
+
+async fn operation_decided_by_another_profile(
+    tx: &mut Tx<'_>,
+    operation: &str,
+) -> Result<bool, DurabilityError> {
+    let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_placement_commits WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
+        .bind(operation).fetch_one(&mut **tx).await?;
+    Ok(occupied
+        || super::character_command::account_deletion::operation_exists(tx, &uuid_text(operation)?)
+            .await?)
 }
 
 struct ListedCommand<'a> {
@@ -241,15 +260,7 @@ async fn decide(
     } = *listed;
     if let Some(stored)=replay_receipt(tx,command,operation,raw,recovery).await? {return Ok(stored);}
     let enabled = character_service_command_enabled(command);
-    let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
-        .bind(operation).fetch_one(&mut **tx).await?;
-    if occupied
-        || super::character_command::account_deletion::operation_exists(
-            tx,
-            &uuid_text(operation)?,
-        )
-        .await?
-    {
+    if operation_decided_by_another_profile(tx, operation).await? {
         return Ok(Decision::Conflict);
     }
     let Ok(intent) = CharacterCommandIntentV2::decode(raw) else {
@@ -581,7 +592,7 @@ pub(super) struct Change<'a> {
 }
 pub(super) async fn change(tx: &mut Tx<'_>, c: Change<'_>) -> Result<(), DurabilityError> {
     if let Some(worlds) = c.worlds {
-        return world_transfer::commit(tx, &c, worlds).await;
+        return world_transfer::commit(tx, &c, worlds, false).await;
     }
     let (old_sex, new_sex) = c.sex_change.unzip();
     sqlx::query("INSERT INTO game_character_service_changes(character_id,operation_id,purpose,old_revision,new_revision,old_name,new_name,old_lifecycle,new_lifecycle,occurred_at,old_sex,new_sex,store_purchase_request_id) VALUES($1::uuid,$2::uuid,$3,$4::numeric,$4::numeric+1,$5,$6,$7,$8,$9,$10,$11,$12)")

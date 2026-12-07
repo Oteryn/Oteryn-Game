@@ -79,6 +79,7 @@ macro_rules! commands {
 commands! {
     CharacterItemCompensate("character.item.compensate"): CompensationParams => CompensationResult,
     CharacterItemConfiscate("character.item.confiscate"): ConfiscationParams => ConfiscationResult,
+    CharacterTransferPlacement("character.transfer.placement"): Box<PlacementParams> => PlacementResult,
     NodeDrain("node.drain"): ReadParams => DrainResult,
     PlayerGmGrant("player.gm.grant"): GmGrantParams => NodeGmGrantResult,
     PlayerKick("player.kick"): KickParams => KickResult,
@@ -124,6 +125,7 @@ pub enum NodeAdminReply {
 pub const ACTIVE_NODE_OPERATIONS: &[Operation] = &[
     Operation::CharacterItemCompensate,
     Operation::CharacterItemConfiscate,
+    Operation::CharacterTransferPlacement,
     Operation::PlayerGmGrant,
     Operation::PlayerKick,
     Operation::PlayerStatsSet,

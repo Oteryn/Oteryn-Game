@@ -15,6 +15,7 @@ pub mod restore_notice;
 pub mod runtime_status;
 pub mod scope_assignment;
 pub mod store;
+pub mod transfer_placement;
 pub mod world_event_outcomes;
 pub(crate) fn character_services_consumer_limits(
     operation: descriptor::Operation,

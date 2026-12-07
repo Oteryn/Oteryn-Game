@@ -1,6 +1,7 @@
 use crate::adm_g10::{GmGrantParams, GmGrantResult, StatsSetParams, StatsSetResult};
 use crate::{
-    CompensationParams, CompensationResult, ConfiscationParams, ConfiscationResult, RiskClass,
+    CompensationParams, CompensationResult, ConfiscationParams, ConfiscationResult, PlacementParams,
+    PlacementResult, RiskClass,
     WireError,
 };
 use schemars::JsonSchema;
@@ -153,44 +154,45 @@ macro_rules! operations {
 }
 
 operations! {
-    OpsOverviewGet => ("ops.overview.get", 1, Query, R0, "game.ops.read", ReadParams, Overview),
-    WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
-    WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
-    NodeList => ("node.list", 1, Query, R0, "game.node.read", Page, NodePage),
-    NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
-    DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
-    DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
-    PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
-    PlayerCharacterGet => ("player.character.get", 1, Query, R1, "game.player.read", ReadParams, Character),
-    PlayerInventoryGet => ("player.inventory.get", 1, Query, R1, "game.player.read", Page, Inventory),
-    SanctionList => ("sanction.list", 1, Query, R1, "game.sanction.read", Page, SanctionPage),
+    AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AdminLedgerQuery => ("admin.ledger.query", 1, Query, R1, "game.audit.read", LedgerQuery, LedgerPage),
     AdminPolicyGet => ("admin.policy.get", 1, Query, R0, "game.ops.read", ReadParams, PolicyView),
-    AdminAgentList => ("admin.agent.list", 1, Query, R0, "game.ops.read", Page, AgentPage),
     AnalyticsCatalog => ("analytics.catalog", 1, Query, R0, "game.analytics.read", ReadParams, AnalyticsCatalog),
     AnalyticsQuery => ("analytics.query", 2, Query, R0, "game.analytics.read", AnalyticsQueryParams, AnalyticsQueryResult),
     CharacterItemCompensate => ("character.item.compensate", 3, Command, R3, "game.player.item.compensate", CompensationParams, CompensationResult),
     CharacterItemConfiscate => ("character.item.confiscate", 3, Command, R4, "game.player.item.confiscate", ConfiscationParams, ConfiscationResult),
+    CharacterTransferPlacement => ("character.transfer.placement", 2, Command, R4, "game.player.transfer.placement", PlacementParams, PlacementResult),
     DbMigrationsApply => ("db.migrations.apply", 4, Command, R4, "game.db.admin", ApplyMigrationsParams, ApplyMigrationsResult),
+    DbMigrationsList => ("db.migrations.list", 1, Query, R0, "game.db.read", Page, MigrationPage),
     DbRestore => ("db.restore", 4, Command, R4, "game.db.admin", DatabaseRestoreParams, DatabaseRestoreResult),
+    DbStatus => ("db.status", 1, Query, R0, "game.db.read", ReadParams, DatabaseStatus),
     NodeDrain => ("node.drain", 2, Command, R2, "game.node.ops", ReadParams, DrainResult),
+    NodeGet => ("node.get", 1, Query, R0, "game.node.read", ReadParams, Node),
+    NodeList => ("node.list", 1, Query, R0, "game.node.read", Page, NodePage),
     OpsAlertsAck => ("ops.alerts.ack", 2, Command, R2, "game.ops.write", AlertAckParams, AlertAckResult),
     OpsAlertsList => ("ops.alerts.list", 2, Query, R0, "game.ops.read", AlertsParams, AlertsResult),
     OpsLogsTail => ("ops.logs.tail", 2, Query, R1, "game.ops.logs.read", LogsParams, LogsResult),
     OpsMetricsSeries => ("ops.metrics.series", 2, Query, R0, "game.ops.read", MetricsParams, MetricsResult),
+    OpsOverviewGet => ("ops.overview.get", 1, Query, R0, "game.ops.read", ReadParams, Overview),
+    PlayerCharacterGet => ("player.character.get", 1, Query, R1, "game.player.read", ReadParams, Character),
     PlayerCharacterRestore => ("player.character.restore", 4, Command, R4, "game.player.value.write", CharacterRestoreParams, CharacterRestoreResult),
     PlayerGmGrant => ("player.gm.grant", 3, Command, R3, "game.staff.admin", GmGrantParams, GmGrantResult),
+    PlayerInventoryGet => ("player.inventory.get", 1, Query, R1, "game.player.read", Page, Inventory),
     PlayerKick => ("player.kick", 2, Command, R2, "game.player.moderate", KickParams, KickResult),
     PlayerMessage => ("player.message", 2, Command, R2, "game.player.moderate", MessageParams, MessageResult),
+    PlayerSearch => ("player.search", 1, Query, R1, "game.player.read", PlayerSearch, PlayerPage),
     PlayerStatsSet => ("player.stats.set", 3, Command, R3, "game.player.value.write", StatsSetParams, Box<StatsSetResult>),
     PlayerTeleport => ("player.teleport", 2, Command, R2, "game.player.moderate", TeleportParams, TeleportResult),
     SanctionBanAccount => ("sanction.ban.account", 2, Command, R3, "game.sanction.ban", BanParams, BanAccountResult),
     SanctionBanCharacter => ("sanction.ban.character", 2, Command, R3, "game.sanction.ban", BanParams, BanCharacterResult),
+    SanctionList => ("sanction.list", 1, Query, R1, "game.sanction.read", Page, SanctionPage),
     SanctionMute => ("sanction.mute", 2, Command, R2, "game.sanction.write", MuteParams, MuteResult),
     SanctionNotationAdd => ("sanction.notation.add", 2, Command, R2, "game.sanction.write", NotationParams, NotationResult),
     SanctionRevoke => ("sanction.revoke", 2, Command, R3, "game.sanction.ban", RevokeParams, RevokeResult),
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
+    WorldGet => ("world.get", 1, Query, R0, "game.world.read", ReadParams, World),
+    WorldList => ("world.list", 1, Query, R0, "game.world.read", Page, WorldPage),
     WorldMotdSet => ("world.motd.set", 2, Command, R2, "game.world.ops", MotdParams, MotdResult),
     WorldRestart => ("world.restart", 2, Command, R3, "game.world.ops", RestartParams, RestartResult),
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
@@ -260,6 +262,11 @@ impl Operation {
             | Self::WorldRestart
             | Self::WorldSaveNow
             | Self::WorldStateSet => present(&target.world_id),
+            Self::CharacterTransferPlacement => {
+                present(&target.world_id)
+                    && present(&target.character_id)
+                    && present(&target.account_ref)
+            }
             op if op.is_item_correction() => {
                 present(&target.account_ref)
                     && present(&target.character_id)

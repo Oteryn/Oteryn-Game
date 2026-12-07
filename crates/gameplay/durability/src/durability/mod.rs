@@ -5,8 +5,8 @@ include!("core_modules.rs");
 // Keep sorted by module name; insert in order, never append.
 pub mod adm_g18_character;
 mod adm_g18_database;
-pub mod admin_value;
 pub mod admin_action_audit;
+pub mod admin_value;
 pub mod arena_match;
 pub mod bazaar;
 pub mod bed_regen;
