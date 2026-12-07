@@ -70,6 +70,7 @@ fn server_encoded_browse_and_collection_replies_reduce_into_panel_state() -> Res
     assert!(apply_result(
         &mut panel,
         &BossRewardsResponse {
+            item_names: Default::default(),
             status: CommandStatus::Accepted,
             reply: Some(BossRewardsReply::Browse(reply))
         }
@@ -90,6 +91,7 @@ fn server_encoded_browse_and_collection_replies_reduce_into_panel_state() -> Res
     assert!(!apply_result(
         &mut panel,
         &BossRewardsResponse {
+            item_names: Default::default(),
             status: CommandStatus::Accepted,
             reply: Some(BossRewardsReply::Collect(reply))
         }
@@ -105,7 +107,7 @@ fn server_encoded_browse_and_collection_replies_reduce_into_panel_state() -> Res
 #[test]
 fn partial_collection_counts_are_localized() {
     let panel = BossRewardsPanel {
-        partial_collection: Some(boss_rewards::CollectReply {
+        collection_receipt: Some(boss_rewards::CollectReply {
             status: boss_rewards::BossRewardStatus::Ok,
             moved: 2,
             remaining: 5,

@@ -22,6 +22,7 @@ impl Outbox {
         {
             use oteryn_client_runtime::boss_rewards::BossRewardsReply;
             self.analyser_boss_rewards_result(&BossRewardsResponse {
+                item_names: Default::default(),
                 status: response.status,
                 reply: Some(BossRewardsReply::Browse(page.clone())),
             });

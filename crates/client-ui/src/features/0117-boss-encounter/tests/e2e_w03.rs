@@ -148,6 +148,7 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     assert!(!crate::boss_rewards::apply_result(
         &mut rewards,
         &BossRewardsResponse {
+            item_names: Default::default(),
             status: CommandStatus::Accepted,
             reply: Some(BossRewardsReply::Browse(browse)),
         }
@@ -171,6 +172,7 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     assert!(!crate::boss_rewards::apply_result(
         &mut rewards,
         &BossRewardsResponse {
+            item_names: Default::default(),
             status: CommandStatus::Accepted,
             reply: Some(BossRewardsReply::Collect(collect)),
         }
