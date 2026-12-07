@@ -197,6 +197,9 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    // A lost COMMIT reply can leave the debit finishing on its
+                    // original connection. Prove absence only after its request lock.
+                    lock_request(&mut tx, &request).await?;
                     let answer = sqlx::query_scalar(
                         "SELECT answer FROM store_purchase_requests WHERE state=2 \
                          AND purchase_request_id=encode($1,'hex')::uuid \

@@ -35,6 +35,7 @@ async fn recover_pending(
             .root
             .read_store_purchase_retry(retry.clone())
             .await
+            .inspect_err(purchase_recovery::flag)
             .ok()?,
         None => None,
     };
@@ -47,6 +48,7 @@ async fn recover_pending(
             .root
             .pending_prey_store_purchase(account, *character.as_bytes(), world, product)
             .await
+            .inspect_err(purchase_recovery::flag)
             .ok()?,
     };
     let Some(pending) = pending else {
@@ -88,6 +90,7 @@ async fn recover_pending(
             product,
         )
         .await
+        .inspect_err(purchase_recovery::flag)
         .ok()?
     else {
         return Some(Resume::Fresh);
@@ -105,6 +108,7 @@ async fn recover_pending(
                 world,
             )
             .await
+            .inspect_err(purchase_recovery::flag)
             .ok()?;
     }
     finish(owner, platform, admitted, &binding, journal, fence, product, state).await
@@ -147,7 +151,7 @@ pub(super) async fn resume(
     let journal = journal_for(&binding);
     let Some(retained) = owner.root.read_prey_store_purchase(
         owner.character, owner.holder, fence, journal.clone(), product,
-    ).await.ok()? else {
+    ).await.inspect_err(purchase_recovery::flag).ok()? else {
         // A bare journal without a reservation is never enough to debit after restore.
         let recovered = recover_pending(owner, platform, admitted, &request.offer_key, product, Some(journal)).await?;
         return Some(if matches!(recovered, Resume::Fresh)
@@ -181,12 +185,14 @@ async fn finish(
     product: PreyStoreProduct,
     retained: PurchaseRequestState,
 ) -> Option<Resume> {
+    purchase_recovery::journal(&journal, false);
     let saved = match retained {
         PurchaseRequestState::Answered(answer) => answer,
         PurchaseRequestState::Sent => {
             // The first answer may have been lost after Platform debited the purchase.
             // Reconcile its original request id and immutable quote, never create a new id.
             let unit_kind = platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?;
+            purchase_recovery::platform(binding, &journal, *admitted.world_id.as_bytes(), "COINS", unit_kind);
             let answer = purchase_answer(platform.lock().await.purchase(&PurchaseStoreOffer {
                 purchase_request_id: uuid_text(&journal.purchase_request_id),
                 account_id: uuid_text(&journal.account_id),
@@ -204,9 +210,11 @@ async fn finish(
     let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
     let code = answer.code()?;
     if code != wire::StorePurchaseCode::Accepted {
-        owner.root.release_refused_prey_store_purchase(owner.character, owner.holder, fence, journal, product).await.ok()?;
+        owner.root.release_refused_prey_store_purchase(owner.character, owner.holder, fence, journal, product).await.inspect_err(purchase_recovery::flag).ok()?;
         return Some(Resume::Completed(refusal(code)));
     }
+    purchase_recovery::platform(binding, &journal, *admitted.world_id.as_bytes(), "COINS",
+        platform_unit_kind(&binding.catalog_revision, &binding.offer_key)?);
     let (order_id, operation_id) = delivery_ids(&answer)?;
     deliver(owner, platform, admitted, binding, &answer.operation_ids[0], product).await?;
     Some(Resume::Completed(wire::StorePurchaseResult {
@@ -235,7 +243,7 @@ pub(super) async fn deliver(
     product: PreyStoreProduct,
 ) -> Option<()> {
     let operation_id = uuid_bytes(operation)?;
-    if owner.root.has_store_restore_conflict(operation_id).await.ok()? {
+    if owner.root.has_store_restore_conflict(operation_id).await.inspect_err(purchase_recovery::flag).ok()? {
         return None;
     }
     let intent = platform.lock().await.read_intent(crate::native_admission_source::store::OperationKind::Deliver, operation).await.ok()?;

@@ -91,6 +91,7 @@ async fn recover_pending(
         .root
         .pending_store_character_service(owner.character, owner.holder, fence, account)
         .await
+        .inspect_err(super::purchase_recovery::flag)
         .ok()?
     else {
         return Some(());
@@ -181,6 +182,7 @@ pub(super) async fn fulfil(
             operation_id,
         )
         .await
+        .inspect_err(super::purchase_recovery::flag)
         .ok()?
         .is_some()
     {
@@ -216,7 +218,7 @@ pub(super) async fn fulfil(
         Err(StoreDurabilityError::CharacterServiceRefused(_)) => {
             return Some(Err(wire::StorePurchaseCode::OfferUnavailable));
         }
-        Err(_) => return None,
+        Err(error) => { super::purchase_recovery::flag(&error); return None; }
     };
     if let StoreCharacterService::Rename(name) = action
         && let Some(actor) = admitted.runtime_actor

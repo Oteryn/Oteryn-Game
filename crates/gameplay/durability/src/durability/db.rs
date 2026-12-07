@@ -2906,11 +2906,24 @@ pub async fn commit_semantic_transaction(
     transaction: Transaction<'_, Postgres>,
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
-    commit_semantic_transaction_by(deadline, || commit_transaction(transaction)).await
+    commit_semantic_transaction_by(deadline, || async {
+        let _ = STORE_COMMAND_ISSUED.try_with(|(command, issued)| issued(*command));
+        commit_transaction(transaction).await
+    }).await
 }
 
 tokio::task_local! {
+    static STORE_COMMAND_ISSUED: (crate::foundation::CommandRef, fn(crate::foundation::CommandRef));
     static HOUSE_COMMAND_ISSUED: fn(crate::foundation::CommandRef);
+}
+
+/// Observe Store writes without treating successful receipt reads as issuance.
+pub async fn observe_store_command_commit<F: Future>(
+    command: crate::foundation::CommandRef,
+    issued: fn(crate::foundation::CommandRef),
+    operation: F,
+) -> F::Output {
+    STORE_COMMAND_ISSUED.scope((command, issued), operation).await
 }
 
 /// Observe the write boundary of the House command that owns this operation.
@@ -2937,7 +2950,7 @@ pub(super) async fn commit_semantic_read(
     transaction: Transaction<'_, Postgres>,
     deadline: TokioInstant,
 ) -> Result<(), DurabilityError> {
-    commit_semantic_transaction(transaction, deadline).await
+    commit_semantic_transaction_by(deadline, || commit_transaction(transaction)).await
 }
 
 #[cfg(any(test, feature = "test-support"))]

@@ -6,6 +6,14 @@ use crate::foundation::{CommandRef, GameSessionId};
 
 #[derive(Clone)]
 pub(in crate::gameplay_transport) enum UseReceipt {
+    StoreClaim(
+        CurrentCharacterItemFence,
+        super::super::store::claim::Recovery,
+    ),
+    StorePurchase(
+        CurrentCharacterItemFence,
+        super::super::store::purchase_recovery::Recovery,
+    ),
     Drome,
     Consumable(std::sync::Arc<super::super::item_use::RetainedConsumable>),
     CrystalPackage,
