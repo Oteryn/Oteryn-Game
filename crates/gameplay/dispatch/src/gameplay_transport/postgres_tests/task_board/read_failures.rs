@@ -114,6 +114,10 @@ pub(super) async fn check(
     let before = receipts.fetch_one(&harness.pool).await?;
     let payload = full_request(action, 0, "");
     let first = admitted.continuity.next_command_id;
+    let session = (
+        admitted.game_session_id,
+        admitted.continuity.connection_generation,
+    );
     sqlx::query(break_read).execute(&harness.pool).await?;
     let attempt = serve_attempt_kind(
         owner,
@@ -126,6 +130,7 @@ pub(super) async fn check(
     sqlx::query(restore_read).execute(&harness.pool).await?;
 
     let (end, replies) = attempt?;
+    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
     let expected = [
         (first, CommandStatus::Rejected, Vec::new()),
         (first + 1, CommandStatus::Rejected, Vec::new()),
@@ -138,6 +143,13 @@ pub(super) async fn check(
         .into());
     }
     assert_eq!(admitted.continuity.next_command_id, first + 2);
+    assert_eq!(
+        (
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ),
+        session
+    );
     assert!(owner.states.command_ingress.resumable(admitted));
     assert_eq!(
         sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_receipts")
@@ -150,7 +162,16 @@ pub(super) async fn check(
         Fault::Backpack => full_request(4, 0, ""),
         _ => payload,
     };
-    let (_, replies) = serve_attempt_kind(owner, admitted, first + 2, &[follow_up], kind).await?;
+    let (end, replies) =
+        serve_attempt_kind(owner, admitted, first + 2, &[follow_up], kind).await?;
+    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    assert_eq!(
+        (
+            admitted.game_session_id,
+            admitted.continuity.connection_generation,
+        ),
+        session
+    );
     assert_eq!(replies.len(), 1);
     assert_eq!(replies[0].1, CommandStatus::Accepted);
     let (reply, _) =
