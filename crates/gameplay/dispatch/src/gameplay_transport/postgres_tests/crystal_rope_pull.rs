@@ -11,6 +11,18 @@ fn crystal_rope_tools_pull_ground_stack_through_open_hole() -> TestResult {
     exercise(RopeUse::Pull, &[3003, 646, 9594, 9596, 9598])
 }
 
+pub(super) fn lost_ack_scenario() -> TestResult {
+    super::fixture::run(async |admin| {
+        agent_rope(
+            admin,
+            "oteryn:item.tibia.i3003",
+            385,
+            RopeUse::PullLostAck,
+        )
+        .await
+    })
+}
+
 #[test]
 fn crystal_rope_pulls_creature_before_ground_stack() -> TestResult {
     exercise(RopeUse::PullCreature, &[3003])

@@ -41,6 +41,7 @@ pub(super) async fn scenario(admin: String, case: u8, use_bundle: bool) -> TestR
 pub(super) enum RopeUse {
     Climb,
     Pull,
+    PullLostAck,
     PullFromFullLanding,
     PullInterrupted,
     PullCreature,
@@ -78,6 +79,7 @@ impl RopeUse {
         matches!(
             self,
             Self::Pull
+                | Self::PullLostAck
                 | Self::PullInterrupted
                 | Self::PullFromFullLanding
                 | Self::PullCreature
@@ -676,6 +678,98 @@ async fn run(
                 use_with_position: None,
                 use_with_map_item: Some(map_target.clone()),
             };
+            if action == RopeUse::PullLostAck {
+                use crate::foundation::{CommandId, CommandRef};
+                use crate::gameplay_transport::{
+                    connection::{ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted},
+                    item_craft::rope::ROPE_PULL_LOST_ACK,
+                    session_ingress::{ItemMutationReceipt, UseReceipt},
+                };
+                use tokio::io::AsyncWriteExt;
+
+                assert_eq!(command_id, admitted.continuity.next_command_id);
+                admitted.runtime_actor = Some(actor);
+                admitted.first_entry = FirstEntryOutcome::Positioned;
+                admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+                admitted.continuity.selected_capabilities =
+                    crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                        owner.offered_capabilities(),
+                        &[4, 6, 11, 15, 18],
+                    )
+                    .ok_or("rope capability offer")?;
+                let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(
+                    &UseIntent {
+                        target: UseTarget::ItemByDefinition(definition),
+                        ..intent
+                    },
+                )
+                .map_err(debug)?;
+                let frame = oteryn_protocol_oteryn::encode_client_command(
+                    admitted.continuity.connection_generation,
+                    &oteryn_protocol_oteryn::ClientCommandValue {
+                        command_id,
+                        command_type:
+                            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                        payload: &payload,
+                    },
+                )
+                .map_err(debug)?;
+                let last_sequence = admitted.continuity.server_sequence;
+                let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                crate::gameplay_transport::tcp_tls::write_frame(&mut client, &frame).await?;
+                client.shutdown().await?;
+                let end = ROPE_PULL_LOST_ACK
+                    .scope(
+                        (),
+                        serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS),
+                    )
+                    .await;
+                let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+                    return Err(format!("lost rope-pull acknowledgement ended with {end:?}").into());
+                };
+                let reference = CommandRef::new(
+                    lost.game_session_id,
+                    CommandId::new(command_id).map_err(debug)?,
+                );
+                let moved = rope_pull_position(&h).await?;
+                assert_eq!(moved, (11, 11, -7, 7, 2));
+                let ingress = &owner.states.command_ingress;
+                assert!(ingress.pending_reconciliation(reference));
+                let (pending, original, receipt) = ingress
+                    .pending_use_receipt(lost.game_session_id, lost.item_fence)
+                    .flatten()
+                    .ok_or("one outstanding rope-pull receipt")?;
+                assert_eq!(pending, reference);
+                assert_eq!(original, payload);
+                assert!(matches!(
+                    receipt,
+                    UseReceipt::ItemMutation(receipt)
+                        if matches!(receipt.as_ref(), ItemMutationReceipt::RopePull)
+                ));
+                let (resumed, replay) =
+                    super::item_mutation_receipt::resume_replay_command(
+                        &owner,
+                        lost,
+                        reference,
+                        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                        &payload,
+                        last_sequence,
+                    )
+                    .await?;
+                assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+                assert!(!ingress.pending_reconciliation(reference));
+                assert_eq!(
+                    oteryn_protocol_oteryn::world_object::decode_use_result(&replay)
+                        .map_err(debug)?,
+                    UseDisposition::Committed
+                );
+                assert_eq!(rope_pull_position(&h).await?, moved);
+                eprintln!("ROPE_PULL_LOST_ACK_OK");
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             if action.ground_handle() {
                 assert_eq!(command_id, admitted.continuity.next_command_id);
                 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -1094,6 +1188,20 @@ async fn run(
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn rope_pull_position(h: &Harness) -> TestResult<(i32, i32, i32, i64, i64)> {
+    let (position, quantity): (Vec<u8>, i64) = sqlx::query_as(
+        "SELECT g.spatial_position, i.quantity FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(72).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    let cell = crate::durability::spell_items_abi::decode_ground_cell(&position).map_err(debug)?;
+    let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+        .fetch_one(&h.pool)
+        .await?;
+    Ok((cell.x, cell.y, cell.z, quantity, moves))
 }
 
 async fn seed_rope_blockers(

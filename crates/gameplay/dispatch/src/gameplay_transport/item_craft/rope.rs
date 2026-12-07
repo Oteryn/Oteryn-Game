@@ -16,6 +16,12 @@ tokio::task_local! {
         std::cell::RefCell<Option<std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>>>;
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    /// Drops the reply after a rope pull's durable item relocation commits.
+    pub(in crate::gameplay_transport) static ROPE_PULL_LOST_ACK: ();
+}
+
 pub(in crate::gameplay_transport) enum RopeUseError {
     Preflight,
     /// The holder stayed busy for the whole command window; nothing was committed.
@@ -302,6 +308,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .await
                             {
                                 Ok(LoopMoveResult::Committed) => {
+                                    #[cfg(test)]
+                                    if ROPE_PULL_LOST_ACK.try_with(|()| ()).is_ok() {
+                                        return Err(RopeUseError::OutcomeUnknown);
+                                    }
                                     break 'relocate UseDisposition::Committed;
                                 }
                                 Ok(LoopMoveResult::Unknown) => {
