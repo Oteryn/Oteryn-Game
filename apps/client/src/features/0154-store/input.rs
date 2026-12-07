@@ -3,16 +3,8 @@ use crate::play::{PlayLink, mailbox::lock};
 
 #[cfg(all(test, bevy_shell))]
 std::thread_local! {
-    static STORE_OPEN_REPLY: std::cell::RefCell<Option<Box<dyn FnOnce()>>> =
+    static STORE_OPEN_REPLY: std::cell::RefCell<Option<oteryn_client_runtime::server_mechanic::ServerMechanicResponse>> =
         const { std::cell::RefCell::new(None) };
-}
-
-#[cfg(all(test, bevy_shell))]
-fn deliver_store_open_reply() {
-    let reply = STORE_OPEN_REPLY.with(|hook| hook.borrow_mut().take());
-    if let Some(reply) = reply {
-        reply();
-    }
 }
 
 impl PlayLink {
@@ -61,8 +53,6 @@ impl PlayLink {
                 }
             }
         }
-        #[cfg(all(test, bevy_shell))]
-        deliver_store_open_reply();
     }
 
     #[cfg(bevy_shell)]
@@ -208,11 +198,14 @@ impl PlayLink {
             store.abandon_browse();
             store.feedback = Some(tr!("The session has ended").into());
         }
+        #[cfg(all(test, bevy_shell))]
+        if let Some(reply) = STORE_OPEN_REPLY.with(|reply| reply.borrow_mut().take()) {
+            // Deliver at the old race window, after queueing and before opening.
+            assert!(store.pending && !store.open);
+            oteryn_client_ui::store::apply_result(store, &reply);
+        }
         // This entry owns its Browse request and the window open.
         store.open = true;
-        drop(mailbox);
-        #[cfg(all(test, bevy_shell))]
-        deliver_store_open_reply();
     }
 
     #[cfg(bevy_shell)]
@@ -543,11 +536,11 @@ impl crate::play::Outbox {
         self.bevy_store_initialize();
         self.store_extensions_initialize(true, false);
     }
-    pub(crate) fn bevy_store_open_reply(&self, response: oteryn_client_runtime::server_mechanic::ServerMechanicResponse) {
-        let outbox = self.clone();
-        STORE_OPEN_REPLY.with(|hook| {
-            *hook.borrow_mut() = Some(Box::new(move || outbox.bevy_store_reply(&response)));
-        });
+    pub(crate) fn bevy_store_open_reply(
+        &self,
+        response: oteryn_client_runtime::server_mechanic::ServerMechanicResponse,
+    ) {
+        STORE_OPEN_REPLY.with(|reply| *reply.borrow_mut() = Some(response));
     }
     pub(crate) fn bevy_store_reply(
         &self,

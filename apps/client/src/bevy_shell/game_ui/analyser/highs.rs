@@ -25,25 +25,27 @@ const SHUTDOWN_GRACE: Duration = Duration::from_millis(100);
 #[derive(Default)]
 struct Shutdown {
     lock_deadline: OnceLock<Instant>,
-    opening: Mutex<Option<Instant>>,
+    in_flight: Mutex<Option<Instant>>,
+    #[cfg(test)]
+    before_persist: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl Shutdown {
-    fn while_opening<T>(&self, open: impl FnOnce() -> T) -> T {
+    fn during_update<T>(&self, update: impl FnOnce() -> T) -> T {
         *self
-            .opening
+            .in_flight
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = Some(Instant::now());
-        let result = open();
+        let result = update();
         *self
-            .opening
+            .in_flight
             .lock()
             .unwrap_or_else(|error| error.into_inner()) = None;
         result
     }
 
-    fn open_timed_out(&self, shutdown_started: Instant) -> bool {
-        self.opening
+    fn update_timed_out(&self, shutdown_started: Instant) -> bool {
+        self.in_flight
             .lock()
             .unwrap_or_else(|error| error.into_inner())
             .is_some_and(|started| started.max(shutdown_started).elapsed() >= SHUTDOWN_GRACE)
@@ -75,7 +77,9 @@ impl Worker {
                     for request in batch {
                         let epoch = (request.generation, request.revision);
                         let reset = request.reset && persisted.get(&request.path) != Some(&epoch);
-                        let result = update(&request.path, request.values, reset, &worker_shutdown);
+                        let result = worker_shutdown.during_update(|| {
+                            update(&request.path, request.values, reset, &worker_shutdown)
+                        });
                         if result.is_ok() {
                             persisted.insert(request.path, epoch);
                         }
@@ -124,9 +128,9 @@ impl Drop for Worker {
         self.wake.take();
         if let Some(thread) = self.thread.take() {
             while !thread.is_finished() {
-                // A special file can block inside open or read, where the worker
-                // cannot check the deadline. Give each such call its own grace.
-                if self.shutdown.open_timed_out(started) {
+                // Filesystem calls can stall anywhere in an update. Give each
+                // in-flight request its own grace without expiring the queue.
+                if self.shutdown.update_timed_out(started) {
                     return;
                 }
                 std::thread::sleep(Duration::from_millis(1));
@@ -146,14 +150,12 @@ fn update(
         .parent()
         .ok_or_else(|| io::Error::other("Missing profile directory"))?;
     std::fs::create_dir_all(directory)?;
-    let lock = shutdown.while_opening(|| {
-        std::fs::File::options()
-            .read(true)
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(path.with_extension("lock"))
-    })?;
+    let lock = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))?;
     // Another client using this character can briefly own the same profile lock.
     let deadline = Instant::now() + Duration::from_secs(2);
     loop {
@@ -172,11 +174,11 @@ fn update(
             Err(error) => return Err(error),
         }
     }
-    let previous: [u64; 2] = shutdown.while_opening(|| match std::fs::File::open(path) {
-        Ok(file) => Ok(serde_json::from_reader(file.take(256))?),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok([0; 2]),
-        Err(error) => Err(error),
-    })?;
+    let previous: [u64; 2] = match std::fs::File::open(path) {
+        Ok(file) => serde_json::from_reader(file.take(256))?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => [0; 2],
+        Err(error) => return Err(error),
+    };
     if !reset {
         for (high, old) in values.iter_mut().zip(previous) {
             *high = (*high).max(old);
@@ -185,6 +187,17 @@ fn update(
     if previous != values {
         let file = tempfile::NamedTempFile::new_in(directory)?;
         serde_json::to_writer(&file, &values)?;
+        #[cfg(test)]
+        {
+            let hook = shutdown
+                .before_persist
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
         file.persist(path)?;
     }
     Ok(values)
@@ -360,6 +373,57 @@ fn shutdown_drains_highs_after_the_contention_deadline() -> io::Result<()> {
             format!("[{high},0]")
         );
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn blocked_highs_persist_has_bounded_shutdown() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("highs.json");
+    let mut worker = Worker::start()?;
+    let (entered, at_persist) = mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    *worker
+        .shutdown
+        .before_persist
+        .lock()
+        .unwrap_or_else(|e| e.into_inner()) = Some(Box::new(move || {
+        let _ = entered.send(());
+        let _ = resume.recv();
+    }));
+    let replies = std::mem::replace(
+        worker.replies.get_mut().unwrap_or_else(|e| e.into_inner()),
+        mpsc::channel().1,
+    );
+    assert!(worker.submit(Request {
+        path: path.clone(),
+        generation: 1,
+        revision: 0,
+        values: [3, 4],
+        reset: false,
+    }));
+    at_persist
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(io::Error::other)?;
+
+    let (finished, shutdown) = mpsc::channel();
+    let dropper = std::thread::spawn(move || {
+        drop(worker);
+        let _ = finished.send(());
+    });
+    let result = shutdown.recv_timeout(Duration::from_secs(2));
+
+    // Unblock and finish the write even if the shutdown assertion will fail.
+    release.send(()).map_err(io::Error::other)?;
+    dropper
+        .join()
+        .map_err(|_| io::Error::other("shutdown panicked"))?;
+    let reply = replies
+        .recv_timeout(Duration::from_secs(5))
+        .map_err(io::Error::other)?;
+    assert_eq!(reply.result?, [3, 4]);
+    assert!(result.is_ok(), "shutdown waited for the blocked persist");
     Ok(())
 }
 
