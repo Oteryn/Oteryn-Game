@@ -3,14 +3,16 @@
 use super::{
     config::AdminConfig,
     secure_file::{effective_uid, open_read_directory},
-    uuid_text,
+    uuid_bytes, uuid_text,
+    world_admission::{AdmissionError, AdmissionFence, set_world_admission},
 };
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
 use crate::durability::{CheckoutOutcome, DurabilityError, DurabilityRoot};
+use crate::foundation::WorldId;
 use oteryn_admin_contracts::{
     Effect, ErrorCode as E, KickParams, KickResult, NODE_ADMIN_MAX_FRAME, NodeAdminReply as Reply,
-    NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation, Preview, WorldState,
-    WorldStateParams, WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
+    NodeAdminRequest, NodeCommand, NodeReceipt, NodeResult, Operation, Preview, WorldStateParams,
+    WorldStateResult, digest, node_command_binding, parse_json, signed_bytes,
 };
 use oteryn_foundation::CancellationToken;
 use serde_json::{Value, json};
@@ -310,21 +312,13 @@ async fn prepare<'a>(
         return Err(refused(E::AdmIdempotencyConflict));
     }
 
-    // Match the admission relation ordering. A join, transfer, reconnect or
-    // logout cannot cross this boundary between selection and the effect.
-    sqlx::query(
-        "LOCK TABLE game_durability_admission_account_guards, game_durability_admission_character_guards,
-                    game_durability_reconnect_sessions IN SHARE ROW EXCLUSIVE MODE NOWAIT",
-    )
-    .execute(&mut *tx)
-    .await
-    .map_err(read_error)?;
-    check_custody(&mut tx, scope).await?;
-    check_expiry(&mut tx, &request.expires_at).await?;
+    let mut admission = AdmissionFence::lock(&mut tx).await.map_err(read_error)?;
+    check_custody(admission.connection(), scope).await?;
+    check_expiry(admission.connection(), &request.expires_at).await?;
     let (result, preview) = match input.command {
         NodeCommand::PlayerKick(params) => {
             let (session, result, preview) = resolve_kick(
-                &mut tx,
+                admission.connection(),
                 scope,
                 request.target.character_id.as_deref(),
                 params,
@@ -336,12 +330,12 @@ async fn prepare<'a>(
                 tx.rollback().await.map_err(read_error)?;
                 return Ok(Prepared::Replied(Reply::KickPreview { result, preview }));
             }
-            fence_kick(&mut tx, &session, &result).await?;
+            fence_kick(admission.connection(), &session, &result).await?;
             (NodeResult::PlayerKick(result), None)
         }
         NodeCommand::WorldStateSet(params) => {
             set_world_state(
-                &mut tx,
+                admission,
                 scope,
                 &request.admin_operation_id,
                 params,
@@ -526,56 +520,31 @@ async fn fence_kick(
 }
 
 async fn set_world_state(
-    tx: &mut PgConnection,
+    fence: AdmissionFence<'_, '_>,
     scope: &Scope,
     revision: &str,
     params: WorldStateParams,
     dry_run: bool,
 ) -> Result<(NodeResult, Option<Preview>), Reply> {
-    let previous: Option<(String, String)> = sqlx::query_as(
-        "SELECT state,revision::text FROM admin_world_admission WHERE world_id = $1::text::uuid",
-    )
-    .bind(&scope.world)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(read_error)?;
-    let previous_revision = previous.as_ref().map(|(_, rev)| rev.as_str());
-    if let Some(expected) = params.expected_revision.as_deref()
-        && previous_revision.unwrap_or("0") != expected
-    {
-        return Err(refused(E::AdmPreconditionFailed));
-    }
-    let previous_state = previous
-        .as_ref()
-        .map_or(Ok(WorldState::Open), |(state, _)| {
-            serde_json::from_value(Value::String(state.clone())).map_err(|_| Reply::ReadFailed)
-        })?;
-    let captured: Vec<(String, String)> = if params.kick_sessions == Some(true) {
-        sqlx::query_as(
-            "SELECT r.game_session_id::text,r.current_generation::text
-             FROM game_durability_admission_character_guards c
-             JOIN game_durability_reconnect_sessions r ON r.game_session_id = c.holder_game_session_id
-             JOIN game_durability_admission_account_guards a ON a.account_id = c.account_id
-               AND a.holder_game_session_id = c.holder_game_session_id AND a.presence_character_id = c.character_id
-             WHERE c.world_id = $1::text::uuid AND r.world_id = c.world_id
-               AND r.character_id = c.character_id AND r.account_id = c.account_id
-               AND r.character_lease_generation = c.lease_generation
-               AND r.session_state IN (1,2) AND NOT r.security_revoked
-             ORDER BY r.game_session_id LIMIT 1025",
+    let world = uuid_bytes(&scope.world)
+        .and_then(|bytes| WorldId::decode(&bytes).ok())
+        .ok_or(Reply::ReadFailed)?;
+    let admission = fence
+        .inspect(
+            world,
+            params.expected_revision.as_deref(),
+            params.kick_sessions == Some(true),
         )
-        .bind(&scope.world).fetch_all(&mut *tx).await.map_err(read_error)?
-    } else {
-        Vec::new()
-    };
-    if captured.len() > 1024 {
-        return Err(refused(E::AdmLimitExceeded));
-    }
+        .await
+        .map_err(admission_error)?;
+    let previous_revision = admission.previous_revision();
+    let captured = admission.sessions();
     let result = NodeResult::WorldStateSet(WorldStateResult {
-        previous_state,
+        previous_state: admission.previous_state(),
         state: params.state,
         sessions_kicked: captured.len() as u32,
     });
-    let preview_digest = digest(&(&scope.world, previous_revision, params.state, &captured))
+    let preview_digest = digest(&(&scope.world, previous_revision, params.state, captured))
         .map_err(|_| refused(E::AdmInternal))?;
     if dry_run {
         let mut effects = vec![Effect {
@@ -607,28 +576,22 @@ async fn set_world_state(
         return Err(refused(E::AdmPreviewStale));
     }
 
-    let state = serde_json::to_value(params.state).map_err(|_| refused(E::AdmInternal))?;
-    sqlx::query(
-        "INSERT INTO admin_world_admission(world_id,state,revision) VALUES($1::text::uuid,$2,$3::text::uuid)
-         ON CONFLICT(world_id) DO UPDATE SET state = EXCLUDED.state, revision = EXCLUDED.revision",
-    )
-    .bind(&scope.world).bind(state.as_str()).bind(revision)
-    .execute(&mut *tx).await.map_err(write_error)?;
-    if !captured.is_empty() {
-        let sessions: Vec<_> = captured.into_iter().map(|(id, _)| id).collect();
-        let changed = sqlx::query(
-            "UPDATE game_durability_reconnect_sessions SET security_revoked = true
-             WHERE game_session_id = ANY($1::text[]::uuid[])",
-        )
-        .bind(&sessions)
-        .execute(&mut *tx)
+    set_world_admission(admission, params.state, revision)
         .await
-        .map_err(write_error)?;
-        if changed.rows_affected() != sessions.len() as u64 {
-            return Err(refused(E::AdmPreconditionFailed));
+        .map_err(admission_error)?;
+    Ok((result, None))
+}
+
+fn admission_error(error: AdmissionError) -> Reply {
+    match error {
+        AdmissionError::Read(error) => read_error(error),
+        AdmissionError::InvalidStoredState => Reply::ReadFailed,
+        AdmissionError::TooManySessions => refused(E::AdmLimitExceeded),
+        AdmissionError::Write(error) => write_error(error),
+        AdmissionError::RevisionMismatch | AdmissionError::ChangedSession => {
+            refused(E::AdmPreconditionFailed)
         }
     }
-    Ok((result, None))
 }
 
 async fn append_ledger(

@@ -78,6 +78,23 @@ be rejected by the agent's nonce check.
 
 See ADM-01 §7 for common envelope and authentication refusals.
 
+## Shared World admission writer
+
+The `world.state.set` socket wrapper uses
+`node::world_admission::set_world_admission` for the World admission change
+and optional session fence. World-wide admission stages of
+`world.maintenance.control` should use the same writer. A Channel drain
+still needs its Channel-scoped runtime authority and quiescence evidence.
+
+The caller starts the PostgreSQL transaction and takes
+`AdmissionFence::lock` in the admission relation order. Under that fence the
+caller checks current custody and operation authority, then calls
+`inspect` with the typed World ID, expected admission revision and whether
+to capture session holders. The snapshot borrows that transaction. Each
+wrapper owns its preview digest, authorization recheck, deadline, durable
+receipt and error mapping. Append the receipt before committing through
+the same transaction and roll back if any prerequisite or write fails.
+
 ## Work required before enabling new handlers
 
 - `player.message` needs a durable publication boundary that targets the
