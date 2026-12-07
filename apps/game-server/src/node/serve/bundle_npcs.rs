@@ -800,6 +800,55 @@ pub(crate) mod tests {
         Ok(())
     }
 
+    #[test]
+    fn donor_walk_profiles_have_native_speed_and_terrain_facts() -> Result<(), String> {
+        use crate::content::{NpcDataCatalogue, npc_catalogue_preproduction_limits};
+
+        let content = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../content"));
+        let catalogue = NpcDataCatalogue::load(
+            content,
+            std::ffi::OsStr::new("world"),
+            npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| error.to_string())?;
+        let bound = LoadedNpcCatalogue::from_catalogue(&catalogue, &content.join("world"))
+            .map_err(|error| error.to_string())?;
+        let walks = bound.talk.source_walks().ok_or("bound NPC walking book")?;
+        for (stem, interval_ms, radius_tiles) in [
+            ("atui", 2000, 2),
+            ("brom", 2000, 2),
+            ("brutus", 2000, 2),
+            ("ellipses", 1500, 2),
+            ("eustacios_spy_rat", 2000, 1),
+            ("gunther", 2000, 2),
+            ("harlow", 2000, 2),
+            ("ra_clette", 2000, 2),
+            ("roughington", 2000, 2),
+            ("shadowpunch", 2000, 2),
+            ("sniff", 2000, 2),
+            ("victor", 2000, 2),
+        ] {
+            let key = format!("oteryn:npc.{stem}");
+            let profile = walks
+                .profile(&key)
+                .ok_or_else(|| format!("missing walk profile for {key}"))?;
+            assert_eq!(
+                (
+                    profile.interval_ms,
+                    profile.radius_tiles,
+                    profile.base_speed
+                ),
+                (interval_ms, radius_tiles, 55),
+                "{key}"
+            );
+            assert!(
+                walks.terrain_qualified(&key),
+                "no terrain facts bound for {key}"
+            );
+        }
+        Ok(())
+    }
+
     const SMITH: &str = "oteryn:npc.smith";
     const TRADER: &str = "oteryn:npc.trader";
 
