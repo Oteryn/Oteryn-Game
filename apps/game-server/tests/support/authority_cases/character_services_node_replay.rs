@@ -215,6 +215,49 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
     .await?;
     assert_eq!(contradictory_receipts, 0);
 
+    for (duplicate_operation, duplicate_raw) in [
+        (
+            uuid(id(215)),
+            format!(
+                r#"{{"command":"ChangeCharacterSex","command":"RenameCharacter","operation_id":"{}"}}"#,
+                uuid(id(215))
+            ),
+        ),
+        (
+            uuid(id(216)),
+            format!(
+                r#"{{"command":"RenameCharacter","command":"ChangeCharacterSex","operation_id":"{}"}}"#,
+                uuid(id(216))
+            ),
+        ),
+        (
+            uuid(id(217)),
+            format!(
+                r#"{{"command":"ChangeCharacterSex","operation_id":"{}","operation_id":"{}"}}"#,
+                uuid(id(218)),
+                uuid(id(217))
+            ),
+        ),
+    ] {
+        let duplicate = root
+            .decide_character_service(
+                &authority,
+                &node,
+                "oteryn:character-authority:primary",
+                ("ChangeCharacterSex", &duplicate_operation),
+                Input::Intent(duplicate_raw.as_bytes()),
+            )
+            .await;
+        assert_eq!(duplicate, Decision::Conflict);
+        let duplicate_receipts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid",
+        )
+        .bind(&duplicate_operation)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(duplicate_receipts, 0);
+    }
+
     let occupied_operation = uuid(id(213));
     sqlx::query("INSERT INTO game_character_command_receipts(operation_id,command,command_binding,outcome,result_code,recovery_generation,decided_at,receipt) VALUES($1::uuid,'CreateCharacter',$2,2,'CHAR_CMD_INTENT_INVALID',1,$3,$4)")
         .bind(&occupied_operation)

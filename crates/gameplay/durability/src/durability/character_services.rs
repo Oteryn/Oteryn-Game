@@ -12,8 +12,11 @@ use crate::native_admission_source::character_commands::{
 use crate::native_admission_source::character_services_v2::{
     CharacterCommandIntentV2, PublishCharacterCommandReceiptV2,
 };
+use serde::Deserializer;
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde_json::{Value, json};
 use sqlx::Row;
+use std::fmt;
 
 mod world_transfer;
 
@@ -214,6 +217,84 @@ async fn replay_receipt(tx:&mut Tx<'_>,command:&str,operation:&str,raw:&[u8],rec
     Ok(None)
 }
 
+fn identity_keys_conflict(raw: &[u8], command: &str, operation: &str) -> bool {
+    struct IdentityVisitor<'a> {
+        command: &'a str,
+        operation: &'a str,
+    }
+
+    impl<'de> Visitor<'de> for IdentityVisitor<'_> {
+        type Value = Option<bool>;
+
+        fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            formatter.write_str("a JSON value")
+        }
+
+        fn visit_bool<E>(self, _value: bool) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_i64<E>(self, _value: i64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_u64<E>(self, _value: u64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_f64<E>(self, _value: f64) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_str<E>(self, _value: &str) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_none<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+        fn visit_unit<E>(self) -> Result<Self::Value, E> {
+            Ok(None)
+        }
+
+        fn visit_seq<A>(self, mut sequence: A) -> Result<Self::Value, A::Error>
+        where
+            A: SeqAccess<'de>,
+        {
+            while sequence.next_element::<IgnoredAny>()?.is_some() {}
+            Ok(None)
+        }
+
+        fn visit_map<A>(self, mut map: A) -> Result<Self::Value, A::Error>
+        where
+            A: MapAccess<'de>,
+        {
+            let mut command_seen = false;
+            let mut operation_seen = false;
+            let mut conflict = false;
+            while let Some(key) = map.next_key::<String>()? {
+                match key.as_str() {
+                    "command" => {
+                        let value = map.next_value::<Value>()?;
+                        conflict |= command_seen || value.as_str() != Some(self.command);
+                        command_seen = true;
+                    }
+                    "operation_id" => {
+                        let value = map.next_value::<Value>()?;
+                        conflict |= operation_seen || value.as_str() != Some(self.operation);
+                        operation_seen = true;
+                    }
+                    _ => {
+                        map.next_value::<IgnoredAny>()?;
+                    }
+                }
+            }
+            Ok(Some(conflict))
+        }
+    }
+
+    let mut deserializer = serde_json::Deserializer::from_slice(raw);
+    matches!(
+        deserializer.deserialize_any(IdentityVisitor { command, operation }),
+        Ok(Some(true))
+    ) && deserializer.end().is_ok()
+}
+
 async fn decide(
     durability: &DurabilityRoot,
     tx: &mut Tx<'_>,
@@ -238,16 +319,7 @@ async fn decide(
     }
     // A readable contradictory key is never a terminal no-commit refund, even
     // when another malformed member prevents a full canonical decode.
-    if let Ok(head) = serde_json::from_slice::<Value>(raw)
-        && (head
-            .get("command")
-            .and_then(Value::as_str)
-            .is_some_and(|value| value != command)
-            || head
-                .get("operation_id")
-                .and_then(Value::as_str)
-                .is_some_and(|value| value != operation))
-    {
+    if identity_keys_conflict(raw, command, operation) {
         return Ok(Decision::Conflict);
     }
     let intent = enabled
