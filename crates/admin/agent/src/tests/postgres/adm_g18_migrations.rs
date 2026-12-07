@@ -224,15 +224,15 @@ async fn commands(pool: &sqlx::PgPool, credential_file: PathBuf) -> Result<(), W
         .execute(pool)
         .await?;
     let transport = Results::default();
-    let mut agent = Agent {
+    let mut agent = Agent::new(
         config,
         policy,
-        transport: transport.clone(),
-        read_pool: None,
-        store: PostgresStore { pool: pool.clone() },
-        clock: SystemClock,
+        transport.clone(),
+        None,
+        PostgresStore { pool: pool.clone() },
+        SystemClock,
         signing_key,
-    };
+    );
 
     let mut bad = command(true)?;
     bad.params["extra"] = json!(true);
