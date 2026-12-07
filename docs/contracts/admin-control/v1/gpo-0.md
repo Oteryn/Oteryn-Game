@@ -148,6 +148,48 @@ envelope used by existing ADM v1 operations.
 
 ready: admit_effect_job, begin_effect_stage, commit_effect_stage, read_effect_stage at crates/gameplay/durability/src/admin_effects.rs:204
 
+## Operation versions and result schema revisions
+
+Keep the existing hello and result frames by default. The legacy hello lists
+the implemented operation/version pairs, including `player.kick` version 2.
+The agent accepts only those advertised pairs in legacy mode.
+
+Set `negotiate_wire_versions = true` on an agent whose Platform peer supports
+the extended hello. The hello adds `"result_schema_revisions": [1, 2]` to the
+existing frame. Platform replies on the authenticated connection with an object
+containing its supported pairs and revisions.
+
+```json
+{
+  "operations": [{"operation": "admin.policy.get", "version": 1}],
+  "result_schema_revisions": [1, 2]
+}
+```
+
+The agent accepts only pairs present in both lists. The signed request's
+`operation_version` selects the payload schema for that operation. An
+unnegotiated pair is refused before nonce claim, journal admission or executor
+dispatch. A null hello reply selects the legacy pairs and revision 1. A
+malformed explicit reply or one without a shared result revision ends the
+session.
+
+The highest shared result schema revision applies to fresh deliveries.
+Revision 1 keeps its bare envelope and signature. Revision 2 adds the required
+numeric `result_schema_revision` member with value `2` to the existing
+envelope and covers it in the signature. Operation payload schemas stay
+selected by operation and version. See the [revision 2 schema].
+Acknowledgment stays `{"status":"recorded"}`. Retained signed deliveries retry
+byte for byte when their revision is shared in the current session.
+
+Account executors can build signed pending frames with
+`Agent::pending_account_result` and `PendingAccountResult`.
+Both `accepted` and `in_progress` carry null `result`, `error`,
+`dry_run_preview` and `completed_at`. Accepted has null `progress`.
+In-progress requires progress with `of > 0` and `step <= of`. The executor
+owns the pending stage and terminal receipt lifecycle.
+
+ready: result-schema-revision
+
 ## Platform hand-off
 
 The [mutation fixtures] pin the World State preview and approval evidence,
@@ -157,3 +199,4 @@ Migration 3636 is the foundation migration for this branch. Use the migration
 from the final candidate when qualifying a fresh database.
 
 [mutation fixtures]: ../../fixtures/adm-gpo-0-mutations/
+[revision 2 schema]: revisions/2/result.schema.json
