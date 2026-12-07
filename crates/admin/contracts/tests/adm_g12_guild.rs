@@ -116,7 +116,9 @@ fn guild_disband_v1_pins_the_signed_plan_and_pending_result() -> Result<(), Wire
         &request.signature,
         &VerifyingKey::from_bytes(&key)?,
     )?;
-    let NodeCommand::GuildDisband(params) = NodeCommand::decode(&request)? else {
+    let NodeCommand::GuildDisband(params) =
+        NodeCommand::decode(&request).map_err(|code| format!("{code:?}"))?
+    else {
         return Err("missing Guild disband command".into());
     };
     let planned = parse_json(include_bytes!(

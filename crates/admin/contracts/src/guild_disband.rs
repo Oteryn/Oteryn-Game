@@ -9,6 +9,7 @@ pub struct GuildDisbandParams {
     pub guild_id: EnforcementId,
     pub expected_revision: SessionGeneration,
     pub job_id: EnforcementId,
+    #[schemars(regex(pattern = r"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"))]
     pub plan_expires_at: String,
     #[schemars(length(min = 2, max = 27))]
     pub stage_ids: Vec<EnforcementId>,

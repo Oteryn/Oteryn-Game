@@ -173,6 +173,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                             Operation::GuildDisband
                                 | Operation::GuildMemberRemove
                                 | Operation::GuildRename
+                                | Operation::HouseEvict
+                                | Operation::HouseReset
+                                | Operation::HouseTransfer
                                 | Operation::MarketOfferCancel
                         ) || self.config.environment_trust.is_some())
                             && self

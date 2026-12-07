@@ -58,6 +58,57 @@
       "properties": {
         "operation": {
           "type": "string",
+          "const": "house.evict"
+        },
+        "params": {
+          "$ref": "#/$defs/HouseModerationParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "house.reset"
+        },
+        "params": {
+          "$ref": "#/$defs/HouseModerationParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
+          "const": "house.transfer"
+        },
+        "params": {
+          "$ref": "#/$defs/HouseTransferParams"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "operation",
+        "params"
+      ]
+    },
+    {
+      "type": "object",
+      "properties": {
+        "operation": {
+          "type": "string",
           "const": "market.offer.cancel"
         },
         "params": {
@@ -274,7 +325,8 @@
           "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
         },
         "plan_expires_at": {
-          "type": "string"
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
         },
         "preview_digest": {
           "type": [
@@ -360,6 +412,108 @@
         "guild_id",
         "expected_revision",
         "name"
+      ]
+    },
+    "HouseModerationParams": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "house_key": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^oteryn:content\\.house\\.[a-z0-9_]+$"
+        },
+        "job_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "plan_digest": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "plan_expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "stage_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "house_key",
+        "expected_revision",
+        "job_id",
+        "plan_expires_at",
+        "stage_ids",
+        "plan_digest"
+      ]
+    },
+    "HouseTransferParams": {
+      "type": "object",
+      "properties": {
+        "expected_revision": {
+          "$ref": "#/$defs/SessionGeneration"
+        },
+        "house_key": {
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^oteryn:content\\.house\\.[a-z0-9_]+$"
+        },
+        "job_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "offer_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "plan_digest": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "plan_expires_at": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        },
+        "preview_digest": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "default": null,
+          "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$"
+        },
+        "stage_ids": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/EnforcementId"
+          },
+          "maxItems": 2,
+          "minItems": 2
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "house_key",
+        "offer_id",
+        "expected_revision",
+        "job_id",
+        "plan_expires_at",
+        "stage_ids",
+        "plan_digest"
       ]
     },
     "KickParams": {

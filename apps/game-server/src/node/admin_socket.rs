@@ -38,6 +38,7 @@ mod adm_g12_test;
 pub(crate) use adm_g12_test::execute_adm_g12_case;
 mod guild_disband;
 mod guild_moderation;
+mod house_moderation;
 mod market_cancel;
 
 const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
@@ -365,6 +366,9 @@ async fn prepare<'a>(
         NodeCommand::GuildDisband(_)
         | NodeCommand::GuildMemberRemove(_)
         | NodeCommand::GuildRename(_)
+        | NodeCommand::HouseEvict(_)
+        | NodeCommand::HouseReset(_)
+        | NodeCommand::HouseTransfer(_)
         | NodeCommand::MarketOfferCancel(_) => {}
         _ => authorize_legacy_effect(&mut tx, &request_json, &[target])
             .await
@@ -383,6 +387,23 @@ async fn prepare<'a>(
             guild_moderation::remove_member(&mut tx, &input.envelope).await?
         }
         NodeCommand::GuildRename(_) => guild_moderation::rename(&mut tx, &input.envelope).await?,
+        NodeCommand::HouseEvict(params) => {
+            house_moderation::handle(&mut tx, &input.envelope, params, Operation::HouseEvict)
+                .await?
+        }
+        NodeCommand::HouseReset(params) => {
+            house_moderation::handle(&mut tx, &input.envelope, params, Operation::HouseReset)
+                .await?
+        }
+        NodeCommand::HouseTransfer(params) => {
+            house_moderation::handle(
+                &mut tx,
+                &input.envelope,
+                params.into(),
+                Operation::HouseTransfer,
+            )
+            .await?
+        }
         NodeCommand::MarketOfferCancel(_) => {
             match market_cancel::handle(&mut tx, &input.envelope).await? {
                 market_cancel::MarketDispatch::Effect(result) => {

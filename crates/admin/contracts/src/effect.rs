@@ -49,6 +49,15 @@ pub enum PreviewImpact {
     },
     GuildMemberRemove(crate::GuildMemberRemoveResult),
     GuildRename(crate::GuildRenameResult),
+    HouseEvict {
+        plan: crate::HouseModerationImpact,
+    },
+    HouseReset {
+        plan: crate::HouseModerationImpact,
+    },
+    HouseTransfer {
+        plan: crate::HouseModerationImpact,
+    },
     MarketOfferCancel {
         plan: crate::MarketCancelImpact,
     },
@@ -77,6 +86,9 @@ impl EffectPreviewImpact for PreviewImpact {
             Self::GuildDisband { .. } => crate::Operation::GuildDisband.name(),
             Self::GuildMemberRemove(_) => crate::Operation::GuildMemberRemove.name(),
             Self::GuildRename(_) => crate::Operation::GuildRename.name(),
+            Self::HouseEvict { .. } => crate::Operation::HouseEvict.name(),
+            Self::HouseReset { .. } => crate::Operation::HouseReset.name(),
+            Self::HouseTransfer { .. } => crate::Operation::HouseTransfer.name(),
             Self::MarketOfferCancel { .. } => crate::Operation::MarketOfferCancel.name(),
             Self::PlayerKick { .. } => crate::Operation::PlayerKick.name(),
             Self::WorldState { .. } => crate::Operation::WorldStateSet.name(),

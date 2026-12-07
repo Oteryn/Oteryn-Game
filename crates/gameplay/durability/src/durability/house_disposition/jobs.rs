@@ -64,6 +64,7 @@ impl DurabilityRoot {
                                 .ok_or(DurabilityError::InvalidStoredState)
                         })
                         .collect::<std::result::Result<Vec<_>, _>>()?;
+                    let candidates = adm_g12::candidates(&mut tx, &discovery_p, candidates).await?;
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(candidates)
                 })
@@ -90,17 +91,7 @@ impl DurabilityRoot {
                 let mut tx=super::super::spell_item_transaction::begin_spell_owner_transaction(holder,deadline).await?;
                 super::super::spell_item_transaction::assert_spell_item_scope_with_recovery(&mut tx,permit,&record,&node,scope,generation)
                     .await.map_err(|_|DurabilityError::Unavailable)?;
-                let changed=port(&mut tx,&node,"advance",&p).await?;
-                if changed.as_bool()==Some(true) {
-                    audit::write(&mut tx,&node,&p,&operation).await?;
-                    // Classify the locked disposition, never caller input. Guild and
-                    // other causes keep their own release path. Personal release stays
-                    // atomic with custody and audit; any SQL error rolls back all three.
-                    let release=port(&mut tx,&node,"release",&p).await?;
-                    if let Some(event)=release.get("event").and_then(Value::as_str) {
-                        super::super::house_sale::audit::write(&mut tx,&node,&p,event).await?;
-                    }
-                }
+                adm_g12::advance(&mut tx,&node,&p,&operation).await?;
                 commit_semantic_transaction(tx,deadline).await?;
                 Ok(())
             })).await;

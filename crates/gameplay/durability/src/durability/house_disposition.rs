@@ -15,6 +15,7 @@ use oteryn_protocol_oteryn::house_move_out::{
 use serde_json::Value;
 use sqlx::{Postgres, Transaction};
 
+mod adm_g12;
 mod audit;
 mod guildhall;
 mod jobs;

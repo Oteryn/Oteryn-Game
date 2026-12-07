@@ -183,6 +183,9 @@ operations! {
     GuildDisband => ("guild.disband", 3, Command, R3, "game.player.manage", crate::GuildDisbandParams, crate::GuildDisbandResult),
     GuildMemberRemove => ("guild.member.remove", 3, Command, R3, "game.player.manage", crate::GuildMemberRemoveParams, crate::GuildMemberRemoveResult),
     GuildRename => ("guild.rename", 3, Command, R3, "game.player.manage", crate::GuildRenameParams, crate::GuildRenameResult),
+    HouseEvict => ("house.evict", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
+    HouseReset => ("house.reset", 3, Command, R3, "game.player.manage", crate::HouseModerationParams, crate::HouseModerationResult),
+    HouseTransfer => ("house.transfer", 3, Command, R3, "game.player.manage", crate::HouseTransferParams, crate::HouseModerationResult),
     MarketOfferCancel => ("market.offer.cancel", 3, Command, R2, "game.economy.moderate", crate::MarketCancelParams, crate::MarketCancelResult),
 }
 
@@ -235,6 +238,9 @@ impl Operation {
             Self::GuildDisband
             | Self::GuildMemberRemove
             | Self::GuildRename
+            | Self::HouseEvict
+            | Self::HouseReset
+            | Self::HouseTransfer
             | Self::MarketOfferCancel => crate::market_moderation::valid_target(target),
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::PlayerCharacterGet

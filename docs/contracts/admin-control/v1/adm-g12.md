@@ -1,7 +1,8 @@
 # ADM-G12 moderation profiles
 
 This branch defines the v1 wire profiles and GPO-0 fenced node executors
-for `market.offer.cancel`, `guild.disband`, `guild.member.remove` and `guild.rename`.
+for Market cancellation, Guild disband, member removal and rename, and
+House eviction, reset and transfer.
 The ADM-01 catalog and ADR-0023 govern the profile. Cancellation uses the
 Game effect authorization boundary. ADM-03 governs host lifecycle commands.
 
@@ -100,9 +101,9 @@ expired, conflicting binding, failed precondition and stale preview,
 respectively. The production socket must translate those refusals only
 after the enclosing transaction establishes that no effect committed.
 
-## Activation and remaining profiles
+## Activation
 
-Both operations default off. Game advertises them when environment trust is
+These operations default off. Game advertises them when environment trust is
 configured, the node route is present and the operation's Game policy
 allows the routed World. Game control provisions the GPO-0 current owner and
 effect grants. The resolved grant target is `{world_id, offer_id}` for Market
@@ -226,20 +227,61 @@ bid, active war escrow or a non-active and non-forming Guild yields
 `ADM_EXPIRED`. The shared refusal retryability above applies. Banks keep the
 native current leader payout and held-claim rules.
 
-### House disposition read
+## house.evict v1, house.reset v1 and house.transfer v1
 
-The private `game_house_staff_disposition_snapshot` pins the current World
-property and ownership revision. It uses the native bounded disposition
-census, including nested contents and the existing owner-bound recipient
-rules. It returns the item count and a fingerprint of the exact custody
-inputs. The read creates no disposition job.
+All three use R3 and `game.player.manage`. The World-only envelope target
+binds the World. The Game authority grant names the exact House. A transfer
+grant also names the current recipient of the accepted native offer.
 
-House eviction, reset and transfer still require effect admission under the
-House Ownership and Contents Disposition owners. Deferred steps use the
-separately authorized Game stages from GPO-0.
+| Member | Type | Required |
+|---|---|---|
+| `house_key` | Canonical named-House key, at most 512 bytes | Yes |
+| `expected_revision` | Positive decimal property revision encoded as a string | Yes |
+| `job_id` | Canonical lowercase UUIDv7 reserved for the apply operation ID | Yes |
+| `plan_expires_at` | UTC RFC 3339 timestamp to the second, at most 30 minutes ahead | Yes |
+| `stage_ids` | Two ordered distinct canonical lowercase UUIDv7s, each distinct from `job_id` | Yes |
+| `plan_digest` | Unpadded base64url SHA-256 of the canonical Game job plan | Yes |
+| `offer_id` | Canonical lowercase native House offer UUIDv7 | Required for transfer only |
+| `preview_digest` | Unpadded base64url SHA-256 digest or null | No. Required for R4 execution |
 
-Platform main's Panels Capability Matrix and Proposed Game Operations
-describe Bazaar moderation separately. The Market profile here addresses
-native Game item offers.
-[Panels Capability Matrix](https://github.com/Oteryn/Oteryn-Platform/blob/main/docs/architecture/PANELS_CAPABILITY_MATRIX.md)
-· [Proposed Game Operations](https://github.com/Oteryn/Oteryn-Platform/blob/main/docs/contracts/PANEL_PROPOSED_GAME_OPERATIONS.md)
+Eviction returns the current movable contents through the native depot mail
+inbox, clears access, and vacates the property and the Account/World slot.
+Reset uses the same item disposition and clears access while preserving
+ownership, the slot and paid rent. Transfer completes the selected, already
+due accepted sale using its existing consent, recipient reservation, escrow,
+rent and payout. The owner at the time of disposition and each item’s
+explicit binding determine who receives it. None of these commands needs a
+staff actor to take over a player's session.
+
+The apply result has `house_key`, `job_id` and the starting
+`ownership_generation`. It records admission of the job. The two Game stage
+receipts identify the committed freeze and drain outcome. The dry run has
+`result: null` and binds the exact property revision, ownership and access
+revisions, owner and recipient, count, custody fingerprint and sale terms
+where applicable. The dry run uses a different operation ID from `job_id`.
+
+The signed plan first names `house.disposition.freeze`, then
+`house.disposition.drain`. Both stage deadlines are `plan_expires_at`.
+Each target is the resolved House grant. Each stage has the closed
+`expected_revision` and `contents_digest` string parameters. Its revision
+digest hashes the canonical JSON array
+`[world_id, house_key, expected_revision, contents_digest, operation]`.
+Game control provisions each stage separately. The current native worker
+checks both decisions, applies the bounded native custody pass and release
+under the ordinary House locks, and commits the entire House moderation
+transaction with both stage receipts. A failed or expired drain rolls back
+its new freeze. Established native transfer can continue once a pending
+staff attachment expires.
+
+| Code | Retryable | Condition |
+|---|---|---|
+| `ADM_TARGET_NOT_FOUND` | No | The House or selected offer is absent in the signed World |
+| `ADM_PREVIEW_STALE` | No | The locked revision, current custody or plan differs from the preview |
+| `ADM_PRECONDITION_FAILED` | No | A live competing disposition, a non-personal property, or a sale with missing consent or escrow prevents the action |
+| `ADM_LIMIT_EXCEEDED` | No | The House census exceeds the single atomic moderation drain of 100 items |
+| `ADM_EXPIRED` | No | The request, plan or bound stage window has elapsed |
+
+The shared refusals, retryability and original-operation reconciliation
+rules apply. These profiles cover personal houses and shops. A live House
+session or handoff pauses the worker until it clears. No staff operation
+accepts a simulated player confirmation or creates a sale offer.

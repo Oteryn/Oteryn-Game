@@ -7,8 +7,8 @@ use crate::durability::guild_chat_fixture::initial_guild_on_connection;
 use crate::foundation::{ChannelId, WorldId};
 use crate::node::{execute_adm_g12_case, uuid_text};
 use oteryn_admin_contracts::{
-    ErrorCode, NodeAdminReply, NodeAdminRequest, Operation, Request, digest,
-    effect_command_digest, parse_json, sign,
+    ErrorCode, NodeAdminReply, NodeAdminRequest, Operation, Request, digest, effect_command_digest,
+    parse_json, sign,
 };
 use serde_json::{Value, json};
 
@@ -70,9 +70,13 @@ async fn exercise(h: &Harness) -> TestResult {
         .await?;
     assert!(installed);
     let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
-    for (slot, operation) in [Operation::GuildRename, Operation::MarketOfferCancel, Operation::GuildMemberRemove]
-        .into_iter()
-        .enumerate()
+    for (slot, operation) in [
+        Operation::GuildRename,
+        Operation::MarketOfferCancel,
+        Operation::GuildMemberRemove,
+    ]
+    .into_iter()
+    .enumerate()
     {
         let vector = parse_json(include_bytes!(
             "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g12/market.offer.cancel.request.json"
@@ -90,9 +94,13 @@ async fn exercise(h: &Harness) -> TestResult {
         base.expires_at = expires;
         base.actor.step_up_at = Some(issued);
         base.params = match operation {
-            Operation::GuildRename => json!({"guild_id":uuid_text(&id(GUILD)),"expected_revision":"1","name":"Pine Guild"}),
+            Operation::GuildRename => {
+                json!({"guild_id":uuid_text(&id(GUILD)),"expected_revision":"1","name":"Pine Guild"})
+            }
             Operation::MarketOfferCancel => json!({"offer_id":uuid_text(&id(OFFER))}),
-            Operation::GuildMemberRemove => json!({"guild_id":uuid_text(&id(GUILD)),"character_id":uuid_text(&id(VICE)),"expected_revision":"2"}),
+            Operation::GuildMemberRemove => {
+                json!({"guild_id":uuid_text(&id(GUILD)),"character_id":uuid_text(&id(VICE)),"expected_revision":"2"})
+            }
             _ => return Err("unexpected ADM-G12 operation".into()),
         };
 
@@ -264,7 +272,9 @@ async fn seed(h: &Harness) -> TestResult {
     let vice_account = uuid_text(&id(VICE_ACCOUNT));
     let guild = uuid_text(&id(GUILD));
     sqlx::query("INSERT INTO game_character_account_guards (account_id) VALUES ($1::text::uuid)")
-        .bind(&vice_account).execute(&mut *tx).await?;
+        .bind(&vice_account)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO game_character_roots(character_id,account_id,world_id,lifecycle,character_revision,
         profile_revision,ruleset_revision,content_revision,starter_template_revision,name,sex,creation_vocation)
         SELECT $1::text::uuid,$2::text::uuid,world_id,lifecycle,character_revision,
@@ -272,7 +282,10 @@ async fn seed(h: &Harness) -> TestResult {
         FROM game_character_roots WHERE character_id=$3::text::uuid")
         .bind(&vice).bind(&vice_account).bind(uuid_text(&id(CHARACTER))).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_guild_members VALUES ($1::text::uuid,$2::text::uuid,2,'',1)")
-        .bind(&vice).bind(&guild).execute(&mut *tx).await?;
+        .bind(&vice)
+        .bind(&guild)
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO game_account_guild_leadership VALUES ($1::text::uuid,$2::text::uuid,$3::text::uuid)")
         .bind(&vice_account).bind(&guild).bind(&vice).execute(&mut *tx).await?;
     sqlx::query(
@@ -303,12 +316,15 @@ fn adm_g12_socket_disbands_through_authorized_native_stages() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> Result<(), String> {
-            fixture::runtime().map_err(fixture::debug)?.block_on(async {
-                let harness = Harness::create(admin, "adm_g12_disband", true).await?;
-                let result = exercise_disband(&harness).await;
-                harness.cleanup().await?;
-                result
-            }).map_err(fixture::debug)
+            fixture::runtime()
+                .map_err(fixture::debug)?
+                .block_on(async {
+                    let harness = Harness::create(admin, "adm_g12_disband", true).await?;
+                    let result = exercise_disband(&harness).await;
+                    harness.cleanup().await?;
+                    result
+                })
+                .map_err(fixture::debug)
         })?
         .join()
         .map_err(|_| "ADM-G12 disband PostgreSQL thread failed")?
@@ -322,13 +338,21 @@ async fn exercise_disband(h: &Harness) -> TestResult {
     seed(h).await?;
     let world = uuid_text(&id(WORLD));
     let guild = uuid_text(&id(GUILD));
-    let grant = json!([grant(Operation::GuildDisband, json!({"world_id":world,"guild_id":guild}))]);
+    let grant = json!([grant(
+        Operation::GuildDisband,
+        json!({"world_id":world,"guild_id":guild})
+    )]);
     install_grants(h, 1, &grant).await?;
     let owner: bool = sqlx::query_scalar("SELECT game_admin_set_effect_owner($1,$2,1)")
-        .bind(format!("world/{world}")).bind(AGENT).fetch_one(&h.pool).await?;
+        .bind(format!("world/{world}"))
+        .bind(AGENT)
+        .fetch_one(&h.pool)
+        .await?;
     assert!(owner);
-    let fixture = parse_json(include_bytes!("../../../../../docs/contracts/admin-control/v1/fixtures/adm-g12/guild.disband.request.json"))
-        .map_err(fixture::debug)?;
+    let fixture = parse_json(include_bytes!(
+        "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g12/guild.disband.request.json"
+    ))
+    .map_err(fixture::debug)?;
     let mut request: Request = serde_json::from_value(fixture["request"].clone())?;
     let (start, end, plan_deadline): (String,String,String) = sqlx::query_as(
         r#"SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC' - interval '1 second','YYYY-MM-DD"T"HH24:MI:SS"Z"'),
@@ -351,11 +375,14 @@ async fn exercise_disband(h: &Harness) -> TestResult {
     let plan = params.plan(&world, &impact).map_err(fixture::debug)?;
     let plan_digest = plan.digest().map_err(fixture::debug)?;
     request.params["plan_digest"] = json!(plan_digest);
-    let key = ed25519_dalek::SigningKey::from_bytes(&[7;32]);
+    let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
 
     let mut invalid = request.clone();
     invalid.params["extra"] = json!(true);
-    assert_refused(call(h, &signed(invalid, 160, &key)?).await?, ErrorCode::AdmInvalidParams)?;
+    assert_refused(
+        call(h, &signed(invalid, 160, &key)?).await?,
+        ErrorCode::AdmInvalidParams,
+    )?;
     let mut expired = request.clone();
     expired.dry_run = true;
     expired.expires_at = expired.issued_at.clone();
@@ -369,7 +396,10 @@ async fn exercise_disband(h: &Harness) -> TestResult {
     let NodeAdminReply::Completed { receipt } = call(h, &preview).await? else {
         return Err("Guild disband preview did not commit".into());
     };
-    let preview_digest = receipt.preview.ok_or("missing Guild disband preview")?.digest;
+    let preview_digest = receipt
+        .preview
+        .ok_or("missing Guild disband preview")?
+        .digest;
     // The apply identity is reserved for the exact approved intent. A preview
     // with a different plan digest is rejected under its own operation ID.
     let mut stale = request.clone();
@@ -382,47 +412,97 @@ async fn exercise_disband(h: &Harness) -> TestResult {
     let start = signed(request, 180, &key)?;
     register(h, &start).await?;
     let reply = call(h, &start).await?;
-    assert!(matches!(&reply, NodeAdminReply::Completed { receipt } if receipt.result.operation() == Operation::GuildDisband));
-    assert_eq!(serde_json::to_value(call(h, &start).await?)?, serde_json::to_value(reply)?);
+    assert!(
+        matches!(&reply, NodeAdminReply::Completed { receipt } if receipt.result.operation() == Operation::GuildDisband)
+    );
+    assert_eq!(
+        serde_json::to_value(call(h, &start).await?)?,
+        serde_json::to_value(reply)?
+    );
     let mut conflict = start.clone();
     conflict.params["expected_revision"] = json!("2");
     conflict.signature = sign(&conflict, &key).map_err(fixture::debug)?;
     assert_refused(call(h, &conflict).await?, ErrorCode::AdmIdempotencyConflict)?;
 
     let seal = h.recovery.seal_current().map_err(fixture::debug)?;
-    let authority = h.root.open_character_authority(&seal).await.map_err(fixture::debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(fixture::debug)?;
     let job = GuildDisbandJobRequest {
         world_id: WorldId::decode(&id(WORLD)).map_err(fixture::debug)?,
         guild_id: GuildId::from_bytes(id(GUILD)).map_err(fixture::debug)?,
     };
-    assert_eq!(h.root.advance_guild_disband(&authority, &h.node, job.clone()).await.map_err(fixture::debug)?, GuildDisbandOutcome::WaitingForAdminAuthority);
+    assert_eq!(
+        h.root
+            .advance_guild_disband(&authority, &h.node, job.clone())
+            .await
+            .map_err(fixture::debug)?,
+        GuildDisbandOutcome::WaitingForAdminAuthority
+    );
     provision_disband_stage(h, &stage_ids[0], 1, &plan_digest, &plan_deadline).await?;
     install_grants(h, 2, &json!([])).await?;
-    assert_eq!(h.root.advance_guild_disband(&authority, &h.node, job.clone()).await.map_err(fixture::debug)?, GuildDisbandOutcome::WaitingForAdminAuthority);
+    assert_eq!(
+        h.root
+            .advance_guild_disband(&authority, &h.node, job.clone())
+            .await
+            .map_err(fixture::debug)?,
+        GuildDisbandOutcome::WaitingForAdminAuthority
+    );
     let code: String = sqlx::query_scalar("SELECT receipt->>'code' FROM admin_effect_stage_decisions WHERE stage_id=$1::text::uuid AND revision=1")
         .bind(&stage_ids[0]).fetch_one(&h.pool).await?;
     assert_eq!(code, "ADM_FORBIDDEN");
     install_grants(h, 3, &grant).await?;
     for (index, stage) in stage_ids.iter().enumerate() {
-        provision_disband_stage(h, stage, if index == 0 {2} else {1}, &plan_digest, &plan_deadline).await?;
-        let outcome = h.root.advance_guild_disband(&authority, &h.node, job.clone()).await.map_err(fixture::debug)?;
+        provision_disband_stage(
+            h,
+            stage,
+            if index == 0 { 2 } else { 1 },
+            &plan_digest,
+            &plan_deadline,
+        )
+        .await?;
+        let outcome = h
+            .root
+            .advance_guild_disband(&authority, &h.node, job.clone())
+            .await
+            .map_err(fixture::debug)?;
         match index {
-            0 => assert_eq!(outcome, GuildDisbandOutcome::Advanced { step: 1, removed: 0 }),
-            1 => assert_eq!(outcome, GuildDisbandOutcome::Advanced { step: 2, removed: 1 }),
+            0 => assert_eq!(
+                outcome,
+                GuildDisbandOutcome::Advanced {
+                    step: 1,
+                    removed: 0
+                }
+            ),
+            1 => assert_eq!(
+                outcome,
+                GuildDisbandOutcome::Advanced {
+                    step: 2,
+                    removed: 1
+                }
+            ),
             _ => assert_eq!(outcome, GuildDisbandOutcome::Disbanded { revision: 4 }),
         }
     }
-    let (committed, payout, remaining): (i64,i64,i64) = sqlx::query_as(
+    let (committed, payout, remaining): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM admin_effect_stage_decisions WHERE state='committed'),
                 (SELECT count(*) FROM game_guild_bank_operations WHERE kind='GUILD_DISBAND_PAYOUT'),
                 (SELECT count(*) FROM game_guild_members)",
-    ).fetch_one(&h.pool).await?;
-    assert_eq!((committed,payout,remaining),(3,1,0));
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!((committed, payout, remaining), (3, 1, 0));
     Ok(())
 }
 
 async fn provision_disband_stage(
-    h: &Harness, stage: &str, revision: i64, plan_digest: &str, deadline: &str,
+    h: &Harness,
+    stage: &str,
+    revision: i64,
+    plan_digest: &str,
+    deadline: &str,
 ) -> TestResult {
     let provisioned: bool = sqlx::query_scalar(
         "SELECT game_admin_provision_stage_authority($1::text::uuid,$2,$3,$4,1,$5::text::timestamptz)",
@@ -430,3 +510,6 @@ async fn provision_disband_stage(
     assert!(provisioned);
     Ok(())
 }
+
+#[path = "adm_g12_socket/house.rs"]
+mod house;

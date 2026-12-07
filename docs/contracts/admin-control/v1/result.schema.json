@@ -1043,6 +1043,26 @@
         "revision"
       ]
     },
+    "HouseModerationResult": {
+      "type": "object",
+      "properties": {
+        "house_key": {
+          "type": "string"
+        },
+        "job_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "ownership_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "house_key",
+        "job_id",
+        "ownership_generation"
+      ]
+    },
     "Inventory": {
       "type": "object",
       "properties": {
@@ -2082,6 +2102,15 @@
         },
         {
           "$ref": "#/$defs/GuildRenameResult"
+        },
+        {
+          "$ref": "#/$defs/HouseModerationResult"
+        },
+        {
+          "$ref": "#/$defs/HouseModerationResult"
+        },
+        {
+          "$ref": "#/$defs/HouseModerationResult"
         },
         {
           "$ref": "#/$defs/MarketCancelResult"

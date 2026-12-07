@@ -279,6 +279,26 @@
         "revision"
       ]
     },
+    "HouseModerationResult": {
+      "type": "object",
+      "properties": {
+        "house_key": {
+          "type": "string"
+        },
+        "job_id": {
+          "$ref": "#/$defs/EnforcementId"
+        },
+        "ownership_generation": {
+          "$ref": "#/$defs/SessionGeneration"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "house_key",
+        "job_id",
+        "ownership_generation"
+      ]
+    },
     "KickResult": {
       "type": "object",
       "properties": {
@@ -508,6 +528,57 @@
             },
             "result": {
               "$ref": "#/$defs/GuildRenameResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "house.evict"
+            },
+            "result": {
+              "$ref": "#/$defs/HouseModerationResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "house.reset"
+            },
+            "result": {
+              "$ref": "#/$defs/HouseModerationResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "house.transfer"
+            },
+            "result": {
+              "$ref": "#/$defs/HouseModerationResult"
             }
           },
           "additionalProperties": false,
