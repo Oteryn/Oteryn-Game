@@ -644,7 +644,13 @@ pub(super) fn place(
             });
             let unix_ms = crate::world_clock::now_utc_ms()
                 .and_then(|now| i64::try_from(now).ok())
-                .unwrap_or(0);
+                .unwrap_or_else(|| {
+                    super::coded_event(
+                        "event=npc_placement_clock_unavailable",
+                        super::BootErrorKind::ClockSkew,
+                    );
+                    0
+                });
             oteryn_gameplay_entities::rashid_schedule::rotate_placements(&mut table, unix_ms);
             let outcome = runtime
                 .place_npcs(&table, |key| admitted.contains(key), *production)

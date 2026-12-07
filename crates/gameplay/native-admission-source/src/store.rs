@@ -470,6 +470,52 @@ impl StoreClient {
         }
         Ok(intent)
     }
+
+    /// Resolve the exact immutable intent named by this reconciliation row.
+    pub async fn read_reconciliation_intent(
+        &mut self,
+        entry: &OperationState,
+    ) -> Result<DeliveryIntent, ProtocolError> {
+        let intent = self
+            .read_intent(entry.operation_kind, &entry.operation_id)
+            .await?;
+        if intent.source_revision != entry.source_revision {
+            return Err(ProtocolError::Conflict);
+        }
+        Ok(intent)
+    }
+
+    /// Compare already decided evidence and publish its original bytes only if missing.
+    /// The caller provides a durable receipt at the active local recovery generation.
+    pub async fn reconcile_retained_receipt(
+        &mut self,
+        entry: &OperationState,
+        receipt: &[u8],
+    ) -> Result<(), ProtocolError> {
+        let value = wire::decode("receipt", receipt, RECEIPT_REQUEST_BYTES)?;
+        if value["source_authority"] != self.source_authority
+            || value["operation_id"] != entry.operation_id
+            || typed::<OperationKind>(value["operation_kind"].clone())? != entry.operation_kind
+        {
+            return Err(ProtocolError::Conflict);
+        }
+        match (
+            entry.state.as_str(),
+            &entry.receipt_digest,
+            &entry.recovery_generation,
+        ) {
+            ("PENDING" | "REOPENED", None, None) => self.publish_receipt(receipt).await,
+            ("COMMITTED" | "REJECTED", Some(expected), Some(generation))
+                if value["outcome"] == entry.state
+                    && value["recovery_generation"] == *generation
+                    && digest(receipt) == *expected =>
+            {
+                Ok(())
+            }
+            _ => Err(ProtocolError::Conflict),
+        }
+    }
+
     pub async fn publish_receipt(&mut self, receipt: &[u8]) -> Result<(), ProtocolError> {
         let v = wire::decode("receipt", receipt, RECEIPT_REQUEST_BYTES)?;
         if v["source_authority"] != self.source_authority {

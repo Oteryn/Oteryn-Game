@@ -129,7 +129,7 @@ async fn case(h: &Harness, stage: &Stage) -> TestResult {
             )
             .await
             .map_err(debug)?,
-        PageOutcome::Advanced(_)
+        PageOutcome::SecurityRevocationsCommitted(_)
     ));
     *stage.lock().map_err(|_| "stage lock")? = "ordinary return";
     let returns: i64 = sqlx::query_scalar("SELECT count(*) FROM game_activity_runtime_returns")

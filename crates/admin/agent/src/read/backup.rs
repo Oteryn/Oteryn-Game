@@ -16,7 +16,7 @@ use tokio::sync::Semaphore;
 
 const MAX_CATALOG_BYTES: u64 = 65_536;
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct BackupInventoryConfig {
     catalog_path: PathBuf,
