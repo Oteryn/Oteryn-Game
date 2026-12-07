@@ -321,7 +321,7 @@ impl Transfer<'_, '_, '_> {
                 self.authority,
                 &self.h.node,
                 "oteryn:character-authority:primary",
-                (COMMAND, &operation(n)),
+                (COMMAND, &operation(n), u64::from(n)),
                 Input::Intent(intent.as_bytes()),
             )
             .await)

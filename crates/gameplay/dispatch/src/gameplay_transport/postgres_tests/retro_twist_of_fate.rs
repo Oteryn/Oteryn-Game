@@ -479,7 +479,7 @@ async fn recover_after_world_transfer(h: &Harness, interruption: InterruptedChec
             &authority,
             &h.node,
             "oteryn:character-authority:primary",
-            ("TransferCharacterWorld", &operation),
+            ("TransferCharacterWorld", &operation, 85),
             Input::Intent(intent.as_bytes()),
         )
         .await;

@@ -95,7 +95,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("RenameCharacter", &operation),
+            ("RenameCharacter", &operation, 1),
             Input::Intent(&raw),
         )
         .await;
@@ -136,7 +136,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
         &node,
         &evidence,
         "oteryn:character-authority:primary",
-        ("RenameCharacter", &operation),
+        ("RenameCharacter", &operation, 1),
         Input::Intent(&raw),
     )
     .await;
@@ -161,7 +161,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
         &node,
         &evidence,
         "oteryn:character-authority:primary",
-        ("TransferCharacterWorld", &world_operation),
+        ("TransferCharacterWorld", &world_operation, 2),
         Input::Intent(&world_raw),
     )
     .await;
@@ -177,7 +177,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
         &node,
         &evidence,
         "oteryn:character-authority:primary",
-        ("ChangeCharacterSex", &sex_operation),
+        ("ChangeCharacterSex", &sex_operation, 3),
         Input::Intent(&sex_raw),
     )
     .await;
@@ -202,7 +202,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("ChangeCharacterSex", &contradictory_operation),
+            ("ChangeCharacterSex", &contradictory_operation, 7),
             Input::Intent(&contradictory_raw),
         )
         .await;
@@ -244,7 +244,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
                 &authority,
                 &node,
                 "oteryn:character-authority:primary",
-                ("ChangeCharacterSex", &duplicate_operation),
+                ("ChangeCharacterSex", &duplicate_operation, 7),
                 Input::Intent(duplicate_raw.as_bytes()),
             )
             .await;
@@ -272,7 +272,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("ChangeCharacterSex", &occupied_operation),
+            ("ChangeCharacterSex", &occupied_operation, 6),
             Input::Intent(&occupied_raw),
         )
         .await;
@@ -285,6 +285,184 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
     .await?;
     assert_eq!(occupied_receipts, 0);
 
+    let before_rejected: (String, i16, String) = sqlx::query_as(
+        "SELECT name,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid",
+    )
+    .bind(&character)
+    .fetch_one(&pool)
+    .await?;
+    for (trailing_operation, listed_command, source_revision) in [
+        (uuid(id(219)), "RenameCharacter", 8),
+        (uuid(id(221)), "ChangeCharacterSex", 9),
+    ] {
+        let mut trailing_raw=format!(r#"{{"contract_version":2,"command":"ScheduleCharacterDeletion","variant":"PLATFORM_USER_DELETE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"{}","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(if source_revision == 8 { 220 } else { 222 })),source_revision,trailing_operation,character,account,now,now+300).into_bytes();
+        trailing_raw.push(b'x');
+        let trailing = root
+            .decide_character_service(
+                &authority,
+                &node,
+                "oteryn:character-authority:primary",
+                (listed_command, &trailing_operation, source_revision),
+                Input::Intent(&trailing_raw),
+            )
+            .await;
+        assert_eq!(trailing, Decision::Conflict);
+        let trailing_receipts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid",
+        )
+        .bind(&trailing_operation)
+        .fetch_one(&pool)
+        .await?;
+        assert_eq!(trailing_receipts, 0);
+    }
+
+    let oversized_operation = uuid(id(223));
+    let oversized = root
+        .decide_character_service(
+            &authority,
+            &node,
+            "oteryn:character-authority:primary",
+            ("RenameCharacter", &oversized_operation, 10),
+            Input::Oversized,
+        )
+        .await;
+    assert_eq!(oversized, Decision::Conflict);
+    let oversized_receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid",
+    )
+    .bind(&oversized_operation)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(oversized_receipts, 0);
+
+    let oversized_intent_operation = uuid(id(224));
+    let mut oversized_intent=format!(r#"{{"contract_version":2,"command":"ScheduleCharacterDeletion","variant":"PLATFORM_USER_DELETE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"11","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(225)),oversized_intent_operation,character,account,now,now+300).into_bytes();
+    oversized_intent.resize(4097, b'x');
+    let oversized_contradiction = root
+        .decide_character_service(
+            &authority,
+            &node,
+            "oteryn:character-authority:primary",
+            ("RenameCharacter", &oversized_intent_operation, 11),
+            Input::Intent(&oversized_intent),
+        )
+        .await;
+    assert_eq!(oversized_contradiction, Decision::Conflict);
+    let oversized_intent_receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid",
+    )
+    .bind(&oversized_intent_operation)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(oversized_intent_receipts, 0);
+
+    let revision_mismatch_operation = uuid(id(226));
+    let revision_mismatch_raw=format!(r#"{{"contract_version":2,"command":"RenameCharacter","variant":"PLATFORM_USER_RENAME","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"13","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","requested_name":"Contradictory Vale","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(227)),revision_mismatch_operation,character,account,now,now+300).into_bytes();
+    let revision_mismatch = root
+        .decide_character_service(
+            &authority,
+            &node,
+            "oteryn:character-authority:primary",
+            ("RenameCharacter", &revision_mismatch_operation, 12),
+            Input::Intent(&revision_mismatch_raw),
+        )
+        .await;
+    assert_eq!(revision_mismatch, Decision::Conflict);
+    let revision_mismatch_receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid",
+    )
+    .bind(&revision_mismatch_operation)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(revision_mismatch_receipts, 0);
+    let after_rejected: (String, i16, String) = sqlx::query_as(
+        "SELECT name,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid",
+    )
+    .bind(&character)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(after_rejected, before_rejected);
+
+    let disabled_first_operation = uuid(id(228));
+    let disabled_first_raw=format!(r#"{{"contract_version":2,"command":"ChangeCharacterSex","variant":"PLATFORM_USER_SEX_CHANGE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"14","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","requested_sex":1,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(229)),disabled_first_operation,character,account,now,now+300).into_bytes();
+    let disabled_first = root
+        .decide_character_service(
+            &authority,
+            &node,
+            "oteryn:character-authority:primary",
+            ("ChangeCharacterSex", &disabled_first_operation, 14),
+            Input::Intent(&disabled_first_raw),
+        )
+        .await;
+    assert!(
+        matches!(disabled_first,Decision::Publish{ref result_code,..} if result_code=="CHAR_CMD_UNSUPPORTED"),
+        "first disabled operation must publish unsupported: {disabled_first:?}"
+    );
+    let disabled_facts: (String, String) = sqlx::query_as(
+        "SELECT variant,source_revision::text FROM game_character_service_receipts WHERE operation_id=$1::uuid AND variant IS NOT NULL AND source_revision IS NOT NULL",
+    )
+    .bind(&disabled_first_operation)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(
+        disabled_facts,
+        ("PLATFORM_USER_SEX_CHANGE".into(), "14".into())
+    );
+    let disabled_second_operation = uuid(id(230));
+    let disabled_second_raw=format!(r#"{{"contract_version":2,"command":"ChangeCharacterSex","variant":"PLATFORM_USER_SEX_CHANGE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"14","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","requested_sex":2,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(231)),disabled_second_operation,character,account,now,now+300).into_bytes();
+    let disabled_second = root
+        .decide_character_service(
+            &authority,
+            &node,
+            "oteryn:character-authority:primary",
+            ("ChangeCharacterSex", &disabled_second_operation, 14),
+            Input::Intent(&disabled_second_raw),
+        )
+        .await;
+    assert_eq!(disabled_second, Decision::Conflict);
+    let disabled_second_receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid",
+    )
+    .bind(&disabled_second_operation)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(disabled_second_receipts, 0);
+
+    sqlx::query("UPDATE service_node_clock SET value=$1")
+        .bind(now - 1)
+        .execute(&pool)
+        .await?;
+    let rollback_operation = uuid(id(232));
+    let rollback_raw=format!(r#"{{"contract_version":2,"command":"ChangeCharacterSex","variant":"PLATFORM_USER_SEX_CHANGE_ROLLBACK","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"15","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","requested_sex":1,"issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(233)),rollback_operation,character,account,now-1,now+299).into_bytes();
+    let rollback = root
+        .decide_character_service(
+            &authority,
+            &node,
+            "oteryn:character-authority:primary",
+            ("ChangeCharacterSex", &rollback_operation, 15),
+            Input::Intent(&rollback_raw),
+        )
+        .await;
+    assert_eq!(rollback, Decision::Transient);
+    let rollback_receipts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_service_receipts WHERE operation_id=$1::uuid",
+    )
+    .bind(&rollback_operation)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(rollback_receipts, 0);
+    sqlx::query("UPDATE service_node_clock SET value=$1")
+        .bind(now)
+        .execute(&pool)
+        .await?;
+    let after_disabled: (String, i16, String) = sqlx::query_as(
+        "SELECT name,sex,character_revision::text FROM game_character_roots WHERE character_id=$1::uuid",
+    )
+    .bind(&character)
+    .fetch_one(&pool)
+    .await?;
+    assert_eq!(after_disabled, before_rejected);
+
     let schedule_operation = uuid(id(207));
     let schedule_raw=format!(r#"{{"contract_version":2,"command":"ScheduleCharacterDeletion","variant":"PLATFORM_USER_DELETE","issuer_authority":"OTERYN_PLATFORM_CHARACTER_AUTHORITY","issuer_decision_id":"{}","source_revision":"4","operation_id":"{}","character_id":"{}","account_id":"{}","expected_character_revision":"2","issued_at_source":"{}","expires_at_source":"{}","audience":"OTERYN_GAME_CHARACTER_AUTHORITY"}}"#,uuid(id(208)),schedule_operation,character,account,now,now+300).into_bytes();
     let schedule = root
@@ -292,7 +470,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("ScheduleCharacterDeletion", &schedule_operation),
+            ("ScheduleCharacterDeletion", &schedule_operation, 4),
             Input::Intent(&schedule_raw),
         )
         .await;
@@ -307,7 +485,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("CancelCharacterDeletion", &cancel_operation),
+            ("CancelCharacterDeletion", &cancel_operation, 5),
             Input::Intent(&cancel_raw),
         )
         .await;
@@ -325,7 +503,7 @@ async fn node_replay(database: &Database, stage: &std::sync::Mutex<&'static str>
             &authority,
             &node,
             "oteryn:character-authority:primary",
-            ("ChangeCharacterSex", &replay_operation),
+            ("ChangeCharacterSex", &replay_operation, 7),
             Input::Intent(&replay_raw),
         )
         .await;

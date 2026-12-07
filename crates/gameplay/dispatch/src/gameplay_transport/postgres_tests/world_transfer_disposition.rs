@@ -420,7 +420,7 @@ async fn exercise(h: &Harness, case: Case) -> TestResult {
             &authority,
             &h.node,
             "oteryn:character-authority:primary",
-            (COMMAND, &operation),
+            (COMMAND, &operation, 85),
             Input::Intent(intent.as_bytes()),
         )
         .await;
