@@ -145,10 +145,12 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             .operations
             .get(incident::OP.name())
             .is_some_and(|rule| {
-                self.config
-                    .worlds
-                    .iter()
-                    .any(|world| rule.worlds.contains(world))
+                rule.min_risk_class == RiskClass::R1
+                    && self
+                        .config
+                        .worlds
+                        .iter()
+                        .any(|world| rule.worlds.contains(world))
             })
         {
             operations.insert(incident::OP.name().into());
@@ -246,9 +248,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             return Err(E::AdmPreconditionFailed.into());
         }
         if op == incident::OP {
-            let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
-            let deadline = tokio::time::Instant::now() + self.clock.until(expires);
-            return self.incident_execute(r, deadline).await;
+            return self.incident_execute(r).await;
         }
         let node_command = ACTIVE_NODE_OPERATIONS.contains(&op);
         // A targeted read's result belongs to its signed operation and scope.

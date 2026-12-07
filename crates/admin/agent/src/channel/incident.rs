@@ -20,6 +20,7 @@ struct Query {
     character: Uuid,
     from: i64,
     through: i64,
+    expires: i64,
     // Preserve typed params for both the result and the cursor binding.
     params: IncidentTimelineParams,
 }
@@ -87,11 +88,15 @@ impl Query {
             character: subject,
             from,
             through,
+            expires: crate::policy::timestamp(&request.expires_at).ok_or(E::AdmExpired)?,
             params,
         })
     }
 
     fn check_window(&self, now: i64) -> Result<(), E> {
+        if self.expires <= now {
+            return Err(E::AdmExpired);
+        }
         if self.from <= now - RETENTION || self.through >= now {
             return Err(E::WindowOutsideRetention);
         }
@@ -208,15 +213,19 @@ enum PageWork {
     Recover,
 }
 
-type Prepared = (Transaction<'static, Postgres>, Response);
+struct Prepared {
+    tx: Transaction<'static, Postgres>,
+    response: Response,
+    writes_receipt: bool,
+}
 
 impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> Agent<T, S, C> {
-    pub(super) async fn incident_execute(
-        &mut self,
-        r: &Request,
-        deadline: Instant,
-    ) -> Result<Response, FinishError> {
+    pub(super) async fn incident_execute(&mut self, r: &Request) -> Result<Response, FinishError> {
         let query = Query::parse(r)?;
+        let deadline = Instant::now() + self.clock.until(query.expires);
+        if !self.config.worlds.contains(&query.params.world_id) {
+            return Err(E::AdmForbidden.into());
+        }
         let binding = intent(r)?;
         self.journal(r, &binding, deadline).await?;
         self.incident_page(r, &query, &binding, deadline, PageWork::Execute)
@@ -236,17 +245,27 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             self.prepare_incident(r, query, binding, work),
         )
         .await
-        .map_err(|_| FinishError::ReadFailed)??;
-        let (tx, response) = prepared;
+        .map_err(|_| {
+            if Instant::now() >= deadline {
+                E::AdmExpired.into()
+            } else {
+                FinishError::ReadFailed
+            }
+        })??;
         crate::read::check_deadline(deadline)?;
         // Database row locks held by prepare_incident preserve case assignment,
         // disclosure grant and scope through this final policy/time check.
         self.check_incident_authority(r)?;
-        tokio::time::timeout(DATABASE_REPLY_BUDGET, tx.commit())
+        let outcome_unknown = if prepared.writes_receipt {
+            FinishError::CommitUnknown
+        } else {
+            FinishError::ReadFailed
+        };
+        tokio::time::timeout(DATABASE_REPLY_BUDGET, prepared.tx.commit())
             .await
-            .map_err(|_| FinishError::CommitUnknown)?
-            .map_err(|_| FinishError::CommitUnknown)?;
-        Ok(response)
+            .map_err(|_| outcome_unknown)?
+            .map_err(|_| outcome_unknown)?;
+        Ok(prepared.response)
     }
 
     fn check_incident_authority(&self, r: &Request) -> Result<(), E> {
@@ -365,10 +384,14 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 return Err(E::CaseScopeRequired.into());
             }
             if disclose {
-                restore_disclosure(&mut tx, q.scope, &mut response).await?;
+                restore_disclosure(&mut tx, q.scope, scope.evidence_epoch, &mut response).await?;
             }
             q.check_window(db_now(&mut tx).await?)?;
-            return Ok((tx, response));
+            return Ok(Prepared {
+                tx,
+                response,
+                writes_receipt: false,
+            });
         }
         let page = read_page(
             &mut tx,
@@ -389,7 +412,11 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         response.signature = sign(&response, &self.signing_key).map_err(|_| E::AdmInternal)?;
         write_receipt(&mut tx, r, q, binding, &access_revision, &scope, &response).await?;
         q.check_window(db_now(&mut tx).await?)?;
-        Ok((tx, response))
+        Ok(Prepared {
+            tx,
+            response,
+            writes_receipt: true,
+        })
     }
 
     pub(super) async fn incident_publish(
@@ -434,8 +461,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             self.incident_ack(&r.request_id).await;
             return Ok(());
         }
-        let expires = crate::policy::timestamp(&r.expires_at).ok_or(E::AdmExpired)?;
-        let deadline = Instant::now() + self.clock.until(expires);
+        let deadline = Instant::now() + self.clock.until(query.expires);
         match self
             .incident_page(r, &query, &pending.binding, deadline, PageWork::Recover)
             .await
@@ -481,6 +507,7 @@ async fn read_page(
            WHERE scope_ref=$1 AND source_revision > $2 AND source_revision <= $3
              AND occurred_at >= to_timestamp($4::double precision)
              AND occurred_at < to_timestamp($5::double precision)
+             AND evidence_epoch=$8
            ORDER BY source_revision LIMIT $6"#,
     )
     .bind(q.scope)
@@ -490,6 +517,7 @@ async fn read_page(
     .bind(q.through as f64)
     .bind(i64::from(q.params.page_size) + 1)
     .bind(q.params.include_restricted)
+    .bind(scope.evidence_epoch)
     .fetch_all(tx)
     .await
     .map_err(read_error)?;
@@ -632,6 +660,7 @@ fn private_free_receipt(response: &Response) -> Result<Response, E> {
 async fn restore_disclosure(
     tx: &mut PgConnection,
     scope: Uuid,
+    evidence_epoch: Uuid,
     response: &mut Response,
 ) -> Result<(), FinishError> {
     let Some(OperationResult::IncidentEvidenceTimelineList(page)) = &mut response.result else {
@@ -646,10 +675,12 @@ async fn restore_disclosure(
         "SELECT e.source_operation_id, e.source_ledger_id
          FROM unnest($1::uuid[]) WITH ORDINALITY AS requested(id, position)
          JOIN incident_evidence_events e ON e.event_id=requested.id AND e.scope_ref=$2
+           AND e.evidence_epoch=$3
          ORDER BY requested.position",
     )
     .bind(&ids)
     .bind(scope)
+    .bind(evidence_epoch)
     .fetch_all(tx)
     .await
     .map_err(read_error)?;

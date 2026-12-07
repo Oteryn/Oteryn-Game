@@ -7,7 +7,7 @@ CREATE TABLE incident_evidence_scopes (
     character_id uuid NOT NULL,
     evidence_epoch uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
     covered_from timestamptz NOT NULL DEFAULT clock_timestamp(),
-    enabled boolean NOT NULL DEFAULT true,
+    enabled boolean NOT NULL DEFAULT false,
     policy_revision uuid NOT NULL DEFAULT gen_random_uuid(),
     source_revision bigint NOT NULL DEFAULT 0 CHECK (source_revision >= 0),
     UNIQUE (case_id, world_id, character_id)
@@ -26,8 +26,12 @@ SET search_path = pg_catalog, public, pg_temp AS $$
 BEGIN
     IF TG_TABLE_NAME = 'incident_evidence_assignments' THEN
         NEW.grant_revision := gen_random_uuid();
-    ELSE
+    ELSIF NEW.enabled IS DISTINCT FROM OLD.enabled THEN
         NEW.policy_revision := gen_random_uuid();
+        IF NEW.enabled THEN
+            NEW.evidence_epoch := gen_random_uuid();
+            NEW.covered_from := clock_timestamp();
+        END IF;
     END IF;
     RETURN NEW;
 END
@@ -40,6 +44,7 @@ ON incident_evidence_scopes FOR EACH ROW EXECUTE FUNCTION incident_evidence_rota
 CREATE TABLE incident_evidence_events (
     scope_ref uuid NOT NULL REFERENCES incident_evidence_scopes(scope_ref),
     source_revision bigint NOT NULL CHECK (source_revision > 0),
+    evidence_epoch uuid NOT NULL,
     event_id uuid NOT NULL DEFAULT gen_random_uuid() UNIQUE,
     occurred_at timestamptz NOT NULL,
     source_operation_id uuid NOT NULL UNIQUE,
@@ -47,6 +52,10 @@ CREATE TABLE incident_evidence_events (
     source_digest bytea NOT NULL CHECK (octet_length(source_digest) = 32),
     PRIMARY KEY (scope_ref, source_revision)
 );
+CREATE INDEX incident_evidence_events_scope_window
+    ON incident_evidence_events(scope_ref, evidence_epoch, occurred_at, source_revision);
+CREATE TRIGGER incident_evidence_events_immutable BEFORE UPDATE OR TRUNCATE
+ON incident_evidence_events FOR EACH STATEMENT EXECUTE FUNCTION admin_ledger_append_only();
 CREATE INDEX incident_evidence_events_expiry ON incident_evidence_events(occurred_at);
 
 CREATE FUNCTION incident_evidence_project_enforcement() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
@@ -55,6 +64,7 @@ DECLARE
     v_case text;
     v_scope uuid;
     v_revision bigint;
+    v_epoch uuid;
     v_occurrence timestamptz;
 BEGIN
     v_case := (convert_from(NEW.canonical_request, 'UTF8')::jsonb)#>>'{reason,ticket_ref}';
@@ -72,12 +82,14 @@ BEGIN
      WHERE case_id = v_case::uuid
        AND world_id = (NEW.target->>'world_id')::uuid
        AND character_id = (NEW.target->>'character_id')::uuid
-     RETURNING scope_ref, source_revision INTO v_scope, v_revision;
+       AND enabled
+     RETURNING scope_ref, source_revision, evidence_epoch INTO v_scope, v_revision, v_epoch;
     IF FOUND THEN
         v_occurrence := clock_timestamp();
         INSERT INTO public.incident_evidence_events
-            (scope_ref, source_revision, occurred_at, source_operation_id, source_ledger_id, source_digest)
-        VALUES (v_scope, v_revision, v_occurrence, NEW.admin_operation_id, NEW.ledger_id,
+            (scope_ref, source_revision, evidence_epoch, occurred_at, source_operation_id,
+             source_ledger_id, source_digest)
+        VALUES (v_scope, v_revision, v_epoch, v_occurrence, NEW.admin_operation_id, NEW.ledger_id,
                 sha256(NEW.canonical_request));
     END IF;
     RETURN NEW;
@@ -137,6 +149,23 @@ CREATE TABLE incident_evidence_page_receipts (
 );
 CREATE INDEX incident_evidence_page_receipts_expiry ON incident_evidence_page_receipts(expires_at);
 
+-- The Game database owner runs this in bounded maintenance transactions. Legal
+-- holds belong to the source evidence owner and do not extend this projection.
+CREATE FUNCTION incident_evidence_purge_expired() RETURNS void
+LANGUAGE sql VOLATILE SET search_path = pg_catalog, public, pg_temp AS $$
+    DELETE FROM public.incident_evidence_page_receipts WHERE operation_id IN (
+        SELECT operation_id FROM public.incident_evidence_page_receipts
+        WHERE expires_at <= clock_timestamp()
+        ORDER BY expires_at, operation_id LIMIT 1000 FOR UPDATE SKIP LOCKED
+    );
+    DELETE FROM public.incident_evidence_events WHERE event_id IN (
+        SELECT event_id FROM public.incident_evidence_events
+        WHERE occurred_at < clock_timestamp() - interval '30 days'
+        ORDER BY occurred_at, event_id LIMIT 1000 FOR UPDATE SKIP LOCKED
+    );
+$$;
+
+REVOKE ALL ON FUNCTION incident_evidence_purge_expired() FROM PUBLIC;
 REVOKE ALL ON FUNCTION incident_evidence_rotate_policy(), incident_evidence_project_enforcement(),
     incident_evidence_lock_scope(uuid, uuid, uuid, uuid, text) FROM PUBLIC;
 REVOKE ALL ON incident_evidence_scopes, incident_evidence_assignments, incident_evidence_events,
@@ -147,3 +176,7 @@ GRANT SELECT ON incident_evidence_events TO oteryn_game_admin_agent;
 GRANT INSERT ON incident_evidence_read_audit TO oteryn_game_admin_agent;
 GRANT SELECT ON incident_evidence_read_audit TO oteryn_game_control;
 GRANT SELECT, INSERT ON incident_evidence_page_receipts TO oteryn_game_admin_agent;
+
+-- Native ADM character sanction writes evaluate this pure CHECK predicate on
+-- their existing enforcement receipt tables. The agent already has INSERT.
+GRANT EXECUTE ON FUNCTION game_character_is_uuid_v7(uuid) TO oteryn_game_admin_agent;
