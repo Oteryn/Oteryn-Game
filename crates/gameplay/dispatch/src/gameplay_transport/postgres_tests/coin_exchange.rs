@@ -968,8 +968,17 @@ fn converter_scenario() -> TestResult {
         assert_eq!(off.disposition, UseDisposition::Committed);
         assert_eq!(converter_row(&h, 180).await?, ("oteryn:item.tibia.i28525".into(), 1, Some(498)));
         assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
+        // Targeted USE with a carried coin owns the same toggle receipt in both directions.
+        let targeted_on = owner.use_gold_converter(deps.actor, command(7), ItemKey::Instance(id(180)), ItemKey::Instance(id(182))).await.ok_or("targeted switch on")?.map_err(|_| "unknown targeted switch-on outcome")?;
+        assert_eq!(targeted_on.disposition, UseDisposition::Committed);
+        assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28526");
+        assert!(owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
+        let targeted_off = owner.use_gold_converter(deps.actor, command(8), ItemKey::Instance(id(180)), ItemKey::Instance(id(182))).await.ok_or("targeted switch off")?.map_err(|_| "unknown targeted switch-off outcome")?;
+        assert_eq!(targeted_off.disposition, UseDisposition::Committed);
+        assert_eq!(converter_row(&h, 180).await?.0, "oteryn:item.tibia.i28525");
+        assert!(!owner.states.timed_items.magic_converters.lock().await.contains_key(&session));
         let journal: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_timed_state_writes WHERE cause=9").fetch_one(&h.pool).await?;
-        assert_eq!(journal, 2);
+        assert_eq!(journal, 4, "each plain or targeted toggle writes once");
         // A switch cannot alter charges outside its own arm.
         assert!(sqlx::query("UPDATE game_item_timed_states SET charges=500 WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(180).as_slice()).execute(&h.pool).await.is_err());
         eprintln!("POSTGRES_COMPLETED goldconv2");

@@ -35,6 +35,10 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     MiningPick {
         binding: [u8; 32],
     },
+    MagicConverter {
+        transaction: [u8; 16],
+        converter: [u8; 16],
+    },
     MountTaming,
     NpcTrade(
         oteryn_protocol_oteryn::npc_service::NpcTradeIntent,

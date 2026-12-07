@@ -546,6 +546,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ),
             };
         }
+        if let UseReceipt::MagicConverter {
+            transaction,
+            converter,
+        } = receipt
+        {
+            let on = match self
+                .root
+                .read_magic_converter_toggle(
+                    self.character,
+                    self.holder,
+                    fence,
+                    transaction,
+                    converter,
+                )
+                .await
+            {
+                Ok(Some(on)) => on,
+                Ok(None) => {
+                    return ingress.complete_item_use(reference, UseDisposition::Rejected);
+                }
+                Err(_) => return None,
+            };
+            let mut active = self.states.timed_items.magic_converters.lock().await;
+            if on {
+                active
+                    .entry(reference.game_session_id())
+                    .or_insert_with(|| super::timed_item::MagicConverterClock {
+                        nonce: transaction,
+                        serial: 0,
+                        refused: None,
+                    });
+            } else {
+                active.remove(&reference.game_session_id());
+            }
+            return ingress.complete_item_use(reference, UseDisposition::Committed);
+        }
         if let UseReceipt::HouseTransfer {
             fence: original,
             transition,
@@ -893,6 +929,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             | UseReceipt::PackedNpcTrade
             | UseReceipt::HouseCommand(..)
             | UseReceipt::TimedItem { .. } => return None,
+            UseReceipt::MagicConverter { .. } => return None,
             UseReceipt::QuickLoot { .. } | UseReceipt::TaskBoard => return None,
             UseReceipt::Drome => {
                 self.recover_drome_use(actor, fence, reference, &wire, &encoded)

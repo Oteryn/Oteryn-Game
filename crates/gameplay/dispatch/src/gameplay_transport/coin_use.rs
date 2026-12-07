@@ -142,6 +142,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             command.command_id,
         );
+        self.mark_use_receipt(
+            command,
+            Some(super::session_ingress::UseReceipt::MagicConverter {
+                transaction,
+                converter,
+            }),
+        );
         match self
             .root
             .toggle_magic_converter(

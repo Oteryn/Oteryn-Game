@@ -373,6 +373,51 @@ pub mod audit_commit_probe {
 }
 
 impl DurabilityRoot {
+    pub async fn read_magic_converter_toggle(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        transaction_id: [u8; 16],
+        converter: [u8; 16],
+    ) -> Result<Option<bool>, DurabilityError> {
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    if super::character_progression::assert_item_only_fence(
+                        &mut tx, &fence, &node,
+                    )
+                    .await?
+                    .is_err()
+                    {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let replay = sqlx::query("SELECT uuid_send(item_instance_id) AS item,definition_after_production_key FROM game_item_timed_state_writes WHERE transaction_id=encode($1,'hex')::uuid AND cause=9")
+                        .bind(transaction_id.as_slice())
+                        .fetch_optional(&mut **tx)
+                        .await?;
+                    let Some(replay) = replay else {
+                        tx.commit(deadline).await?;
+                        return Ok(None);
+                    };
+                    if replay.try_get::<Vec<u8>, _>("item")? != converter {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    let on = replay.try_get::<String, _>("definition_after_production_key")?
+                        == MAGIC_CONVERTER_ACTIVE;
+                    tx.commit(deadline).await?;
+                    Ok(Some(on))
+                })
+            })
+            .await
+    }
+
     /// MAGICCONV: toggle a carried magic gold converter between its two admitted forms.
     /// The charge row moves unchanged with the definition under one cause-9 timed write.
     /// `transaction_id` is derived from the command, so a retry replays the committed toggle.

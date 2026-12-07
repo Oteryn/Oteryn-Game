@@ -236,7 +236,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(intent) = decode_timed_item_intent(payload) else {
             return refusal(TimedDisposition::Rejected);
         };
-        if intent.action == TimedAction::Use {
+        if intent.action != TimedAction::Inspect {
             let reference = crate::foundation::CommandRef::new(
                 command.game_session_id,
                 crate::foundation::CommandId::new(command.command_id).ok()?,
@@ -578,7 +578,9 @@ impl AdmittedTimedCommand<'_> {
         match store.commit(request).await {
             Ok(result) => {
                 #[cfg(test)]
-                if is_use && TIMED_ITEM_LOST_ACK.try_with(|()| ()).is_ok() {
+                if intent.action != TimedAction::Inspect
+                    && TIMED_ITEM_LOST_ACK.try_with(|()| ()).is_ok()
+                {
                     return None;
                 }
                 if is_use
