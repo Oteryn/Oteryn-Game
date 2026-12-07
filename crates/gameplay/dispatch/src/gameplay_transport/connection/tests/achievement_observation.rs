@@ -1,5 +1,6 @@
 // Exercise the live connection path, including its initial seed and existing idle cadence.
 use super::*;
+use crate::gameplay_transport::connection::serve::run_connection_test;
 use oteryn_protocol_oteryn::achievement_notices::decode_achievement_earned;
 use oteryn_protocol_oteryn::tutorial_notices::{
     CAPABILITY_TUTORIAL_NOTICES_V1, STATE_DOMAIN_TUTORIAL_NOTICES, TutorialNotice,
@@ -239,7 +240,7 @@ fn outputs(frames: &[Vec<u8>]) -> Result<(Vec<AchievementEarned>, Vec<String>), 
 #[test]
 fn p11_account_observation_deduplicates_immediate_grants_and_replay() -> Result<(), Box<dyn Error>>
 {
-    run(async {
+    run_connection_test(|| async {
         for immediate in [false, true] {
             let authority = FactsAuthority::new(immediate);
             let one = use_command(
@@ -334,7 +335,7 @@ fn p11_account_observation_deduplicates_immediate_grants_and_replay() -> Result<
 #[test]
 fn p11_account_observation_respects_both_existing_notice_capabilities() -> Result<(), Box<dyn Error>>
 {
-    run(async {
+    run_connection_test(|| async {
         for caps in [&[][..], &[8][..], &[31][..]] {
             let authority = FactsAuthority::new(false);
             let command = use_command(
@@ -363,7 +364,7 @@ fn p11_account_observation_respects_both_existing_notice_capabilities() -> Resul
 
 #[test]
 fn p11_account_observation_runs_on_the_existing_liveness_cadence() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         tokio::time::pause();
         let authority = FactsAuthority {
             periodic: true,
@@ -405,7 +406,7 @@ fn p11_account_observation_runs_on_the_existing_liveness_cadence() -> Result<(),
 
 #[test]
 fn p11_account_observation_fails_closed_after_control_changes() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         for immediate in [false, true] {
             let authority = FactsAuthority {
                 lose_control_after_use: true,
@@ -430,7 +431,7 @@ fn p11_account_observation_fails_closed_after_control_changes() -> Result<(), Bo
 #[test]
 fn unavailable_achievement_refresh_does_not_disconnect_committed_use() -> Result<(), Box<dyn Error>>
 {
-    run(async {
+    run_connection_test(|| async {
         // Model the node's busy durability holder after a committed door use. The next
         // observation recovers and must deliver every new fact exactly once.
         let authority = FactsAuthority {
@@ -466,7 +467,7 @@ fn unavailable_achievement_refresh_does_not_disconnect_committed_use() -> Result
 
 #[test]
 fn missing_achievement_facts_does_not_disconnect_committed_use() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         let authority = FactsAuthority {
             missing_facts_after_first_use: true,
             ..FactsAuthority::new(false)
@@ -483,7 +484,7 @@ fn missing_achievement_facts_does_not_disconnect_committed_use() -> Result<(), B
 
 #[test]
 fn unavailable_guild_query_does_not_disconnect_after_committed_use() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         use oteryn_protocol_oteryn::guild as wire;
         let authority = FactsAuthority::new(false);
         let mut continuity = selected(&[]);
@@ -511,7 +512,7 @@ fn unavailable_guild_query_does_not_disconnect_after_committed_use() -> Result<(
 
 #[test]
 fn unavailable_trade_refresh_does_not_disconnect_committed_use() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         use oteryn_protocol_oteryn::player_trade::CAPABILITY_PLAYER_TRADE_V1;
         let authority = FactsAuthority::new(false);
         let mut continuity = selected(&[]);
@@ -529,7 +530,7 @@ fn unavailable_trade_refresh_does_not_disconnect_committed_use() -> Result<(), B
 
 #[test]
 fn unavailable_inventory_refresh_does_not_disconnect_committed_use() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         let authority = FactsAuthority::new(false);
         let mut continuity = selected(&[]);
         continuity.selected_capabilities = SelectedCapabilities::select(

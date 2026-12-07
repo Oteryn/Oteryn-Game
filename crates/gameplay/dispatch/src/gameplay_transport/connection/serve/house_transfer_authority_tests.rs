@@ -1357,9 +1357,9 @@ fn house_receipt_preempts_podium_walk(read_failed: bool) -> Result<(), String> {
                 }
             }
             if read_failed {
-                let error = read_frame(&mut client)
-                    .await
-                    .expect_err("the failed receipt must leave rotation unanswered");
+                let Err(error) = read_frame(&mut client).await else {
+                    return Err("the failed receipt must leave rotation unanswered".to_string());
+                };
                 assert_eq!(error.kind(), io::ErrorKind::UnexpectedEof);
             }
             drop(client);

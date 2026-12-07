@@ -1,3 +1,5 @@
+use crate::gameplay_transport::connection::serve::run_connection_test;
+
 /// Historical result fixture only: it supplies no NPC/current-fence or money authority.
 /// Actual continuation admission/drain authority is qualified separately with native Root/PG.
 struct RetainedBankOutcomeFixture {
@@ -70,7 +72,7 @@ impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
 #[test]
 fn original_bank_command_precedes_replacement_text_npc_and_command_type()
 -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         // All replacements keep the original sequenced CommandId. Neither decoding a new
         // talk nor a different/unselected command may orphan its accepted original work.
         for (kind, payload) in [
@@ -136,7 +138,7 @@ fn original_bank_command_precedes_replacement_text_npc_and_command_type()
 #[test]
 fn unresolved_original_bank_work_disconnects_without_dispatching_replacement()
 -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         let authority = RetainedBankOutcomeFixture {
             commands: RefCell::new(Vec::new()),
             replacement_steps: RefCell::new(0),
@@ -190,7 +192,7 @@ fn unresolved_original_bank_work_disconnects_without_dispatching_replacement()
 
 #[test]
 fn closed_input_gate_leaves_original_bank_command_unanswered() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         let authority = RetainedBankOutcomeFixture {
             commands: RefCell::new(Vec::new()),
             replacement_steps: RefCell::new(0),
@@ -260,7 +262,7 @@ fn unreadable_owner_receipt_disconnects_before_reserving_an_ordinal()
 /// refuses it as usual instead of holding it.
 #[test]
 fn fresh_session_first_command_skips_retained_bank_lookup() -> Result<(), Box<dyn Error>> {
-    run(async {
+    run_connection_test(|| async {
         for closed_gate in [false, true] {
             let authority = RetainedBankOutcomeFixture {
                 commands: RefCell::new(Vec::new()),
@@ -302,7 +304,7 @@ fn deferred_step_reaches_session_as_typed_refusal() -> Result<(), Box<dyn Error>
     use oteryn_protocol_oteryn::{ServerAcceptedValue, encode_server_accepted};
     use oteryn_session::{Admission, Session};
 
-    run(async {
+    run_connection_test(|| async {
         let admitted = positioned()?;
         let authority = RetainedBankOutcomeFixture {
             commands: RefCell::default(),

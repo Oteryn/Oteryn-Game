@@ -1,11 +1,12 @@
 use super::*;
+use crate::gameplay_transport::connection::serve::run_connection_test;
 
 /// WORLDINT-WIRE-1: a `SEALED` authority outcome carries its gate message id through the
 /// server to the result under capability 11, and is refused as plain `Rejected` without it.
 #[test]
 fn a_sealed_use_carries_its_gate_message_id_only_under_capability_11() -> Result<(), Box<dyn Error>>
 {
-    run(async {
+    run_connection_test(|| async {
         let authority = UseAuthority {
             uses: RefCell::new(Vec::new()),
             commands: RefCell::new(Vec::new()),
@@ -82,7 +83,7 @@ fn a_sealed_use_carries_its_gate_message_id_only_under_capability_11() -> Result
 #[test]
 fn prey_unoffered_command_is_refused_by_real_dispatch() -> Result<(), Box<dyn Error>> {
     use oteryn_protocol_oteryn::prey::{self, CAPABILITY_PREY_V1, COMMAND_TYPE_PREY};
-    run(async {
+    run_connection_test(|| async {
         for offered in [
             super::super::super::capabilities::PRODUCTION_OFFERED_CAPABILITIES,
             super::super::super::capabilities::ITEM_VIEW_OFFERED_CAPABILITIES,
@@ -145,7 +146,7 @@ fn depot_search_without_negotiated_capability_is_refused_by_real_dispatch()
     use oteryn_protocol_oteryn::depot_search::{
         self, CAPABILITY_DEPOT_SEARCH_V1, COMMAND_TYPE_DEPOT_SEARCH,
     };
-    run(async {
+    run_connection_test(|| async {
         use super::super::super::capabilities::{
             BUNDLE_WORLD_OFFERED_CAPABILITIES, ITEM_VIEW_OFFERED_CAPABILITIES,
             PRODUCTION_OFFERED_CAPABILITIES,

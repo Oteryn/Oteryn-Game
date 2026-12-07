@@ -195,7 +195,27 @@ pub(crate) async fn reject_parked_or_unavailable(
         .map_err(|_| ServeEnd::Disconnected)
 }
 
-pub(super) async fn finish<S, A>(
+// Keep result publication and its projections out of the command poll frame.
+#[inline(never)]
+pub(super) fn finish<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    command: oteryn_protocol_oteryn::ClientCommandView<'a>,
+    dispatch: Dispatch,
+    batch: (Vec<Vec<u8>>, Vec<u8>),
+    outcome: CommandOutcome,
+) -> std::pin::Pin<Box<impl Future<Output = Result<(), ServeEnd>> + 'a>>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    Box::pin(finish_inner(
+        stream, authority, session, command, dispatch, batch, outcome,
+    ))
+}
+
+async fn finish_inner<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
