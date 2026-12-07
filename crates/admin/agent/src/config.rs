@@ -18,6 +18,7 @@ pub struct Config {
     pub owner_epoch: u64,
     pub worlds: Vec<String>,
     pub nodes: Vec<String>,
+    pub(crate) backup_inventory: Option<crate::read::backup::BackupInventoryConfig>,
     pub build_revision: String,
     pub node_admin: Option<NodeAdminConfig>,
     #[serde(default)]
@@ -54,6 +55,9 @@ impl Config {
                     .any(|id| uuid::Uuid::parse_str(id).is_err()))
         {
             return Err("invalid node_admin route".into());
+        }
+        if let Some(backup_inventory) = &config.backup_inventory {
+            backup_inventory.validate()?;
         }
         config.diagnostics.validate()?;
         if config.analytics_worlds.len() > 64 {

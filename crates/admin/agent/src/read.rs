@@ -1,5 +1,6 @@
 //! Read executors. The channel owns replay protection and audit writes.
 pub(crate) mod analytics;
+pub(crate) mod backup;
 pub(crate) mod database;
 pub(crate) mod ops;
 mod players;
@@ -116,6 +117,11 @@ pub(crate) async fn execute(
     }
     let params = &request.params;
     let target = &request.target;
+    if op == Operation::DbBackupList {
+        return Ok(R::DbBackupList(
+            backup::list(config, policy, parse(params)?).await?,
+        ));
+    }
     let worlds = scoped_worlds(op, target, config, policy)?;
     let world_ids = world_ids(&worlds);
     let nodes: Vec<_> = config
