@@ -91,7 +91,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-14-b/world-rejected-stale-precondition.json` | `89ea564164df35eeb094fd435fbb60d721a2564be6d3b056d10cfd4024de4e63` |
 | `fixtures/gpo-14-b/world-rejected-world-not-accepted.json` | `904741090272c837f9d75d58d2f63d1382e8cb5cfba262eef7c2d65a87e9f81d` |
 | `gpo-0.md` | `d8e19d5af3c20f5462dd728c17957974d1217bcab204b0a51d0a3707abb32efa` |
-| `gpo-14-b.md` | `7243c31143d4851665457fb4437932e937a2b963bb6c436665793cd84864d5ae` |
+| `gpo-14-b.md` | `cdb38e2734eea840f23401914abd0640974871deb8c55f707ac5f4e15dbc9acb` |
 | `node-admin.command.schema.json` | `018d7e143bd388605d01ac27c468888d01d8da5155031ac4e769acb3e791fbc7` |
 | `node-admin.reply.schema.json` | `9f86eeaccf468b2fff5078820b21903bfc44cf448605163e4d7b012191feafd9` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |

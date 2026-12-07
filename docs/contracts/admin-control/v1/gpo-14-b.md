@@ -301,16 +301,21 @@ receipts alongside the successor proof.
 
 ### Enablement and fixtures
 
-Game control enables the selected profiles with a monotone environment policy
-revision. The initial policy enables neither profile. The agent advertises
-the operation only under its configured R4 policy and node route. Provision
-the GPO-0 trust, effect owner, preview and approval authority before enabling
-the policy. Database availability, authority snapshots, placement permits and the
-native Character recovery fence are all required. World obligations follow
+Game control enables the selected profiles through
+`game_character_replace_placement_policy(environment, revision, owner_consent, staff_repair)`
+with a higher policy revision. The initial policy enables neither profile.
+Game control inserts the exact permit into `game_character_placement_reservations`
+before preview. The permit covers Game placement at commit. Platform retains
+ownership of the private paid reservation and all balance or entitlement
+writes. The agent advertises the operation only under its configured R4
+policy and node route. Provision GPO-0 trust, effect ownership, preview and
+approval authority before enabling the policy. The Game owner requires an
+authority snapshot, a placement permit and an admitted Character recovery fence. World obligations follow
 the existing Character Service rules. Bazaar custody integration depends on
 the Bazaar contract acceptance in GPO-14a.
 
 The [placement fixtures](fixtures/gpo-14-b/) use the `placement-` prefix.
 They include signed dry-run and execution requests, signed result envelopes,
 canonical preview artifacts, refusal envelopes and Game ledger evidence.
-They are pinned by the Git commit containing both the executor and fixtures.
+The fixtures and executor are pinned at Game commit `79b321ed944c1b1e9e3692f8a92ffb6bf15dbca9`.
+The fixture directory has Git tree `2876f3254d889438b4b8bde0668e646c49bdcfae`.
