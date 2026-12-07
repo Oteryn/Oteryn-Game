@@ -69,8 +69,7 @@ pub(super) fn perform(
         }
         Kind::Quest(id) => {
             if let Some(query) = quest_log::quest_row_query(&quest, &[id], 0) {
-                link.quest_request(&query);
-                return true;
+                return link.quest_request(&query);
             }
             return false;
         }
@@ -176,7 +175,7 @@ pub(super) fn perform(
                 state.quest_page = 0;
                 state.displayed_quest_page = None;
             }
-            Kind::Refresh => link.quest_request(&QuestLogQuery::ListOnly),
+            Kind::Refresh => return link.quest_request(&QuestLogQuery::ListOnly),
             Kind::Search | Kind::Sort => {
                 if values.search.len() > 512 || values.search.contains('\0') {
                     state.validation_error = Some(ValidationError::SearchTooLong);

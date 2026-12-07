@@ -10,7 +10,7 @@ impl Outbox {
     pub(in crate::play) fn stepped(&self, mut outcome: StepOutcome) {
         let mut mailbox = lock(&self.0);
         if let Some(delta) = &mut outcome.world_spatial_delta {
-            mailbox.wire.observe_wire(delta.value.actor_position);
+            mailbox.observe_actor_position(delta.value.actor_position);
             delta.value.actor_position = mailbox.wire_frame().to_native(delta.value.actor_position);
         }
         mailbox.movement_turn = None;

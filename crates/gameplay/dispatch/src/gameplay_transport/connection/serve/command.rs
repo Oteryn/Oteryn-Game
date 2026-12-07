@@ -1454,6 +1454,11 @@ pub(super) fn retain_guard_refusal(
     end
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static PARK_HOUSE_MOVE_GUARD: std::cell::Cell<bool>;
+}
+
 /// Keep holder contention distinct from lost authority in both command loops.
 pub(super) async fn guards<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -1462,6 +1467,14 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     woken: bool,
 ) -> Result<GuardOutcome, ServeEnd> {
     use crate::gameplay_transport::charm_progression::observe_guard;
+
+    #[cfg(test)]
+    if command.command_type == oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
+        && PARK_HOUSE_MOVE_GUARD.try_with(|park| park.replace(false)) == Ok(true)
+    {
+        crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy::deadline());
+        return Ok(GuardOutcome::HolderBusy);
+    }
 
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),

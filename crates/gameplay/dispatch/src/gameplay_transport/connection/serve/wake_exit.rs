@@ -58,6 +58,18 @@ pub(crate) fn reject_parked_command(
         ) => {
             return Ok(ParkedCommandExit::RecoverReceipt);
         }
+        WriteState::ReceiptReadFailed(_)
+            if command_type == COMMAND_TYPE_ITEM_MOVE_INTENT
+                && admitted.item_fence.is_some_and(|fence| {
+                    matches!(
+                        fence.runtime_scope,
+                        crate::foundation::RuntimeScopeRefV1::Instance { .. }
+                    )
+                }) =>
+        {
+            // Command 9 can have several receipt owners in a House.
+            return Ok(ParkedCommandExit::RecoverReceipt);
+        }
         WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}
     }
     if routing::npc_trade::packed_command(&selected, command) {

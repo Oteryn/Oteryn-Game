@@ -12,6 +12,7 @@ pub struct QuestPanel {
     pub show_hidden: bool,
     pub list_search: String,
     pub list_sort: QuestSort,
+    pub request_busy: bool,
     pub pending_query: Option<QuestLogQuery>,
     pub pending_missions: Option<Vec<TrackedMission>>,
     pub tracker: QuestTracker,
