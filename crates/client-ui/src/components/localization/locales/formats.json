@@ -247,5 +247,10 @@
  " | Outfit sex {} | Addons {} | Illumination {} | Secondary mount {}",
  "Subarea {} (region {})",
  "Players online: {}",
- "Boosted creature: {} · Boosted boss: {}"
+ "Boosted creature: {} · Boosted boss: {}",
+ "Automatic party refresh failed. Refresh the party window to retry. {}",
+ "Charm points: {}; minor echoes: {}; assignment slots: {}\r\n",
+ "Charm {}: {}, stage {}, next cost {}, race {}, {}\r\n",
+ "Race {}: {} kills, stage {}, thresholds {}/{}/{}, next {}\r\n",
+ "{} Paid {} gold."
 ]

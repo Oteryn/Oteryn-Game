@@ -184,6 +184,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
         if let Some(command) = outbox.highscores_continuation_command() {
             match session.server_mechanic(&command).await {
                 Ok(result) => outbox.highscores_result(&result),
+                Err(error) if outbox.highscores_refusal(&error) => {
+                    publish(&mut session, &outbox, &mut held);
+                    continue;
+                }
                 Err(error) => {
                     if publish_scope_transition(
                         &error,
@@ -362,7 +366,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     continue;
                 }
                 Err(error) if matches!(request.capability, 9 | 507)
-                    && outbox.highscores_snapshot_expired(&error) => continue,
+                    && outbox.highscores_refusal(&error) => {
+                        publish(&mut session, &outbox, &mut held);
+                        continue;
+                    },
                 Err(error) => error,
             },
             Ok(PlayCommand::Animus(payload)) => match session.animus(&payload).await {

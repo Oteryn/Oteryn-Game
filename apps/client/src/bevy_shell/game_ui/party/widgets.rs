@@ -306,6 +306,9 @@ pub(super) fn build(
     if let Some(feedback) = &panel.server_feedback {
         label(commands, skin, root, feedback);
     }
+    if let Some(feedback) = &panel.refresh_feedback {
+        label(commands, skin, root, feedback);
+    }
     root
 }
 pub(super) fn row(commands: &mut Commands, parent: Entity) -> Entity {
