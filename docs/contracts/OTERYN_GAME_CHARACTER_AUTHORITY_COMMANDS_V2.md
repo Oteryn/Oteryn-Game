@@ -153,8 +153,10 @@ can reactivate or otherwise mutate the character. `CancelCharacterDeletion`
 cancel precedence above and before the revision check, the same
 code a cancel receives when the deadline is reached or finalization wins a race
 (`crates/gameplay/durability/src/durability/character_services.rs`, `execute`).
-Every other character service command is refused with
-`CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check.
+Every other enabled character service command is refused with
+`CHAR_CMD_LIFECYCLE_CONFLICT`, after the revision check. A command outside the
+activation allowlist is refused with `CHAR_CMD_UNSUPPORTED` before lifecycle
+handling, after exact stored-receipt replay and contradiction checks.
 
 Automatic finalization is not a command and has no command receipt: Game
 records a `FINALIZE` change without an operation id
@@ -205,16 +207,15 @@ remain Platform concerns.
 closed v2 vocabulary and its validation/refusal shape do not authorize serving
 or enabling sex changes.
 
-Activation prerequisite: the current v2 consumer has one shared switch
-(`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` / `platform.services_v2_enabled`) and,
-when it is on, dispatches every v2 command to the decider
-(`crates/gameplay/native-admission-source/src/character_commands.rs`,
-`decide_services`), which can commit a sex change or a World transfer
-(`crates/gameplay/durability/src/durability/character_services.rs`). Before
-the switch is turned on in any environment, Game must gate fresh execution to
-`ScheduleCharacterDeletion`, `CancelCharacterDeletion` and `RenameCharacter`
-and refuse the other v2 commands, while keeping exact replay of already stored
-receipts. Until that gate exists the switch stays off.
+The shared v2 consumer switch (`OTERYN_CHARACTER_COMMANDS_V2_ENABLED` /
+`platform.services_v2_enabled`) dispatches the closed v2 vocabulary, but fresh
+execution is always limited by the durability allowlist to
+`ScheduleCharacterDeletion`, `CancelCharacterDeletion` and `RenameCharacter`.
+`ChangeCharacterSex` and `TransferCharacterWorld` receive
+`CHAR_CMD_UNSUPPORTED`. Before that gate, Game first returns conflict for a
+readable command or operation-id contradiction or an operation id occupied by
+another command profile. An existing receipt replays only when its command and
+intent bytes match exactly and no applicable durable publication stop exists.
 
 `TransferCharacterWorld` keeps the Game behaviour recorded under *Standard
 World transfer* above, but its activation is a follow-up tracked by
@@ -291,11 +292,8 @@ bound to immutable receipt bytes and recovery generation, including restart.
 
 ## Conservative readings and activation prerequisites
 
-Before the shared v2 consumer switch is enabled anywhere, fresh execution is
-limited to `CancelCharacterDeletion`, `RenameCharacter` and
-`ScheduleCharacterDeletion`. Every other v2 command receives the existing
-`CHAR_CMD_UNSUPPORTED` refusal, while an immutable stored receipt for any
-command continues to replay byte-for-byte before that activation gate.
+The activation rule and replay conditions are defined under *Commands outside
+this activation slice* above and apply in every environment.
 
 The proposal says, verbatim:
 
@@ -387,8 +385,10 @@ slots or enter a new CloseAccount manifest. The existing account-wide closure
 fence still covers their account; lifecycle 4 independently denies admission.
 Bazaar capacity uses the same live-root view. Receipt replay checks the original
 binding, process and recovery fences before any account-security refresh.
-Oversized reads reuse v1's bounded oversized-command binding and store a terminal
-invalid-intent receipt; a corrected intent cannot reuse that operation.
+For an enabled command, oversized reads reuse v1's bounded oversized-command
+binding and store a terminal invalid-intent receipt; a corrected intent cannot
+reuse that operation. A disabled command receives `CHAR_CMD_UNSUPPORTED` after
+the same stored-receipt, contradiction and cross-profile occupancy precedence.
 
 Resync rereads ownership under the portfolio and root locks and preserves
 same-epoch quarantine. Phase one pages by the existing CharacterId primary key,

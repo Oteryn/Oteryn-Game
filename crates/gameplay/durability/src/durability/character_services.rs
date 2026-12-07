@@ -225,32 +225,30 @@ async fn decide(
 ) -> Result<Decision, DurabilityError> {
     if let Some(stored)=replay_receipt(tx,command,operation,raw,recovery).await? {return Ok(stored);}
     let enabled = character_service_command_enabled(command);
-    if enabled {
-        let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
-            .bind(operation).fetch_one(&mut **tx).await?;
-        if occupied
-            || super::character_command::account_deletion::operation_exists(
-                tx,
-                &uuid_text(operation)?,
-            )
-            .await?
-        {
-            return Ok(Decision::Conflict);
-        }
-        // A readable contradictory key is never a terminal no-commit refund, even
-        // when another malformed member prevents a full canonical decode.
-        if let Ok(head) = serde_json::from_slice::<Value>(raw)
-            && (head
-                .get("command")
+    let occupied: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_command_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_character_operation_receipts WHERE operation_id=$1::uuid UNION ALL SELECT 1 FROM game_bazaar_decisions WHERE issuer='OTERYN_PLATFORM_CHARACTER_AUTHORITY' AND operation_id=$1::uuid)")
+        .bind(operation).fetch_one(&mut **tx).await?;
+    if occupied
+        || super::character_command::account_deletion::operation_exists(
+            tx,
+            &uuid_text(operation)?,
+        )
+        .await?
+    {
+        return Ok(Decision::Conflict);
+    }
+    // A readable contradictory key is never a terminal no-commit refund, even
+    // when another malformed member prevents a full canonical decode.
+    if let Ok(head) = serde_json::from_slice::<Value>(raw)
+        && (head
+            .get("command")
+            .and_then(Value::as_str)
+            .is_some_and(|value| value != command)
+            || head
+                .get("operation_id")
                 .and_then(Value::as_str)
-                .is_some_and(|value| value != command)
-                || head
-                    .get("operation_id")
-                    .and_then(Value::as_str)
-                    .is_some_and(|value| value != operation))
-        {
-            return Ok(Decision::Conflict);
-        }
+                .is_some_and(|value| value != operation))
+    {
+        return Ok(Decision::Conflict);
     }
     let intent = enabled
         .then(|| CharacterCommandIntentV2::decode(raw).ok())
