@@ -162,7 +162,6 @@ BEGIN
         FROM (VALUES
             ('admin_command_claims', NULL, 'TABLE', 'INSERT'),
             ('admin_command_ledger', NULL, 'TABLE', 'INSERT'),
-            ('admin_node_receipts', NULL, 'TABLE', 'INSERT'),
             ('game_admin_offline_maintenance(bytea)', NULL, 'FUNCTION', 'EXECUTE'),
             ('game_activity_handoff_groups', NULL, 'TABLE', 'SELECT'),
             ('game_activity_handoff_participants', NULL, 'TABLE', 'SELECT'),
