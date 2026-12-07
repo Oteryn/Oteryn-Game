@@ -131,3 +131,32 @@ fn browse_retry_deadline_probe_retains_partial_frames_and_reports_disconnect() -
             Ok(())
         })
 }
+
+#[test]
+fn autowalk_unselected_receipt_successor_preserves_pending_walk() -> TestResult {
+    super::super::poll::tests::run(|| async {
+        use super::super::poll::tests::{SlowSerene, admitted, observation};
+        let authority = SlowSerene::default();
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let mut admitted = admitted()?;
+        let actor = admitted.runtime_actor.ok_or("fixture actor")?;
+        let mut session = setup::prepare(
+            &mut server, &mut admitted, &authority, IDLE_LIVENESS, actor,
+            observation(), integrity::Integrity::default(),
+        ).await.map_err(|_| "prepare connection")?;
+        let command = oteryn_protocol_oteryn::ClientCommandValue {
+            command_id: 2,
+            command_type: oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+            payload: &[],
+        };
+        assert!(!session.selected_capabilities.command_selected(command.command_type));
+        let frame = oteryn_protocol_oteryn::encode_client_command(session.generation, &command)?;
+        write_frame(&mut client, &frame).await?;
+        let due = tokio::time::Instant::now() + Duration::from_millis(1);
+        let mut deferred = false;
+        assert!(wait_until(&mut server, &authority, &mut session, 1, due, &mut deferred)
+            .await.map_err(|_| "wait for walk")?);
+        assert_eq!(session.held.front().map(|queued| &queued.0), Some(&frame));
+        Ok(())
+    }).map_err(|error| error.to_string().into())
+}

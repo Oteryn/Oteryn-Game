@@ -80,6 +80,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
+        house_origin: Option<crate::foundation::ChannelId>,
         occurrence: super::character_proficiency::ProficiencyOccurrence,
         submission: ProficiencySubmission,
     ) -> Result<Option<ProficiencySubmissionReceipt>, CharacterAuthorityError> {
@@ -90,11 +91,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
-                    lock_admission_relations(&mut tx).await?;
-                    if super::character_progression::assert_item_only_fence(&mut tx, &fence, &node)
-                        .await?
-                        .is_err()
-                    {
+                    if !proficiency_receipt_fence(&mut tx, &node, &fence, house_origin).await? {
                         return Ok(Err(CharacterAuthorityError::Rejected));
                     }
                     let character = fence.character_id.as_bytes().as_slice();
@@ -158,5 +155,57 @@ impl DurabilityRoot {
                 })
             })
             .await?
+    }
+}
+
+impl DurabilityRoot {
+    /// Reauthorize retained receipt delivery under the same durable custody as a fresh lookup.
+    pub async fn authorize_weapon_proficiency_receipt(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        house_origin: Option<crate::foundation::ChannelId>,
+    ) -> Result<bool, CharacterAuthorityError> {
+        let recovery = authority.record_for(self)?;
+        let node = node.clone();
+        Ok(self
+            .try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    let current =
+                        proficiency_receipt_fence(&mut tx, &node, &fence, house_origin).await?;
+                    commit_semantic_read(tx, deadline).await?;
+                    Ok(current)
+                })
+            })
+            .await?)
+    }
+}
+
+async fn proficiency_receipt_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    house_origin: Option<crate::foundation::ChannelId>,
+) -> Result<bool, DurabilityError> {
+    lock_admission_relations(tx).await?;
+    if let Some(channel) = house_origin {
+        Ok(super::house_hireling::fence::assert_house_custody_fence(
+            tx,
+            node,
+            fence,
+            *channel.as_bytes(),
+        )
+        .await?
+        .is_some())
+    } else {
+        Ok(
+            super::character_progression::assert_item_only_fence(tx, fence, node)
+                .await?
+                .is_ok(),
+        )
     }
 }

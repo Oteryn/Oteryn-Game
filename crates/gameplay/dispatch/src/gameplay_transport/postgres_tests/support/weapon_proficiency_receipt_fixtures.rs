@@ -200,6 +200,20 @@ pub(super) async fn exercise(
                 lookup(client, generation, 2, modify_key).await?,
                 [&[2], modification.as_slice()].concat()
             );
+            let busy = crate::gameplay_transport::fixture_checkout(
+                owner.root.checkout_semantic_pass(),
+            )?;
+            let blocked = tokio::time::timeout(
+                std::time::Duration::from_secs(3),
+                send(client, generation, 2, wire::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT, &modify_key.encode()),
+            ).await??;
+            assert_eq!(blocked, (CommandStatus::DuplicateReplay, Vec::new()));
+            busy.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            let recovered = send(
+                client, generation, 2, wire::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+                &modify_key.encode(),
+            ).await?;
+            assert_eq!(recovered, (CommandStatus::DuplicateReplay, [&[2], modification.as_slice()].concat()));
             let unknown = Request {
                 original_command_id: NonZeroU64::MAX,
                 ..select_key
@@ -364,4 +378,29 @@ async fn send(
             return Ok((result.status, result.payload.to_vec()));
         }
     }
+}
+
+pub(super) async fn named_house(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: AdmittedSession,
+) -> TestResult {
+    let actor = admitted.runtime_actor.ok_or("House actor")?;
+    assert!(owner.runtime.lock().await.house_actor_state(actor, admitted.game_session_id).is_ok());
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[4, 6, 195, 448, wire::CAPABILITY_WEAPON_PROFICIENCY_RECEIPT_V1],
+    ).ok_or("House receipt capabilities")?;
+    assert!(admitted.continuity.selected_capabilities.command_selected(wire::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT));
+    let request = Request {
+        actor_placement: actor.placement_identity(),
+        original_session: admitted.game_session_id,
+        original_command_id: NonZeroU64::MAX,
+        submission: Submission::Select,
+    };
+    assert!(connection(owner, admitted, async |client| {
+        let reply = lookup(client, admitted.continuity.connection_generation, 1, request).await?;
+        assert_eq!(Reply::decode(&reply), Some(Reply::NotFound));
+        Ok(())
+    }).await?);
+    Ok(())
 }

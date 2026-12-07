@@ -105,6 +105,11 @@ async fn authorize_retained_command(
     binding: &crate::gameplay_transport::session_ingress::RetainedCommand,
     frame: &[u8],
 ) -> Result<bool, ServeEnd> {
+    if binding.command_type
+        == oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT
+    {
+        return Ok(authority.authorize_weapon_proficiency_replay(admitted).await);
+    }
     if binding.target.is_none() {
         return Ok(true);
     }
@@ -140,7 +145,13 @@ pub(super) async fn replay(
         use oteryn_protocol_oteryn::character_info::{
             CAPABILITY_CHARACTER_INFO_REFUSAL_V1, COMMAND_TYPE_CHARACTER_INFO, CharacterInfoRefusal,
         };
-        let payload = if !retry_selected {
+        use oteryn_protocol_oteryn::forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Status};
+        let payload = if binding.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN
+            && command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN
+            && !crate::gameplay_transport::forge_world_open::selected(&selected)
+        {
+            Status::Unavailable.encode().to_vec()
+        } else if !retry_selected {
             Vec::new()
         } else if binding.command_type == COMMAND_TYPE_CHARACTER_INFO
             && admitted

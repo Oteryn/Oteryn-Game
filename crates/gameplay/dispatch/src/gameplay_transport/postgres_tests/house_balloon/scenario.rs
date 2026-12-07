@@ -29,7 +29,8 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         | Case::ResidentMail
         | Case::ResidentMount
         | Case::ResidentAppearanceRevoked
-        | Case::ResidentQuest => (
+        | Case::ResidentQuest
+        | Case::ResidentProficiencyReceipt => (
             "oteryn:item.tibia.i3505".into(),
             "oteryn:item.tibia.i3505".into(),
         ),
@@ -422,6 +423,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::ResidentEquip(_) | Case::ResidentTimedEquip(_) => &[4, 6, 12, 15, 86],
         Case::ResidentMount | Case::ResidentAppearanceRevoked => &[6, 13, 25, 49, 86, 502],
         Case::ResidentQuest => &[6, 49, 86, 500],
+        Case::ResidentProficiencyReceipt => &[4, 6, 86],
         Case::Carried | Case::Foreign | Case::Lantern { .. } => &[4, 6, 15, 49, 86],
     };
     let offered = crate::gameplay_transport::appearance_change::offer::offered(
@@ -495,6 +497,7 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
             | Case::ResidentMount
             | Case::ResidentAppearanceRevoked
             | Case::ResidentQuest
+            | Case::ResidentProficiencyReceipt
             | Case::Decoration(_, _)
             | Case::Lantern { .. }
             | Case::NativeNoop(_)
@@ -563,6 +566,9 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         admitted.continuity.next_command_id, 1,
         "the actual House handoff creates a new session"
     );
+    if case == Case::ResidentProficiencyReceipt {
+        return super::super::weapon_proficiency_receipt_fixtures::named_house(&owner, admitted).await;
+    }
     if case == Case::ResidentMount {
         let floor = POSITION[2];
         let y = POSITION[1];

@@ -23,6 +23,13 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 
 macro_rules! authority_methods {
     () => {
+        fn authorize_weapon_proficiency_replay(
+            &self,
+            _admitted: $crate::gameplay_transport::AdmittedSession,
+        ) -> impl std::future::Future<Output = bool> {
+            async { false }
+        }
+
         fn weapon_proficiency_receipt_query(
             &self,
             _admitted: $crate::gameplay_transport::AdmittedSession,
@@ -36,6 +43,13 @@ pub(super) use authority_methods;
 
 macro_rules! composed_methods {
     () => {
+        async fn authorize_weapon_proficiency_replay(
+            &self,
+            admitted: $crate::gameplay_transport::AdmittedSession,
+        ) -> bool {
+            $crate::gameplay_transport::weapon_proficiency_receipt::authorize_replay(self, admitted).await
+        }
+
         async fn weapon_proficiency_receipt_query(
             &self,
             admitted: $crate::gameplay_transport::AdmittedSession,
@@ -58,6 +72,27 @@ async fn receipt_controller_current(
     owner.command_controller_current(admitted).await
         && (actor.runtime_scope() != fence.runtime_scope
             || actor_is_current(&*owner.runtime.lock().await, admitted))
+}
+
+fn house_origin(
+    admitted: AdmittedSession,
+    fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> Option<crate::foundation::ChannelId> {
+    admitted.runtime_actor
+        .filter(|actor| actor.runtime_scope() != fence.runtime_scope)
+        .map(|_| admitted.channel_id)
+}
+
+pub(super) async fn authorize_replay(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> bool {
+    let Some(fence) = admitted.item_fence else {
+        return false;
+    };
+    owner.root.authorize_weapon_proficiency_receipt(
+        owner.character, owner.holder, fence, house_origin(admitted, &fence),
+    ).await.unwrap_or(false) && receipt_controller_current(owner, admitted).await
 }
 
 pub(super) async fn execute(
@@ -93,6 +128,7 @@ pub(super) async fn execute(
             owner.character,
             owner.holder,
             fence,
+            house_origin(admitted, &fence),
             occurrence,
             submission,
         )

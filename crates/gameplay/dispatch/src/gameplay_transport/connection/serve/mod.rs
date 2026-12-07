@@ -145,7 +145,6 @@ struct ServeState {
     liveness: Liveness,
     frames: FrameReader,
     activity_ack: Option<oteryn_protocol_oteryn::activity_scope::ActivityScopeAck>,
-    reconcile_original_bank: bool,
     commands: crate::gameplay_transport::session_ingress::SessionCommandStream,
     sequence: u64,
     movement_effect_revision: u64,
