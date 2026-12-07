@@ -7,7 +7,8 @@ use super::super::loader::LoweredQuestState;
 use super::journal_source::{Journal, track};
 use super::source_texts::SourceTexts;
 use super::{
-    QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission, QuestLogQuest,
+    JournalPiece, JournalText, QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind,
+    QuestLogMission, QuestLogQuest,
 };
 
 const APE_CITY: &str = "oteryn:quest.the_ape_city_quest";
@@ -197,6 +198,9 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(journal);
     }
     entries.extend(courtyard_sightline_journal(lowered));
+    if let Some(journal) = asura_palace_journal(lowered) {
+        entries.push(journal);
+    }
     if let Some(journal) = make_believe_journal(lowered) {
         entries.push(journal);
     }
@@ -213,6 +217,66 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     Ok(LoadedQuestLog {
         content: QuestLogContent::new(catalogue, Vec::new()),
         exclusions,
+    })
+}
+
+fn asura_palace_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
+    const QUEST: &str = "oteryn:quest.authored.asura_palace_quest";
+    const START: &str = "oteryn:quest-progress/authored/asura_palace_quest/s1";
+    const BASE: &str = "oteryn:quest-progress/engenc/asura/";
+    let catalogue = lowered.catalogue();
+    let start = catalogue
+        .track(START)
+        .filter(|track| track.quest == QUEST)?;
+    let missions = [
+        ("Destroyer chamber", "s2/count", "Destroyers defeated"),
+        (
+            "Fire chamber",
+            "s3/count",
+            "Greater Fire Elementals defeated",
+        ),
+        (
+            "Energy chamber",
+            "s4/count",
+            "Greater Energy Elementals defeated",
+        ),
+        ("Hydra chamber", "hydra/count", "Hydras defeated"),
+        (
+            "The Flaming Orchid",
+            "orchid/count",
+            "Flaming Orchids defeated",
+        ),
+        (
+            "Palace treasure",
+            "orchid/ruby",
+            "Palace ruby chests opened",
+        ),
+    ]
+    .into_iter()
+    .map(|(name, suffix, objective)| {
+        let key = format!("{BASE}{suffix}");
+        let track = catalogue.track(&key).filter(|track| track.quest == QUEST)?;
+        Some(QuestLogMission {
+            name: name.into(),
+            track: key.clone(),
+            start_value: 0,
+            end_value: track.max,
+            journal: QuestJournal::Fixed(JournalText::Template(vec![
+                JournalPiece::Text(format!("{objective}: ")),
+                JournalPiece::Track(key),
+                JournalPiece::Text(format!("/{}.", track.max)),
+            ])),
+        })
+    })
+    .collect::<Option<Vec<_>>>()?;
+    Some(QuestLogQuest {
+        key: start.quest.clone(),
+        title: "Asura Palace Quest".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((start.key.clone(), 1)),
+        hide_when_completed: false,
+        missions,
     })
 }
 

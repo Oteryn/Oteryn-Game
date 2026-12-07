@@ -591,3 +591,41 @@ fn threatened_dreams_journal_counts_frazzlemaws_before_silencers() -> Result<(),
     assert!(loaded.content.progressed(&previous, &facts));
     Ok(())
 }
+
+#[test]
+fn asura_palace_journal_tracks_entry_defenders_and_treasure() -> Result<(), String> {
+    let lowered = crate::quest::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let journal = loader::load_embedded_quest_log(&lowered)?.content;
+    let start = ("oteryn:quest-progress/authored/asura_palace_quest/s1", 1);
+    let find_title = |facts: &Session| {
+        journal
+            .titles(facts)
+            .into_iter()
+            .find_map(|(index, title)| (title == "Asura Palace Quest").then_some(index))
+    };
+    assert!(find_title(&Session::with(&[])).is_none());
+
+    let hydra = ("oteryn:quest-progress/engenc/asura/hydra/count", 2);
+    let ruby = ("oteryn:quest-progress/engenc/asura/orchid/ruby", 1);
+    let fighting = Session::with(&[start, hydra]);
+    let quest = find_title(&fighting).ok_or("Asura Palace absent after native entry")?;
+    let line = journal.line(&fighting, quest).ok_or("palace quest line")?;
+    assert!(line.missions.iter().any(|mission| {
+        mission.name == "Hydra chamber" && mission.text == "Hydras defeated: 2/3." && !mission.done
+    }));
+    assert!(
+        line.missions
+            .iter()
+            .any(|mission| { mission.name == "Palace treasure" && !mission.done })
+    );
+    let claimed = Session::with(&[start, hydra, ruby]);
+    assert!(journal.progressed(&fighting, &claimed));
+    let line = journal.line(&claimed, quest).ok_or("palace quest line")?;
+    assert!(line.missions.iter().any(|mission| {
+        mission.name == "Palace treasure"
+            && mission.text == "Palace ruby chests opened: 1/1."
+            && mission.done
+    }));
+    Ok(())
+}
