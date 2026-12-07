@@ -49,7 +49,8 @@ impl ChannelRuntimeV1 {
         key: &str,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        if !self.matches_live_creature_identity(actor, key.as_bytes())
+        if self.operator_spawn_id(actor).is_some()
+            || !self.matches_live_creature_identity(actor, key.as_bytes())
             || self.native_summon_master(actor).is_some()
             || self
                 .companion_snapshot(actor)

@@ -388,6 +388,10 @@ pub struct AdminConfig {
     pub agent_uid: u32,
     #[serde(default)]
     pub raid_allowlist: Vec<String>,
+    #[serde(default)]
+    pub raid_schedule_enabled: bool,
+    #[serde(default)]
+    pub creature_spawn_allowlist: Vec<String>,
 }
 
 /// `oteryn-game-server serve --config <path>`.

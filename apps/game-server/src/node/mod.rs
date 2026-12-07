@@ -4,7 +4,9 @@
 
 mod admin_socket;
 #[cfg(test)]
-pub(crate) use admin_socket::raid::dispatch_fixture;
+pub(crate) use admin_socket::raid::{dispatch_fixture, tick_schedule_fixture};
+#[cfg(test)]
+pub(crate) use admin_socket::spawn::dispatch_spawn_fixture;
 pub mod config;
 pub mod descriptor_facts;
 mod quest_log_content;

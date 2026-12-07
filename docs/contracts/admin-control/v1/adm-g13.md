@@ -40,6 +40,8 @@ after the operation-specific prefix. Key syntax grants no catalog access.
 | `expected_channel_set_digest` | Game-observed digest of the ordered set of assigned channels and their owner generations for this world. | Both raid commands |
 | `preview_digest` | Digest returned by Game's matching preview. Omit or use null on a dry run. Supply a valid digest on execution. | Both raid commands |
 | `scheduled_at_ms`, `start_before_ms` | Positive Unix milliseconds at most 2^53−1. The scheduler may start the firing once in this half-open window. Start must precede the deadline. | Schedule |
+| `schedule_id`, `stage_id` | Distinct canonical UUIDv7 values. Use the schedule ID as the execution operation ID and the stage ID as the eventual native firing ID. | Schedule |
+| `plan_digest`, `plan_expires_at` | Digest of the immutable GPO-0 job plan and its UTC deadline in canonical `YYYY-MM-DDTHH:MM:SS.sssZ` form. The deadline is the same instant as `start_before_ms`. | Schedule |
 | `channel_id` | Canonical channel UUIDv7. Game checks membership and the current assignment in the signed world. | Spawn |
 | `creature_key` | An `oteryn:creature.` catalog key on the environment's spawn allowlist. | Spawn |
 | `position` | Closed `{x,y,z}` integer anchor. `x` and `y` are signed 32-bit map coordinates and `z` is a signed 16-bit floor. | Spawn |
@@ -58,13 +60,20 @@ channels or an unavailable target channel.
 
 Schedule commits one immutable reservation and the ADM receipt within the
 signed command window. The scheduled start must be in the future and within
-the environment's scheduling horizon. The reservation binds the definition,
+the 15-minute scheduling horizon. The reservation binds the definition,
 bundle, reset epoch, resolved targets, start bounds and authority evidence.
 A conflicting firing or reservation refuses. The native scheduler may consume
 the reservation once under its own authorized, expiring stage, with its
 firing and stage receipt committed together. The schedule receipt confirms
 the reservation. The native stage receipt records whether it fired, expired
-or was refused after a precondition changed. Neither operation edits catalog
+or was refused after a precondition changed. Game control must provision the
+independent stage decision for the current Game owner. Without a decision the
+reservation stops excluding other raids at the deadline. The signed plan has
+one stage, `world.raid.schedule.fire`, with the ordered checked channel target
+cuts. Its expected revision digest binds the bundle, native raid state and
+channel set. The stage's closed params are `raid_key`, `scheduled_at_ms` and
+`start_before_ms`. The reservation excludes competing legacy global firings
+while it is open. Neither operation edits catalog
 timers or bypasses the native scheduler's eligibility and exclusion rules.
 
 Recheck target scope, requester and approver grants, bundle, eligibility, reset
@@ -178,10 +187,10 @@ in separate fields. Roll back the staged writes on refusal. GPO-0 checks
 current requester and approver grants against each target and fences
 revocation and expiry through commit. [GPO-0 commit-time authority]
 
-The trigger uses GPO-0 approval, typed previews, the effect ledger and
-delivery attempts. Enable it per environment with a signed trust operation
-grant and the Game Server `[admin].raid_allowlist`. The empty allowlist
-disables trigger effects. Schedule and spawn remain candidate types until
-their scheduler and placement paths are integrated.
+Trigger and schedule use GPO-0 approval, typed previews, the effect ledger
+and delivery attempts. Enable their signed trust operation grants and set
+the Game Server `[admin].raid_allowlist` per environment. Also set
+`[admin].raid_schedule_enabled` for schedule admission and consumption.
+Spawn remains a candidate type pending its placement path.
 
 [GPO-0 commit-time authority]: https://github.com/Oteryn/Oteryn-Game/blob/b5dbc6542c741751d1e86e6172def94f598a41cb/docs/contracts/admin-control/v1/gpo-0.md#commit-time-authority

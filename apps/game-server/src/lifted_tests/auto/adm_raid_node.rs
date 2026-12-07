@@ -4,23 +4,37 @@ use crate::bestiary_postgres_harness::{
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::raid_schedule::{RaidScheduleCandidate, RaidSchedulerCheck};
 use crate::foundation::{ChannelId, ScopeOwnershipGeneration, WorldId};
-use crate::node::{dispatch_fixture, uuid_text};
+use crate::node::{dispatch_fixture, tick_schedule_fixture, uuid_text};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use oteryn_admin_contracts::{
     EffectApprovalEvidence, ErrorCode as E, NodeAdminReply as Reply, NodeAdminRequest, NodeReceipt,
-    Request, digest, effect_command_digest,
+    Request,
+    adm_g13::{
+        RaidScheduleParams,
+        schedule::{Revisions, job},
+    },
+    digest, effect_command_digest,
 };
 use oteryn_gameplay_content::content::ProductionKey;
 use oteryn_gameplay_durability::admin_effects::{Attempt, register_effect_attempt};
 use oteryn_gameplay_encounter_rules::raid::RaidCatalogue;
 use serde_json::{Value, json};
 
-const AGENT: &str = "adm-raid-node-test";
-const NOW: &str =
+pub(super) const AGENT: &str = "adm-raid-node-test";
+pub(super) const NOW: &str =
     "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')";
 
 #[test]
 fn signed_raid_node_dispatch_previews_approves_commits_and_fences_retry() -> TestResult {
+    scenario(false)
+}
+
+#[test]
+fn signed_raid_schedule_is_consumed_once_by_the_native_scheduler() -> TestResult {
+    scenario(true)
+}
+
+fn scenario(schedule: bool) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
@@ -30,7 +44,7 @@ fn signed_raid_node_dispatch_previews_approves_commits_and_fences_retry() -> Tes
             let run = || -> TestResult {
                 fixture::runtime()?.block_on(async {
                     let h = Harness::create(admin, "adm_raid_node", false).await?;
-                    let result = exercise(&h).await;
+                    let result = exercise(&h, schedule).await;
                     h.cleanup().await?;
                     result
                 })
@@ -42,7 +56,7 @@ fn signed_raid_node_dispatch_previews_approves_commits_and_fences_retry() -> Tes
     Ok(())
 }
 
-async fn exercise(h: &Harness) -> TestResult {
+async fn exercise(h: &Harness, schedule: bool) -> TestResult {
     let seal = h.recovery.seal_current().map_err(debug)?;
     let authority = h
         .root
@@ -59,9 +73,14 @@ async fn exercise(h: &Harness) -> TestResult {
         "world_id":world_text,"node_id":null,"account_ref":null,"character_id":null,
         "channel_id":channel_text,
     });
+    let operation = if schedule {
+        "world.raid.schedule"
+    } else {
+        "world.raid.trigger"
+    };
     let grant = |actor| {
         json!({
-            "admin_id":actor,"operation":"world.raid.trigger","version":1,
+            "admin_id":actor,"operation":operation,"version":1,
             "permission":"game.world.events","target":target,
         })
     };
@@ -76,21 +95,57 @@ async fn exercise(h: &Harness) -> TestResult {
         .fetch_one(&h.pool)
         .await?;
     assert!(ready);
-    let vector: Value = serde_json::from_str(include_str!(
-        "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g13/world.raid.trigger.json"
-    ))?;
+    let vector: Value = serde_json::from_str(if schedule {
+        include_str!(
+            "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g13/world.raid.schedule.json"
+        )
+    } else {
+        include_str!(
+            "../../../../../docs/contracts/admin-control/v1/fixtures/adm-g13/world.raid.trigger.json"
+        )
+    })?;
     let mut preview: Request = serde_json::from_value(vector["dry_run"]["request"].clone())?;
     preview.target.world_id = Some(world_text);
+    preview.params["raid_key"] = json!(key.as_str());
     preview.params["expected_bundle_digest"] = json!(URL_SAFE_NO_PAD.encode([7; 32]));
     let revision: String = sqlx::query_scalar(
         "SELECT revision::text FROM game_world_raid_schedules WHERE world_id=$1::text::uuid AND raid_key=$2",
     ).bind(uuid_text(world.as_bytes())).bind(key.as_str()).fetch_one(&h.pool).await?;
     preview.params["expected_raid_state_digest"] = json!(digest(&json!({
-        "raid_key":key.as_str(),"reset_epoch":"1","schedule_revision":revision,"active_firing_id":null,
-    }))?);
-    preview.params["expected_channel_set_digest"] = json!(digest(&json!([
-        {"channel_id":channel_text,"owner_generation":"1"}
-    ]))?);
+        "raid_key":key.as_str(),"reset_epoch":"1","schedule_revision":revision,"active_firing_id":null,"pending_reservations":[],
+    })).map_err(debug)?);
+    preview.params["expected_channel_set_digest"] = json!(
+        digest(&json!([
+            {"channel_id":channel_text,"owner_generation":"1"}
+        ]))
+        .map_err(debug)?
+    );
+    if schedule {
+        let (start, deadline, expires): (i64, i64, String) = sqlx::query_as(
+            r#"WITH now AS (SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint ms)
+             SELECT ms+5000, ms+60000,
+                    to_char(to_timestamp((ms+60000) / 1000.0) AT TIME ZONE 'UTC',
+                            'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') FROM now"#,
+        )
+        .fetch_one(&h.pool)
+        .await?;
+        preview.params["schedule_id"] = json!(uuid_text(&id(109)));
+        preview.params["stage_id"] = json!(uuid_text(&id(110)));
+        preview.params["scheduled_at_ms"] = json!(start);
+        preview.params["start_before_ms"] = json!(deadline);
+        preview.params["plan_expires_at"] = json!(expires);
+        let params: RaidScheduleParams = serde_json::from_value(preview.params.clone())?;
+        let selected = Revisions {
+            bundle_digest: params.expected_bundle_digest.as_str().into(),
+            raid_state_digest: params.expected_raid_state_digest.as_str().into(),
+            channel_set_digest: params.expected_channel_set_digest.as_str().into(),
+        };
+        preview.params["plan_digest"] = json!(
+            job(&params, vec![target], &selected)
+                .and_then(|plan| plan.digest())
+                .map_err(debug)?
+        );
+    }
     let issued: String = sqlx::query_scalar(NOW).fetch_one(&h.pool).await?;
     preview.issued_at = issued.clone();
     preview.actor.step_up_at = Some(issued.clone());
@@ -176,7 +231,7 @@ async fn exercise(h: &Harness) -> TestResult {
         serde_json::to_value(&result)?,
         serde_json::to_value(replay)?
     );
-    let mut conflict = execute;
+    let mut conflict = execute.clone();
     conflict.request.params["raid_key"] = json!("raid:abdendriel.bearsandwasps");
     assert!(matches!(
         dispatch_fixture(h, &authority, conflict).await?,
@@ -184,42 +239,69 @@ async fn exercise(h: &Harness) -> TestResult {
             code: E::AdmIdempotencyConflict
         }
     ));
+    if schedule {
+        assert!(h.root.due_raid_firings(channel).await?.is_empty());
+        let params: RaidScheduleParams = serde_json::from_value(execute.request.params.clone())?;
+        let provisioned: bool = sqlx::query_scalar(
+            "SELECT game_admin_provision_stage_authority($1::text::uuid,1,$2,$3,1,$4::text::timestamptz)",
+        ).bind(params.stage_id.as_str()).bind(params.plan_digest.as_str()).bind(AGENT)
+            .bind(&params.plan_expires_at).fetch_one(&h.pool).await?;
+        assert!(provisioned);
+        let remaining: i64 = sqlx::query_scalar(
+            "SELECT greatest($1::bigint-floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint,0)",
+        ).bind(i64::try_from(params.scheduled_at_ms)?).fetch_one(&h.pool).await?;
+        tokio::time::sleep(std::time::Duration::from_millis(u64::try_from(remaining)?)).await;
+        tick_schedule_fixture(h, &authority).await?;
+        tick_schedule_fixture(h, &authority).await?;
+        let receipts: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM admin_effect_stage_decisions WHERE stage_id=$1::text::uuid AND state='committed'",
+        ).bind(params.stage_id.as_str()).fetch_one(&h.pool).await?;
+        assert_eq!(receipts, 1);
+        assert_eq!(
+            serde_json::to_value(&result.result)?["result"]["schedule_id"],
+            params.schedule_id.as_str()
+        );
+    }
     let firings = h.root.due_raid_firings(channel).await?;
     assert_eq!(firings.len(), 1);
     assert_eq!(firings[0].1, key);
-    assert_eq!(
-        serde_json::to_value(result.result)?["result"]["firing_id"],
-        uuid_text(&firings[0].0)
-    );
+    if schedule {
+        assert_eq!(firings[0].0, id(110));
+    } else {
+        assert_eq!(
+            serde_json::to_value(result.result)?["result"]["firing_id"],
+            uuid_text(&firings[0].0)
+        );
+    }
     Ok(())
 }
 
-fn completed(reply: Reply) -> TestResult<Box<NodeReceipt>> {
+pub(super) fn completed(reply: Reply) -> TestResult<Box<NodeReceipt>> {
     match reply {
         Reply::Completed { receipt } => Ok(receipt),
         other => Err(format!("expected committed node result, got {other:?}").into()),
     }
 }
 
-fn delivery(template: &Request, tag: u8) -> TestResult<NodeAdminRequest> {
+pub(super) fn delivery(template: &Request, tag: u8) -> TestResult<NodeAdminRequest> {
     let mut request = template.clone();
     request.request_id = uuid_text(&id(tag));
     request.admin_operation_id = uuid_text(&id(tag + 24));
     request.nonce = URL_SAFE_NO_PAD.encode(id(tag + 64));
     let key = ed25519_dalek::SigningKey::from_bytes(&[13; 32]);
-    request.signature = oteryn_admin_contracts::sign(&request, &key)?;
+    request.signature = oteryn_admin_contracts::sign(&request, &key).map_err(debug)?;
     Ok(NodeAdminRequest {
         agent_id: AGENT.into(),
         request,
     })
 }
 
-async fn register(h: &Harness, envelope: &NodeAdminRequest) -> TestResult {
+pub(super) async fn register(h: &Harness, envelope: &NodeAdminRequest) -> TestResult {
     let mut tx = h.pool.begin().await?;
     let registered = register_effect_attempt(
         &mut tx,
         &serde_json::to_value(&envelope.request)?,
-        &effect_command_digest(&envelope.request)?,
+        &effect_command_digest(&envelope.request).map_err(debug)?,
         AGENT,
         1,
     )
@@ -238,16 +320,7 @@ async fn seed(
     key: &ProductionKey,
 ) -> TestResult {
     let bundle = [7; 32];
-    sqlx::query(
-        "INSERT INTO game_world_reset_epochs
-         (world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,
-          calendar,calendar_revision,activated_at,reset_month)
-         VALUES (encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')",
-    ).bind(world.as_bytes().as_slice()).bind(bundle.as_slice()).execute(&h.pool).await?;
-    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
-        .bind(world.as_bytes().as_slice())
-        .execute(&h.pool)
-        .await?;
+    world_epoch(h, world, bundle).await?;
     let firing_id = id(80);
     let catalogue = RaidCatalogue::embedded()?;
     let definition = catalogue
@@ -281,5 +354,19 @@ async fn seed(
         )
         .await?;
     assert!(outcome.firings.is_empty());
+    Ok(())
+}
+
+pub(super) async fn world_epoch(h: &Harness, world: WorldId, bundle: [u8; 32]) -> TestResult {
+    sqlx::query(
+        "INSERT INTO game_world_reset_epochs
+         (world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,
+          calendar,calendar_revision,activated_at,reset_month)
+         VALUES (encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')",
+    ).bind(world.as_bytes().as_slice()).bind(bundle.as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+        .bind(world.as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
     Ok(())
 }

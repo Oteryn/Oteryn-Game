@@ -1,6 +1,7 @@
 //! Private ADM-01 endpoint. Database-backed handlers commit their receipts and
 //! append-only ledger in the same transaction as the authoritative change.
 pub(in crate::node) mod raid;
+pub(in crate::node) mod spawn;
 
 use super::{
     config::AdminConfig,
@@ -38,6 +39,7 @@ const FRAME_TIMEOUT: Duration = Duration::from_secs(1);
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(3);
 
 pub(super) struct Scope<'a, 'f, 's> {
+    pub spawn: Option<spawn::Context<'a>>,
     pub raid: Option<raid::Context<'a, 'f, 's>>,
     pub world: String,
     pub channel: String,
@@ -246,9 +248,10 @@ async fn execute(
         }
     };
     match prepare(&mut holder, scope, input).await {
+        Ok(Prepared::Replied(Reply::Completed { receipt })) => spawn::publish(scope, receipt).await,
         Ok(Prepared::Replied(reply)) => reply,
         Ok(Prepared::Commit(tx, receipt)) => match tx.commit().await {
-            Ok(()) => Reply::Completed { receipt },
+            Ok(()) => spawn::publish(scope, receipt).await,
             Err(error) if authority_deadline_elapsed(&error) => refused(E::AdmExpired),
             Err(_) => Reply::IssuedUnknown,
         },
@@ -343,7 +346,12 @@ async fn prepare<'a>(
         target["node_id"] = json!(uuid_text(scope.registration.node_id().as_bytes()));
         target["channel_id"] = json!(scope.channel);
     }
-    if !matches!(input.command, NodeCommand::WorldRaidTrigger(_)) {
+    if !matches!(
+        input.command,
+        NodeCommand::WorldRaidSchedule(_)
+            | NodeCommand::WorldRaidTrigger(_)
+            | NodeCommand::WorldSpawnCreature(_)
+    ) {
         authorize_legacy_effect(&mut tx, &request_json, &[target])
             .await
             .map_err(|error| match error {
@@ -389,8 +397,22 @@ async fn prepare<'a>(
             }
             (NodeResult::PlayerKick(result), preview)
         }
+        NodeCommand::WorldRaidSchedule(params) => {
+            raid::schedule::admit(
+                &mut tx,
+                scope,
+                &input.envelope,
+                &request_json,
+                params,
+                attempt,
+            )
+            .await?
+        }
         NodeCommand::WorldRaidTrigger(params) => {
             raid::trigger(&mut tx, scope, request, &request_json, params, attempt).await?
+        }
+        NodeCommand::WorldSpawnCreature(params) => {
+            spawn::place(&mut tx, scope, request, &request_json, params, attempt).await?
         }
         NodeCommand::WorldStateSet(params) => {
             set_world_state(&mut tx, scope, request, params, canonical_preview).await?
@@ -910,6 +932,7 @@ mod tests {
     ) -> Result<(), WireError> {
         use crate::bestiary_postgres_harness::{CHANNEL, CHARACTER, SESSION, WORLD, id};
         let scope = Scope {
+            spawn: None,
             raid: None,
             world: uuid_text(&id(WORLD)),
             channel: uuid_text(&id(CHANNEL)),

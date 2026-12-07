@@ -1,0 +1,427 @@
+//! ADM-G13 creature placement on the Channel's active map and actor owner.
+use super::{Scope, read_error, refused, write_error};
+use crate::content::{
+    CollisionClass, LogicalCell, NativeEntryMovementCells,
+    native_cell_lookup::NativeMovementCollisionIndex,
+};
+use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
+use crate::durability::spell_item_transaction::{SpellItemError, empty_operator_spawn_tiles};
+use crate::durability::{CheckoutOutcome, DurabilityRoot};
+use crate::foundation::CarrierError;
+use crate::foundation::{ChannelRuntimeV1, MovementLocalPosition, RuntimeScopeRefV1};
+use crate::map::{boot::BundleCollisionIndexExt, overlay::TilePos, view::MapFacts};
+use crate::node::{config::AdminConfig, raid_scheduler::RaidScheduler, uuid_text};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use oteryn_admin_contracts::{
+    ErrorCode as E, NodeAdminReply as Reply, NodeReceipt, NodeResult, Operation, Preview, Request,
+    adm_g13::{CreatureSpawnParams, CreatureSpawnResult, SpawnPosition},
+};
+use oteryn_foundation::CancellationToken;
+use oteryn_gameplay_durability::admin_effects::{Attempt, AuthorityError, authorize_effect};
+use oteryn_gameplay_entities::EncounterSpawnError;
+use serde_json::{Value, json};
+use sqlx::{Acquire, PgTransaction};
+use std::time::Duration;
+use tokio::sync::Mutex;
+
+#[derive(Clone, Copy)]
+pub(in crate::node) struct Context<'a> {
+    root: &'a DurabilityRoot,
+    node: &'a NodeIncarnationProof,
+    runtime: &'a Mutex<ChannelRuntimeV1>,
+    movement: &'a NativeEntryMovementCells,
+    scope: RuntimeScopeRefV1,
+    generation: u64,
+    reset_epoch: u64,
+    bundle: [u8; 32],
+    allowlist: &'a [String],
+}
+
+impl<'a> Context<'a> {
+    pub(in crate::node) fn from_config(
+        scheduler: &RaidScheduler<'a, '_, '_>,
+        config: Option<&'a AdminConfig>,
+    ) -> Option<Self> {
+        let config = config.filter(|admin| !admin.creature_spawn_allowlist.is_empty())?;
+        scheduler.map?;
+        Some(Self {
+            root: scheduler.root,
+            node: scheduler.node,
+            runtime: scheduler.runtime,
+            movement: scheduler.movement_cells,
+            scope: RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel),
+            generation: scheduler.generation,
+            reset_epoch: scheduler.reset_epoch,
+            bundle: scheduler.bundle_digest?,
+            allowlist: &config.creature_spawn_allowlist,
+        })
+    }
+}
+
+pub(super) async fn place(
+    tx: &mut PgTransaction<'_>,
+    scope: &Scope<'_, '_, '_>,
+    request: &Request,
+    request_json: &Value,
+    params: CreatureSpawnParams,
+    attempt: Attempt,
+) -> Result<(NodeResult, Option<Preview>), Reply> {
+    if attempt == Attempt::ConflictRecorded {
+        return Err(refused(E::AdmIdempotencyConflict));
+    }
+    let context = scope
+        .spawn
+        .as_ref()
+        .ok_or_else(|| refused(E::AdmForbidden))?;
+    let key = params.creature_key.as_str();
+    if attempt != Attempt::Registered
+        || request.actor.permission != Operation::WorldSpawnCreature.permission()
+        || !context.allowlist.iter().any(|allowed| allowed == key)
+    {
+        return Err(refused(E::AdmForbidden));
+    }
+    if request
+        .reason
+        .as_ref()
+        .and_then(|reason| reason.ticket_ref.as_deref())
+        .is_none_or(|ticket| ticket.trim().is_empty())
+    {
+        return Err(refused(E::AdmControlMissing));
+    }
+    if params.channel_id.as_str() != scope.channel {
+        let present: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM game_runtime_scope_assignments
+              WHERE scope_kind=1 AND world_id=$1::text::uuid AND channel_id=$2::text::uuid)",
+        )
+        .bind(&scope.world)
+        .bind(params.channel_id.as_str())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(read_error)?;
+        return Err(refused(if present {
+            E::AdmTargetUnavailable
+        } else {
+            E::AdmTargetNotFound
+        }));
+    }
+    if URL_SAFE_NO_PAD.encode(context.bundle) != params.expected_bundle_digest.as_str() {
+        return Err(refused(E::AdmPreconditionFailed));
+    }
+    let current: bool = sqlx::query_scalar(
+        "SELECT game_world_reset_map_epoch_current($1::text::uuid,$2::text::numeric)
+         AND EXISTS (SELECT 1 FROM game_world_reset_active a JOIN game_world_reset_epochs e
+            USING (world_id,reset_epoch) WHERE a.world_id=$1::text::uuid
+            AND a.reset_epoch=$2::text::numeric AND e.target_digest=$3)",
+    )
+    .bind(&scope.world)
+    .bind(context.reset_epoch.to_string())
+    .bind(context.bundle.as_slice())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(read_error)?;
+    if !current {
+        return Err(refused(E::AdmPreconditionFailed));
+    }
+    authorize_effect(
+        tx,
+        request_json,
+        &[json!({
+            "world_id": scope.world, "channel_id": scope.channel,
+            "node_id":null, "character_id":null, "account_ref":null,
+        })],
+    )
+    .await
+    .map_err(|error| match error {
+        AuthorityError::Forbidden => refused(E::AdmForbidden),
+        AuthorityError::Expired => refused(E::AdmExpired),
+        AuthorityError::Database(error) => read_error(error),
+    })?;
+    let candidates: Vec<_> = positions(params.position)
+        .filter(|at| admits(context.movement, *at))
+        .collect();
+    let addresses = candidates.iter().copied().map(address).collect::<Vec<_>>();
+    let unoccupied = empty_operator_spawn_tiles(
+        tx,
+        context.node,
+        context.scope,
+        context.generation,
+        &addresses,
+    )
+    .await
+    .map_err(|error| match error {
+        SpellItemError::Database(error) => read_error(error),
+        SpellItemError::Rejected(_) => refused(E::AdmTargetUnavailable),
+        _ => Reply::ReadFailed,
+    })?;
+    let id =
+        decode_uuid(&request.admin_operation_id).ok_or_else(|| refused(E::AdmInvalidParams))?;
+    let placed = {
+        let mut runtime = context
+            .runtime
+            .try_lock()
+            .map_err(|_| refused(E::AdmBusy))?;
+        if runtime.binding().runtime_scope() != context.scope
+            || runtime.binding().scope_generation().get() != context.generation
+            || runtime.owner_fence().is_err()
+        {
+            return Err(refused(E::AdmTargetUnavailable));
+        }
+        let count = usize::from(params.count.get());
+        let positions = candidates
+            .into_iter()
+            .filter(|at| {
+                unoccupied.contains(&address(*at))
+                    && runtime.native_summon_cell_free(*at)
+                    && admits(context.movement, *at)
+            })
+            .take(count)
+            .collect::<Vec<_>>();
+        if positions.len() != count {
+            return Err(refused(E::AdmPreconditionFailed));
+        }
+        runtime
+            .reserve_operator_spawn(id, key, &positions)
+            .map_err(spawn_error)?
+    };
+    let placed = placed.iter().map(|member| json!({
+        "x":member.at.x, "y":member.at.y, "z":member.at.floor,
+        "actor_id":member.actor.actor_local_id(), "actor_generation":member.actor.actor_local_generation().to_string(),
+    })).collect::<Vec<_>>();
+    sqlx::query(
+        "INSERT INTO game_adm_creature_placements
+         (spawn_id,world_id,channel_id,generation,creature_key,positions)
+         VALUES ($1::text::uuid,$2::text::uuid,$3::text::uuid,$4::text::numeric,$5,$6)",
+    )
+    .bind(&request.admin_operation_id)
+    .bind(&scope.world)
+    .bind(&scope.channel)
+    .bind(context.generation.to_string())
+    .bind(key)
+    .bind(sqlx::types::Json(placed))
+    .execute(&mut **tx)
+    .await
+    .map_err(write_error)?;
+    Ok((
+        NodeResult::WorldSpawnCreature(CreatureSpawnResult {
+            spawn_id: request
+                .admin_operation_id
+                .clone()
+                .try_into()
+                .map_err(|_| refused(E::AdmInvalidParams))?,
+            count: params.count,
+        }),
+        None,
+    ))
+}
+
+fn spawn_error(error: EncounterSpawnError) -> Reply {
+    match error {
+        EncounterSpawnError::Native(CarrierError::PlanConflict) => refused(E::AdmBusy),
+        EncounterSpawnError::Native(CarrierError::CapacityExceeded) => refused(E::AdmLimitExceeded),
+        EncounterSpawnError::Native(CarrierError::InvalidCreatureTarget) => {
+            refused(E::AdmTargetNotFound)
+        }
+        _ => refused(E::AdmPreconditionFailed),
+    }
+}
+
+fn positions(anchor: SpawnPosition) -> impl Iterator<Item = MovementLocalPosition> {
+    (0_i32..=2).flat_map(move |radius| {
+        (-radius..=radius).flat_map(move |dy| {
+            (-radius..=radius).filter_map(move |dx| {
+                (dx.abs().max(dy.abs()) == radius).then_some(())?;
+                Some(MovementLocalPosition {
+                    x: anchor.x.checked_add(dx)?,
+                    y: anchor.y.checked_add(dy)?,
+                    floor: anchor.z,
+                })
+            })
+        })
+    })
+}
+
+fn admits(movement: &NativeEntryMovementCells, at: MovementLocalPosition) -> bool {
+    let NativeMovementCollisionIndex::Bundle(index) = movement.index() else {
+        return false;
+    };
+    let (Ok(x), Ok(y), Ok(z)) = (
+        u16::try_from(at.x),
+        u16::try_from(at.y),
+        i8::try_from(at.floor),
+    ) else {
+        return false;
+    };
+    let Some(floor) = z.checked_neg() else {
+        return false;
+    };
+    if index.map().facts.house_tile(TilePos { x, y, floor }) {
+        return false;
+    }
+    let cell = LogicalCell {
+        x: at.x,
+        y: at.y,
+        z: i32::from(at.floor),
+    };
+    let Ok(tile) = movement.spell_tiles().lookup(movement.scope(), cell) else {
+        return false;
+    };
+    let flags = tile.flags();
+    tile.ground_present()
+        && !flags.block_solid
+        && !flags.floor_change
+        && !flags.protection_zone
+        && !crate::map::floor::is_teleport(movement, cell)
+        && matches!(
+            movement.index().lookup(movement.scope(), cell),
+            Ok(CollisionClass::Walkable)
+        )
+}
+
+fn address(at: MovementLocalPosition) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(10);
+    bytes.extend_from_slice(&at.x.to_be_bytes());
+    bytes.extend_from_slice(&at.y.to_be_bytes());
+    bytes.extend_from_slice(&at.floor.to_be_bytes());
+    bytes
+}
+
+fn decode_uuid(value: &str) -> Option<[u8; 16]> {
+    let compact = value.replace('-', "");
+    let mut bytes = [0; 16];
+    for (index, byte) in bytes.iter_mut().enumerate() {
+        let offset = index * 2;
+        *byte = u8::from_str_radix(compact.get(offset..offset + 2)?, 16).ok()?;
+    }
+    (compact.len() == 32).then_some(bytes)
+}
+
+pub(super) async fn publish(scope: &Scope<'_, '_, '_>, receipt: Box<NodeReceipt>) -> Reply {
+    if let (NodeResult::WorldSpawnCreature(result), Some(context)) = (&receipt.result, &scope.spawn)
+    {
+        let Some(id) = decode_uuid(result.spawn_id.as_str()) else {
+            return Reply::ReadFailed;
+        };
+        let mut runtime = context.runtime.lock().await;
+        if runtime.finish_operator_spawn(id, true).is_err() {
+            return Reply::IssuedUnknown;
+        }
+    }
+    Reply::Completed { receipt }
+}
+
+/// Resolve a lost COMMIT or cancelled socket future. The shared ADM World
+/// transaction lock separates a read proving rollback from an in-flight write.
+async fn reconcile(context: &Context<'_>) -> Result<(), Reply> {
+    let pending = context.runtime.lock().await.pending_operator_spawn();
+    let Some(id) = pending else {
+        return Ok(());
+    };
+    let mut holder = match context.root.checkout_ready().checkout_outcome() {
+        CheckoutOutcome::Acquired(holder) => holder,
+        CheckoutOutcome::Busy(_) => return Ok(()),
+        CheckoutOutcome::Failed(_) => return Err(Reply::ReadFailed),
+    };
+    let mut tx = holder.begin().await.map_err(read_error)?;
+    sqlx::query("SET LOCAL lock_timeout = '100ms'")
+        .execute(&mut *tx)
+        .await
+        .map_err(read_error)?;
+    let world = uuid_text(context.scope.world_id().as_bytes());
+    let channel = context
+        .scope
+        .channel_id()
+        .ok_or_else(|| refused(E::AdmTargetUnavailable))?;
+    let scope = Scope {
+        spawn: None,
+        raid: None,
+        world: world.clone(),
+        channel: uuid_text(channel.as_bytes()),
+        registration: context.node.fact(),
+        generation: context.generation,
+    };
+    let locked: bool =
+        sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(hashtextextended($1,0))")
+            .bind(format!("admin-world:{world}"))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(read_error)?;
+    if !locked {
+        return Ok(());
+    }
+    super::check_custody(&mut tx, &scope).await?;
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_adm_creature_placements p
+            JOIN admin_node_receipts r ON r.operation_id=p.spawn_id
+            WHERE p.spawn_id=$1::text::uuid AND p.world_id=$2::text::uuid AND
+                  p.channel_id=$3::text::uuid AND p.generation=$4::text::numeric)",
+    )
+    .bind(uuid_text(&id))
+    .bind(&scope.world)
+    .bind(&scope.channel)
+    .bind(context.generation.to_string())
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(read_error)?;
+    let mut runtime = context
+        .runtime
+        .try_lock()
+        .map_err(|_| refused(E::AdmBusy))?;
+    runtime
+        .finish_operator_spawn(id, exists)
+        .map_err(|_| refused(E::AdmTargetUnavailable))?;
+    Ok(())
+}
+
+pub(in crate::node) async fn run(context: Option<Context<'_>>, stop: &CancellationToken) {
+    let Some(context) = context else {
+        stop.cancelled().await;
+        return;
+    };
+    loop {
+        if let Err(error) = reconcile(&context).await {
+            eprintln!("event=adm_creature_spawn state=reconcile error={error:?}");
+        }
+        if crate::node::cancellation::first(
+            tokio::time::sleep(Duration::from_millis(250)),
+            stop.cancelled(),
+        )
+        .await
+        .is_none()
+        {
+            return;
+        }
+    }
+}
+
+#[cfg(test)]
+pub(crate) async fn dispatch_spawn_fixture(
+    h: &crate::bestiary_postgres_harness::Harness,
+    runtime: &Mutex<ChannelRuntimeV1>,
+    movement: &NativeEntryMovementCells,
+    bundle: [u8; 32],
+    envelope: oteryn_admin_contracts::NodeAdminRequest,
+) -> crate::bestiary_postgres_harness::TestResult<Reply> {
+    let assignment = crate::bestiary_postgres_harness::scope()?;
+    let channel = assignment.channel_id().ok_or("test channel missing")?;
+    let allowlist = ["oteryn:creature.rat".into()];
+    let scope = Scope {
+        raid: None,
+        spawn: Some(Context {
+            root: &h.root,
+            node: &h.node,
+            runtime,
+            movement,
+            scope: assignment,
+            generation: 1,
+            reset_epoch: 1,
+            bundle,
+            allowlist: &allowlist,
+        }),
+        world: uuid_text(assignment.world_id().as_bytes()),
+        channel: uuid_text(channel.as_bytes()),
+        registration: h.node.fact(),
+        generation: 1,
+    };
+    h.root.await_ready().await?;
+    Ok(super::execute(&h.root, &scope, envelope).await)
+}

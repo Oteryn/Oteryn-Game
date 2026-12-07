@@ -4308,6 +4308,9 @@ pub async fn apply_physical_item_line(
     Ok(())
 }
 
+mod operator_spawn;
+pub use operator_spawn::empty_operator_spawn_tiles;
+
 /// Empty-cell projection for a read-only creature pass holding the scope Item lock.
 /// Occupied cells still require the complete current Item qualification below.
 /// The SQL projection retains at most 257 occupied addresses for 256 requested cells.

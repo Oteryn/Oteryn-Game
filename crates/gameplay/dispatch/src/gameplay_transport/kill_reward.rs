@@ -2015,6 +2015,10 @@ pub fn record_creature_kill(
     now_ms: u64,
     observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
 ) {
+    if runtime.operator_spawn_id(target).is_some() {
+        runtime.remove_dead_operator_creature(target);
+        return;
+    }
     let lethal_unix_micros = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()

@@ -40,6 +40,7 @@ pub struct PlayerRuntimeState {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CreatureCommitState {
+    pub(super) operator_spawn_id: Option<[u8; 16]>,
     pub(super) tile_entry_order: u64,
     damage: DamageReceipts,
     pub(super) conditions: ActorConditionState,

@@ -16,9 +16,11 @@
         ],
         "kind": "raid_schedule",
         "raid_key": "raid:abdendriel.bearsandwasps",
-        "raid_state_digest": "gHGKy7lLs63AyTEe1n3mcZRhZ1REEfGhTIfEMAKniJo"
+        "raid_state_digest": "gHGKy7lLs63AyTEe1n3mcZRhZ1REEfGhTIfEMAKniJo",
+        "scheduled_at_ms": 1793901600000,
+        "start_before_ms": 1793901900000
       },
-      "intent_digest": "iIF7xt0Xl7JX7tIhkJoydeuNizEcYrQOM5XtjQGYNUU",
+      "intent_digest": "GofnzrlEbgx4bupJDOS7yBVZhEAdSXrblfCWEHVKAgI",
       "operation": "world.raid.schedule",
       "operation_version": 1,
       "target": {
@@ -54,8 +56,12 @@
         "expected_bundle_digest": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
         "expected_channel_set_digest": "2Xh7PlQQmPkH8sjazRyqwgQW7g3RTCXxCjl4OTexfHI",
         "expected_raid_state_digest": "gHGKy7lLs63AyTEe1n3mcZRhZ1REEfGhTIfEMAKniJo",
+        "plan_digest": "RHmO6ieiWAN1Lqa_4v0xvNEXyB9GeWqmeEwzIbHoctE",
+        "plan_expires_at": "2026-11-05T18:05:00.000Z",
         "raid_key": "raid:abdendriel.bearsandwasps",
+        "schedule_id": "019a5620-0000-7000-8000-000000000100",
         "scheduled_at_ms": 1793901600000,
+        "stage_id": "01995d43-2944-7000-8000-000000000011",
         "start_before_ms": 1793901900000
       },
       "reason": {
@@ -65,7 +71,7 @@
       },
       "request_id": "019a5620-0000-7000-8000-000000000102",
       "risk_class": "R4",
-      "signature": "z4dYA3XyUvu2jMDDe2QvkSj0pGHfBhaLy5akI7S6kNqv8l996atdxj5QHPVhIRrfnTmbMPWytqS53KRoCu0NCA",
+      "signature": "ixIoV0-Y-JridBi6GDze0vvuT-ZbpRXzvjmGPnBWU8GoAHwDY3-A15jHPrUakWlmZAJPfqwN4vzVcNffiYGCDw",
       "signer_key_id": "fixture-platform-admin-1",
       "target": {
         "account_ref": null,
@@ -81,7 +87,7 @@
       "audit_event_ids": [],
       "completed_at": "2026-11-05T12:00:02Z",
       "dry_run_preview": {
-        "digest": "mmEhgHFsm8kbe9nrMnTUC2nxy4jl6zLmEa4shd4sIr8",
+        "digest": "YTIeSDRfYNARTXVTQpdarUjv8NS5qU0QN6js7c4n-gw",
         "effects": [
           {
             "after_revision": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
@@ -115,9 +121,43 @@
       "progress": null,
       "request_id": "019a5620-0000-7000-8000-000000000102",
       "result": null,
-      "signature": "bhCWPTcUiqz8tvQNK13upHlK5VeC1brAXmsEn4jQik9iotZ4TlLOPq_Aq2ctYFpzj3Vm6dVxjSB9K_Oot1b9Bw",
+      "signature": "Q6EXhsIMu3BO95gPmiOSiucB_nkV1wpWegYYo1nL1qmz1aVB55fhTZd7mrTM0_UEU4r7kjO06dTBc2CvBUaRCg",
       "status": "succeeded"
     }
+  },
+  "plan": {
+    "contract": "oteryn.admin-effect-job.v1",
+    "expires_at": "2026-11-05T18:05:00.000Z",
+    "job_id": "019a5620-0000-7000-8000-000000000100",
+    "stages": [
+      {
+        "deadline": "2026-11-05T18:05:00.000Z",
+        "expected_revision_digest": "Id5dPY4pC8NCfEpOcQ6xKkNIYxu8nsXh0r9IythMOe4",
+        "operation": "world.raid.schedule.fire",
+        "params": {
+          "raid_key": "raid:abdendriel.bearsandwasps",
+          "scheduled_at_ms": 1793901600000,
+          "start_before_ms": 1793901900000
+        },
+        "stage_id": "01995d43-2944-7000-8000-000000000011",
+        "targets": [
+          {
+            "account_ref": null,
+            "channel_id": "019a5620-0000-7000-8000-000000000002",
+            "character_id": null,
+            "node_id": null,
+            "world_id": "019a5620-0000-7000-8000-000000000001"
+          },
+          {
+            "account_ref": null,
+            "channel_id": "019a5620-0000-7000-8000-000000000003",
+            "character_id": null,
+            "node_id": null,
+            "world_id": "019a5620-0000-7000-8000-000000000001"
+          }
+        ]
+      }
+    ]
   },
   "refusal": {
     "admin_operation_id": "019a5620-0000-7000-8000-000000000100",
@@ -136,7 +176,7 @@
     "progress": null,
     "request_id": "019a5620-0000-7000-8000-000000000100",
     "result": null,
-    "signature": "Dyx2HgEHb4l6jv3aPkW5TCZg3cKg-gX_DbRc-_6hh40g4xQ6wpYQy_lDlHSQEO0gLfFWvcIHdlFBKTiamUVQCA",
+    "signature": "HyvcCk_wwf3W6r1oJ6WFjDbVh1sELWNwGhJPrvxUk7XHku6GSrybLbCDRh5xPVFgFqD0KXzzHHeItjVzNwlOBg",
     "status": "expired"
   },
   "request": {
@@ -171,9 +211,13 @@
       "expected_bundle_digest": "ZSvX4e6KMN-cVVGVz3t5yvxpBh-scsRzhHcJ6K1r9b8",
       "expected_channel_set_digest": "2Xh7PlQQmPkH8sjazRyqwgQW7g3RTCXxCjl4OTexfHI",
       "expected_raid_state_digest": "gHGKy7lLs63AyTEe1n3mcZRhZ1REEfGhTIfEMAKniJo",
-      "preview_digest": "mmEhgHFsm8kbe9nrMnTUC2nxy4jl6zLmEa4shd4sIr8",
+      "plan_digest": "RHmO6ieiWAN1Lqa_4v0xvNEXyB9GeWqmeEwzIbHoctE",
+      "plan_expires_at": "2026-11-05T18:05:00.000Z",
+      "preview_digest": "YTIeSDRfYNARTXVTQpdarUjv8NS5qU0QN6js7c4n-gw",
       "raid_key": "raid:abdendriel.bearsandwasps",
+      "schedule_id": "019a5620-0000-7000-8000-000000000100",
       "scheduled_at_ms": 1793901600000,
+      "stage_id": "01995d43-2944-7000-8000-000000000011",
       "start_before_ms": 1793901900000
     },
     "reason": {
@@ -183,7 +227,7 @@
     },
     "request_id": "019a5620-0000-7000-8000-000000000100",
     "risk_class": "R4",
-    "signature": "rPF9_MON40lmsma21dJgA0GylMuUCX64cAPHjW0nz8CIgKvKeBUibX_hHv8t3QaVunb8BXJM-HhB9e-5iaXWBg",
+    "signature": "IGfGKW1bBwYJDtUdlA-sif1lN9-zbwgx5DdBxbnIq-nfWFt73mWQb9uz7jUYtWSVM7AuAh1fBLT9238NaXo9DA",
     "signer_key_id": "fixture-platform-admin-1",
     "target": {
       "account_ref": null,
@@ -192,7 +236,7 @@
       "world_id": "019a5620-0000-7000-8000-000000000001"
     }
   },
-  "request_public_key": "kaKKC3Q4FZOk2UaVeSCJJq_IrYLIg5t2RDWbnrqaSzo",
+  "request_public_key": "6NpjpAymh8h8_OBcskp4bH51zEnHDbVXPwJvHGqGzqo",
   "response": {
     "admin_operation_id": "019a5620-0000-7000-8000-000000000100",
     "agent_build": "adm-g13-wire-fixture",
@@ -206,10 +250,10 @@
     "progress": null,
     "request_id": "019a5620-0000-7000-8000-000000000100",
     "result": {
-      "schedule_id": "019a5620-0000-7000-8000-000000000110"
+      "schedule_id": "019a5620-0000-7000-8000-000000000100"
     },
-    "signature": "vENCd-Z43nWiUqG3i42oHravRbQX_7KgeiU_zKWe7FGVWjosS39j5NlychGIaUy6M7jF-0LwVsbsJdJfdZfvAw",
+    "signature": "G9bCiQU6b1mm_XWM-xUaELh6r-7ge9aHWsTGuMC35ryedgLoUyVmLDP8aXWC7QP0UphuelvJIKoM-lM1t8-SDQ",
     "status": "succeeded"
   },
-  "result_public_key": "C-71qeZ55qPhNP4ng3v_MsfLX11E6gm8sOVCutakwMw"
+  "result_public_key": "QwRr_kCSs-lJlOraFdzCDYqqB7ZY_TlU644O-4vcpd4"
 }

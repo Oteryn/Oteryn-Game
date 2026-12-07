@@ -2475,14 +2475,16 @@ pub mod tests {
     pub fn door_world_with(
         item: impl Fn(&str) -> Option<ItemDefinition>,
     ) -> Result<BundleWorld, Box<dyn Error>> {
+        door_world_in(WorldId::decode(&id(1))?, ChannelId::decode(&id(2))?, item)
+    }
+
+    pub fn door_world_in(
+        world: WorldId,
+        channel: ChannelId,
+        item: impl Fn(&str) -> Option<ItemDefinition>,
+    ) -> Result<BundleWorld, Box<dyn Error>> {
         let (bytes, load) = bundle_with_items("oteryn:item.tibia.i1629", "oteryn:item.tibia.i1000");
-        Ok(boot(
-            &bytes,
-            &pins(load, 2),
-            WorldId::decode(&id(1))?,
-            ChannelId::decode(&id(2))?,
-            item,
-        )?)
+        Ok(boot(&bytes, &pins(load, 2), world, channel, item)?)
     }
 
     pub fn door_world() -> Result<BundleWorld, Box<dyn Error>> {

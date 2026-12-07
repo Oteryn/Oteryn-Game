@@ -6,6 +6,7 @@ mod calendar;
 mod claustrophobic;
 mod feroxa;
 mod lua;
+mod operator_reservation;
 mod operator_trigger;
 mod scheduler;
 mod storage;

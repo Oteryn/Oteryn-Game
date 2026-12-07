@@ -473,6 +473,22 @@
         "UNKNOWN"
       ]
     },
+    "CreatureSpawnResult": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/SpawnCount"
+        },
+        "spawn_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "spawn_id",
+        "count"
+      ]
+    },
     "DatabaseStatus": {
       "type": "object",
       "properties": {
@@ -1904,6 +1920,9 @@
           "$ref": "#/$defs/MotdResult"
         },
         {
+          "$ref": "#/$defs/RaidScheduleResult"
+        },
+        {
           "$ref": "#/$defs/RaidTriggerResult"
         },
         {
@@ -1911,6 +1930,9 @@
         },
         {
           "$ref": "#/$defs/SaveReceipt"
+        },
+        {
+          "$ref": "#/$defs/CreatureSpawnResult"
         },
         {
           "$ref": "#/$defs/WorldStateResult"
@@ -2144,6 +2166,18 @@
         "step",
         "of",
         "text"
+      ]
+    },
+    "RaidScheduleResult": {
+      "type": "object",
+      "properties": {
+        "schedule_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schedule_id"
       ]
     },
     "RaidTriggerResult": {
@@ -2492,6 +2526,12 @@
         "level",
         "progress"
       ]
+    },
+    "SpawnCount": {
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 16,
+      "minimum": 1
     },
     "StashBalance": {
       "type": "object",

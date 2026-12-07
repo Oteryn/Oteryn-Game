@@ -133,6 +133,7 @@ mod monster_summon_admission;
 
 mod native_callback_placement;
 mod native_encounter;
+pub mod operator_spawn;
 
 mod native_summon;
 
@@ -997,6 +998,7 @@ pub struct ChannelActorCarrier {
     free_head: Option<u32>,
     encounter_reservation: Option<encounter_access::ReservedEncounterSlots>,
     encounter_spawn_claims: Vec<encounter_access::EncounterSpawnClaim>,
+    operator_spawn: Option<operator_spawn::PendingOperatorSpawn>,
     /// Canonical physical tile insertion ordinal; boxed actor state retains membership order.
     tile_entry_counter: u64,
     /// AI-2 (GAME-AI-01 §4.1: "the carrier's current one-creature limit ...
@@ -1835,6 +1837,7 @@ impl ChannelActorCarrier {
             slots: slots.into_boxed_slice(),
             free_head: Some(0),
             encounter_spawn_claims: Vec::new(),
+            operator_spawn: None,
             tile_entry_counter: 0,
             corpse_projections: Vec::new(),
             death_reward_occurrences: Vec::new(),
@@ -2268,6 +2271,13 @@ impl ChannelActorCarrier {
             .ok_or(CarrierError::InvalidActorIdentity)?;
         if index >= self.slots.len() || actor_ref.actor_local_generation.0 == 0 {
             return Err(CarrierError::InvalidActorIdentity);
+        }
+        if self
+            .operator_spawn
+            .as_ref()
+            .is_some_and(|spawn| spawn.contains_actor(ExactActorRef(actor_ref)))
+        {
+            return Err(CarrierError::PlanConflict);
         }
         if self
             .activity_transfers

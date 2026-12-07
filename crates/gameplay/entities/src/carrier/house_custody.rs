@@ -60,10 +60,13 @@ impl ChannelActorCarrier {
         position: LocalPosition,
         except: Option<ActorRef>,
     ) -> bool {
-        self.house_custody.iter().any(|resident| {
-            Some(resident.actor.0) != except
-                && resident.exit.is_some_and(|exit| exit.position == position)
-        })
+        self.operator_spawn
+            .as_ref()
+            .is_some_and(|spawn| spawn.reserves(position))
+            || self.house_custody.iter().any(|resident| {
+                Some(resident.actor.0) != except
+                    && resident.exit.is_some_and(|exit| exit.position == position)
+            })
     }
 }
 

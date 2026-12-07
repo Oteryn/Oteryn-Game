@@ -172,7 +172,11 @@ fn candidates(
         .collect()
 }
 
-pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &CancellationToken) {
+pub(super) async fn run(
+    scheduler: RaidScheduler<'_, '_, '_>,
+    admin: Option<&super::config::AdminConfig>,
+    stop: &CancellationToken,
+) {
     let Some(bundle_digest) = scheduler.bundle_digest else {
         return;
     };
@@ -199,11 +203,19 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
             None
         }
     };
+    let operator = super::admin_socket::raid::Context::from_config(&scheduler, admin)
+        .ok()
+        .flatten();
     let mut next_check = 0_i64;
     loop {
         let now_ms = i64::try_from(oteryn_error_codes::unix_ms()).unwrap_or(i64::MAX);
         if let Some(sites) = robbery_sites {
             bank_robbery::observe(&scheduler, generation, sites).await;
+        }
+        if let Some(operator) = &operator
+            && let Err(error) = super::admin_socket::raid::schedule::fire_due(operator).await
+        {
+            eprintln!("event=raid_operator_schedule state=retry error={error:?}");
         }
         if scheduler.reset_epoch != 0 {
             world_changes::observe(&scheduler, generation).await;

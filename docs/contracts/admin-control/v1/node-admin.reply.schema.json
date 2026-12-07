@@ -99,6 +99,22 @@
         "recipients"
       ]
     },
+    "CreatureSpawnResult": {
+      "type": "object",
+      "properties": {
+        "count": {
+          "$ref": "#/$defs/SpawnCount"
+        },
+        "spawn_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "spawn_id",
+        "count"
+      ]
+    },
     "DrainResult": {
       "type": "object",
       "properties": {
@@ -364,6 +380,23 @@
           "properties": {
             "operation": {
               "type": "string",
+              "const": "world.raid.schedule"
+            },
+            "result": {
+              "$ref": "#/$defs/RaidScheduleResult"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
               "const": "world.raid.trigger"
             },
             "result": {
@@ -402,6 +435,23 @@
             },
             "result": {
               "$ref": "#/$defs/SaveReceipt"
+            }
+          },
+          "additionalProperties": false,
+          "required": [
+            "operation",
+            "result"
+          ]
+        },
+        {
+          "type": "object",
+          "properties": {
+            "operation": {
+              "type": "string",
+              "const": "world.spawn.creature"
+            },
+            "result": {
+              "$ref": "#/$defs/CreatureSpawnResult"
             }
           },
           "additionalProperties": false,
@@ -471,6 +521,18 @@
         "digest"
       ]
     },
+    "RaidScheduleResult": {
+      "type": "object",
+      "properties": {
+        "schedule_id": {
+          "$ref": "#/$defs/EnforcementId"
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "schedule_id"
+      ]
+    },
     "RaidTriggerResult": {
       "type": "object",
       "properties": {
@@ -527,6 +589,12 @@
       "type": "string",
       "maxLength": 20,
       "pattern": "^[1-9][0-9]*$"
+    },
+    "SpawnCount": {
+      "type": "integer",
+      "format": "uint8",
+      "maximum": 16,
+      "minimum": 1
     },
     "TeleportResult": {
       "type": "object",

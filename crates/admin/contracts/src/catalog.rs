@@ -177,9 +177,11 @@ operations! {
     SanctionUnmute => ("sanction.unmute", 2, Command, R2, "game.sanction.write", UnmuteParams, UnmuteResult),
     WorldBroadcast => ("world.broadcast", 2, Command, R2, "game.world.ops", MessageParams, BroadcastResult),
     WorldMotdSet => ("world.motd.set", 2, Command, R2, "game.world.ops", MotdParams, MotdResult),
+    WorldRaidSchedule => ("world.raid.schedule", 3, Command, R4, "game.world.events", crate::adm_g13::RaidScheduleParams, crate::adm_g13::RaidScheduleResult),
     WorldRaidTrigger => ("world.raid.trigger", 3, Command, R4, "game.world.events", crate::adm_g13::RaidTriggerParams, crate::adm_g13::RaidTriggerResult),
     WorldRestart => ("world.restart", 2, Command, R3, "game.world.ops", RestartParams, RestartResult),
     WorldSaveNow => ("world.save_now", 2, Command, R2, "game.world.ops", ReadParams, SaveReceipt),
+    WorldSpawnCreature => ("world.spawn.creature", 3, Command, R2, "game.world.events", crate::adm_g13::CreatureSpawnParams, crate::adm_g13::CreatureSpawnResult),
     WorldStateSet => ("world.state.set", 2, Command, R3, "game.world.config", WorldStateParams, WorldStateResult),
 }
 
@@ -226,9 +228,11 @@ impl Operation {
             Self::AnalyticsQuery
             | Self::WorldGet
             | Self::WorldMotdSet
+            | Self::WorldRaidSchedule
             | Self::WorldRaidTrigger
             | Self::WorldRestart
             | Self::WorldSaveNow
+            | Self::WorldSpawnCreature
             | Self::WorldStateSet => present(&target.world_id),
             Self::NodeDrain | Self::NodeGet => present(&target.node_id),
             Self::PlayerCharacterGet

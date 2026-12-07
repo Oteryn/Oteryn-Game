@@ -1,4 +1,4 @@
-//! Candidate ADM-G13 command bodies. The live catalog stays closed until negotiation.
+//! Versioned ADM-G13 raid and creature command bodies.
 use crate::{
     CONTRACT, EnforcementId, ErrorCode, Kind, Request, RiskClass, WireError, schema::insert_pair,
 };
@@ -138,6 +138,13 @@ pub struct RaidTriggerParams {
 #[serde(deny_unknown_fields)]
 pub struct RaidScheduleParams {
     pub raid_key: RaidKey,
+    pub schedule_id: EnforcementId,
+    pub stage_id: EnforcementId,
+    pub plan_digest: Digest32,
+    #[schemars(regex(
+        pattern = "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z(?![\\s\\S])"
+    ))]
+    pub plan_expires_at: String,
     pub expected_bundle_digest: Digest32,
     pub expected_raid_state_digest: Digest32,
     pub expected_channel_set_digest: Digest32,
@@ -288,6 +295,9 @@ impl Command {
                 if raid.scheduled_at_ms == 0
                     || raid.scheduled_at_ms >= raid.start_before_ms
                     || raid.start_before_ms > JCS_MAX_MILLIS
+                    || raid.schedule_id.as_str() == raid.stage_id.as_str()
+                    || (!request.dry_run && raid.schedule_id.as_str() != request.admin_operation_id)
+                    || !valid_schedule_deadline(&raid.plan_expires_at)
                 {
                     return Err(E::AdmInvalidParams);
                 }
@@ -306,6 +316,22 @@ impl Command {
         Ok(Self { world_id, params })
     }
 }
+
+fn valid_schedule_deadline(value: &str) -> bool {
+    value.len() == 24
+        && value
+            .bytes()
+            .zip(b"0000-00-00T00:00:00.000Z")
+            .all(|(got, expected)| {
+                if *expected == b'0' {
+                    got.is_ascii_digit()
+                } else {
+                    got == *expected
+                }
+            })
+}
+
+pub mod schedule;
 
 fn check_preview_mode(dry_run: bool, preview: Option<&Digest32>) -> Result<(), ErrorCode> {
     match (dry_run, preview) {

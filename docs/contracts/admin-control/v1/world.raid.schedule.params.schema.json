@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "RaidScheduleParams",
+  "type": "object",
+  "properties": {
+    "expected_bundle_digest": {
+      "$ref": "#/$defs/Digest32"
+    },
+    "expected_channel_set_digest": {
+      "$ref": "#/$defs/Digest32"
+    },
+    "expected_raid_state_digest": {
+      "$ref": "#/$defs/Digest32"
+    },
+    "plan_digest": {
+      "$ref": "#/$defs/Digest32"
+    },
+    "plan_expires_at": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z(?![\\s\\S])"
+    },
+    "preview_digest": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Digest32"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "raid_key": {
+      "$ref": "#/$defs/RaidKey"
+    },
+    "schedule_id": {
+      "$ref": "#/$defs/EnforcementId"
+    },
+    "scheduled_at_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1
+    },
+    "stage_id": {
+      "$ref": "#/$defs/EnforcementId"
+    },
+    "start_before_ms": {
+      "type": "integer",
+      "format": "uint64",
+      "maximum": 9007199254740991,
+      "minimum": 1
+    }
+  },
+  "additionalProperties": false,
+  "required": [
+    "raid_key",
+    "schedule_id",
+    "stage_id",
+    "plan_digest",
+    "plan_expires_at",
+    "expected_bundle_digest",
+    "expected_raid_state_digest",
+    "expected_channel_set_digest",
+    "scheduled_at_ms",
+    "start_before_ms"
+  ],
+  "$defs": {
+    "Digest32": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?![\\s\\S])"
+    },
+    "EnforcementId": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "RaidKey": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^raid:[a-z0-9_.-]+(?![\\s\\S])"
+    }
+  }
+}

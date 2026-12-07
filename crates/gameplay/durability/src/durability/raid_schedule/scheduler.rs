@@ -137,6 +137,8 @@ impl DurabilityRoot {
             crate::durability::raid_runner::reconcile_deadlines(&mut tx, request.world, request.now_ms).await?;
             let last_end: i64 = sqlx::query_scalar("SELECT last_end_at_ms FROM game_world_raid_scheduler_clocks WHERE world_id=encode($1,'hex')::uuid FOR UPDATE")
                 .bind(request.world.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
+            let operator_reserved = super::operator_reservation::pending(&mut tx, request.world, request.reset_epoch)
+                .await?.is_some();
             let mut legacy_running: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_raid_firings f WHERE f.world_id=encode($1,'hex')::uuid AND f.state=1 AND f.raid_key<>$2 AND NOT EXISTS(SELECT 1 FROM game_world_raid_schedule_sources s WHERE s.world_id=f.world_id AND s.raid_key=f.raid_key AND s.source_kind<>1))")
                 .bind(request.world.as_bytes().as_slice()).bind(super::FEROXA_KEY).fetch_one(&mut *tx).await?;
             let world_changes = if request.candidates.iter().any(|candidate| requirements.contains_key(candidate.key.as_str())) {
@@ -152,7 +154,7 @@ impl DurabilityRoot {
                 let source_kind: i16 = if candidate.lua.is_some() { 2 }
                     else if candidate.calendar_window.is_some() { 3 } else { 1 };
                 let legacy = source_kind == 1 && candidate.key.as_str() != super::FEROXA_KEY;
-                if (legacy && legacy_running)
+                if (legacy && (legacy_running || operator_reserved))
                     || (!legacy && !candidate.eligible)
                 { continue; }
                 super::lock(&mut tx, &recovery, request.world, &candidate.key).await

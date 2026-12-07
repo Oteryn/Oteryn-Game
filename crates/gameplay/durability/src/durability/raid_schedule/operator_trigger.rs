@@ -127,6 +127,33 @@ impl DurabilityRoot {
         catalogue: &RaidCatalogue,
         request: OperatorRaidTrigger<'_>,
     ) -> Result<PreparedOperatorRaid<'a, 'conn>, OperatorRaidTriggerError> {
+        self.prepare_operator_raid(tx, authority, node, catalogue, request, None)
+            .await
+    }
+
+    /// Consume a reservation under the same World lock used to admit it.
+    pub async fn prepare_reserved_operator_raid<'a, 'conn>(
+        &self,
+        tx: &'a mut Transaction<'conn, Postgres>,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        catalogue: &RaidCatalogue,
+        request: OperatorRaidTrigger<'_>,
+        schedule_id: &str,
+    ) -> Result<PreparedOperatorRaid<'a, 'conn>, OperatorRaidTriggerError> {
+        self.prepare_operator_raid(tx, authority, node, catalogue, request, Some(schedule_id))
+            .await
+    }
+
+    async fn prepare_operator_raid<'a, 'conn>(
+        &self,
+        tx: &'a mut Transaction<'conn, Postgres>,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        catalogue: &RaidCatalogue,
+        request: OperatorRaidTrigger<'_>,
+        schedule_id: Option<&str>,
+    ) -> Result<PreparedOperatorRaid<'a, 'conn>, OperatorRaidTriggerError> {
         use OperatorRaidTriggerError as E;
 
         let raid = catalogue.get(request.key).ok_or(E::UnknownRaid)?;
@@ -174,6 +201,14 @@ impl DurabilityRoot {
         .await?;
         if !locked {
             return Err(E::Busy);
+        }
+        let reservation =
+            super::operator_reservation::pending(tx, request.world, request.reset_epoch).await?;
+        match (reservation.as_deref(), schedule_id) {
+            (Some(active), Some(selected)) if active == selected => {}
+            (None, None) => {}
+            (_, None) => return Err(E::Busy),
+            (_, Some(_)) => return Err(E::StaleBinding),
         }
         let last_end: Option<i64> = sqlx::query_scalar(
             "SELECT last_end_at_ms FROM game_world_raid_scheduler_clocks
