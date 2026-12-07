@@ -1,5 +1,7 @@
 //! Game-owned authority checks for ADM durable owners.
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, types::Json};
 
 #[derive(Debug)]
@@ -63,6 +65,7 @@ pub enum Attempt {
     Legacy,
     Registered,
     Recorded,
+    ConflictRecorded,
 }
 
 #[derive(Debug)]
@@ -124,7 +127,7 @@ pub async fn record_effect_attempt(
         .map_err(AttemptError::Database)?;
     match attempt_status(&status)? {
         Attempt::Legacy | Attempt::Registered => Ok(()),
-        Attempt::Recorded => Err(AttemptError::Conflict),
+        Attempt::Recorded | Attempt::ConflictRecorded => Err(AttemptError::Conflict),
     }
 }
 
@@ -133,6 +136,7 @@ fn attempt_status(status: &str) -> Result<Attempt, AttemptError> {
         "disabled" => Ok(Attempt::Legacy),
         "registered" => Ok(Attempt::Registered),
         "recorded" => Ok(Attempt::Recorded),
+        "conflict_recorded" => Ok(Attempt::ConflictRecorded),
         "superseded" => Err(AttemptError::Superseded),
         _ => Err(AttemptError::Conflict),
     }
@@ -146,6 +150,9 @@ pub async fn store_effect_preview(
     digest: &str,
     preview: &Value,
 ) -> Result<(), AuthorityError> {
+    if !matches_digest(preview, digest).map_err(AuthorityError::Database)? {
+        return Err(AuthorityError::Forbidden);
+    }
     let saved: bool = sqlx::query_scalar("SELECT game_admin_store_effect_preview($1,$2,$3)")
         .bind(Json(request))
         .bind(digest)
@@ -190,4 +197,101 @@ pub async fn read_effect_ledger(
     .bind(close_reason)
     .fetch_one(tx)
     .await
+}
+
+/// Admit the signed immutable plan in the authorized parent command's effect
+/// transaction. The parent receipt must commit before stages can start.
+pub async fn admit_effect_job(
+    tx: &mut PgConnection,
+    signed_request: &Value,
+    agent: &str,
+    plan: &Value,
+    plan_digest: &str,
+) -> Result<bool, sqlx::Error> {
+    if !matches_digest(plan, plan_digest)? {
+        return Ok(false);
+    }
+    sqlx::query_scalar("SELECT game_admin_admit_effect_job($1,$2,$3,$4)")
+        .bind(Json(signed_request))
+        .bind(agent)
+        .bind(Json(plan))
+        .bind(plan_digest)
+        .fetch_one(tx)
+        .await
+}
+
+pub struct EffectStageExecution<'a> {
+    pub stage_id: &'a str,
+    pub authorization_revision: i64,
+    pub agent_id: &'a str,
+    pub owner_epoch: i64,
+    pub operation: &'a str,
+    pub observed_revision_digest: &'a str,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
+pub enum EffectStageDecision {
+    Authorized { stage: Value },
+    Committed { receipt: Value },
+    Refused { receipt: Value },
+}
+
+/// Recheck Game service and originating staff authority while the owner holds
+/// the actual domain target locks. A refusal is itself a durable stage outcome.
+pub async fn begin_effect_stage(
+    tx: &mut PgConnection,
+    execution: &EffectStageExecution<'_>,
+) -> Result<Option<EffectStageDecision>, sqlx::Error> {
+    let decision: Option<Json<EffectStageDecision>> =
+        sqlx::query_scalar("SELECT game_admin_begin_effect_stage($1::uuid,$2,$3,$4,$5,$6)")
+            .bind(execution.stage_id)
+            .bind(execution.authorization_revision)
+            .bind(execution.agent_id)
+            .bind(execution.owner_epoch)
+            .bind(execution.operation)
+            .bind(execution.observed_revision_digest)
+            .fetch_one(tx)
+            .await?;
+    Ok(decision.map(|Json(value)| value))
+}
+
+/// Finish only an authorized stage in the same effect transaction. A deferred
+/// database guard rejects a commit missing its receipt or past its deadline.
+pub async fn commit_effect_stage(
+    tx: &mut PgConnection,
+    execution: &EffectStageExecution<'_>,
+    result: &Value,
+) -> Result<Option<Value>, sqlx::Error> {
+    sqlx::query_scalar("SELECT game_admin_commit_effect_stage($1::uuid,$2,$3)")
+        .bind(execution.stage_id)
+        .bind(execution.authorization_revision)
+        .bind(Json(result))
+        .fetch_one(tx)
+        .await
+}
+
+/// Read the authorized stage cut with a Game control credential. A close can
+/// seal an expired or superseded stage before a new decision is issued.
+pub async fn read_effect_stage(
+    tx: &mut PgConnection,
+    execution: &EffectStageExecution<'_>,
+    plan_digest: &str,
+    close: bool,
+) -> Result<Option<Value>, sqlx::Error> {
+    sqlx::query_scalar("SELECT game_admin_read_effect_stage($1::uuid,$2,$3,$4,$5,$6)")
+        .bind(execution.stage_id)
+        .bind(execution.authorization_revision)
+        .bind(plan_digest)
+        .bind(execution.agent_id)
+        .bind(execution.owner_epoch)
+        .bind(close)
+        .fetch_one(tx)
+        .await
+}
+
+fn matches_digest(body: &Value, digest: &str) -> Result<bool, sqlx::Error> {
+    let canonical =
+        serde_jcs::to_vec(body).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
+    Ok(URL_SAFE_NO_PAD.encode(Sha256::digest(canonical)) == digest)
 }

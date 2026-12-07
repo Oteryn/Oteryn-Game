@@ -43,7 +43,7 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/adm-g16/world.retire.json` | `e40a43210270d66d12c69bf1d8764ceb1440cc5c6f193e3a62c0c1542accb373` |
 | `fixtures/adm-g16/world.retire.params.schema.json` | `63e7fde8ea2d672ed7119fd9e6cd40cca1692bb59a9d69401c6ae9d95cb0ce01` |
 | `fixtures/adm-g16/world.retire.result.schema.json` | `1673a7f05c0b145751abfc1e83afdc7848b6e6b3a94aa957e507bfd135976ddb` |
-| `gpo-0.md` | `d8e19d5af3c20f5462dd728c17957974d1217bcab204b0a51d0a3707abb32efa` |
+| `gpo-0.md` | `c4fb34baba56bd9ca2918d8bf8282f311a988e07be13a8e10f1d005cec1c27f1` |
 | `node-admin.command.schema.json` | `5f45bdd7faf39ad9e6a8814b27f64e46a3e2effabeb7963072d4bc5f37df9b8b` |
 | `node-admin.reply.schema.json` | `5995b18c2e464d064230d61d2be0c6c8e3d91605ba5522f5c589c819ba78c2ed` |
 | `node-admin.request.schema.json` | `13d6e693605256f3af5a457a969ea4e2030635d9e288678657c75f403ac7b0df` |
