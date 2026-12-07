@@ -1,4 +1,6 @@
+use super::runtime_status::workers::{self, Worker};
 use oteryn_error_codes::{Level, Span};
+use std::time::Duration;
 
 oteryn_error_codes::error_kinds! {
     /// A bounded scheduler pass could not complete and will be retried.
@@ -7,15 +9,12 @@ oteryn_error_codes::error_kinds! {
     }
 }
 
-pub(super) fn job(name: &'static str) -> Span {
+pub(super) fn job(level: Level, name: &'static str) -> Span {
     super::serve::install_error_sink();
-    let mut span = Span::start(Level::Info, "scheduler", "job", None);
+    let mut span = Span::start(level, "scheduler", "job", None);
     span.field("name", name);
     span
 }
-
-use super::runtime_status::workers::{self, Worker};
-use std::time::Duration;
 
 pub(in crate::node) struct Pass {
     worker: Worker,
@@ -25,7 +24,11 @@ pub(in crate::node) struct Pass {
 
 pub(in crate::node) fn pass(worker: Worker, name: &'static str, delay: Option<Duration>) -> Pass {
     workers::begin(worker);
-    let mut span = job(name);
+    let level = match worker {
+        Worker::Guild | Worker::HouseRent | Worker::Market => Level::Info,
+        _ => Level::Debug,
+    };
+    let mut span = job(level, name);
     span.set_outcome("cancelled");
     Pass {
         worker,

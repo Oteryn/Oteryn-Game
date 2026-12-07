@@ -1,9 +1,10 @@
 //! One process-local boot report. Its rows come from the fixed boot stages.
 
-use super::serve::{BootError, PROCESS, emit};
+use super::serve::{BOOT_TRACE, BootError, PROCESS, emit};
 use oteryn_error_codes::{ErrorCode, FieldValue, Level, Line, unix_ms};
 use serde::Serialize;
 use std::{
+    collections::VecDeque,
     sync::{Mutex, OnceLock},
     time::Instant,
 };
@@ -93,12 +94,22 @@ struct Row {
 }
 
 #[derive(Clone, Serialize)]
+struct Failure {
+    step: &'static str,
+    at_ms: u64,
+    code: String,
+}
+
+const MAX_FAILURES: usize = 32;
+
+#[derive(Clone, Serialize)]
 pub(super) struct Report {
     state: State,
     build_id: String,
     content_revision: Option<String>,
     error_code: Option<String>,
     steps: Vec<Row>,
+    failures: VecDeque<Failure>,
 }
 
 impl Report {
@@ -108,6 +119,7 @@ impl Report {
             build_id: oteryn_error_codes::build_id(env!("CARGO_PKG_VERSION")),
             content_revision: None,
             error_code: None,
+            failures: VecDeque::with_capacity(MAX_FAILURES),
             steps: NAMES
                 .iter()
                 .map(|&name| Row {
@@ -144,6 +156,20 @@ impl Report {
         if status == Status::Retry {
             row.retry_count = row.retry_count.saturating_add(1);
         }
+        if let Some(code) = code {
+            self.record_failure(step.name(), code);
+        }
+    }
+
+    fn record_failure(&mut self, step: &'static str, code: ErrorCode) {
+        if self.failures.len() == MAX_FAILURES {
+            self.failures.pop_front();
+        }
+        self.failures.push_back(Failure {
+            step,
+            at_ms: unix_ms(),
+            code: code_text(code),
+        });
     }
 
     fn finish(&mut self, result: &Result<(), BootError>) -> Vec<&'static str> {
@@ -161,9 +187,15 @@ impl Report {
                         failed.push(row.name);
                     }
                 }
+                for &step in &failed {
+                    self.record_failure(step, error.code());
+                }
             }
             Ok(()) if self.state == State::Booting => {
                 self.state = State::Cancelled;
+                for row in &mut self.steps {
+                    row.duration_ms = row.timer.map(elapsed_ms);
+                }
             }
             _ => {}
         }
@@ -191,7 +223,7 @@ fn report() -> std::sync::MutexGuard<'static, Report> {
 pub(super) fn snapshot() -> Report {
     let mut snapshot = report().clone();
     for row in &mut snapshot.steps {
-        if matches!(row.status, Status::Running | Status::Retry) {
+        if snapshot.state == State::Booting && row.status == Status::Running {
             row.duration_ms = row.timer.map(elapsed_ms);
         }
     }
@@ -223,22 +255,30 @@ pub(super) fn complete<T>(step: Step, result: Result<T, BootError>) -> Result<T,
 }
 
 pub(super) fn failed(step: Step, code: ErrorCode) {
+    failed_detail(step, code, None);
+}
+
+pub(super) fn failed_detail(step: Step, code: ErrorCode, detail: Option<&str>) {
     report().update(step, Status::Failed, Some(code), None);
-    log(step.name(), "boot_step_failed", code);
+    log(step.name(), "boot_step_failed", code, detail);
 }
 
 pub(super) fn retry(step: Step, code: ErrorCode) {
-    report().update(step, Status::Retry, Some(code), None);
-    log(step.name(), "boot_step_retry", code);
+    retry_detail(step, code, None);
 }
 
-fn log(step: &'static str, event: &'static str, code: ErrorCode) {
-    emit(
-        PROCESS,
-        &Line::new(Level::Warn, "node", event)
-            .code(code)
-            .field("step", FieldValue::Token(step)),
-    );
+pub(super) fn retry_detail(step: Step, code: ErrorCode, detail: Option<&str>) {
+    report().update(step, Status::Retry, Some(code), None);
+    log(step.name(), "boot_step_retry", code, detail);
+}
+
+fn log(step: &'static str, event: &'static str, code: ErrorCode, detail: Option<&str>) {
+    let mut line = Line::new(Level::Warn, "node", event)
+        .code(code)
+        .field("step", FieldValue::Token(step));
+    line.trace = BOOT_TRACE.get().map(String::as_str);
+    line.detail = detail;
+    emit(PROCESS, &line);
 }
 
 pub(super) fn ready() {
@@ -249,7 +289,7 @@ pub(super) fn finish(result: &Result<(), BootError>) {
     let failed = report().finish(result);
     if let Err(error) = result {
         for name in failed {
-            log(name, "boot_step_failed", error.code());
+            log(name, "boot_step_failed", error.code(), None);
         }
     }
 }
@@ -275,6 +315,7 @@ mod tests {
         assert!(row.status == Status::Ok);
         assert_eq!(row.retry_count, 1);
         assert_eq!(row.error_code.as_deref(), Some("E2004"));
+        assert_eq!(report.failures[0].code, "E2004");
         assert!(row.started_at_ms.is_some());
         assert!(row.duration_ms.is_some());
 

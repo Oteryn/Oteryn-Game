@@ -241,7 +241,7 @@ impl From<StartupError> for BootError {
 }
 
 static PROCESS_STARTED_AT: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-static BOOT_TRACE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+pub(super) static BOOT_TRACE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 static LAST_ERRORS: std::sync::OnceLock<std::sync::Mutex<std::collections::VecDeque<OpsError>>> =
     std::sync::OnceLock::new();
 pub(super) const PROCESS: &str = "oteryn-game-server";
@@ -2456,11 +2456,12 @@ where
         };
         runs += 1;
         if runs >= PENDING_RECONCILE_ATTEMPTS || !retryable(&error) {
-            boot_report::failed(step, failure.code());
+            let detail = boot_step_detail(step.name(), &error);
+            boot_report::failed_detail(step, failure.code(), Some(&detail));
             return Err(error);
         }
-        boot_report::retry(step, failure.code());
-        event(&boot_step_retry_line(step.name(), runs, &error));
+        let detail = boot_step_retry_detail(step.name(), runs, &error);
+        boot_report::retry_detail(step, failure.code(), Some(&detail));
         root.request_ready();
         if root.maintain_ready_once().await.is_err() {
             coded_event(
@@ -2491,11 +2492,8 @@ fn boot_step_detail(step: &str, error: &impl std::fmt::Debug) -> String {
     format!("step=\"{step}\" error={error:?}")
 }
 
-fn boot_step_retry_line(step: &str, runs: u32, error: &impl std::fmt::Debug) -> String {
-    format!(
-        "event=boot_step_retry run={runs} {}",
-        boot_step_detail(step, error)
-    )
+fn boot_step_retry_detail(step: &str, runs: u32, error: &impl std::fmt::Debug) -> String {
+    format!("run={runs} {}", boot_step_detail(step, error))
 }
 
 /// D3 step 4: establish S2 custody, confirm the recorded descriptor and
@@ -2640,6 +2638,7 @@ pub(crate) fn check_chest_quest_transitions(
 /// Boot passes the node's declared served revision, `readiness.content_revision` (D634; §1.2's
 /// `REVISIONS[0]` is no valid quest or Character revision). Transitions with a `Computed` effect
 /// load and refuse `NOT_SUPPORTED` (§1.3).
+#[cfg(test)]
 pub(crate) use super::quest_log_content::load_quest_catalogue;
 
 /// #935 activation issuer: before the Channel runtime, listener or control socket exists, activate
@@ -3186,6 +3185,10 @@ async fn handle_control(stream: &mut UnixStream) -> Option<Vec<u8>> {
     Some(request)
 }
 
+fn control_health_reply(request: &[u8], root: &DurabilityRoot) -> Option<String> {
+    (request == b"health\n").then(|| control_health(root))
+}
+
 /// Bounded, privacy-safe node health for local read-only operations clients.
 fn control_health(root: &DurabilityRoot) -> String {
     let last_errors = LAST_ERRORS
@@ -3283,13 +3286,16 @@ async fn control_loop(
         let connection = connection.as_deref();
         let served = tokio::time::timeout(CONTROL_DEADLINE, async {
             let request = handle_control(&mut stream).await;
-            let (answer, event_name) = match request {
-                Some(request) if request == b"health\n" => (control_health(root), "ops_health"),
-                Some(request) if control_diagnose(&request).is_some() => (
+            let health_reply = request
+                .as_deref()
+                .and_then(|request| control_health_reply(request, root));
+            let (answer, event_name) = match (health_reply, request) {
+                (Some(reply), _) => (reply, "ops_health"),
+                (_, Some(request)) if control_diagnose(&request).is_some() => (
                     control_diagnose(&request).unwrap_or_else(|| "[]".to_owned()),
                     "ops_diagnose",
                 ),
-                Some(request) if request.starts_with(b"qualify ") => (
+                (_, Some(request)) if request.starts_with(b"qualify ") => (
                     Box::pin(qualification_fixture::prepare(
                         root, authority, proof, config, native, premium, &request,
                     ))
@@ -3298,7 +3304,7 @@ async fn control_loop(
                     "character_bootstrap",
                 ),
                 #[cfg(any(test, feature = "qualification-spawn"))]
-                Some(request) if request.starts_with(b"inspect-damage ") => (
+                (_, Some(request)) if request.starts_with(b"inspect-damage ") => (
                     Box::pin(qualification_fixture::inspect_damage(
                         config, spawn, &request,
                     ))
@@ -3307,20 +3313,20 @@ async fn control_loop(
                     "qualification_damage",
                 ),
                 #[cfg(any(test, feature = "qualification-spawn"))]
-                Some(request) if request.starts_with(b"inspect-forge ") => (
+                (_, Some(request)) if request.starts_with(b"inspect-forge ") => (
                     qualification_fixture::inspect_forge(config, spawn, &request)
                         .await
                         .unwrap_or_else(|| "rejected reason=forge_census_unavailable".to_owned()),
                     "qualification_forge",
                 ),
-                Some(request) if is_control_spawn(&request) => (
+                (_, Some(request)) if is_control_spawn(&request) => (
                     Box::pin(qualification_fixture::spawn(
                         root, authority, proof, config, native, spawn, &request,
                     ))
                     .await,
                     "character_bootstrap",
                 ),
-                Some(request) if parse_operation_id(&request).is_some() => {
+                (_, Some(request)) if parse_operation_id(&request).is_some() => {
                     let Some(operation) = parse_operation_id(&request) else {
                         return;
                     };
@@ -5641,12 +5647,10 @@ assignment_epoch = 1
             ),
             "step=\"custody claim\" error=Database(Database(None))"
         );
-        let line = boot_step_retry_line("descriptor", 2, &DurabilityError::RootUnavailable);
-        let (level, module, event, detail) = split_event(&line);
-        assert_eq!(level, oteryn_error_codes::Level::Info);
-        assert_eq!(module, "node");
-        assert_eq!(event, "boot_step_retry");
-        assert_eq!(detail, "run=2 step=\"descriptor\" error=RootUnavailable");
+        assert_eq!(
+            boot_step_retry_detail("descriptor", 2, &DurabilityError::RootUnavailable),
+            "run=2 step=\"descriptor\" error=RootUnavailable"
+        );
     }
 
     #[test]
@@ -6212,6 +6216,26 @@ assignment_epoch = 1
         assert!(!text.contains("character_id"));
     }
 
+    #[tokio::test]
+    async fn boot_report_is_returned_by_local_control_health()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let root = DurabilityRoot::connect_test_runtime("postgres://node@127.0.0.1:1/game")?;
+        let (mut client, mut server) = UnixStream::pair()?;
+        client.write_all(b"health\n").await?;
+        client.shutdown().await?;
+        let request = handle_control(&mut server).await.ok_or("health request")?;
+        let reply = control_health_reply(&request, &root).ok_or("health response")?;
+        server.write_all(reply.as_bytes()).await?;
+        server.shutdown().await?;
+        let mut response = Vec::new();
+        client.read_to_end(&mut response).await?;
+        let response: serde_json::Value = serde_json::from_slice(&response)?;
+        assert!(response["boot_report"]["build_id"].is_string());
+        assert!(response["boot_report"]["steps"].is_array());
+        assert_eq!(response["workers"].as_array().map(Vec::len), Some(8));
+        Ok(())
+    }
+
     #[test]
     fn diagnose_filter_accepts_only_a_registered_code_shape() {
         assert!(control_diagnose(b"diagnose\n").is_some());
@@ -6223,7 +6247,10 @@ assignment_epoch = 1
     #[test]
     fn scheduler_failures_reach_health_and_diagnose() {
         {
-            let mut span = super::super::scheduler_diagnostics::job("test_pass");
+            let mut span = super::super::scheduler_diagnostics::job(
+                oteryn_error_codes::Level::Info,
+                "test_pass",
+            );
             span.set_outcome("failed");
             span.set_code(
                 super::super::scheduler_diagnostics::SchedulerErrorKind::JobFailed.code(),

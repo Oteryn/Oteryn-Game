@@ -7,6 +7,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::File,
     io::{self, Write},
+    os::unix::fs::FileExt,
     path::Path,
     sync::{Mutex, OnceLock},
 };
@@ -28,6 +29,7 @@ struct RotatingFile {
     owner: u32,
     active: File,
     bytes: u64,
+    needs_newline: bool,
     limit: u64,
     _lock: File,
 }
@@ -39,6 +41,10 @@ impl RotatingFile {
         let owner = super::secure_file::effective_uid();
         let directory = super::secure_file::open_read_directory(directory_path, owner)
             .map_err(|_| io::ErrorKind::PermissionDenied)?;
+        Self::open_at(directory, name, owner, limit)
+    }
+
+    fn open_at(directory: OwnedFd, name: &OsStr, owner: u32, limit: u64) -> io::Result<Self> {
         let previous = suffix(name, ".1");
         let lock = open_file(
             &directory,
@@ -57,6 +63,10 @@ impl RotatingFile {
         }
         let active = open_file(&directory, name, owner, log_mode())?;
         let bytes = validate_file(&fstat(&active)?, owner, limit)?;
+        let mut last = *b"\n";
+        if bytes != 0 {
+            active.read_exact_at(&mut last, bytes - 1)?;
+        }
         Ok(Self {
             directory,
             name: name.to_owned(),
@@ -64,6 +74,7 @@ impl RotatingFile {
             owner,
             active,
             bytes,
+            needs_newline: last[0] != b'\n',
             limit,
             _lock: lock,
         })
@@ -74,15 +85,21 @@ impl RotatingFile {
         if line.len() > MAX_LINE_BYTES || size > self.limit {
             return Err(io::ErrorKind::InvalidData.into());
         }
-        if self.bytes + size > self.limit {
+        if self.bytes + size + u64::from(self.needs_newline) > self.limit {
             renameat(&self.directory, &self.name, &self.directory, &self.previous)?;
             self.active = open_file(&self.directory, &self.name, self.owner, log_mode())?;
             self.bytes = 0;
+            self.needs_newline = false;
         }
-        let mut record = line.as_bytes().to_vec();
+        let mut record = Vec::with_capacity(line.len() + 2);
+        if self.needs_newline {
+            record.push(b'\n');
+        }
+        record.extend_from_slice(line.as_bytes());
         record.push(b'\n');
         self.active.write_all(&record)?;
-        self.bytes += size;
+        self.bytes += record.len() as u64;
+        self.needs_newline = false;
         Ok(())
     }
 }
@@ -114,7 +131,7 @@ fn open_file(dir: &OwnedFd, name: &OsStr, owner: u32, mode: Mode) -> io::Result<
     let fd = openat(
         dir,
         name,
-        OFlags::WRONLY
+        OFlags::RDWR
             | OFlags::APPEND
             | OFlags::CREATE
             | OFlags::NOFOLLOW
@@ -178,8 +195,24 @@ mod tests {
             }
         }
         let scratch = Scratch(path);
-        let log = scratch.0.join("node.log");
-        let mut sink = RotatingFile::open(&log, 10)?;
+        let name = OsStr::new("node.log");
+        let log = scratch.0.join(name);
+        let open = || {
+            // The Cloud test sandbox maps / to a non-root UID. Pin this test's own
+            // directory directly so the rotation test is independent of that mapping.
+            let directory = rustix::fs::open(
+                &scratch.0,
+                OFlags::RDONLY | OFlags::DIRECTORY | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+                Mode::empty(),
+            )?;
+            RotatingFile::open_at(
+                directory,
+                name,
+                super::super::secure_file::effective_uid(),
+                10,
+            )
+        };
+        let mut sink = open()?;
         sink.write("1234")?;
         sink.write("5678")?;
         sink.write("9012")?;
@@ -190,11 +223,17 @@ mod tests {
             std::fs::read_to_string(scratch.0.join("node.log.1"))?,
             "9012\n3456\n"
         );
-        assert!(RotatingFile::open(&log, 10).is_err());
+        assert!(open().is_err());
         drop(sink);
-        let mut reopened = RotatingFile::open(&log, 10)?;
+        let mut reopened = open()?;
         reopened.write("abcd")?;
-        assert_eq!(std::fs::metadata(log)?.len(), 10);
+        assert_eq!(std::fs::metadata(&log)?.len(), 10);
+        drop(reopened);
+        // Simulate a process interrupted partway through its last append.
+        std::fs::write(&log, "partial")?;
+        let mut reopened = open()?;
+        reopened.write("!")?;
+        assert_eq!(std::fs::read_to_string(log)?, "partial\n!\n");
         Ok(())
     }
 }

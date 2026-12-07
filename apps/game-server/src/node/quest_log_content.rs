@@ -14,6 +14,7 @@ use std::sync::Arc;
 
 type Loaded = (Arc<QuestStateCatalogue>, QuestLogLines, String);
 
+#[cfg(test)]
 pub(crate) fn load_quest_catalogue(
     load: impl FnOnce(&str) -> Result<LoweredQuestState, QuestLoadError>,
     content_revision: &str,

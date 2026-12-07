@@ -125,7 +125,7 @@ pub(in crate::node) fn project(
 pub(super) async fn observe(
     scheduler: &RaidScheduler<'_, '_, '_>,
     generation: ScopeOwnershipGeneration,
-) -> Result<(), crate::durability::DurabilityError> {
+) -> Result<bool, crate::durability::DurabilityError> {
     let scope = crate::foundation::RuntimeScopeRefV1::channel(scheduler.world, scheduler.channel);
     // Database fences are acquired before the brief synchronous runtime projection.
     // A busy Channel retries on the next supervision tick; no DB await holds its mutex.

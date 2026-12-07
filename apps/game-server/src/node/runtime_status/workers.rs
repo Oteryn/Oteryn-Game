@@ -32,7 +32,7 @@ const NAMES: [&str; 8] = [
 #[derive(Clone, Copy, Serialize)]
 struct JobError {
     at_ms: u64,
-    code: u16,
+    code: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -83,7 +83,7 @@ pub(in crate::node) fn begin(worker: Worker) {
     row.lag_ms = row.next_due.take().map(millis_late);
 }
 
-pub(in crate::node) fn complete(worker: Worker, delay: Option<Duration>, error: Option<u16>) {
+pub(in crate::node) fn complete(worker: Worker, delay: Option<Duration>, error: Option<u32>) {
     let mut rows = workers();
     let row = &mut rows[worker as usize];
     row.next_due = delay.map(|delay| Instant::now() + delay);

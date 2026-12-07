@@ -139,16 +139,9 @@ pub(super) async fn prepare_channel(
         {
             Ok(template) => Some(template),
             Err(reason) => {
-                let detail = format!("state=unavailable reason={reason:?}");
-                emit(
-                    PROCESS,
-                    &oteryn_error_codes::Line::new(
-                        oteryn_error_codes::Level::Warn,
-                        "node",
-                        "soulpit_template",
-                    )
-                    .code(BootErrorKind::ContentActivationRefused.code())
-                    .detail(&detail),
+                coded_event(
+                    &format!("event=soulpit_template state=unavailable reason={reason:?}"),
+                    BootErrorKind::ContentActivationRefused,
                 );
                 None
             }
