@@ -1,0 +1,18 @@
+{
+  "id": 743,
+  "name": "NPC_PACKED_QUOTES_V1",
+  "constant": "trade_details::CAPABILITY_NPC_PACKED_QUOTES_V1",
+  "requires": [
+    501,
+    589
+  ],
+  "acceptance_requires": true,
+  "commands": [],
+  "domains": [],
+  "supersedes": [],
+  "offers": {
+    "production": false,
+    "item_view": false,
+    "bundle_world": true
+  }
+}

@@ -1525,3 +1525,223 @@ fn negotiated_house_move_only_sequences_proven_outcomes() -> Result<(), String> 
         Ok(())
     })
 }
+
+#[test]
+fn house_packed_purchase_keeps_the_owner_result_after_a_holder_park() -> Result<(), String> {
+    house_packed_purchase(PackedPurchase::Committed)
+}
+
+#[test]
+fn house_packed_purchase_guard_read_failure_is_a_typed_refusal() -> Result<(), String> {
+    house_packed_purchase(PackedPurchase::GuardReadFailed)
+}
+
+#[test]
+fn house_packed_purchase_leaves_the_issued_unknown_ordinal_pending() -> Result<(), String> {
+    house_packed_purchase(PackedPurchase::IssuedUnknown)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PackedPurchase {
+    Committed,
+    GuardReadFailed,
+    IssuedUnknown,
+}
+
+fn house_packed_purchase(outcome: PackedPurchase) -> Result<(), String> {
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, decode_command_result, encode_client_command,
+    };
+    use oteryn_protocol_oteryn::{npc_service as wire, world_spatial_entities::EntityRef};
+    use tokio::io::AsyncWriteExt;
+
+    struct PackedTrade {
+        outcome: PackedPurchase,
+        writes: Cell<usize>,
+        ledger: crate::gameplay_transport::session_ingress::SessionCommands,
+    }
+
+    impl FreshAdmissionAuthority for PackedTrade {
+        fn session_commands(
+            &self,
+        ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+            Some(&self.ledger)
+        }
+
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+            Ok(Some((1, vec![1])))
+        }
+
+        async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+            Some(WorldSpatialObservation {
+                content_generation: [1; 32],
+                actor_position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                    x: 100,
+                    y: 100,
+                    floor: 7,
+                },
+            })
+        }
+
+        async fn activity_transfer_input(
+            &self,
+            _: AdmittedSession,
+        ) -> Result<(), crate::durability::DurabilityError> {
+            if self.outcome == PackedPurchase::GuardReadFailed {
+                return Err(sqlx::Error::PoolClosed.into());
+            }
+            Ok(())
+        }
+
+        async fn npc_trade_with_delivery(
+            &self,
+            _: ExactActorRef,
+            _: UseCommand,
+            _: wire::NpcTradeIntent,
+            packed: bool,
+        ) -> crate::gameplay_transport::npc_trade_command::NpcTradeStep {
+            assert!(packed);
+            self.writes.set(self.writes.get() + 1);
+            crate::gameplay_transport::park_command(crate::gameplay_transport::HolderBusy);
+            if self.outcome == PackedPurchase::IssuedUnknown {
+                crate::gameplay_transport::npc_trade_command::NpcTradeStep::Unknown
+            } else {
+                crate::gameplay_transport::npc_trade_command::NpcTradeStep::Traded
+            }
+        }
+    }
+
+    run_command_test(move || async move {
+        tokio::time::pause();
+        let (admitted, _) = command_fixture(&[
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            oteryn_protocol_oteryn::hireling::CAPABILITY_HIRELING_V1,
+            oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
+        ])?;
+        let owner = PackedTrade {
+            outcome,
+            writes: Cell::new(0),
+            ledger: Default::default(),
+        };
+        let payload = wire::encode_npc_trade_intent_for(
+            &wire::NpcTradeIntent {
+                npc_actor: EntityRef {
+                    identity: [1;
+                        oteryn_protocol_oteryn::world_spatial_entities::ENTITY_IDENTITY_BYTES],
+                    generation: 1,
+                },
+                catalogue_revision: 1,
+                offer_index: 0,
+                side: wire::NpcTradeSide::Buy,
+                quantity: 1,
+                expected_unit_price: 10,
+            },
+            true,
+        )
+        .map_err(|e| format!("{e:?}"))?;
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            let end = serve(
+                &mut server,
+                admitted,
+                &owner,
+                &owner,
+                &mut None,
+                Join {
+                    policy: IDLE_LIVENESS,
+                    integrity: &mut integrity::Integrity::default(),
+                    require_session_binding: false,
+                    deadline: None,
+                    repaired_io: None,
+                },
+            )
+            .await;
+            drop(server);
+            end
+        };
+        let driving = async {
+            loop {
+                let frame = read_frame(&mut client).await.map_err(|e| e.to_string())?;
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::SnapshotCommit {
+                    break;
+                }
+            }
+            let frame = encode_client_command(
+                admitted.continuity.connection_generation,
+                &ClientCommandValue {
+                    command_id: 1,
+                    command_type: wire::COMMAND_TYPE_NPC_TRADE_INTENT,
+                    payload: &payload,
+                },
+            )
+            .map_err(|e| format!("{e:?}"))?;
+            write_frame(&mut client, &frame)
+                .await
+                .map_err(|e| e.to_string())?;
+            loop {
+                let frame = match read_frame(&mut client).await {
+                    Ok(frame) => frame,
+                    Err(_) if outcome == PackedPurchase::IssuedUnknown => return Ok(()),
+                    Err(error) => return Err(error.to_string()),
+                };
+                let envelope = decode_wire_envelope(&frame).map_err(|e| format!("{e:?}"))?;
+                if envelope.message_type() == MessageType::CommandResult {
+                    assert!(outcome != PackedPurchase::IssuedUnknown);
+                    let reply =
+                        decode_command_result(envelope.payload()).map_err(|e| format!("{e:?}"))?;
+                    let (status, disposition) = if outcome == PackedPurchase::GuardReadFailed {
+                        (
+                            CommandStatus::Rejected,
+                            wire::NpcIntentDisposition::RateLimited,
+                        )
+                    } else {
+                        (CommandStatus::Accepted, wire::NpcIntentDisposition::Ok)
+                    };
+                    assert_eq!((reply.command_id, reply.status), (1, status));
+                    assert_eq!(
+                        wire::decode_npc_intent_result(reply.payload),
+                        Ok(disposition)
+                    );
+                    break;
+                }
+            }
+            client.shutdown().await.map_err(|e| e.to_string())?;
+            Ok::<_, String>(())
+        };
+
+        let (ended, reply) = tokio::time::timeout(Duration::from_secs(3), async {
+            tokio::join!(serving, driving)
+        })
+        .await
+        .map_err(
+            |_| "House must publish the packed purchase result after the owner's holder wait",
+        )?;
+        reply?;
+        assert_eq!(
+            owner.writes.get(),
+            usize::from(outcome != PackedPurchase::GuardReadFailed),
+            "unexpected packed purchase issuance"
+        );
+        if outcome == PackedPurchase::IssuedUnknown {
+            assert!(
+                matches!(ended, Err(end) if matches!(*end, ConnectionEnd::AdmittedThenDisconnected(_)))
+            );
+            let (reference, wire, _) = owner
+                .ledger
+                .pending_use_receipt(admitted.game_session_id)
+                .flatten()
+                .ok_or("House must retain the original receipt key")?;
+            assert_eq!(reference.command_id().get(), 1);
+            assert_eq!(wire, payload);
+        }
+        Ok(())
+    })
+}

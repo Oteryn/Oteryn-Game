@@ -400,6 +400,33 @@ impl SessionCommands {
         self.retain_native_result(command, ProvenNativeReply::HirelingSummon(active))
     }
 
+    pub(super) fn complete_packed_npc_trade(
+        &self,
+        command: crate::foundation::CommandRef,
+        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
+    ) -> Option<()> {
+        use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, encode_npc_intent_result};
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if state.active {
+            return None;
+        }
+        let Some(pending) = &state.pending_use else {
+            // Another authenticated recovery may have settled the same ordinal.
+            return (state.ingress.outstanding() == 0).then_some(());
+        };
+        if pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::PackedNpcTrade))
+        {
+            return None;
+        }
+        state.complete_reconciled(
+            command.command_id(),
+            disposition != NpcIntentDisposition::Ok,
+            &encode_npc_intent_result(disposition),
+        )
+    }
+
     pub(super) fn retain_quest_dialogue(
         &self,
         command: crate::foundation::CommandRef,

@@ -556,6 +556,7 @@ fn npc_shop_decoded_names_and_extended_amounts_reach_rows_and_commands() -> Resu
         .window;
     window.details = vec![npc_service::NpcQuoteDetails {
         name: "meat".into(),
+        packed: None,
         maximum_quantity: 150,
     }];
     let payload = npc_service::encode_npc_trade_window_for(&window, true)
@@ -649,6 +650,7 @@ fn price_button_sorts_rows_without_changing_quote_identity() -> Result {
     window.details = ["apple", "Zebra"]
         .map(|name| npc_service::NpcQuoteDetails {
             name: name.into(),
+            packed: None,
             maximum_quantity: 10,
         })
         .into();

@@ -98,14 +98,21 @@ pub fn trade_command(
 }
 
 pub fn trade_reply(result: GatedCommandResult) -> Result<NpcIntentDisposition, SessionError> {
-    if !matches!(
-        result.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        return Ok(NpcIntentDisposition::Rejected);
+    match result.status {
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay => {
+            npc_service::decode_npc_intent_result(&result.payload)
+                .map_err(|_| SessionError::SessionUnusable)
+        }
+        CommandStatus::Rejected
+            if matches!(
+                npc_service::decode_npc_intent_result(&result.payload),
+                Ok(NpcIntentDisposition::RateLimited)
+            ) =>
+        {
+            Ok(NpcIntentDisposition::RateLimited)
+        }
+        _ => Ok(NpcIntentDisposition::Rejected),
     }
-    npc_service::decode_npc_intent_result(&result.payload)
-        .map_err(|_| SessionError::SessionUnusable)
 }
 
 /// Compatibility name for the existing NPC prerequisite adapter.
@@ -134,4 +141,33 @@ pub async fn balances<S: SessionStream>(
     resources::decode_reply(&reply.payload)
         .map(Some)
         .map_err(|_| SessionError::SessionUnusable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn trade_reply_preserves_a_sequenced_retryable_refusal() -> Result<(), SessionError> {
+        let reply = |payload| GatedCommandResult {
+            command_id: 7,
+            server_sequence: 9,
+            status: CommandStatus::Rejected,
+            payload,
+        };
+        for (payload, expected) in [
+            (
+                npc_service::encode_npc_intent_result(NpcIntentDisposition::RateLimited),
+                NpcIntentDisposition::RateLimited,
+            ),
+            (Vec::new(), NpcIntentDisposition::Rejected),
+            (
+                npc_service::encode_npc_intent_result(NpcIntentDisposition::Ok),
+                NpcIntentDisposition::Rejected,
+            ),
+        ] {
+            assert_eq!(trade_reply(reply(payload))?, expected);
+        }
+        Ok(())
+    }
 }

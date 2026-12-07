@@ -180,6 +180,7 @@ fn the_advertised_set_carries_chat_and_stays_closed() {
             740,
             741,
             742,
+            743,
         ]
     );
 }

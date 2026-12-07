@@ -108,7 +108,7 @@ pub(super) async fn npc_shop(
                     gold: sold.gold,
                 },
                 Err(NpcTradeStep::Refused(refusal)) => NpcShopStep::Refused(refusal),
-                Err(NpcTradeStep::Unknown) => NpcShopStep::Unknown,
+                Err(NpcTradeStep::Unknown | NpcTradeStep::Retryable) => NpcShopStep::Unknown,
                 Err(NpcTradeStep::Traded) => NpcShopStep::rejected(),
             }
         }
@@ -178,7 +178,9 @@ pub(super) fn quote_window(
     window: &oteryn_protocol_oteryn::npc_service::NpcTradeWindow,
 ) -> Option<oteryn_protocol_oteryn::npc_service::NpcTradeWindow> {
     use crate::content::ReferenceItemField::Known;
-    use oteryn_protocol_oteryn::trade_details::NpcQuoteDetails;
+    use oteryn_protocol_oteryn::trade_details::{
+        NPC_SHOPPING_BAG_PRICE, NpcPackedQuote, NpcQuoteDetails,
+    };
     let mut enriched = window.clone();
     enriched.details.clear();
     if window.offers.is_empty() {
@@ -191,6 +193,9 @@ pub(super) fn quote_window(
             .states
             .npc_conversations
             .hireling_quote(session, npc)
+    });
+    let npc_key = window.open.and_then(|(npc, _)| {
+        admission.states.npc_conversations.window_npc_key(session, npc)
     });
     for offer in &window.offers {
         let identity = std::num::NonZeroU32::new(offer.item_definition_ref)
@@ -229,8 +234,37 @@ pub(super) fn quote_window(
         } else {
             u32::try_from(total_maximum / u64::from(offer.unit_price)).unwrap_or(u32::MAX)
         };
+        let packed = if offer.side == NpcTradeSide::Buy && !hireling {
+            std::num::NonZeroU32::new(stack_maximum).map(|stack_maximum| {
+                use oteryn_gameplay_economy::npc_trade::{NPC_PACKED_STACKS_MAX, annual_single_purchase};
+                let max_stacks = u32::try_from(NPC_PACKED_STACKS_MAX).unwrap_or_default();
+                let single_purchase = npc_key.as_deref().is_some_and(|npc| annual_single_purchase(npc, key));
+                let mut quote = NpcPackedQuote {
+                    maximum_quantity: if stackable || offer.count == 1 {
+                        (stack_maximum.get() * max_stacks / offer.count).min(price_maximum)
+                    } else {
+                        0
+                    },
+                    stack_maximum,
+                };
+                if single_purchase {
+                    quote.maximum_quantity = quote.maximum_quantity.min(1);
+                }
+                let price = u64::from(offer.unit_price) * u64::from(quote.maximum_quantity);
+                let fee = quote.bags(u64::from(quote.maximum_quantity) * u64::from(offer.count))
+                    * NPC_SHOPPING_BAG_PRICE;
+                // At the gold ceiling the per-offer price exceeds the maximum fee.
+                if price + fee > total_maximum {
+                    quote.maximum_quantity -= 1;
+                }
+                quote
+            })
+        } else {
+            None
+        };
         enriched.details.push(NpcQuoteDetails {
             name,
+            packed,
             maximum_quantity: ((if stack_maximum == 0 {
                 0
             } else if stackable {
