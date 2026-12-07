@@ -15,6 +15,8 @@ CREATE TABLE admin_effect_authorization_audit (
     authority_revision bigint NOT NULL CHECK (authority_revision > 0),
     requester text NOT NULL,
     approver text,
+    approval_id text,
+    approval_revision bigint,
     permission text NOT NULL,
     targets jsonb NOT NULL,
     checked_at timestamptz NOT NULL DEFAULT clock_timestamp(),
@@ -47,6 +49,7 @@ DECLARE
     snapshot public.admin_effect_authority;
     requester text := p_request #>> '{actor,admin_id}';
     approver text;
+    approval_revision bigint;
     permission text := p_request #>> '{actor,permission}';
     binding jsonb;
     target jsonb;
@@ -65,7 +68,7 @@ BEGIN
         RETURN 'forbidden';
     END IF;
     expires := (p_request->>'expires_at')::timestamptz;
-    IF expires IS NULL OR clock_timestamp() >= expires
+    IF expires IS NULL OR p_request->>'issued_at' IS NULL OR clock_timestamp() >= expires
         OR clock_timestamp() < (p_request->>'issued_at')::timestamptz THEN
         RETURN 'expired';
     END IF;
@@ -77,6 +80,8 @@ BEGIN
         IF approver IS NULL OR approver = '' OR approver = requester THEN
             RETURN 'forbidden';
         END IF;
+        approval_revision := public.game_admin_current_effect_approval(p_request, snapshot.revision);
+        IF approval_revision IS NULL THEN RETURN 'forbidden'; END IF;
     END IF;
     FOR target IN SELECT value FROM jsonb_array_elements(p_targets) LOOP
         IF jsonb_typeof(target) IS DISTINCT FROM 'object'
@@ -96,10 +101,12 @@ BEGIN
         END IF;
     END LOOP;
     INSERT INTO public.admin_effect_authorization_audit
-        (request_id, operation_id, authority_revision, requester, approver, permission, targets, expires_at)
+        (request_id, operation_id, authority_revision, requester, approver,
+         approval_id, approval_revision, permission, targets, expires_at)
     VALUES
         ((p_request->>'request_id')::uuid, (p_request->>'admin_operation_id')::uuid,
-         snapshot.revision, requester, approver, permission, p_targets, expires);
+         snapshot.revision, requester, approver, p_request #>> '{approvals,0,approval_id}',
+         approval_revision, permission, p_targets, expires);
     RETURN 'authorized';
 END;
 $$;
@@ -304,7 +311,8 @@ CREATE TABLE admin_effect_previews (
     intent_digest text NOT NULL,
     preview jsonb NOT NULL,
     request_id uuid NOT NULL REFERENCES admin_effect_attempts(request_id),
-    valid_until timestamptz NOT NULL
+    valid_until timestamptz NOT NULL,
+    produced_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 CREATE INDEX admin_effect_previews_request ON admin_effect_previews(request_id);
 
@@ -325,6 +333,7 @@ BEGIN
         RETURN false;
     END IF;
     INSERT INTO public.admin_effect_previews AS old
+        (preview_digest, intent_digest, preview, request_id, valid_until)
     VALUES (p_digest, p_preview->>'intent_digest', p_preview,
             (p_request->>'request_id')::uuid, clock_timestamp() + interval '30 minutes')
     ON CONFLICT (preview_digest) DO UPDATE
@@ -349,3 +358,101 @@ GRANT SELECT ON admin_effect_previews TO oteryn_game_control;
 GRANT EXECUTE ON FUNCTION game_admin_store_effect_preview(jsonb,text,jsonb)
     TO oteryn_game_admin_agent, oteryn_game_runtime;
 GRANT EXECUTE ON FUNCTION game_admin_read_effect_preview(text,text) TO oteryn_game_admin_agent;
+
+CREATE TABLE admin_effect_approvals (
+    approval_id text PRIMARY KEY,
+    evidence jsonb NOT NULL CHECK (jsonb_typeof(evidence) = 'object'),
+    revision bigint NOT NULL CHECK (revision > 0),
+    revoked boolean NOT NULL DEFAULT false
+);
+
+CREATE FUNCTION game_admin_record_effect_approval(p_evidence jsonb)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+DECLARE
+    authority_rev bigint;
+    approved_at timestamptz := (p_evidence->>'approved_at')::timestamptz;
+    step_up_at timestamptz := (p_evidence->>'approver_step_up_at')::timestamptz;
+    approval_rev bigint := (p_evidence->>'approval_revision')::bigint;
+    identity text := p_evidence->>'approval_id';
+BEGIN
+    SELECT revision INTO STRICT authority_rev FROM public.admin_effect_authority WHERE singleton FOR UPDATE;
+    IF jsonb_typeof(p_evidence) IS DISTINCT FROM 'object'
+        OR p_evidence->>'contract' IS DISTINCT FROM 'oteryn.admin-effect-approval.v1'
+        OR p_evidence - ARRAY['contract','approval_id','operation_id','requester','approver',
+            'approved_at','approver_step_up_at','authority_revision','approval_revision','preview_digest']
+            <> '{}'::jsonb
+        OR authority_rev = 0 OR authority_rev IS DISTINCT FROM (p_evidence->>'authority_revision')::bigint
+        OR approval_rev IS NULL OR approval_rev <= 0 OR identity IS NULL OR identity = '' OR length(identity) > 128
+        OR p_evidence->>'operation_id' IS NULL OR p_evidence->>'requester' IS NULL
+        OR p_evidence->>'approver' IS NULL OR p_evidence->>'approver' = p_evidence->>'requester'
+        OR approved_at IS NULL OR approved_at > clock_timestamp()
+        OR clock_timestamp() >= approved_at + interval '30 minutes'
+        OR step_up_at IS NULL OR step_up_at > approved_at
+        OR step_up_at < approved_at - interval '5 minutes'
+        OR NOT EXISTS (
+            SELECT FROM public.admin_effect_previews p JOIN public.admin_effect_attempts a USING (request_id)
+            WHERE p.preview_digest = p_evidence->>'preview_digest' AND a.state = 'committed'
+              AND a.envelope #>> '{actor,admin_id}' = p_evidence->>'requester'
+              AND a.operation_id <> (p_evidence->>'operation_id')::uuid
+              AND p.produced_at <= approved_at AND p.valid_until > clock_timestamp()
+        ) THEN
+        RETURN false;
+    END IF;
+    INSERT INTO public.admin_effect_approvals(approval_id,evidence,revision)
+    VALUES (identity,p_evidence,approval_rev) ON CONFLICT DO NOTHING;
+    RETURN FOUND OR EXISTS (SELECT FROM public.admin_effect_approvals
+        WHERE approval_id = identity AND evidence = p_evidence AND NOT revoked);
+END;
+$$;
+
+CREATE FUNCTION game_admin_revoke_effect_approval(p_id text, p_revision bigint)
+RETURNS boolean LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+BEGIN
+    PERFORM 1 FROM public.admin_effect_authority WHERE singleton FOR UPDATE;
+    UPDATE public.admin_effect_approvals SET revision = p_revision, revoked = true
+    WHERE approval_id = p_id AND NOT revoked AND revision < p_revision;
+    RETURN FOUND;
+END;
+$$;
+
+CREATE FUNCTION game_admin_current_effect_approval(p_request jsonb, p_authority_revision bigint)
+RETURNS bigint LANGUAGE sql VOLATILE SET search_path = pg_catalog, public, pg_temp AS $$
+    SELECT approval.revision
+    FROM public.admin_effect_approvals approval
+    JOIN public.admin_effect_previews preview
+        ON preview.preview_digest = approval.evidence->>'preview_digest'
+    JOIN public.admin_effect_attempts original ON original.request_id = preview.request_id
+    WHERE approval.approval_id = p_request #>> '{approvals,0,approval_id}'
+      AND NOT approval.revoked
+      AND approval.evidence->>'operation_id' = p_request->>'admin_operation_id'
+      AND approval.evidence->>'requester' = p_request #>> '{actor,admin_id}'
+      AND approval.evidence->>'approver' = p_request #>> '{approvals,0,admin_id}'
+      AND (approval.evidence->>'approved_at')::timestamptz = (p_request #>> '{approvals,0,approved_at}')::timestamptz
+      AND (approval.evidence->>'approved_at')::timestamptz <= (p_request->>'issued_at')::timestamptz
+      AND clock_timestamp() < (approval.evidence->>'approved_at')::timestamptz + interval '30 minutes'
+      AND (approval.evidence->>'authority_revision')::bigint = p_authority_revision
+      AND preview.preview_digest = p_request #>> '{params,preview_digest}'
+      AND preview.valid_until > clock_timestamp() AND original.state = 'committed'
+      AND (p_request #>> '{actor,step_up_at}')::timestamptz BETWEEN
+            (p_request->>'issued_at')::timestamptz - interval '5 minutes' AND (p_request->>'issued_at')::timestamptz
+      AND nullif(btrim(p_request #>> '{reason,ticket_ref}'), '') IS NOT NULL
+      AND jsonb_build_array(
+            original.envelope->'operation', original.envelope->'operation_version',
+            original.envelope #> '{actor,admin_id}', original.envelope #> '{actor,permission}',
+            original.envelope->'reason', original.envelope->'risk_class',
+            original.envelope->'target', (original.envelope->'params') - 'preview_digest'::text
+          ) = jsonb_build_array(
+            p_request->'operation', p_request->'operation_version',
+            p_request #> '{actor,admin_id}', p_request #> '{actor,permission}',
+            p_request->'reason', p_request->'risk_class',
+            p_request->'target', (p_request->'params') - 'preview_digest'::text
+          )
+$$;
+
+REVOKE ALL ON admin_effect_approvals FROM PUBLIC;
+REVOKE ALL ON FUNCTION game_admin_record_effect_approval(jsonb),
+    game_admin_revoke_effect_approval(text,bigint), game_admin_current_effect_approval(jsonb,bigint)
+    FROM PUBLIC;
+GRANT SELECT ON admin_effect_approvals TO oteryn_game_control;
+GRANT EXECUTE ON FUNCTION game_admin_record_effect_approval(jsonb),
+    game_admin_revoke_effect_approval(text,bigint) TO oteryn_game_control;

@@ -75,3 +75,23 @@ The pinned [signed World State fixture] covers the exact artifact and digest.
 ready: EffectPreview::new at crates/admin/contracts/src/effect.rs:75 and store_effect_preview at crates/gameplay/durability/src/admin_effects.rs:143
 
 [signed World State fixture]: ../../fixtures/adm-gpo-0-mutations/world-state-r4-preview.json
+
+## R4 approval evidence
+
+An authenticated Game control writer registers the closed
+`oteryn.admin-effect-approval.v1` evidence using
+`game_admin_record_effect_approval`. The record binds the logical execution ID,
+requester, independent approver, Game preview digest, Game authority revision,
+approval revision, approval time and approver step-up. It references an
+already committed preview from the requester. Approver step-up is within five
+minutes of approval. Approval expires in 30 minutes.
+
+Under the effect fence, Game matches the signed approval reference and exact
+preview intent, verifies both current grants for all resolved targets, and
+audits the active approval revision. Game control revokes the approval with
+`game_admin_revoke_effect_approval`. Revocation takes the same authority lock
+and blocks a later effect. Missing, stale, mismatched or revoked evidence
+returns `ADM_FORBIDDEN` at the effect boundary. The closed ADM v1 approval
+object keeps its existing fields.
+
+ready: EffectApprovalEvidence at crates/admin/contracts/src/effect.rs:157 and game_admin_record_effect_approval at apps/game-server/migrations/3636_admin_effect_foundation.sql:369

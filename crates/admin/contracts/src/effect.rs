@@ -148,3 +148,21 @@ impl SignedEffectPreview {
         crate::verify_signature(self, &self.signature, key)
     }
 }
+
+/// Evidence provisioned by Game control after an independent administrator
+/// approves an exact Game preview. It accompanies the existing approval
+/// reference through the Game authority store, outside the ADM v1 envelope.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EffectApprovalEvidence {
+    pub contract: String,
+    pub approval_id: String,
+    pub operation_id: String,
+    pub requester: String,
+    pub approver: String,
+    pub approved_at: String,
+    pub approver_step_up_at: String,
+    pub authority_revision: i64,
+    pub approval_revision: i64,
+    pub preview_digest: String,
+}
