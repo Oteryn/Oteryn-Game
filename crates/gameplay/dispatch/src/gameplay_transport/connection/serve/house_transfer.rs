@@ -422,6 +422,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                                 .await?;
                             queue.set_podium_due(None);
                         }
+                        PodiumTurn::TargetUnavailable => {
+                            commands.cancel_undispatched(
+                                walk.command_id, generation, admitted.continuity.server_sequence, true, &[],
+                            ).ok_or(ServeEnd::Disconnected)?;
+                            return Err(ServeEnd::Disconnected);
+                        }
                     }
                     continue;
                 }
@@ -1225,6 +1231,7 @@ enum PodiumTurn {
         deadline: Instant,
     },
     Finish(Dispatch),
+    TargetUnavailable,
 }
 
 async fn with_issued_command<F: std::future::Future>(
@@ -1318,7 +1325,7 @@ impl PodiumWalk {
                     }
                 }
                 Ok(Approach::Walk(_) | Approach::NoPath) => self.refusal(admitted)?,
-                Ok(Approach::Unavailable) => return Err(ServeEnd::Disconnected),
+                Ok(Approach::Unavailable) => return Ok(PodiumTurn::TargetUnavailable),
                 Err(_deadline) => Dispatch::Interrupted(WriteState::ReceiptReadFailed(
                     ReceiptReadFailure::Deadline,
                 )),

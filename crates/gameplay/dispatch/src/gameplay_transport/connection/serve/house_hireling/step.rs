@@ -97,6 +97,59 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn house_podium_held_projection_gets_a_full_budget_at_dequeue()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let frame = |id, command_type| {
+            encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: id,
+                    command_type,
+                    payload: &[],
+                },
+            )
+        };
+        let arrival = tokio::time::Instant::now();
+        let budget = crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
+        let due = arrival + budget * 2;
+        let (mut server, mut client) = tokio::io::duplex(4096);
+        let mut queue = Queue::default();
+        queue.set_podium_due(Some(due));
+        let lookup = frame(
+            2,
+            oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
+        )?;
+        queue.hold_for_podium(lookup.clone(), false, arrival);
+        let projection = frame(3, oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION)?;
+        write_frame(&mut client, &projection).await?;
+        let mut cadence = tokio::time::interval_at(due + budget, budget);
+        let mut services = tokio::time::interval_at(due + budget, budget);
+        assert!(matches!(
+            queue
+                .next(&mut server, 1, &mut cadence, &mut services, None, None)
+                .await
+                .map_err(|_| "House podium wake")?,
+            Event::PodiumWalk(ParkWake::Paced)
+        ));
+        queue.set_podium_due(None);
+        for frame in [lookup, projection] {
+            let Event::Input(input) = queue
+                .next(&mut server, 1, &mut cadence, &mut services, None, None)
+                .await
+                .map_err(|_| "House podium successor")?
+            else {
+                return Err("expected the podium successors in wire order".into());
+            };
+            assert_eq!(input.frame, frame);
+            assert_eq!(input.received_at, arrival);
+            assert_eq!(input.dispatched_at, tokio::time::Instant::now());
+            assert!(input.dispatched_at >= due);
+            assert_eq!(input.deadline, input.dispatched_at + budget);
+        }
+        Ok(())
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn paced_house_step_has_execution_time_when_it_wakes() -> Result<(), &'static str> {
         let now = tokio::time::Instant::now();
         let due = now + std::time::Duration::from_millis(50);
@@ -207,7 +260,25 @@ pub(in crate::gameplay_transport::connection::serve) struct Queue {
     buffered: Option<BufferedStep>,
     podium: Option<PodiumDue>,
     holding_for_podium: bool,
-    held: std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
+    held: std::collections::VecDeque<HeldFrame>,
+}
+
+struct HeldFrame {
+    frame: Vec<u8>,
+    arrived_while_buffered: bool,
+    received_at: tokio::time::Instant,
+    // Podium-held frames get their first execution window at dequeue.
+    dispatched_at: Option<tokio::time::Instant>,
+}
+
+impl HeldFrame {
+    fn timing(&self) -> (tokio::time::Instant, tokio::time::Instant) {
+        let dispatched_at = self.dispatched_at.unwrap_or_else(tokio::time::Instant::now);
+        (
+            dispatched_at,
+            dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        )
+    }
 }
 
 enum PodiumDue {
@@ -274,25 +345,31 @@ impl Queue {
         if self.buffered.is_some() || self.holding_for_podium {
             return None;
         }
-        let (frame, arrived_while_buffered, received_at) =
-            if let Some((frame, _, _)) = self.held.front() {
-                if !super::super::poll::is_receipt_input(frame, generation) {
-                    return None;
-                }
-                self.held.pop_front()?
-            } else {
-                let frame =
-                    super::super::poll::ready_receipt_input(stream, &mut self.frames, generation)
-                        .await?;
-                (frame, false, tokio::time::Instant::now())
-            };
+        let held = if let Some(held) = self.held.front() {
+            if !super::super::poll::is_receipt_input(&held.frame, generation) {
+                return None;
+            }
+            self.held.pop_front()?
+        } else {
+            let frame =
+                super::super::poll::ready_receipt_input(stream, &mut self.frames, generation)
+                    .await?;
+            let received_at = tokio::time::Instant::now();
+            HeldFrame {
+                frame,
+                arrived_while_buffered: false,
+                received_at,
+                dispatched_at: Some(received_at),
+            }
+        };
+        let (dispatched_at, deadline) = held.timing();
         Some(inbound::Input {
-            frame,
-            arrived_while_buffered,
-            received_at,
+            frame: held.frame,
+            arrived_while_buffered: held.arrived_while_buffered,
+            received_at: held.received_at,
             buffered_original: false,
-            dispatched_at: received_at,
-            deadline: received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            dispatched_at,
+            deadline,
             holder_waiter: None,
             park: None,
             write: crate::gameplay_transport::WriteState::not_issued(),
@@ -303,8 +380,12 @@ impl Queue {
         &mut self,
         input: inbound::Input,
     ) {
-        self.held
-            .push_front((input.frame, input.arrived_while_buffered, input.received_at));
+        self.held.push_front(HeldFrame {
+            frame: input.frame,
+            arrived_while_buffered: input.arrived_while_buffered,
+            received_at: input.received_at,
+            dispatched_at: Some(input.dispatched_at),
+        });
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn hold_for_podium(
@@ -313,8 +394,12 @@ impl Queue {
         arrived_while_buffered: bool,
         received_at: tokio::time::Instant,
     ) {
-        self.held
-            .push_front((frame, arrived_while_buffered, received_at));
+        self.held.push_front(HeldFrame {
+            frame,
+            arrived_while_buffered,
+            received_at,
+            dispatched_at: None,
+        });
         self.holding_for_podium = true;
     }
 
@@ -448,17 +533,13 @@ impl Queue {
                     )
                 }
                 Ready::Held => {
-                    let (frame, behind, received_at) =
-                        self.held.pop_front().ok_or(ServeEnd::Disconnected)?;
-                    let timing = (
-                        received_at,
-                        received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-                    );
+                    let held = self.held.pop_front().ok_or(ServeEnd::Disconnected)?;
+                    let timing = held.timing();
                     (
-                        frame,
-                        behind,
+                        held.frame,
+                        held.arrived_while_buffered,
                         false,
-                        received_at,
+                        held.received_at,
                         timing,
                         None,
                         None,
@@ -472,11 +553,16 @@ impl Queue {
                         Ok(envelope) if envelope.connection_generation() == generation
                             && envelope.message_type() == MessageType::LivenessAck)
                     {
-                        self.held.push_back((
+                        let received_at = tokio::time::Instant::now();
+                        self.held.push_back(HeldFrame {
                             frame,
-                            self.buffered.as_ref().is_some_and(|step| step.paced),
-                            tokio::time::Instant::now(),
-                        ));
+                            arrived_while_buffered: self
+                                .buffered
+                                .as_ref()
+                                .is_some_and(|step| step.paced),
+                            received_at,
+                            dispatched_at: (!self.holding_for_podium).then_some(received_at),
+                        });
                         continue;
                     }
                     let received_at = tokio::time::Instant::now();

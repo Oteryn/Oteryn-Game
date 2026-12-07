@@ -1907,7 +1907,7 @@ fn podium_walk_keeps_one_holder_ticket_until_a_non_busy_outcome() -> Result<(), 
 }
 
 #[test]
-fn podium_walk_unavailable_approach_disconnects() -> Result<(), String> {
+fn podium_walk_unavailable_approach_requests_a_resumable_disconnect() -> Result<(), String> {
     run_command_test(|| async {
         let (mut admitted, actor) = command_fixture(&[])?;
         let authority = CommandAuthority::default();
@@ -1929,7 +1929,7 @@ fn podium_walk_unavailable_approach_disconnects() -> Result<(), String> {
                 &mut admitted
             )
             .await,
-            Err(ServeEnd::Disconnected)
+            Ok(PodiumTurn::TargetUnavailable)
         ));
         Ok(())
     })

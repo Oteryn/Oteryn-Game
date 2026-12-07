@@ -73,14 +73,14 @@ fn browse_retry_deadline_probe_prioritizes_held_input_without_waiting() -> TestR
             let mut frames = FrameReader::default();
             let mut held = VecDeque::from([(vec![1, 2], true, tokio::time::Instant::now())]);
             client.write_all(&[0, 0, 0, 3, 7, 8, 9]).await?;
-            match ready_input(&mut server, &mut frames, &mut held, false).await {
+            match ready_input(&mut server, &mut frames, &mut held, Some(0)).await {
                 Some(poll::Next::Held(frame, behind_step, _)) => {
                     assert_eq!(frame, [1, 2]);
                     assert!(behind_step);
                 }
                 _ => return Err("held client input must keep priority".into()),
             }
-            match ready_input(&mut server, &mut frames, &mut held, false).await {
+            match ready_input(&mut server, &mut frames, &mut held, Some(0)).await {
                 Some(poll::Next::Frame(frame)) => assert_eq!(frame?, [7, 8, 9]),
                 _ => {
                     return Err(
@@ -89,7 +89,7 @@ fn browse_retry_deadline_probe_prioritizes_held_input_without_waiting() -> TestR
                 }
             }
             assert!(
-                ready_input(&mut server, &mut frames, &mut held, false)
+                ready_input(&mut server, &mut frames, &mut held, Some(0))
                     .await
                     .is_none()
             );
@@ -108,24 +108,24 @@ fn browse_retry_deadline_probe_retains_partial_frames_and_reports_disconnect() -
             let mut held = VecDeque::new();
             client.write_all(&[0, 0]).await?;
             assert!(
-                ready_input(&mut server, &mut frames, &mut held, false)
+                ready_input(&mut server, &mut frames, &mut held, Some(0))
                     .await
                     .is_none()
             );
             client.write_all(&[0, 3, 7]).await?;
             assert!(
-                ready_input(&mut server, &mut frames, &mut held, false)
+                ready_input(&mut server, &mut frames, &mut held, Some(0))
                     .await
                     .is_none()
             );
             client.write_all(&[8, 9]).await?;
-            match ready_input(&mut server, &mut frames, &mut held, false).await {
+            match ready_input(&mut server, &mut frames, &mut held, Some(0)).await {
                 Some(poll::Next::Frame(frame)) => assert_eq!(frame?, [7, 8, 9]),
                 _ => return Err("partial frame must remain buffered across the deadline".into()),
             }
             drop(client);
             assert!(matches!(
-                ready_input(&mut server, &mut frames, &mut held, false).await,
+                ready_input(&mut server, &mut frames, &mut held, Some(0)).await,
                 Some(poll::Next::Frame(Err(_)))
             ));
             Ok(())
@@ -139,7 +139,9 @@ fn autowalk_previous_ordinal_replay_preserves_pending_walk() -> TestResult {
         use crate::gameplay_transport::session_ingress::{
             CommandAction, SessionCommandStream, SessionCommands,
         };
-        use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
+        use oteryn_protocol_oteryn::{
+            ClientCommandValue, ClientCommandView, encode_client_command,
+        };
 
         let authority = SlowSerene::default();
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -172,7 +174,16 @@ fn autowalk_previous_ordinal_replay_preserves_pending_walk() -> TestResult {
         session.sequence = 1;
         session.admitted.continuity.server_sequence = 1;
         assert!(matches!(
-            session.commands.begin(2, generation, 1, false),
+            session.commands.begin_command(
+                ClientCommandView {
+                    command_id: 2,
+                    command_type: COMMAND_TYPE_USE_INTENT,
+                    payload: &[],
+                },
+                &session.admitted,
+                1,
+                false,
+            ),
             Ok(CommandAction::Execute)
         ));
 
@@ -191,14 +202,76 @@ fn autowalk_previous_ordinal_replay_preserves_pending_walk() -> TestResult {
         let frame = encode_client_command(generation, &command)?;
         write_frame(&mut client, &frame).await?;
         let due = tokio::time::Instant::now() + Duration::from_millis(1);
-        let mut deferred = false;
+        let mut lookahead = WalkLookahead::default();
         assert!(
-            wait_until(&mut server, &authority, &mut session, 2, due, &mut deferred)
-                .await
-                .map_err(|_| "wait for walk")?,
+            wait_until(
+                &mut server,
+                &authority,
+                &mut session,
+                2,
+                due,
+                &mut lookahead
+            )
+            .await
+            .map_err(|_| "wait for walk")?,
             "a replay of command 1 must leave walk 2 active"
         );
         assert_eq!(session.held.front().map(|queued| &queued.0), Some(&frame));
+
+        let successor = encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id: 3,
+                ..command
+            },
+        )?;
+        write_frame(&mut client, &successor).await?;
+        let retry_at = tokio::time::Instant::now() + WALK_USE_RETRY_DELAY;
+        assert!(
+            !wait_until(
+                &mut server,
+                &authority,
+                &mut session,
+                2,
+                retry_at,
+                &mut lookahead
+            )
+            .await
+            .map_err(|_| "wait to retry USE")?,
+            "manual step 3 must cancel walk 2 before the USE retry"
+        );
+        assert!(tokio::time::Instant::now() < retry_at);
+        assert!(
+            session
+                .held
+                .iter()
+                .map(|entry| &entry.0)
+                .eq([&frame, &successor])
+        );
+
+        // A retried walk can start with both frames already in the queue.
+        let due = tokio::time::Instant::now();
+        let mut lookahead = WalkLookahead::default();
+        assert!(
+            !wait_until(
+                &mut server,
+                &authority,
+                &mut session,
+                2,
+                due,
+                &mut lookahead
+            )
+            .await
+            .map_err(|_| "check queued input")?,
+            "the queued replay must leave the following manual step eligible to cancel"
+        );
+        assert!(
+            session
+                .held
+                .iter()
+                .map(|entry| &entry.0)
+                .eq([&frame, &successor])
+        );
         Ok(())
     })
     .map_err(|error| error.to_string().into())
@@ -223,12 +296,21 @@ fn autowalk_unselected_receipt_successor_preserves_pending_walk() -> TestResult 
         };
         assert!(!session.selected_capabilities.command_selected(command.command_type));
         let frame = oteryn_protocol_oteryn::encode_client_command(session.generation, &command)?;
+        let duplicate = oteryn_protocol_oteryn::encode_client_command(
+            session.generation,
+            &oteryn_protocol_oteryn::ClientCommandValue {
+                command_id: command.command_id,
+                command_type: COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                payload: &oteryn_protocol_oteryn::world_spatial::encode_step_intent(StepDirection::East),
+            },
+        )?;
         write_frame(&mut client, &frame).await?;
+        write_frame(&mut client, &duplicate).await?;
         let due = tokio::time::Instant::now() + Duration::from_millis(1);
-        let mut deferred = false;
-        assert!(wait_until(&mut server, &authority, &mut session, 1, due, &mut deferred)
+        let mut lookahead = WalkLookahead::default();
+        assert!(wait_until(&mut server, &authority, &mut session, 1, due, &mut lookahead)
             .await.map_err(|_| "wait for walk")?);
-        assert_eq!(session.held.front().map(|queued| &queued.0), Some(&frame));
+        assert!(session.held.iter().map(|entry| &entry.0).eq([&frame, &duplicate]));
         Ok(())
     }).map_err(|error| error.to_string().into())
 }

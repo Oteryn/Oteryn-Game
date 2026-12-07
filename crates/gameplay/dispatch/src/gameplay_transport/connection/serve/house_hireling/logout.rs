@@ -23,7 +23,7 @@ impl Queue {
         let mut second = self
             .held
             .iter()
-            .any(|(frame, _, _)| is_logout_command(frame, generation));
+            .any(|held| is_logout_command(&held.frame, generation));
         let mut lost = false;
         let mut logout = std::pin::pin!(authority.logout(admitted));
         let reply = loop {
@@ -43,8 +43,13 @@ impl Queue {
                 Ok(reply) => break reply,
                 Err(Ok(frame)) => {
                     second |= is_logout_command(&frame, generation);
-                    self.held
-                        .push_back((frame, false, tokio::time::Instant::now()));
+                    let received_at = tokio::time::Instant::now();
+                    self.held.push_back(HeldFrame {
+                        frame,
+                        arrived_while_buffered: false,
+                        received_at,
+                        dispatched_at: Some(received_at),
+                    });
                 }
                 Err(Err(_)) => lost = true,
             }

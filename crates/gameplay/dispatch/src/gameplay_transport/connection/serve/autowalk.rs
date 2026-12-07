@@ -134,7 +134,7 @@ where
         || command.command_type == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
         || matches!(&target, AutoWalkTarget::AdjacentCell(_));
     let command_id = command.command_id;
-    let mut deferred = false;
+    let mut lookahead = WalkLookahead::default();
     let deadline = crate::gameplay_transport::operation_deadline(
         crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
     );
@@ -170,7 +170,7 @@ where
     while let Some(direction) = queue.steps.pop_front() {
         // A ready client action wins even if this step is already due. Liveness and owner
         // refreshes remain live while waiting; no second command reserves an ingress slot.
-        if !wait(stream, authority, session, command_id, &mut deferred).await? {
+        if !wait(stream, authority, session, command_id, &mut lookahead).await? {
             return Ok(WalkOutcome::Cancelled);
         }
         loop {
@@ -183,7 +183,7 @@ where
             .await
             .is_some()
             {
-                if !wait(stream, authority, session, command_id, &mut deferred).await? {
+                if !wait(stream, authority, session, command_id, &mut lookahead).await? {
                     return Ok(WalkOutcome::Cancelled);
                 }
             } else {
@@ -255,7 +255,7 @@ where
         };
         queue.expected = current;
     }
-    if !wait(stream, authority, session, command_id, &mut deferred).await? {
+    if !wait(stream, authority, session, command_id, &mut lookahead).await? {
         return Ok(WalkOutcome::Cancelled);
     }
     if delay_retry
@@ -265,7 +265,7 @@ where
             session,
             command_id,
             tokio::time::Instant::now() + WALK_USE_RETRY_DELAY,
-            &mut deferred,
+            &mut lookahead,
         )
         .await?
     {
@@ -287,12 +287,19 @@ where
     )
 }
 
+#[derive(Default)]
+struct WalkLookahead {
+    // Checked frames remain at the head of the queue for ordinary ingress.
+    held_offset: usize,
+    successor_seen: bool,
+}
+
 async fn wait<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
     command_id: u64,
-    deferred: &mut bool,
+    lookahead: &mut WalkLookahead,
 ) -> Result<bool, ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -302,7 +309,7 @@ where
         .pacer
         .wait_until(tokio::time::Instant::now())
         .unwrap_or_else(tokio::time::Instant::now);
-    wait_until(stream, authority, session, command_id, due, deferred).await
+    wait_until(stream, authority, session, command_id, due, lookahead).await
 }
 
 async fn wait_until<S, A>(
@@ -311,7 +318,7 @@ async fn wait_until<S, A>(
     session: &mut ServeState,
     command_id: u64,
     due: tokio::time::Instant,
-    deferred: &mut bool,
+    lookahead: &mut WalkLookahead,
 ) -> Result<bool, ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -320,20 +327,24 @@ where
     let mut deadline = WaitDeadline::new(due);
     loop {
         let event = deadline
-            .next(poll::next_with_held(stream, authority, session, !*deferred))
+            .next(poll::next_with_held(
+                stream,
+                authority,
+                session,
+                lookahead.held_offset,
+            ))
             .await;
         let reached_deadline = event.is_none();
         let event = match event {
             Some(event) => event,
             None => {
-                // A slow owner refresh must not starve the due action. Still give one
-                // already complete client frame its cancellation/ACK/retransmit handling,
-                // without polling another owner cadence or waiting for partial input.
+                // Once due, check ready input for the first successor without
+                // polling owner cadences or waiting for partial input.
                 let Some(event) = ready_input(
                     stream,
                     &mut session.frames,
                     &mut session.held,
-                    *deferred || session.buffered.is_some(),
+                    session.buffered.is_none().then_some(lookahead.held_offset),
                 )
                 .await
                 else {
@@ -377,36 +388,25 @@ where
                 }
                 continue;
             }
-            if *deferred {
-                session.held.push_back((
-                    input.frame,
-                    input.arrived_while_buffered,
-                    input.received_at,
-                ));
+            let cancels_walk = if !lookahead.successor_seen
+                && let Ok(command) = command
+                && command_id.checked_add(1) == Some(command.command_id)
+            {
+                lookahead.successor_seen = true;
+                super::command::selected_for_controller(authority, session.admitted, command)
+                    .await?
             } else {
-                let cancels_walk = match command {
-                    Ok(command) if command_id.checked_add(1) == Some(command.command_id) => {
-                        super::command::selected_for_controller(
-                            authority,
-                            session.admitted,
-                            command,
-                        )
-                        .await?
-                    }
-                    _ => false,
-                };
-                session.held.push_front((
-                    input.frame,
-                    input.arrived_while_buffered,
-                    input.received_at,
-                ));
-                if cancels_walk {
-                    return Ok(false);
-                }
-                // Defer non-cancelling input to ordinary ingress in wire order.
-                *deferred = true;
+                false
+            };
+            session.held.insert(
+                lookahead.held_offset,
+                (input.frame, input.arrived_while_buffered, input.received_at),
+            );
+            lookahead.held_offset += 1;
+            if cancels_walk {
+                return Ok(false);
             }
-            if reached_deadline {
+            if reached_deadline && lookahead.successor_seen {
                 return Ok(true);
             }
         }
@@ -451,9 +451,11 @@ async fn ready_input<S: AsyncRead + Unpin>(
     stream: &mut S,
     frames: &mut FrameReader,
     held: &mut std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
-    buffered: bool,
+    held_offset: Option<usize>,
 ) -> Option<poll::Next> {
-    if !buffered && let Some((frame, behind_step, received_at)) = held.pop_front() {
+    if let Some(offset) = held_offset
+        && let Some((frame, behind_step, received_at)) = held.remove(offset)
+    {
         return Some(poll::Next::Held(frame, behind_step, received_at));
     }
     if held.len() >= MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {

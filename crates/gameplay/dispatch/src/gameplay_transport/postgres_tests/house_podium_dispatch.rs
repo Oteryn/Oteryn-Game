@@ -52,6 +52,7 @@ enum Case {
     Walk,
     WalkReadFailed,
     WalkUnselected,
+    WalkTargetUnavailable,
     CancelWalk,
     Malformed,
     Unavailable,
@@ -131,6 +132,11 @@ fn house_podium_dispatch_manual_move_cancels_pending_query() -> TestResult {
 #[test]
 fn house_podium_walk_finishes_before_unselected_successor_and_allows_resume() -> TestResult {
     postgres_case("house_podium_walk_unselected", Case::WalkUnselected)
+}
+
+#[test]
+fn house_podium_final_target_unavailable_retains_refusal_for_resume() -> TestResult {
+    postgres_case("house_podium_walk_target_unavailable", Case::WalkTargetUnavailable)
 }
 
 #[test]
@@ -234,6 +240,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         Case::Walk
             | Case::WalkReadFailed
             | Case::WalkUnselected
+            | Case::WalkTargetUnavailable
             | Case::CancelWalk
             | Case::GuardBusyResume
             | Case::FullRenown
@@ -530,7 +537,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         &item[..]
     };
-    if matches!(case, Case::Walk | Case::WalkReadFailed | Case::WalkUnselected) {
+    if matches!(case, Case::Walk | Case::WalkReadFailed | Case::WalkUnselected | Case::WalkTargetUnavailable) {
         let approach = super::house_transfer_fixtures::with_contended_house_collision(
             h, &owner, HOUSE, owner.plan_house_podium_approach(admitted, id(71)),
         ).await?;
@@ -538,6 +545,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     }
     let command = admitted.continuity.next_command_id;
     let finish = match case {
+        Case::WalkTargetUnavailable => FinishConversation::UnselectedBeforeTargetUnavailable,
         Case::CancelWalk => FinishConversation::ManualStep,
         Case::WalkUnselected => FinishConversation::UnselectedDuringWalk,
         Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkReadFailed =>
@@ -554,7 +562,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         },
         payload,
         finish,
-        matches!(case, Case::GuardBusy(_) | Case::GuardBusyResume).then_some(h),
+        matches!(case, Case::GuardBusy(_) | Case::GuardBusyResume | Case::WalkUnselected | Case::WalkTargetUnavailable).then_some(h),
     )
     .await?;
     match case {
@@ -574,6 +582,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         | Case::GuardBusy(_)
         | Case::GuardBusyResume
         | Case::WalkReadFailed
+        | Case::WalkTargetUnavailable
         | Case::WalkUnselected => {
             if matches!(case, Case::WalkUnselected)
                 && let ConnectionEnd::AdmittedThenClosed(_, error) = &result.end
@@ -610,18 +619,28 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 assert_eq!(
                     result.replies,
                     [
-                        (command, CommandStatus::Accepted, projection),
+                        (command, CommandStatus::Accepted, projection.clone()),
                         (command + 1, CommandStatus::Rejected, Vec::new()),
+                        (command + 2, CommandStatus::Accepted, projection),
                     ],
                 );
                 assert_eq!(result.steps, 2);
+            } else if matches!(case, Case::WalkTargetUnavailable) {
+                assert_eq!(result.steps, 2);
+                assert!(result.replies.is_empty());
+                sqlx::query(
+                    "ALTER FUNCTION test_house_podium_target(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
+                     RENAME TO game_house_podium_target_fenced",
+                )
+                .execute(&h.pool)
+                .await?;
             } else {
                 assert!(result.replies.is_empty());
                 assert_eq!(result.steps, 0);
             }
             if matches!(
                 case,
-                Case::GuardBusyResume | Case::WalkReadFailed | Case::WalkUnselected
+                Case::GuardBusyResume | Case::WalkReadFailed | Case::WalkUnselected | Case::WalkTargetUnavailable
             ) {
                 let session = admitted.game_session_id;
                 let generation = admitted.continuity.connection_generation;
@@ -649,8 +668,10 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                     })?;
                 assert_eq!(resumed.game_session_id, session);
                 assert_eq!(resumed.continuity.connection_generation, generation + 1);
-                if matches!(case, Case::WalkReadFailed | Case::WalkUnselected) {
-                assert_eq!(resumed.continuity.next_command_id, command + 2);
+                if matches!(case, Case::WalkUnselected) {
+                    assert_eq!(resumed.continuity.next_command_id, command + 3);
+                } else if matches!(case, Case::WalkReadFailed) {
+                    assert_eq!(resumed.continuity.next_command_id, command + 2);
                 } else {
                 assert_eq!(resumed.continuity.next_command_id, command + 1);
                 assert_eq!(
@@ -1215,6 +1236,7 @@ enum FinishConversation {
     ManualStep,
     Successor,
     UnselectedDuringWalk,
+    UnselectedBeforeTargetUnavailable,
 }
 
 async fn conversation(
@@ -1224,8 +1246,14 @@ async fn conversation(
     command_type: u32,
     payload: &[u8],
     finish: FinishConversation,
-    guard_fixture: Option<&Harness>,
+    fixture: Option<&Harness>,
 ) -> TestResult<Conversation> {
+    let walking_successors = matches!(
+        finish,
+        FinishConversation::UnselectedDuringWalk | FinishConversation::UnselectedBeforeTargetUnavailable
+    );
+    let walk_fixture = fixture.filter(|_| walking_successors);
+    let guard_fixture = fixture.filter(|_| !walking_successors);
     let generation = admitted.continuity.connection_generation;
     let session = admitted.game_session_id;
     let frame = encode_client_command(
@@ -1249,6 +1277,7 @@ async fn conversation(
         let mut protocol_error = false;
         let mut manual_finished = false;
         let mut post_move_probe = false;
+        let mut projection_sent_at = None;
         loop {
             let raw = match read_frame(&mut client).await {
                 Ok(raw) => raw,
@@ -1302,7 +1331,28 @@ async fn conversation(
                             .map_err(debug)?;
                             write_frame(&mut client, &manual).await?;
                         }
-                        if finish == FinishConversation::UnselectedDuringWalk && steps == 1 {
+                        if let Some(h) = walk_fixture.filter(|_| steps == 1) {
+                            let mut tx = h.pool.begin().await?;
+                            sqlx::query(
+                                "ALTER FUNCTION game_house_podium_target_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
+                                 RENAME TO test_house_podium_target",
+                            )
+                            .execute(&mut *tx)
+                            .await?;
+                            if finish == FinishConversation::UnselectedDuringWalk {
+                                // Only the final target read is delayed. Both successors arrive
+                                // while the original query still owns its reservation.
+                                sqlx::query(
+                                    "CREATE FUNCTION game_house_podium_target_fenced(UUID,UUID,NUMERIC,NUMERIC,NUMERIC,UUID,NUMERIC,UUID,TEXT,UUID)
+                                     RETURNS BYTEA LANGUAGE plpgsql AS $$ BEGIN
+                                     PERFORM pg_sleep(1.1);
+                                     RETURN test_house_podium_target($1,$2,$3,$4,$5,$6,$7,$8,$9,$10);
+                                     END $$",
+                                )
+                                .execute(&mut *tx)
+                                .await?;
+                            }
+                            tx.commit().await?;
                             let payload = Request {
                                 actor_placement: id(1),
                                 original_session: session,
@@ -1320,6 +1370,19 @@ async fn conversation(
                             )
                             .map_err(debug)?;
                             write_frame(&mut client, &successor).await?;
+                            if finish == FinishConversation::UnselectedDuringWalk {
+                                let projection = encode_client_command(
+                                    generation,
+                                    &ClientCommandValue {
+                                        command_id: command_id + 2,
+                                        command_type: wire::COMMAND_PROJECTION,
+                                        payload: &id(71),
+                                    },
+                                )
+                                .map_err(debug)?;
+                                projection_sent_at = Some(tokio::time::Instant::now());
+                                write_frame(&mut client, &projection).await?;
+                            }
                         }
                     }
                 }
@@ -1327,6 +1390,9 @@ async fn conversation(
                 MessageType::CommandResult => {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     replies.push((result.command_id, result.status, result.payload.to_vec()));
+                    if result.command_id == command_id + 2 && let Some(sent) = projection_sent_at {
+                        assert!(sent.elapsed() > crate::gameplay_transport::COMMAND_HOLDER_WINDOW);
+                    }
                     match finish {
                         FinishConversation::Successor if result.command_id == command_id => {
                             if let Some(tx) = guard_lock.take() {
@@ -1351,7 +1417,7 @@ async fn conversation(
                             }
                         }
                         FinishConversation::UnselectedDuringWalk
-                            if result.command_id == command_id => {}
+                            if result.command_id < command_id + 2 => {}
                         _ => client.shutdown().await?,
                     }
                 }

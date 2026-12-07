@@ -48,7 +48,7 @@ pub(super) async fn next<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
     authority: &A,
     session: &mut ServeState,
 ) -> Next {
-    next_with_held(stream, authority, session, true).await
+    next_with_held(stream, authority, session, 0).await
 }
 
 pub(super) async fn next_with_held<
@@ -58,14 +58,14 @@ pub(super) async fn next_with_held<
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
-    read_held: bool,
+    held_offset: usize,
 ) -> Next {
     // All futures are cancel-safe: the frame reader keeps partial bytes and a dropped
     // interval tick is not consumed. After periodic work, give ready input one turn
     // before timers: a slow refresh can otherwise remain due and starve even probe ACKs.
     // Only one input turn is granted, so flooding cannot starve the probe cadence.
-    let held_frame = if read_held && session.buffered.is_none() {
-        session.held.pop_front()
+    let held_frame = if session.buffered.is_none() {
+        session.held.remove(held_offset)
     } else {
         None
     };
