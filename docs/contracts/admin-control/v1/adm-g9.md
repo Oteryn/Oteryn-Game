@@ -1,6 +1,6 @@
 # ADM-G9 death and progression observation source
 
-The [ADM-G8 spool v1 contract](https://github.com/Oteryn/Oteryn-Game/blob/b473b316adae9cb19c6b2ef19aad896f23e472f8/docs/contracts/admin-analytics/spool-v1.md)
+The [ADM-G8 spool v1 contract](https://github.com/Oteryn/Oteryn-Game/blob/31152cd4138432706454077c5ba6bf01193db108/docs/contracts/admin-analytics/spool-v1.md)
 defines the envelope, stream ordering, retry keys, and drop counters. ADM-G9
 offers `PLAYER_DIED` after a fresh runtime death commit and `LEVEL_CHANGED`
 when the same receipt records a level decrease. Missing source provenance
@@ -14,13 +14,20 @@ stale generation, failed reads and unknown commit acknowledgement produce
 no observation. A later death-item projection failure leaves the earlier
 observation valid. The stream scope checks node, World and Channel separately.
 
-The node can supply a bounded producer when ADM-G8's adapter is configured.
-The default composition leaves it absent. A stream admits at most 1,024 queued
-observations, each at most 4 KiB encoded. The offer is nonblocking. Overflow
-increments `queue_full`. A failed envelope or closed receiver increments
-`publish_failed`. The adapter takes the immutable FIFO entries and submits
-the cumulative local counters. ADM-G8 owns Game database spool capacity,
-append/acknowledgement, retries, and the analytics consumer.
+Set `OTERYN_ANALYTICS_SPOOL_ENABLED=1` in an environment that has applied
+ADM-G8 migration 3669. The producer is off by default. A stream admits at most
+1,024 queued observations, each at most 4 KiB encoded. The nonblocking offer
+counts `queue_full` on overflow and `publish_failed` on a failed envelope
+or closed receiver.
+
+The publisher registers the stream with the node's runtime database role on
+a separate single-connection pool. It appends FIFO batches of up to 1,000
+events with local counters. It retries an unconfirmed append once with the
+same event values and counts abandoned batches as `publish_failed`.
+PostgreSQL owns capacity rejection and its `spool_full` counter. An idle
+publisher sends a heartbeat every minute. The orderly end of serving drains
+the queue and attempts an empty close. Watermarks remain unset while the
+source coverage is incomplete.
 
 Pinned examples follow the G8 envelope. [PLAYER_DIED](fixtures/adm-g9/player-died.json)
 [LEVEL_CHANGED](fixtures/adm-g9/level-changed.json)

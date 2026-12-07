@@ -8,6 +8,7 @@
 //! signal or the end of any loop. Events are single stderr lines without
 //! secrets (D6).
 
+mod analytics_spool;
 mod audit_collector;
 mod channel_boot;
 mod journal_worker;
@@ -4333,8 +4334,19 @@ async fn boot_and_serve(
         "event=store_configuration store_purchases={}",
         config.store_purchases.as_str()
     );
+    let (analytics_spool, analytics_publisher) = analytics_spool::start(
+        root,
+        crate::gameplay_transport::analytics_spool::StreamScope {
+            node_id: proof.fact().node_id(),
+            world_id: material.world,
+            channel_id: material.channel,
+        },
+    )
+    .map_or((None, None), |(spool, publisher)| {
+        (Some(spool), Some(publisher))
+    });
     let owners = GameplaySeamOwners {
-        analytics_spool: None,
+        analytics_spool,
         platform_enforcement_enabled: enforcement_clients.is_some(),
         premium_client,
         cast,
@@ -4446,14 +4458,18 @@ async fn boot_and_serve(
             material.store.source_authority().to_owned(),
         ),
     );
-    first(
+    let result = first(
         first(first(serving, enforcement_owner), catalogue),
         Box::pin(receipts),
     )
     .await
     .flatten()
     .flatten()
-    .unwrap_or(Err(BootError::Serve))
+    .unwrap_or(Err(BootError::Serve));
+    if let Some(publisher) = analytics_publisher {
+        analytics_spool::finish(publisher).await;
+    }
+    result
 }
 
 #[cfg(test)]
