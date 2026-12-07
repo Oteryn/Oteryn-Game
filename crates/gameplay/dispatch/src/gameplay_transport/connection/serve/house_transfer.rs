@@ -250,8 +250,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         &admitted,
     )
     .ok_or_else(|| Box::new(ServeEnd::Disconnected.finish(admitted)))?;
+    let mut podium = None::<PodiumWalk>;
     let run = async {
-        let mut podium = None::<PodiumWalk>;
         let (frames, mut liveness, mut cadence) = repaired_io.unwrap_or_else(|| {
             let mut cadence = tokio::time::interval_at(
                 tokio::time::Instant::now() + policy.interval,
@@ -302,22 +302,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 Ok(event) => event,
                 Err(end) => {
                     queue.cancel_buffered_guard(&mut commands, admitted);
-                    if let Some(walk) = podium.take() {
-                        // The pending query never reached its owner, so its reservation
-                        // can retain a cancellation even if the client socket is gone.
-                        if let Ok(refusal) = walk.refusal(&admitted) {
-                            let _ = walk
-                                .finish(stream, &mut admitted, &mut commands, refusal)
-                                .await;
-                        }
-                    }
                     return Err(end);
                 }
             };
             let mut priority_reply = None;
+            let mut successor_before_walk = false;
+            let podium_due = matches!(event, house_hireling::step::Event::PodiumWalk(_));
             let event = if !timer_was_deferred
                 && !matches!(event, house_hireling::step::Event::Input(_))
-                && let Some(input) = queue.ready_receipt(stream, generation).await
+                && let Some(input) = queue.ready_input(stream, generation, podium_due).await
             {
                 if matches!(
                     command_session_matches(&input.frame, admitted, require_session_binding),
@@ -325,17 +318,22 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 ) && let Ok(command) = decode_wire_envelope(&input.frame)
                     .and_then(|envelope| envelope.client_command(generation))
                     && command.command_id == commands.next_command_id()
-                    && crate::durability::command_replay::ReceiptKey::covers(command.command_type)
                     && matches!(
                         super::command::selected_for_controller(authority, admitted, command).await,
                         Ok(true)
                     )
                 {
-                    priority_reply = routing::receipt::replay(authority, &admitted, command)
-                        .await
-                        .route_if_not_issued();
+                    successor_before_walk = podium_due
+                        && podium.as_ref().is_some_and(|walk| {
+                            walk.command_id.checked_add(1) == Some(command.command_id)
+                        });
+                    if crate::durability::command_replay::ReceiptKey::covers(command.command_type) {
+                        priority_reply = routing::receipt::replay(authority, &admitted, command)
+                            .await
+                            .route_if_not_issued();
+                    }
                 }
-                if priority_reply.is_some() {
+                if priority_reply.is_some() || successor_before_walk {
                     // Periodic ticks were already consumed by the queue. A walk stays
                     // scheduled there until it runs or a successor command cancels it.
                     if matches!(
@@ -344,7 +342,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     ) {
                         deferred_timer = Some(event);
                     }
-                    house_hireling::step::Event::Input(input)
+                    house_hireling::step::Event::Input(input.dispatch())
                 } else {
                     queue.return_input(input);
                     event
@@ -396,38 +394,25 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     continue;
                 }
                 house_hireling::step::Event::PodiumWalk(wake) => {
-                    let mut walk = podium.take().ok_or(ServeEnd::Disconnected)?;
-                    if wake == ParkWake::Expired {
-                        let refusal = walk.refusal(&admitted)?;
-                        walk.finish(stream, &mut admitted, &mut commands, refusal)
-                            .await?;
-                        queue.set_podium_due(None);
-                        continue;
-                    }
-                    match walk
-                        .advance(stream, authority, &mut services, &mut admitted)
-                        .await?
-                    {
-                        PodiumTurn::Wait(due) => {
-                            queue.set_podium_due(Some(due));
-                            podium = Some(walk);
-                        }
+                    let walk = podium.as_mut().ok_or(ServeEnd::Disconnected)?;
+                    let turn = if wake == ParkWake::Expired {
+                        PodiumTurn::Finish(walk.refusal(&admitted)?)
+                    } else {
+                        walk.advance(stream, authority, &mut services, &mut admitted).await?
+                    };
+                    match turn {
+                        PodiumTurn::Wait(due) => queue.set_podium_due(Some(due)),
                         PodiumTurn::Park { earliest, deadline } => {
                             queue.set_podium_park(earliest, deadline);
-                            podium = Some(walk);
                         }
                         PodiumTurn::Finish(dispatch) => {
                             integrity.observe(&dispatch);
                             walk.finish(stream, &mut admitted, &mut commands, dispatch)
                                 .await?;
+                            podium = None;
                             queue.set_podium_due(None);
                         }
-                        PodiumTurn::TargetUnavailable => {
-                            commands.cancel_undispatched(
-                                walk.command_id, generation, admitted.continuity.server_sequence, true, &[],
-                            ).ok_or(ServeEnd::Disconnected)?;
-                            return Err(ServeEnd::Disconnected);
-                        }
+                        PodiumTurn::TargetUnavailable => return Err(ServeEnd::Disconnected),
                     }
                     continue;
                 }
@@ -468,7 +453,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .command_selected(command.command_type)
             {
                 // Keep the successor in wire order until the walk settles its reservation.
-                queue.hold_for_podium(frame, arrived_while_buffered, received_at);
+                let command_id = command.command_id;
+                queue.hold_for_podium(frame, arrived_while_buffered, received_at, command_id);
                 continue;
             }
             let mut limited = if buffered_original {
@@ -481,18 +467,18 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             // Ingress permits one outstanding command. As with Channel item
             // walks, a new action (including a manual STEP) first cancels the
             // reserved automatic action. Retransmissions stay attached to it.
-            if command_selected && let Some(walk) = podium.take() {
-                if walk.command_id.checked_add(1) == Some(command.command_id) {
-                    queue.set_podium_due(None);
-                    let refusal = walk.refusal(&admitted)?;
-                    walk.finish(stream, &mut admitted, &mut commands, refusal)
-                        .await?;
-                } else {
-                    podium = Some(walk);
-                }
+            if command_selected
+                && let Some(walk) = podium.as_ref()
+                && walk.command_id.checked_add(1) == Some(command.command_id)
+            {
+                let refusal = walk.refusal(&admitted)?;
+                walk.finish(stream, &mut admitted, &mut commands, refusal)
+                    .await?;
+                podium = None;
+                queue.set_podium_due(None);
             }
             let new_command = command.command_id == commands.next_command_id();
-            let replayed = if priority_reply.is_some() {
+            let replayed = if priority_reply.is_some() || successor_before_walk {
                 priority_reply
             } else if new_command && command_selected {
                 routing::receipt::replay(authority, &admitted, command)
@@ -1188,6 +1174,19 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         }
     }
     .await;
+    if run.is_err()
+        && let Some(walk) = podium
+    {
+        // The query is read-only. Settle its reservation even when the socket
+        // cannot carry a result, using the last sequence issued on this stream.
+        let _ = commands.cancel_undispatched(
+            walk.command_id,
+            generation,
+            admitted.continuity.server_sequence,
+            true,
+            &[],
+        );
+    }
     run.map_err(|end| Box::new(end.finish(admitted)))
 }
 
@@ -1402,7 +1401,7 @@ impl PodiumWalk {
     }
 
     async fn finish(
-        self,
+        &self,
         stream: &mut (impl AsyncWrite + Unpin),
         admitted: &mut AdmittedSession,
         commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,

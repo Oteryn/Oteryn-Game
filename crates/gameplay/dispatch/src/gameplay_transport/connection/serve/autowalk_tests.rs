@@ -216,8 +216,6 @@ fn autowalk_previous_ordinal_replay_preserves_pending_walk() -> TestResult {
             .map_err(|_| "wait for walk")?,
             "a replay of command 1 must leave walk 2 active"
         );
-        assert_eq!(session.held.front().map(|queued| &queued.0), Some(&frame));
-
         let successor = encode_client_command(
             generation,
             &ClientCommandValue {
@@ -241,37 +239,26 @@ fn autowalk_previous_ordinal_replay_preserves_pending_walk() -> TestResult {
             "manual step 3 must cancel walk 2 before the USE retry"
         );
         assert!(tokio::time::Instant::now() < retry_at);
-        assert!(
-            session
-                .held
-                .iter()
-                .map(|entry| &entry.0)
-                .eq([&frame, &successor])
-        );
+        let result = encode_command_result(
+            generation,
+            session.sequence + 1,
+            2,
+            CommandStatus::Rejected,
+            &[],
+        )?;
+        session
+            .commands
+            .terminalize(2, &result)
+            .ok_or("complete walk 2")?;
+        session.sequence += 1;
+        dispatch_next(&mut server, &authority, &mut session).await?;
+        assert_eq!(session.commands.next_command_id(), 4);
 
-        // A retried walk can start with both frames already in the queue.
-        let due = tokio::time::Instant::now();
-        let mut lookahead = WalkLookahead::default();
-        assert!(
-            !wait_until(
-                &mut server,
-                &authority,
-                &mut session,
-                2,
-                due,
-                &mut lookahead
-            )
-            .await
-            .map_err(|_| "check queued input")?,
-            "the queued replay must leave the following manual step eligible to cancel"
-        );
-        assert!(
-            session
-                .held
-                .iter()
-                .map(|entry| &entry.0)
-                .eq([&frame, &successor])
-        );
+        let mut frames = FrameReader::default();
+        let replay = read_result(&mut frames, &mut client).await?;
+        assert_eq!((replay.0, replay.1), (1, CommandStatus::DuplicateReplay));
+        let step = read_result(&mut frames, &mut client).await?;
+        assert_eq!((step.0, step.1), (3, CommandStatus::Rejected));
         Ok(())
     })
     .map_err(|error| error.to_string().into())
@@ -313,4 +300,502 @@ fn autowalk_unselected_receipt_successor_preserves_pending_walk() -> TestResult 
         assert!(session.held.iter().map(|entry| &entry.0).eq([&frame, &duplicate]));
         Ok(())
     }).map_err(|error| error.to_string().into())
+}
+
+use crate::foundation::{MovementActorFixture, MovementLocalPosition, MovementPositionSnapshot};
+use crate::gameplay_transport::container_view::ContainerObservation;
+use crate::gameplay_transport::session_ingress::{SessionCommandStream, SessionCommands};
+use oteryn_protocol_oteryn::browse_field::{
+    BrowseFieldIntent, COMMAND_TYPE_BROWSE_FIELD_INTENT, encode_browse_field_intent,
+};
+use oteryn_protocol_oteryn::container_tree::{ContainerViewOutcome, decode_container_view_result};
+use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+use oteryn_protocol_oteryn::{ClientCommandValue, decode_command_result, encode_client_command};
+use std::cell::{Cell, RefCell};
+use tokio::io::DuplexStream;
+
+type WireResult<T = ()> = Result<T, Box<dyn std::error::Error + Send + Sync>>;
+
+async fn dispatch_next(
+    stream: &mut DuplexStream,
+    authority: &impl FreshAdmissionAuthority,
+    session: &mut ServeState,
+) -> WireResult {
+    loop {
+        let next = poll::next(stream, authority, session).await;
+        if let Some(input) = inbound::receive(stream, authority, session, next)
+            .await
+            .map_err(|_| "read next command")?
+        {
+            return command::execute(stream, authority, session, input)
+                .await
+                .map_err(|end| match end {
+                    ServeEnd::Closed(error) => format!("dispatch next command: {error}").into(),
+                    _ => "dispatch next command".into(),
+                });
+        }
+    }
+}
+
+async fn read_result(
+    frames: &mut FrameReader,
+    client: &mut DuplexStream,
+) -> WireResult<(u64, CommandStatus, Vec<u8>)> {
+    tokio::time::timeout(Duration::from_secs(1), async {
+        loop {
+            let frame = frames.next(client).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let result = decode_command_result(envelope.payload())?;
+                return Ok((result.command_id, result.status, result.payload.to_vec()));
+            }
+        }
+    })
+    .await?
+}
+
+fn command_frame(generation: u64, id: u64, kind: u32, payload: &[u8]) -> WireResult<Vec<u8>> {
+    Ok(encode_client_command(
+        generation,
+        &ClientCommandValue {
+            command_id: id,
+            command_type: kind,
+            payload,
+        },
+    )?)
+}
+
+#[test]
+fn autowalk_due_scan_dispatches_successor_after_ack_and_pending_retries() -> TestResult {
+    super::super::poll::tests::run(|| async {
+        use super::super::poll::tests::{SlowSerene, admitted, observation};
+        let authority = SlowSerene::default();
+        let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let mut admitted = admitted()?;
+        let actor = admitted.runtime_actor.ok_or("actor")?;
+        let mut session = setup::prepare(
+            &mut server,
+            &mut admitted,
+            &authority,
+            IDLE_LIVENESS,
+            actor,
+            observation(),
+            integrity::Integrity::default(),
+        )
+        .await
+        .map_err(|_| "prepare")?;
+        let ledger = SessionCommands::default();
+        session.commands = SessionCommandStream::open(Some(&ledger), &admitted).ok_or("ledger")?;
+        assert!(matches!(
+            session.commands.begin(1, 1, 0, false),
+            Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute)
+        ));
+        session.cadence.reset();
+        session.serene = None;
+        let retry = command_frame(1, 1, COMMAND_TYPE_USE_INTENT, &[])?;
+        let probe = session.liveness.tick().map_err(|_| "probe")?;
+        let ack = oteryn_protocol_oteryn::encode_liveness_ack(1, probe, 0)?;
+        let step = command_frame(
+            1,
+            2,
+            COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+            &oteryn_protocol_oteryn::world_spatial::encode_step_intent(StepDirection::East),
+        )?;
+        for frame in [&retry, &ack, &retry, &step] {
+            write_frame(&mut client, frame).await?;
+        }
+        assert!(
+            !wait_until(
+                &mut server,
+                &authority,
+                &mut session,
+                1,
+                tokio::time::Instant::now() - Duration::from_millis(10),
+                &mut WalkLookahead::default(),
+            )
+            .await
+            .map_err(|_| "wait for successor")?,
+            "ACK and retransmission must not hide the ready step"
+        );
+        let result =
+            encode_command_result(1, session.sequence + 1, 1, CommandStatus::Rejected, &[])?;
+        session
+            .commands
+            .terminalize(1, &result)
+            .ok_or("complete original")?;
+        session.sequence += 1;
+        dispatch_next(&mut server, &authority, &mut session).await?;
+        let result = read_result(&mut FrameReader::default(), &mut client).await?;
+        assert_eq!((result.0, result.1), (2, CommandStatus::Rejected));
+        Ok(())
+    })
+    .map_err(|error| error.to_string().into())
+}
+
+const FIELD: WorldTilePosition = WorldTilePosition {
+    x: 3,
+    y: 0,
+    floor: 7,
+};
+
+struct BrowseOwner {
+    commands: SessionCommands,
+    position: MovementPositionSnapshot,
+    reads: Cell<usize>,
+    steps: Cell<usize>,
+    guard_busy: Cell<bool>,
+    arrival_busy: Cell<bool>,
+    map_snapshot_due: Cell<bool>,
+    disconnect: RefCell<Option<(DuplexStream, bool)>>,
+}
+
+impl FreshAdmissionAuthority for BrowseOwner {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    fn session_commands(&self) -> Option<&SessionCommands> {
+        Some(&self.commands)
+    }
+
+    async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+        Some(super::super::poll::tests::observation())
+    }
+
+    async fn activity_transfer_input(
+        &self,
+        _: AdmittedSession,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        if self.guard_busy.replace(false) {
+            return Err(crate::durability::DurabilityError::HolderBusy(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            ));
+        }
+        Ok(())
+    }
+
+    async fn observe_character_inventory(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<crate::gameplay_transport::item_view::InventoryItems> {
+        Some(Default::default())
+    }
+
+    async fn observe_character_equipment(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<
+        Vec<(
+            oteryn_protocol_oteryn::item_view::EquipmentSlot,
+            crate::gameplay_transport::item_view::ViewItem,
+        )>,
+    > {
+        Some(Vec::new())
+    }
+
+    async fn observe_world_map(
+        &self,
+        _: ExactActorRef,
+        view: &mut SessionMapView,
+        _: &mut SessionItemView,
+    ) -> Option<
+        Result<
+            Option<crate::gameplay_transport::world_map::MapUpdate>,
+            crate::gameplay_transport::world_map::MapViewError,
+        >,
+    > {
+        use oteryn_protocol_oteryn::world_map::{
+            MapViewHeader, WorldMapViewSnapshot, encode_world_map_snapshot,
+        };
+        if !self.map_snapshot_due.replace(false) {
+            return Some(Ok(None));
+        }
+        let revision = view.revision().checked_add(1)?;
+        let observation = super::super::poll::tests::observation();
+        let payload = encode_world_map_snapshot(&WorldMapViewSnapshot {
+            header: MapViewHeader {
+                content_generation: observation.content_generation,
+                bundle_digest: [8; 32],
+                reset_epoch: 0,
+                origin: observation.actor_position,
+                first_visible_floor: 7,
+            },
+            tiles: Vec::new(),
+        })
+        .ok()?;
+        *view = SessionMapView::starting_after(revision);
+        Some(Ok(Some(
+            crate::gameplay_transport::world_map::MapUpdate::Snapshot(
+                crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
+                    domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
+                    revision,
+                    snapshot_type: 1,
+                    payload,
+                },
+            ),
+        )))
+    }
+
+    async fn observe_container(
+        &self,
+        _: ExactActorRef,
+        _: Option<crate::durability::item_transfer::CurrentCharacterItemFence>,
+        _: ItemKey,
+    ) -> Option<ContainerObservation> {
+        self.reads.set(self.reads.get() + 1);
+        if self.steps.get() == 0 {
+            return Some(ContainerObservation::TooFar);
+        }
+        if self.arrival_busy.replace(false) {
+            crate::gameplay_transport::park_command(
+                crate::gameplay_transport::HolderBusy::for_test(),
+            );
+            return None;
+        }
+        Some(ContainerObservation::BrowseField {
+            position: FIELD,
+            entries: vec![],
+            lease: None,
+        })
+    }
+
+    async fn item_walk_route(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        _: AutoWalkTarget,
+    ) -> Result<Option<crate::gameplay_transport::AutoWalkRoute>, ()> {
+        Ok(Some(crate::gameplay_transport::AutoWalkRoute {
+            deferred: false,
+            follow: None,
+            expected: self.position,
+            steps: [StepDirection::East].into(),
+        }))
+    }
+
+    async fn item_walk_step(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        expected: MovementPositionSnapshot,
+        _: StepDirection,
+        _: Option<(ExactActorRef, MovementPositionSnapshot)>,
+    ) -> (
+        StepOutcome,
+        Option<Duration>,
+        Option<MovementPositionSnapshot>,
+    ) {
+        self.steps.set(self.steps.get() + 1);
+        let movement_output = self
+            .disconnect
+            .borrow()
+            .as_ref()
+            .is_some_and(|(_, movement)| *movement);
+        if movement_output {
+            self.disconnect.borrow_mut().take();
+        }
+        (
+            StepOutcome {
+                disposition: StepDisposition::Moved,
+                moved_to: movement_output.then(super::super::poll::tests::observation),
+            },
+            Some(crate::gameplay_transport::COMMAND_HOLDER_WINDOW * 2),
+            Some(expected),
+        )
+    }
+
+    async fn item_walk_valid(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+        expected: MovementPositionSnapshot,
+    ) -> bool {
+        expected == self.position
+    }
+
+    async fn account_closure_check(&self, _: AdmittedSession) -> bool {
+        if self.steps.get() != 0 {
+            self.disconnect.borrow_mut().take();
+        }
+        false
+    }
+}
+
+async fn browse_setup() -> WireResult<(BrowseOwner, ServeState, DuplexStream, DuplexStream)> {
+    use super::super::poll::tests::{admitted, observation};
+    let mut admitted = admitted()?;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[4, 6, 12, 14, 18, 230],
+    )
+    .ok_or("browse selection")?;
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let position = MovementActorFixture::new(
+        MovementLocalPosition {
+            x: 0,
+            y: 0,
+            floor: 7,
+        },
+        false,
+    )
+    .and_then(|fixture| fixture.current_position())
+    .map_err(|error| format!("{error:?}"))?;
+    let authority = BrowseOwner {
+        commands: SessionCommands::default(),
+        position,
+        reads: Cell::new(0),
+        steps: Cell::new(0),
+        guard_busy: Cell::new(false),
+        arrival_busy: Cell::new(false),
+        map_snapshot_due: Cell::new(true),
+        disconnect: RefCell::default(),
+    };
+    let (mut server, client) = tokio::io::duplex(1 << 20);
+    let mut session = setup::prepare(
+        &mut server,
+        &mut admitted,
+        &authority,
+        IDLE_LIVENESS,
+        actor,
+        observation(),
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "prepare browse")?;
+    session.cadence.reset();
+    Ok((authority, session, server, client))
+}
+
+fn browse_frame(generation: u64) -> WireResult<Vec<u8>> {
+    let payload = encode_browse_field_intent(&BrowseFieldIntent::Open { position: FIELD })
+        .map_err(|err| format!("{err:?}"))?;
+    command_frame(generation, 1, COMMAND_TYPE_BROWSE_FIELD_INTENT, &payload)
+}
+
+#[test]
+fn autowalk_held_browse_retries_a_busy_guard() -> TestResult {
+    super::super::poll::tests::run(|| browse_retry(true)).map_err(|error| error.to_string().into())
+}
+
+#[test]
+fn autowalk_browse_retries_a_busy_arrival() -> TestResult {
+    super::super::poll::tests::run(|| browse_retry(false)).map_err(|error| error.to_string().into())
+}
+
+async fn browse_retry(guard: bool) -> WireResult {
+    let (authority, mut session, mut server, mut client) = browse_setup().await?;
+    authority.guard_busy.set(guard);
+    authority.arrival_busy.set(!guard);
+    write_frame(&mut client, &browse_frame(1)?).await?;
+    if guard {
+        let frame = session.frames.next(&mut server).await?;
+        session
+            .held
+            .push_back((frame, false, tokio::time::Instant::now()));
+        tokio::time::advance(crate::gameplay_transport::COMMAND_HOLDER_WINDOW * 2).await;
+    }
+    dispatch_next(&mut server, &authority, &mut session).await?;
+    assert!(session.buffered.is_some(), "busy browse must park");
+    assert_eq!(authority.steps.get(), usize::from(!guard));
+    assert_eq!(authority.reads.get(), if guard { 0 } else { 2 });
+    dispatch_next(&mut server, &authority, &mut session).await?;
+    assert_eq!(
+        authority.steps.get(),
+        1,
+        "browse must complete exactly one walk"
+    );
+    assert_eq!(
+        authority.reads.get(),
+        if guard { 2 } else { 3 },
+        "retry must reach the owner"
+    );
+    let result = read_result(&mut FrameReader::default(), &mut client).await?;
+    assert_eq!((result.0, result.1), (1, CommandStatus::Accepted));
+    assert_eq!(
+        decode_container_view_result(&result.2).map_err(|err| format!("{err:?}"))?,
+        ContainerViewOutcome::Opened
+    );
+    Ok(())
+}
+
+#[test]
+fn autowalk_browse_resumes_after_movement_output_failure() -> TestResult {
+    super::super::poll::tests::run(|| browse_resume(true)).map_err(|error| error.to_string().into())
+}
+
+#[test]
+fn autowalk_browse_resumes_after_probe_output_failure() -> TestResult {
+    super::super::poll::tests::run(|| browse_resume(false))
+        .map_err(|error| error.to_string().into())
+}
+
+async fn browse_resume(movement: bool) -> WireResult {
+    let (authority, mut session, mut server, mut client) = browse_setup().await?;
+    write_frame(&mut client, &browse_frame(1)?).await?;
+    authority.disconnect.replace(Some((client, movement)));
+    session.visibility = None;
+    session.cadence = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_millis(100),
+        IDLE_LIVENESS.interval,
+    );
+    let event = poll::next(&mut server, &authority, &mut session).await;
+    let input = inbound::receive(&mut server, &authority, &mut session, event)
+        .await
+        .map_err(|_| "browse input")?
+        .ok_or("browse frame")?;
+    assert!(matches!(
+        command::execute(&mut server, &authority, &mut session, input).await,
+        Err(ServeEnd::Disconnected)
+    ));
+    assert_eq!(authority.steps.get(), 1);
+    assert_eq!(
+        authority.reads.get(),
+        1,
+        "browse retry must remain unissued"
+    );
+    assert!(
+        authority.disconnect.borrow().is_none(),
+        "peer closed on the intended output path"
+    );
+
+    let mut admitted = session.admitted;
+    drop(session);
+    authority
+        .commands
+        .recover_trade_continuity(&mut admitted)
+        .ok_or("recover browse continuity")?;
+    assert!(
+        authority.commands.resumable(&admitted),
+        "browse must release the resume barrier"
+    );
+    admitted.continuity.connection_generation += 1;
+    authority.map_snapshot_due.set(true);
+    let actor = admitted.runtime_actor.ok_or("actor")?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let mut resumed = setup::prepare(
+        &mut server,
+        &mut admitted,
+        &authority,
+        IDLE_LIVENESS,
+        actor,
+        super::super::poll::tests::observation(),
+        integrity::Integrity::default(),
+    )
+    .await
+    .map_err(|_| "prepare resumed connection")?;
+    write_frame(&mut client, &browse_frame(2)?).await?;
+    dispatch_next(&mut server, &authority, &mut resumed).await?;
+    let replay = read_result(&mut FrameReader::default(), &mut client).await?;
+    assert_eq!((replay.0, replay.1), (1, CommandStatus::DuplicateReplay));
+    assert_eq!(
+        decode_container_view_result(&replay.2).map_err(|err| format!("{err:?}"))?,
+        ContainerViewOutcome::TooFar
+    );
+    assert_eq!(authority.reads.get(), 1);
+    Ok(())
 }

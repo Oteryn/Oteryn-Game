@@ -48,7 +48,6 @@ impl Queue {
                         frame,
                         arrived_while_buffered: false,
                         received_at,
-                        dispatched_at: Some(received_at),
                     });
                 }
                 Err(Err(_)) => lost = true,

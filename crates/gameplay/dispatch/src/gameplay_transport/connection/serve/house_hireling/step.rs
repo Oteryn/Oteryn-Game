@@ -119,7 +119,7 @@ mod tests {
             2,
             oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT,
         )?;
-        queue.hold_for_podium(lookup.clone(), false, arrival);
+        queue.hold_for_podium(lookup.clone(), false, arrival, 2);
         let projection = frame(3, oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION)?;
         write_frame(&mut client, &projection).await?;
         let mut cadence = tokio::time::interval_at(due + budget, budget);
@@ -259,25 +259,36 @@ pub(in crate::gameplay_transport::connection::serve) struct Queue {
     frames: FrameReader,
     buffered: Option<BufferedStep>,
     podium: Option<PodiumDue>,
-    holding_for_podium: bool,
+    podium_successor: Option<u64>,
     held: std::collections::VecDeque<HeldFrame>,
 }
 
-struct HeldFrame {
-    frame: Vec<u8>,
+pub(in crate::gameplay_transport::connection::serve) struct HeldFrame {
+    pub(in crate::gameplay_transport::connection::serve) frame: Vec<u8>,
     arrived_while_buffered: bool,
     received_at: tokio::time::Instant,
-    // Podium-held frames get their first execution window at dequeue.
-    dispatched_at: Option<tokio::time::Instant>,
 }
 
 impl HeldFrame {
-    fn timing(&self) -> (tokio::time::Instant, tokio::time::Instant) {
-        let dispatched_at = self.dispatched_at.unwrap_or_else(tokio::time::Instant::now);
-        (
+    fn precedes(&self, generation: u64, command_id: u64) -> bool {
+        decode_wire_envelope(&self.frame)
+            .and_then(|envelope| envelope.client_command(generation))
+            .is_ok_and(|command| command.command_id < command_id)
+    }
+
+    pub(in crate::gameplay_transport::connection::serve) fn dispatch(self) -> inbound::Input {
+        let dispatched_at = tokio::time::Instant::now();
+        inbound::Input {
+            frame: self.frame,
+            arrived_while_buffered: self.arrived_while_buffered,
+            received_at: self.received_at,
+            buffered_original: false,
             dispatched_at,
-            dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-        )
+            deadline: dispatched_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+            holder_waiter: None,
+            park: None,
+            write: crate::gameplay_transport::WriteState::not_issued(),
+        }
     }
 }
 
@@ -305,7 +316,7 @@ impl Queue {
     ) {
         self.podium = due.map(PodiumDue::Paced);
         if due.is_none() {
-            self.holding_for_podium = false;
+            self.podium_successor = None;
         }
     }
 
@@ -337,55 +348,51 @@ impl Queue {
         });
     }
 
-    pub(in crate::gameplay_transport::connection::serve) async fn ready_receipt(
+    pub(in crate::gameplay_transport::connection::serve) async fn ready_input(
         &mut self,
         stream: &mut (impl AsyncRead + Unpin),
         generation: u64,
-    ) -> Option<inbound::Input> {
-        if self.buffered.is_some() || self.holding_for_podium {
+        podium_due: bool,
+    ) -> Option<HeldFrame> {
+        if self.buffered.is_some() || self.podium_successor.is_some() {
             return None;
         }
-        let held = if let Some(held) = self.held.front() {
-            if !super::super::poll::is_receipt_input(&held.frame, generation) {
+        if let Some(held) = self.held.front() {
+            if !podium_due && !super::super::poll::is_receipt_input(&held.frame, generation) {
                 return None;
             }
-            self.held.pop_front()?
-        } else {
-            let frame =
-                super::super::poll::ready_receipt_input(stream, &mut self.frames, generation)
-                    .await?;
-            let received_at = tokio::time::Instant::now();
-            HeldFrame {
-                frame,
-                arrived_while_buffered: false,
-                received_at,
-                dispatched_at: Some(received_at),
+            return self.held.pop_front();
+        }
+        let frame = if podium_due {
+            let read = {
+                let mut read = std::pin::pin!(self.frames.next(stream));
+                std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await
+            };
+            let std::task::Poll::Ready(frame) = read else {
+                return None;
+            };
+            match frame {
+                Ok(frame) => frame,
+                Err(error) => {
+                    self.frames.put_back(Err(error));
+                    return None;
+                }
             }
+        } else {
+            super::super::poll::ready_receipt_input(stream, &mut self.frames, generation).await?
         };
-        let (dispatched_at, deadline) = held.timing();
-        Some(inbound::Input {
-            frame: held.frame,
-            arrived_while_buffered: held.arrived_while_buffered,
-            received_at: held.received_at,
-            buffered_original: false,
-            dispatched_at,
-            deadline,
-            holder_waiter: None,
-            park: None,
-            write: crate::gameplay_transport::WriteState::not_issued(),
+        Some(HeldFrame {
+            frame,
+            arrived_while_buffered: false,
+            received_at: tokio::time::Instant::now(),
         })
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn return_input(
         &mut self,
-        input: inbound::Input,
+        input: HeldFrame,
     ) {
-        self.held.push_front(HeldFrame {
-            frame: input.frame,
-            arrived_while_buffered: input.arrived_while_buffered,
-            received_at: input.received_at,
-            dispatched_at: Some(input.dispatched_at),
-        });
+        self.held.push_front(input);
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn hold_for_podium(
@@ -393,14 +400,14 @@ impl Queue {
         frame: Vec<u8>,
         arrived_while_buffered: bool,
         received_at: tokio::time::Instant,
+        command_id: u64,
     ) {
         self.held.push_front(HeldFrame {
             frame,
             arrived_while_buffered,
             received_at,
-            dispatched_at: None,
         });
-        self.holding_for_podium = true;
+        self.podium_successor = Some(command_id);
     }
 
     pub(in crate::gameplay_transport::connection::serve) fn park(&mut self, step: BufferedStep) {
@@ -435,7 +442,7 @@ impl Queue {
         enum Ready {
             Frame(Result<Vec<u8>, ServeEnd>),
             Due(ParkWake),
-            Held,
+            Held(usize),
             Probe,
             Services,
             PodiumWalk(ParkWake),
@@ -465,8 +472,16 @@ impl Queue {
                     }
                 })
             });
-            let holding = self.buffered.is_some() || self.holding_for_podium;
-            let held_ready = !holding && !self.held.is_empty();
+            let held_ready = if self.buffered.is_some() {
+                None
+            } else if let Some(successor) = self.podium_successor {
+                // Let ingress classify retries while their reservation or result still exists.
+                self.held
+                    .iter()
+                    .position(|held| held.precedes(generation, successor))
+            } else {
+                (!self.held.is_empty()).then_some(0)
+            };
             let reading = self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let ready = {
                 let mut read = std::pin::pin!(self.frames.next(stream));
@@ -482,8 +497,8 @@ impl Queue {
                     {
                         return std::task::Poll::Ready(Ready::Due(wake));
                     }
-                    if held_ready {
-                        return std::task::Poll::Ready(Ready::Held);
+                    if let Some(index) = held_ready {
+                        return std::task::Poll::Ready(Ready::Held(index));
                     }
                     if reading && let std::task::Poll::Ready(frame) = read.as_mut().poll(cx) {
                         return std::task::Poll::Ready(Ready::Frame(
@@ -501,98 +516,58 @@ impl Queue {
             };
             drop(due);
             drop(podium);
-            let (
-                frame,
-                arrived_while_buffered,
-                buffered_original,
-                received_at,
-                timing,
-                holder_waiter,
-                park,
-                write,
-            ) = match ready {
+            let input = match ready {
                 Ready::Probe => return Ok(Event::Probe),
                 Ready::Services => return Ok(Event::Services),
                 Ready::PodiumWalk(wake) => return Ok(Event::PodiumWalk(wake)),
                 Ready::Due(wake) => {
                     let step = self.buffered.take().ok_or(ServeEnd::Disconnected)?;
-                    let timing = wake.command_timing(
+                    let (dispatched_at, deadline) = wake.command_timing(
                         step.received_at,
                         step.deadline,
                         crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
                     );
-                    (
-                        step.frame,
-                        false,
-                        true,
-                        step.received_at,
-                        timing,
-                        step.holder_waiter,
-                        Some(wake),
-                        step.write,
-                    )
-                }
-                Ready::Held => {
-                    let held = self.held.pop_front().ok_or(ServeEnd::Disconnected)?;
-                    let timing = held.timing();
-                    (
-                        held.frame,
-                        held.arrived_while_buffered,
-                        false,
-                        held.received_at,
-                        timing,
-                        None,
-                        None,
-                        crate::gameplay_transport::WriteState::not_issued(),
-                    )
-                }
-                Ready::Frame(frame) => {
-                    let frame = frame?;
-                    if holding
-                        && !matches!(decode_wire_envelope(&frame),
-                        Ok(envelope) if envelope.connection_generation() == generation
-                            && envelope.message_type() == MessageType::LivenessAck)
-                    {
-                        let received_at = tokio::time::Instant::now();
-                        self.held.push_back(HeldFrame {
-                            frame,
-                            arrived_while_buffered: self
-                                .buffered
-                                .as_ref()
-                                .is_some_and(|step| step.paced),
-                            received_at,
-                            dispatched_at: (!self.holding_for_podium).then_some(received_at),
-                        });
-                        continue;
+                    inbound::Input {
+                        frame: step.frame,
+                        arrived_while_buffered: false,
+                        buffered_original: true,
+                        received_at: step.received_at,
+                        dispatched_at,
+                        deadline,
+                        holder_waiter: step.holder_waiter,
+                        park: Some(wake),
+                        write: step.write,
                     }
-                    let received_at = tokio::time::Instant::now();
-                    (
-                        frame,
-                        false,
-                        false,
-                        received_at,
-                        (
-                            received_at,
-                            received_at + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-                        ),
-                        None,
-                        None,
-                        crate::gameplay_transport::WriteState::not_issued(),
-                    )
+                }
+                Ready::Held(index) => self
+                    .held
+                    .remove(index)
+                    .ok_or(ServeEnd::Disconnected)?
+                    .dispatch(),
+                Ready::Frame(frame) => {
+                    let mut held = HeldFrame {
+                        frame: frame?,
+                        arrived_while_buffered: false,
+                        received_at: tokio::time::Instant::now(),
+                    };
+                    if self.buffered.is_some() || self.podium_successor.is_some() {
+                        let retry = self
+                            .podium_successor
+                            .is_some_and(|successor| held.precedes(generation, successor));
+                        let ack = matches!(decode_wire_envelope(&held.frame),
+                            Ok(envelope) if envelope.connection_generation() == generation
+                                && envelope.message_type() == MessageType::LivenessAck);
+                        if !retry && !ack {
+                            held.arrived_while_buffered =
+                                self.buffered.as_ref().is_some_and(|step| step.paced);
+                            self.held.push_back(held);
+                            continue;
+                        }
+                    }
+                    held.dispatch()
                 }
             };
-            let (dispatched_at, deadline) = timing;
-            return Ok(Event::Input(inbound::Input {
-                frame,
-                arrived_while_buffered,
-                buffered_original,
-                received_at,
-                dispatched_at,
-                deadline,
-                holder_waiter,
-                park,
-                write,
-            }));
+            return Ok(Event::Input(input));
         }
     }
 }

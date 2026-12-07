@@ -1,4 +1,5 @@
 //! One pending item command drives a bounded queue on the existing actor pacing clock.
+use super::poll::ready_input;
 use super::*;
 use crate::gameplay_transport::AutoWalkTarget;
 use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
@@ -13,7 +14,10 @@ pub(super) enum WalkOutcome {
     NoPath,
     InputDenied,
     Unavailable,
-    HolderBusy(crate::gameplay_transport::HolderBusy),
+    HolderBusy {
+        busy: crate::gameplay_transport::HolderBusy,
+        paced_or_moved: bool,
+    },
 }
 
 pub(super) fn too_far(dispatch: &Dispatch) -> bool {
@@ -167,7 +171,12 @@ where
     authority
         .yield_chase_to_client(session.actor, session.admitted.game_session_id)
         .await;
+    let mut paced_or_moved = false;
     while let Some(direction) = queue.steps.pop_front() {
+        paced_or_moved |= session
+            .pacer
+            .wait_until(tokio::time::Instant::now())
+            .is_some();
         // A ready client action wins even if this step is already due. Liveness and owner
         // refreshes remain live while waiting; no second command reserves an ingress slot.
         if !wait(stream, authority, session, command_id, &mut lookahead).await? {
@@ -183,6 +192,7 @@ where
             .await
             .is_some()
             {
+                paced_or_moved = true;
                 if !wait(stream, authority, session, command_id, &mut lookahead).await? {
                     return Ok(WalkOutcome::Cancelled);
                 }
@@ -212,7 +222,10 @@ where
                 None,
             ))
             .await
-            .map_err(WalkOutcome::HolderBusy)?;
+            .map_err(|busy| WalkOutcome::HolderBusy {
+                busy,
+                paced_or_moved,
+            })?;
             drop(step_input);
             Ok(step)
         })
@@ -254,6 +267,7 @@ where
             });
         };
         queue.expected = current;
+        paced_or_moved = true;
     }
     if !wait(stream, authority, session, command_id, &mut lookahead).await? {
         return Ok(WalkOutcome::Cancelled);
@@ -325,6 +339,7 @@ where
     A: FreshAdmissionAuthority,
 {
     let mut deadline = WaitDeadline::new(due);
+    let mut ready_budget = MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
     loop {
         let event = deadline
             .next(poll::next_with_held(
@@ -338,8 +353,12 @@ where
         let event = match event {
             Some(event) => event,
             None => {
-                // Once due, check ready input for the first successor without
-                // polling owner cadences or waiting for partial input.
+                // Count every ready frame, including ACKs and retries that do
+                // not take a queue slot, so a busy peer cannot defer the turn.
+                if ready_budget == 0 {
+                    return Ok(true);
+                }
+                ready_budget -= 1;
                 let Some(event) = ready_input(
                     stream,
                     &mut session.frames,
@@ -371,22 +390,18 @@ where
                 if let Err(error) = ack {
                     return Err(close(stream, session.admitted, error).await);
                 }
-                if reached_deadline {
-                    return Ok(true);
-                }
                 continue;
             }
             let command = decode_wire_envelope(&input.frame)
                 .and_then(|envelope| envelope.client_command(session.generation));
-            // Retransmission bytes cannot replace the pending operation.
-            if command
-                .as_ref()
-                .is_ok_and(|command| command.command_id == command_id)
-            {
-                if reached_deadline {
-                    return Ok(true);
+            if let Ok(command) = command {
+                if super::command::consume_duplicate(stream, authority, session, command).await? {
+                    continue;
                 }
-                continue;
+                // Transport-only fixtures advance the counter at terminalization.
+                if command.command_id == command_id {
+                    continue;
+                }
             }
             let cancels_walk = if !lookahead.successor_seen
                 && let Ok(command) = command
@@ -445,31 +460,6 @@ impl WaitDeadline {
         self.yielded = true;
         event
     }
-}
-
-async fn ready_input<S: AsyncRead + Unpin>(
-    stream: &mut S,
-    frames: &mut FrameReader,
-    held: &mut std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
-    held_offset: Option<usize>,
-) -> Option<poll::Next> {
-    if let Some(offset) = held_offset
-        && let Some((frame, behind_step, received_at)) = held.remove(offset)
-    {
-        return Some(poll::Next::Held(frame, behind_step, received_at));
-    }
-    if held.len() >= MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {
-        return None;
-    }
-    let mut read = std::pin::pin!(frames.next(stream));
-    // FrameReader retains every partial prefix/body byte when this one poll is cancelled.
-    std::future::poll_fn(|context| {
-        std::task::Poll::Ready(match read.as_mut().poll(context) {
-            std::task::Poll::Ready(frame) => Some(poll::Next::Frame(frame)),
-            std::task::Poll::Pending => None,
-        })
-    })
-    .await
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

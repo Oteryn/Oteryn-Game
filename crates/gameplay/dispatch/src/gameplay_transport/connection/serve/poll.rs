@@ -231,6 +231,35 @@ pub(super) fn is_receipt_input(frame: &[u8], generation: u64) -> bool {
         })
 }
 
+pub(super) async fn ready_input<S: AsyncRead + Unpin>(
+    stream: &mut S,
+    frames: &mut FrameReader,
+    held: &mut std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
+    held_offset: Option<usize>,
+) -> Option<Next> {
+    if let Some(offset) = held_offset
+        && let Some((frame, behind_step, received_at)) = held.remove(offset)
+    {
+        return Some(Next::Held(frame, behind_step, received_at));
+    }
+    if held.len() >= MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {
+        return None;
+    }
+    match read_ready_frame(stream, frames).await {
+        std::task::Poll::Ready(frame) => Some(Next::Frame(frame)),
+        std::task::Poll::Pending => None,
+    }
+}
+
+async fn read_ready_frame(
+    stream: &mut (impl AsyncRead + Unpin),
+    frames: &mut FrameReader,
+) -> std::task::Poll<std::io::Result<Vec<u8>>> {
+    let mut read = std::pin::pin!(frames.next(stream));
+    // The cancel-safe reader retains partial prefix and body bytes.
+    std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await
+}
+
 /// One nonblocking look ahead when a timer wins. Non-receipt frames keep
 /// their normal order and a partial frame stays in the cancel-safe reader.
 pub(super) async fn ready_receipt_input(
@@ -238,11 +267,7 @@ pub(super) async fn ready_receipt_input(
     frames: &mut FrameReader,
     generation: u64,
 ) -> Option<Vec<u8>> {
-    let read = {
-        let mut read = std::pin::pin!(frames.next(stream));
-        std::future::poll_fn(|cx| std::task::Poll::Ready(read.as_mut().poll(cx))).await
-    };
-    match read {
+    match read_ready_frame(stream, frames).await {
         std::task::Poll::Ready(Ok(frame)) if is_receipt_input(&frame, generation) => Some(frame),
         std::task::Poll::Ready(frame) => {
             frames.put_back(frame);

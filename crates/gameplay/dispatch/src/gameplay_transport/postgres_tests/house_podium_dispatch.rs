@@ -1449,3 +1449,514 @@ async fn conversation(
         post_move_probe,
     })
 }
+
+// These cases drive the real House serve loop with a deterministic owner and framed socket.
+mod queue_regressions {
+    use super::*;
+    use crate::durability::{
+        DurabilityError,
+        command_replay::{CommandReceipt, ReceiptKey},
+        item_transfer::CurrentCharacterItemFence,
+    };
+    use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+    use crate::gameplay_transport::{
+        HolderBusy, SessionContinuity,
+        capabilities::OfferedCapability,
+        connection::{AdmissionRefusal, FreshAdmissionAttempt, LogoutReply, StepOutcome},
+        house_podium::{Approach, Request as PodiumRequest},
+        park_command,
+        session_ingress::SessionCommands,
+    };
+    use oteryn_protocol_oteryn::{
+        ClientCommandView, house_rotation as rotation,
+        logout::{CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, LogoutResult},
+        world_spatial::{ActorPosition, WorldSpatialObservation},
+    };
+    use std::{
+        cell::Cell,
+        io,
+        pin::Pin,
+        task::{Context, Poll},
+    };
+    use tokio::{
+        io::{AsyncRead, DuplexStream, ReadBuf, ReadHalf},
+        sync::Notify,
+        time::{Instant, sleep},
+    };
+
+    const PACE: Duration = Duration::from_millis(450);
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    enum QueueCase {
+        PacedStep,
+        Holder,
+        Logout,
+        PendingRetry,
+        RetainedRetry,
+        SlowProbe,
+        DueRotation,
+        StepSendFailure,
+    }
+
+    struct Owner {
+        case: QueueCase,
+        commands: SessionCommands,
+        approach_started: Cell<bool>,
+        moves: Cell<usize>,
+        busy_once: Cell<bool>,
+        projections: Cell<usize>,
+        rotation_reads: Cell<usize>,
+        rotations: Cell<usize>,
+        readable_at: Cell<Option<Instant>>,
+        step_committed: Notify,
+        peer_dropped: Notify,
+    }
+
+    impl FreshAdmissionAuthority for Owner {
+        async fn admit(
+            &self,
+            _: FreshAdmissionAttempt<'_>,
+        ) -> Result<AdmittedSession, AdmissionRefusal> {
+            Err(AdmissionRefusal::Rejected)
+        }
+
+        fn session_commands(&self) -> Option<&SessionCommands> {
+            Some(&self.commands)
+        }
+
+        async fn house_scope_ack(&self, _: AdmittedSession) -> Result<Option<(u64, Vec<u8>)>, ()> {
+            Ok(Some((1, vec![1])))
+        }
+
+        async fn paced_step(
+            &self,
+            _: crate::foundation::ExactActorRef,
+            _: GameSessionId,
+            _: StepDirection,
+        ) -> (StepOutcome, Option<Duration>) {
+            if self.case == QueueCase::Holder && !self.busy_once.replace(true) {
+                park_command(HolderBusy::for_test());
+                return (StepOutcome::rejected(), None);
+            }
+            let moves = self.moves.get() + 1;
+            self.moves.set(moves);
+            if self.case == QueueCase::StepSendFailure {
+                self.step_committed.notify_one();
+                self.peer_dropped.notified().await;
+            }
+            (
+                StepOutcome {
+                    disposition: StepDisposition::Moved,
+                    moved_to: Some(WorldSpatialObservation {
+                        content_generation: [1; 32],
+                        actor_position: ActorPosition {
+                            x: 100 + moves as i32,
+                            y: 100,
+                            floor: 7,
+                        },
+                    }),
+                },
+                Some(PACE),
+            )
+        }
+
+        async fn record_actor_step_deadline(
+            &self,
+            _: crate::foundation::ExactActorRef,
+            _: &std::sync::Arc<()>,
+            due: Option<Instant>,
+        ) {
+            if self.case == QueueCase::DueRotation {
+                // The final read is scheduled 400 ms after the last step's pacing deadline.
+                self.readable_at
+                    .set(due.map(|due| due + Duration::from_millis(400)));
+            }
+        }
+
+        async fn logout(&self, _: AdmittedSession) -> LogoutReply {
+            assert!(self.case == QueueCase::Logout);
+            // A pending owner lets the logout reader prefetch the rest of the batch.
+            sleep(Duration::from_millis(20)).await;
+            LogoutReply::Result(LogoutResult::Busy)
+        }
+
+        async fn house_podium_approach(&self, _: AdmittedSession, _: [u8; 16]) -> Approach {
+            if self.approach_started.replace(true) {
+                Approach::Ready
+            } else if self.case == QueueCase::DueRotation {
+                Approach::Walk(vec![StepDirection::East])
+            } else {
+                Approach::Walk(vec![StepDirection::East; 2])
+            }
+        }
+
+        async fn house_podium(
+            &self,
+            _: AdmittedSession,
+            request: PodiumRequest,
+            _: ReceiptKey<'_>,
+        ) -> Option<Vec<u8>> {
+            if matches!(request, PodiumRequest::Projection(_)) {
+                self.projections.set(self.projections.get() + 1);
+            }
+            wire::Projection::encode(None)
+        }
+
+        async fn replay_or_fence(
+            &self,
+            _: AdmittedSession,
+            command: ClientCommandView<'_>,
+        ) -> Result<Option<CommandReceipt>, DurabilityError> {
+            assert_eq!(command.command_type, rotation::COMMAND);
+            self.rotation_reads.set(self.rotation_reads.get() + 1);
+            Ok(None)
+        }
+
+        async fn house_rotation(
+            &self,
+            _: AdmittedSession,
+            _: u64,
+            _: rotation::Request,
+        ) -> Option<rotation::Reply> {
+            self.rotations.set(self.rotations.get() + 1);
+            Some(rotation::Reply::Applied(
+                rotation::UseDisposition::Committed,
+            ))
+        }
+
+        async fn account_closure_check(&self, _: AdmittedSession) -> bool {
+            if self.case == QueueCase::SlowProbe {
+                assert_eq!(
+                    self.rotation_reads.get(),
+                    1,
+                    "the probe must follow a receipt miss"
+                );
+                sleep(
+                    crate::gameplay_transport::COMMAND_HOLDER_WINDOW + Duration::from_millis(100),
+                )
+                .await;
+            }
+            false
+        }
+    }
+
+    struct RotationRead<'a> {
+        reader: ReadHalf<DuplexStream>,
+        owner: &'a Owner,
+        skipped_due_poll: bool,
+    }
+
+    impl AsyncRead for RotationRead<'_> {
+        fn poll_read(
+            mut self: Pin<&mut Self>,
+            cx: &mut Context<'_>,
+            buf: &mut ReadBuf<'_>,
+        ) -> Poll<io::Result<()>> {
+            let gated = self.owner.case == QueueCase::SlowProbe
+                || (self.owner.case == QueueCase::DueRotation && self.owner.approach_started.get());
+            if gated {
+                if self
+                    .owner
+                    .readable_at
+                    .get()
+                    .is_none_or(|at| Instant::now() < at)
+                {
+                    return Poll::Pending;
+                }
+                if self.owner.case == QueueCase::DueRotation && !self.skipped_due_poll {
+                    // Complete the buffered frame on the due turn's lookahead.
+                    self.skipped_due_poll = true;
+                    return Poll::Pending;
+                }
+            }
+            Pin::new(&mut self.reader).poll_read(cx, buf)
+        }
+    }
+
+    fn admitted() -> TestResult<AdmittedSession> {
+        let world_id = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
+        let channel_id = crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?;
+        let game_session_id = GameSessionId::decode(&id(44)).map_err(debug)?;
+        let capabilities = [
+            wire::CAPABILITY_HOUSE_PODIUM_V1,
+            rotation::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1,
+            CAPABILITY_LOGOUT_V1,
+        ];
+        let offers = capabilities.map(|id| OfferedCapability { id, requires: &[] });
+        Ok(AdmittedSession {
+            game_session_id,
+            world_id,
+            channel_id,
+            runtime_actor: Some(crate::foundation::ExactActorRef::transport_fixture(
+                world_id, channel_id,
+            )),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            item_fence: Some(CurrentCharacterItemFence {
+                character_id: crate::domain::CharacterId::from_bytes(id(41)).map_err(debug)?,
+                game_session_id,
+                connection_generation: ConnectionGeneration::new(1).map_err(debug)?,
+                character_lease_generation: 1,
+                runtime_scope: RuntimeScopeRefV1::instance(world_id, id(45)).map_err(debug)?,
+                scope_ownership_generation: ScopeOwnershipGeneration::new(1).map_err(debug)?,
+            }),
+            continuity: SessionContinuity {
+                selected_capabilities: SelectedCapabilities::select(&offers, &capabilities)
+                    .ok_or("test capabilities")?,
+                ..SessionContinuity::FRESH
+            },
+        })
+    }
+
+    async fn framed(
+        owner: &Owner,
+        admitted: AdmittedSession,
+        commands: &[(u64, u32, &[u8])],
+        expected: &[(u64, CommandStatus)],
+    ) -> TestResult<AdmittedSession> {
+        let (server, mut client) = tokio::io::duplex(65536);
+        let (reader, writer) = tokio::io::split(server);
+        let mut server = tokio::io::join(
+            RotationRead {
+                reader,
+                owner,
+                skipped_due_poll: false,
+            },
+            writer,
+        );
+        let generation = admitted.continuity.connection_generation;
+        let client_side = async {
+            loop {
+                let frame = read_frame(&mut client).await?;
+                if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                    == MessageType::SnapshotCommit
+                {
+                    break;
+                }
+            }
+            if owner.case == QueueCase::SlowProbe {
+                owner
+                    .readable_at
+                    .set(Some(Instant::now() + IDLE_LIVENESS.interval));
+            }
+            for &(command_id, command_type, payload) in commands {
+                let frame = encode_client_command(
+                    generation,
+                    &ClientCommandValue {
+                        command_id,
+                        command_type,
+                        payload,
+                    },
+                )
+                .map_err(debug)?;
+                write_frame(&mut client, &frame).await?;
+            }
+            if owner.case == QueueCase::StepSendFailure && generation == 1 {
+                owner.step_committed.notified().await;
+            }
+            for &reply in expected {
+                loop {
+                    let frame = read_frame(&mut client).await?;
+                    let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+                    match envelope.message_type() {
+                        MessageType::CommandResult => {
+                            let result =
+                                decode_command_result(envelope.payload()).map_err(debug)?;
+                            assert_eq!((result.command_id, result.status), reply);
+                            break;
+                        }
+                        MessageType::ProtocolError => {
+                            return Err(format!("unexpected protocol error: {frame:?}").into());
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            drop(client);
+            owner.peer_dropped.notify_one();
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let server_side = async {
+            let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+            drop(server);
+            end
+        };
+        let (client_result, end) = tokio::time::timeout(Duration::from_secs(12), async {
+            tokio::join!(client_side, server_side)
+        })
+        .await?;
+        client_result?;
+        let ConnectionEnd::AdmittedThenDisconnected(ended) = end else {
+            return Err(format!("unexpected House end: {end:?}").into());
+        };
+        Ok(ended)
+    }
+
+    async fn scenario(case: QueueCase) -> TestResult {
+        use CommandStatus::{Accepted, DuplicateReplay, Rejected};
+        const STEP: u32 = COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT;
+        const UNSELECTED: u32 = COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT;
+        let admitted = admitted()?;
+        let owner = Owner {
+            case,
+            commands: SessionCommands::default(),
+            approach_started: Cell::new(false),
+            moves: Cell::new(0),
+            busy_once: Cell::new(false),
+            projections: Cell::new(0),
+            rotation_reads: Cell::new(0),
+            rotations: Cell::new(0),
+            readable_at: Cell::new(None),
+            step_committed: Notify::new(),
+            peer_dropped: Notify::new(),
+        };
+        let item = id(71);
+        let step = encode_step_intent(StepDirection::East);
+        let rotation = rotation::Request::Rotate(rotation::Target::Base(
+            oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+                placement: [&[1; 32][..], &1_u64.to_be_bytes()].concat(),
+                expected_revision: 0,
+            },
+        ))
+        .encode()
+        .ok_or("rotation request")?;
+        let mut commands: Vec<(u64, u32, &[u8])> = Vec::new();
+        let mut expected = Vec::new();
+        match case {
+            QueueCase::PacedStep
+            | QueueCase::Holder
+            | QueueCase::Logout
+            | QueueCase::PendingRetry
+            | QueueCase::RetainedRetry => {
+                match case {
+                    QueueCase::PacedStep => {
+                        commands.extend([(1, STEP, step.as_slice()), (2, STEP, step.as_slice())]);
+                        expected.extend([(1, Accepted), (2, Accepted)]);
+                    }
+                    QueueCase::Holder => {
+                        commands.push((1, STEP, &step));
+                        expected.push((1, Accepted));
+                    }
+                    QueueCase::Logout => {
+                        commands.push((1, COMMAND_TYPE_LOGOUT_INTENT, &[]));
+                        expected.push((1, Rejected));
+                    }
+                    _ => {
+                        commands.push((1, UNSELECTED, &[]));
+                        expected.push((1, Rejected));
+                    }
+                }
+                let query = commands.len() as u64 + 1;
+                commands.extend([
+                    (query, wire::COMMAND_QUERY, item.as_slice()),
+                    (query + 1, UNSELECTED, &[]),
+                ]);
+                if case == QueueCase::PendingRetry {
+                    commands.push((query, wire::COMMAND_QUERY, &item));
+                } else if case == QueueCase::RetainedRetry {
+                    commands.push((query - 1, UNSELECTED, &[]));
+                    expected.push((query - 1, DuplicateReplay));
+                }
+                commands.push((query + 2, wire::COMMAND_PROJECTION, &item));
+                expected.extend([
+                    (query, Accepted),
+                    (query + 1, Rejected),
+                    (query + 2, Accepted),
+                ]);
+                framed(&owner, admitted, &commands, &expected).await?;
+                assert_eq!(owner.projections.get(), 1);
+            }
+            QueueCase::SlowProbe | QueueCase::DueRotation => {
+                if case == QueueCase::DueRotation {
+                    commands.push((1, wire::COMMAND_QUERY, &item));
+                    expected.push((1, Rejected));
+                }
+                let successor = commands.len() as u64 + 1;
+                commands.push((successor, rotation::COMMAND, &rotation));
+                expected.push((successor, Accepted));
+                framed(&owner, admitted, &commands, &expected).await?;
+                assert_eq!(owner.rotations.get(), 1);
+            }
+            QueueCase::StepSendFailure => {
+                let query = [(1, wire::COMMAND_QUERY, item.as_slice())];
+                let mut ended = framed(&owner, admitted, &query, &[]).await?;
+                assert_eq!(owner.moves.get(), 1);
+                owner
+                    .commands
+                    .recover_trade_continuity(&mut ended)
+                    .ok_or("recover podium continuity")?;
+                assert!(
+                    owner.commands.resumable(&ended),
+                    "the failed STEP write stranded the query"
+                );
+                assert_eq!(ended.continuity.next_command_id, 2);
+                ended.continuity.connection_generation = 2;
+                ended
+                    .item_fence
+                    .as_mut()
+                    .ok_or("House fence")?
+                    .connection_generation = ConnectionGeneration::new(2).map_err(debug)?;
+                framed(&owner, ended, &query, &[(1, DuplicateReplay)]).await?;
+                assert_eq!(owner.moves.get(), 1);
+            }
+        }
+        Ok(())
+    }
+
+    fn run_case(case: QueueCase) -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .start_paused(true)
+                    .build()
+                    .map_err(|error| error.to_string())?
+                    .block_on(scenario(case))
+                    .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "House podium queue scenario panicked")??;
+        Ok(())
+    }
+
+    #[test]
+    fn paced_step_prefetch_reaches_podium_projection() -> TestResult {
+        run_case(QueueCase::PacedStep)
+    }
+
+    #[test]
+    fn holder_retry_prefetch_reaches_podium_projection() -> TestResult {
+        run_case(QueueCase::Holder)
+    }
+
+    #[test]
+    fn refused_logout_prefetch_reaches_podium_projection() -> TestResult {
+        run_case(QueueCase::Logout)
+    }
+
+    #[test]
+    fn pending_retry_during_podium_hold_keeps_projection_dispatchable() -> TestResult {
+        run_case(QueueCase::PendingRetry)
+    }
+
+    #[test]
+    fn retained_retry_during_podium_hold_replays_before_projection() -> TestResult {
+        run_case(QueueCase::RetainedRetry)
+    }
+
+    #[test]
+    fn rotation_receipt_miss_then_slow_probe_keeps_execution_budget() -> TestResult {
+        run_case(QueueCase::SlowProbe)
+    }
+
+    #[test]
+    fn fresh_rotation_at_final_podium_turn_cancels_query() -> TestResult {
+        run_case(QueueCase::DueRotation)
+    }
+
+    #[test]
+    fn failed_automatic_step_write_allows_same_session_resume() -> TestResult {
+        run_case(QueueCase::StepSendFailure)
+    }
+}
