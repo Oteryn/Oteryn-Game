@@ -2,6 +2,7 @@
   "operation_id": "store.delivery.status.get",
   "result_schema_version": 1,
   "base_game_commit": "ac52c0586270e526d53253754d965a860103e9bf",
+  "fixture_game_commit": "33db539364776a6a53d090c2fd9e5bb739b55d7b",
   "source_platform_commit": "324919d1f98c1c196cbc005a18e6566ffabc6268",
   "wire_encoding": "Use the file bytes without the final newline. Transport refusal entries describe HTTP results and do not form a wire body.",
   "fixture_set_sha256": "15165af2c04d937879d9a9f04e23478c0c6e2c46046b40198afaf37c10790d40",
