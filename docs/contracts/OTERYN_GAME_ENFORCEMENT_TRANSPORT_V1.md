@@ -71,3 +71,26 @@ of publication throughput. Alarms use the
 registered social `enforcement_alarm` event with a bounded reason; reconciliation
 drift also increments the bounded `enforcement_reconcile_drift_total` counter.
 No target identifiers, command/result bodies, client keys or bearer material are logged.
+
+## MUTE and JAIL runtime
+
+MUTE uses the character-scoped player-chat gate for local speech, direct
+messages, public rooms, guild and party chat, and player-owned channels. It
+uses Game time and the current session's character, account and world binding.
+
+A future MUTE apply or replace commits `ACCEPTED_PENDING / PENDING_RUNTIME`
+and the stream high-water together. A replacement preserves any currently
+effective mute on that stream until the replacement starts or the old window
+ends, whichever comes first. The gate switches windows at the effective time.
+The publisher rechecks due pending commands and commits their terminal receipt
+through the same decision transaction. A stale revision cannot lift the
+retained window. A current revoke lifts both windows on that stream.
+
+`ONLINE_APPLIED` for an effective MUTE or an active MUTE's revoke requires a
+live connection at the fenced decision. The next player-chat check uses the
+committed decision. An effective MUTE without a live connection reports
+`ON_NEXT_ADMISSION`. A revoke or an already-expired window reports `NONE`
+when it makes no change to a live session. Receipt replay preserves the exact
+stored bytes.
+
+JAIL remains unsupported by this Game runtime.

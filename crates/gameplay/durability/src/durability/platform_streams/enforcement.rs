@@ -4,10 +4,10 @@ use super::super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::super::{DurabilityError, DurabilityRoot};
 use super::enforcement_wire::*;
-use crate::durability::db::commit_semantic_read;
 use sqlx::Row;
 
 mod admin;
+mod mute;
 pub use admin::{AdminDecision, AdminDecisionError, AdminProfile, decide_admin_enforcement};
 type Tx<'a> = sqlx::Transaction<'a, sqlx::Postgres>;
 
@@ -354,9 +354,7 @@ impl DurabilityRoot {
    let mut r=result(&id,&hash,generation,now,platform_view(current.as_ref()),rejection.unwrap_or(Code::Ok));
    r.receipt_revision=revision;
    if rejection.is_none() {
-    let live:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions WHERE character_id=$1::uuid AND account_id=$2::uuid AND session_state IN(1,2))").bind(&c.character_id).bind(&c.account_id).fetch_one(&mut *tx).await?;
-    r.runtime_effect=if live {RuntimeEffect::OnlineApplied} else {RuntimeEffect::OnNextAdmission};
-    apply(&mut tx, &c.as_decision(), current.as_ref(), &mut r).await?;
+    mute::decide(&mut tx, &c, current.as_ref(), &mut r).await?;
    }
    if let Some(previous)=previous {
     let bytes:Vec<u8>=previous.try_get("result_bytes")?;let old=EnforcementResult::parse(&bytes).ok_or(DurabilityError::InvalidStoredState)?;
@@ -375,16 +373,6 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         session: crate::foundation::GameSessionId,
     ) -> Result<Option<u32>, DurabilityError> {
-        let recovery = authority
-            .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
-   let mut tx=begin_semantic_transaction(holder,deadline).await?;assert_recovery_fence(&mut tx,&recovery).await?;
-   let now:i64=sqlx::query_scalar("SELECT game_platform_enforcement_now_ms()").fetch_one(&mut *tx).await?;
-   if now<=0 {return Err(DurabilityError::Unavailable);}
-   let remaining:Option<i64>=sqlx::query_scalar("SELECT e.expires_at_ms-$2 FROM game_platform_enforcement_streams e JOIN game_durability_reconnect_sessions s ON s.character_id=e.character_id JOIN game_character_roots r ON r.character_id=e.character_id AND r.account_id=e.account_id WHERE s.game_session_id=encode($1,'hex')::uuid AND s.session_state IN(1,2) AND e.profile='MUTE' AND e.state IN('PENDING','ACTIVE') AND e.effective_at_ms<=$2 AND $2<e.expires_at_ms ORDER BY e.expires_at_ms DESC LIMIT 1").bind(session.as_bytes().as_slice()).bind(now).fetch_optional(&mut *tx).await?;
-   commit_semantic_read(tx,deadline).await?;
-   Ok(remaining.map(|ms|u32::try_from(ms/1000+i64::from(ms%1000!=0)).unwrap_or(u32::MAX)))
-  })).await
+        mute::for_session(self, authority, session).await
     }
 }
