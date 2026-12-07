@@ -63,7 +63,7 @@ pub struct PlayView {
     combat_target: Option<oteryn_session::EntityRef>,
     /// When the own character last took a hit from an attacker while attacking (N006).
     hit_flash: Option<std::time::Instant>,
-    spell_words: std::collections::BTreeMap<u32, String>,
+    spell_words: BTreeMap<u32, String>,
     pub(crate) tutorial_overlay: tutorial_overlay::Overlay,
     own: TileCoord,
     /// The direction of the latest step sent; the player is drawn facing it.
