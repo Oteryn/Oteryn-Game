@@ -109,9 +109,9 @@ Regenerate from this directory as the last edit: retain this header and replace 
 | `fixtures/gpo-6/scope-denied.json` | `339494604f89db88146413878f482f8f6cc901e7e65cad2c25f6564ac979e4a8` |
 | `fixtures/gpo-6/succeeded-deleted.json` | `ac1ce717c9f930e91bc5629c6a93b0e761068f8fa10d581aa3a25c8296487702` |
 | `fixtures/gpo-6/succeeded-pending.json` | `971164b25b074d3551b40c31c64eb0fa909335b4daf75db0c568c20ace4d17e1` |
+| `gpo-0.md` | `4fc431250ed630fc4c0bcd8158ef6e7026b1964c6ceefe618f489c03e969602a` |
 | `gpo-11.md` | `a6b2aa0559e8d8634461fac353c52efea492a92d6300be0728be07c0f97071bb` |
 | `gpo-13.md` | `840759d12eeefa55c822c2c7f071de4c150e4d2e315395f1c71090258e454ad1` |
-| `gpo-0.md` | `4fc431250ed630fc4c0bcd8158ef6e7026b1964c6ceefe618f489c03e969602a` |
 | `gpo-14-a.md` | `8b6b1a330c4be43a9e67fa7654b8564de7a6c7f12fe4d1a2e5a6194d153ba5fc` |
 | `gpo-4.md` | `89e9ec7801991e37a0ba780921d9dc157ffcdb90d04111c7f3100b4643797bc9` |
 | `gpo-6.md` | `992dde5799a15701a0acc5d67699dc60b639bfca785c98ab15c0be147d072913` |
