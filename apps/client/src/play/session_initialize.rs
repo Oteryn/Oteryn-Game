@@ -7,6 +7,15 @@ pub(super) fn initialize_admission<T: Stepper>(
 ) -> Result<(), oteryn_session::SessionError> {
     mailbox::lock(&outbox.0).scope_initialize = true;
     initialize_scope_state(session, outbox)?;
+    use oteryn_session::quick_loot::{
+        CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1, STATE_DOMAIN_QUICK_LOOT,
+    };
+    if session.feature_selected(CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1) {
+        let payload = session.feature_snapshot(STATE_DOMAIN_QUICK_LOOT).ok_or(
+            oteryn_session::SessionError::MissingDomain(STATE_DOMAIN_QUICK_LOOT),
+        )?;
+        outbox.quick_loot_restore_filters(&payload)?;
+    }
     outbox.spell_bar_initialize(session.actor_cooldown_snapshot());
     outbox.scope_initialized();
     Ok(())

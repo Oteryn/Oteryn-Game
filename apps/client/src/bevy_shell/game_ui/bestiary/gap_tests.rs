@@ -21,6 +21,15 @@ fn scenario(
     exchanges: Vec<Exchange>,
     actions: impl FnOnce(&mut App) -> Result<(), Error> + Send + 'static,
 ) -> Result<(), Error> {
+    scenario_with_loot_snapshot(selected, exchanges, None, actions)
+}
+
+fn scenario_with_loot_snapshot(
+    selected: &'static [u32],
+    exchanges: Vec<Exchange>,
+    loot_snapshot: Option<&'static [u8]>,
+    actions: impl FnOnce(&mut App) -> Result<(), Error> + Send + 'static,
+) -> Result<(), Error> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || -> Result<(), Error> {
@@ -102,26 +111,29 @@ fn scenario(
                 };
                 let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
                     .map_err(|e| format!("{e:?}"))?;
-                for frame in wire::encode_single_chunk_snapshot(
-                    1,
-                    1,
-                    1,
-                    &[
-                        wire::DomainSnapshot {
-                            domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-                            revision: 1,
-                            snapshot_type: spatial_type,
-                            payload: &spatial,
-                        },
-                        wire::DomainSnapshot {
-                            domain_id: wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
-                            revision: 1,
-                            snapshot_type:
-                                wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
-                            payload: &overlay,
-                        },
-                    ],
-                )? {
+                let mut domains = vec![
+                    wire::DomainSnapshot {
+                        domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                        revision: 1,
+                        snapshot_type: spatial_type,
+                        payload: &spatial,
+                    },
+                    wire::DomainSnapshot {
+                        domain_id: wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                        revision: 1,
+                        snapshot_type: wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+                        payload: &overlay,
+                    },
+                ];
+                if let Some(payload) = loot_snapshot {
+                    domains.push(wire::DomainSnapshot {
+                        domain_id: loot::STATE_DOMAIN_QUICK_LOOT,
+                        revision: 1,
+                        snapshot_type: loot::SNAPSHOT_TYPE_QUICK_LOOT_FILTERS_V1,
+                        payload,
+                    });
+                }
+                for frame in wire::encode_single_chunk_snapshot(1, 1, 1, &domains)? {
                     write_frame(&mut server, &frame).await?;
                 }
                 for (index, (kind, request, reply)) in exchanges.into_iter().enumerate() {
@@ -423,4 +435,80 @@ fn bestiary_shows_reported_echo_warden_first_defeat() -> Result<(), Error> {
         })?;
     }
     Ok(())
+}
+
+#[test]
+fn bestiary_saved_loot_filter_offers_remove_on_relog() -> Result<(), Error> {
+    let definition = NonZeroU32::new(42).ok_or("drop ref")?;
+    let mut exchanges = bestiary_opening()?;
+    exchanges.extend([
+        (
+            84,
+            vec![255, 4, 0, 0, 9, 0],
+            catalogue::quick_loot::Page {
+                catalogue: catalogue("Health: 20\r\nLoot (base content chances, before session modifiers):\r\nGold coin: 1-2, 10000 ppm\r\n  Toad leg: 1-1, table selection (conditional on parent)\r\n"),
+                references: vec![None, Some(definition)],
+            }
+            .encode()
+            .map_err(|error| format!("{error:?}"))?,
+        ),
+        (
+            114,
+            loot::encode_quick_loot_request(&loot::QuickLootRequest {
+                action: loot::QuickLootAction::FilterRemove,
+                corpse: None,
+                category: None,
+                recipient: None,
+                recipient_id: None,
+                fallback_to_main: false,
+                filter_mode: Some(loot::QuickLootFilterMode::Skip),
+                filter_definition_ref: Some(definition.get()),
+            })
+            .map_err(|error| format!("{error:?}"))?,
+            loot::encode_quick_loot_result(&loot::QuickLootResult { items: vec![] })
+                .map_err(|error| format!("{error:?}"))?,
+        ),
+    ]);
+    // Active mode Accept, skipped ref 42, accepted ref 43.
+    let snapshot = &[0x08, 2, 0x12, 1, 42, 0x1a, 1, 43];
+    assert!(
+        oteryn_session::CLIENT_SUPPORTED_CAPABILITIES
+            .contains(&loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1)
+    );
+    scenario_with_loot_snapshot(
+        &[
+            4,
+            6,
+            67,
+            98,
+            609,
+            loot::CAPABILITY_QUICK_LOOT_FILTER_SNAPSHOT_V1,
+        ],
+        exchanges,
+        Some(snapshot),
+        |app| {
+            open_bestiary(app)?;
+            ready(app, |app| labels(app).contains("Toad leg"))?;
+            assert!(
+                labels(app).contains("Remove from Skip List"),
+                "the saved drop must be removable before any edit"
+            );
+            let mirror = link(app)?.discovery_panel().loot;
+            assert_eq!(
+                mirror.active_filter_mode,
+                Some(loot::QuickLootFilterMode::Accept)
+            );
+            assert!(mirror.accepted.contains(&43));
+            click(
+                app,
+                Kind::LootFilter {
+                    row: 1,
+                    mode: loot::QuickLootFilterMode::Skip,
+                    remove: true,
+                },
+            )
+            .map_err(|error| error.to_string())?;
+            ready(app, |app| labels(app).contains("Add to Skip List"))
+        },
+    )
 }

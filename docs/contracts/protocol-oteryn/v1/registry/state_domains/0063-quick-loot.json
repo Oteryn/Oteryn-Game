@@ -1,1 +1,17 @@
-{"id":63,"name":"QUICK_LOOT","owner_decision":"QUICKLOOT-1","owner":"Character quick-loot settings owner","capability":98,"revision":"character revision","delta_types":[],"snapshot_types":[]}
+{
+  "id": 63,
+  "name": "QUICK_LOOT",
+  "owner_decision": "QUICKLOOT-1",
+  "owner": "Character quick-loot settings owner",
+  "capability": 98,
+  "revision": "character revision",
+  "delta_types": [],
+  "snapshot_types": [
+    {
+      "id": 1,
+      "name": "QUICK_LOOT_FILTERS_V1",
+      "payload_schema": "docs/contracts/protocol-oteryn/v1/quick_loot_v1.proto#QuickLootFilterSnapshotV1",
+      "max_payload_bytes": 20488
+    }
+  ]
+}
