@@ -2,7 +2,8 @@
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::{CommandId, CommandRef, PartyAction};
-use oteryn_protocol_oteryn::party::*;
+use oteryn_gameplay_domain::domain::carrier_values::CarrierError;
+use oteryn_protocol_oteryn::{party::*, refusal_detail::RefusalDetail};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 mod list;
@@ -12,7 +13,7 @@ mod list;
 pub struct SessionPartyView {
     handles: BTreeMap<u64, (u8, [u8; 16])>,
     pub(super) hunt_request: Option<oteryn_protocol_oteryn::analyser_party::HuntRequest>,
-    pub(super) hunt_reply: Option<Vec<u8>>,
+    pub(super) hunt_reply: Option<Result<Vec<u8>, RefusalDetail>>,
 }
 pub(super) fn party_notice_fence(
     admitted: &AdmittedSession,
@@ -72,6 +73,12 @@ fn party_handle(admitted: AdmittedSession, kind: u8, id: [u8; 16]) -> Option<u64
 
 const MAX_HANDLES: usize = 4096;
 impl SessionPartyView {
+    fn refuse_hunt(&mut self, reason: RefusalDetail) {
+        if self.hunt_request.is_some() {
+            self.hunt_reply = Some(Err(reason));
+        }
+    }
+
     fn handle(&mut self, admitted: AdmittedSession, kind: u8, id: [u8; 16]) -> Option<u64> {
         let handle = party_handle(admitted, kind, id)?;
         if self
@@ -178,6 +185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .retries_unavailable(super::AdmissionRefusal::Unavailable)
                 .await
             {
+                view.refuse_hunt(RefusalDetail::Busy);
                 return unavailable("holder_busy_deadline");
             }
         }
@@ -226,25 +234,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let Some(actor) = admitted.runtime_actor else {
+            view.refuse_hunt(RefusalDetail::AuthorityChanged);
             return bytes(PartyDisposition::Rejected);
         };
         let Some(fence) = admitted.item_fence else {
+            view.refuse_hunt(RefusalDetail::AuthorityChanged);
             return unavailable("item_fence");
         };
         if fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
         {
+            view.refuse_hunt(RefusalDetail::AuthorityChanged);
             return bytes(PartyDisposition::Rejected);
         }
         let command = CommandId::new(command_id).ok()?;
-        let Some(permit) = self.optional_spell_lane_permit().await else {
-            return unavailable("spell_lane_permit");
+        let permit = match self.spell_lane_permit().await {
+            Ok(permit) => permit,
+            Err(error) => {
+                if error.is_holder_unavailable() {
+                    view.refuse_hunt(RefusalDetail::Busy);
+                }
+                return unavailable("spell_lane_permit");
+            }
         };
         let mut runtime = self.runtime.lock().await;
-        if runtime.assert_actor_spell_unreserved(actor).is_err()
-            || !runtime
-                .player_control_facts(actor, admitted.game_session_id)
-                .is_ok_and(|p| p.control_loss.is_none())
+        if let Err(error) = runtime.assert_actor_spell_unreserved(actor) {
+            view.refuse_hunt(if matches!(error, CarrierError::PlanConflict) {
+                RefusalDetail::Busy
+            } else {
+                RefusalDetail::AuthorityChanged
+            });
+            return bytes(PartyDisposition::Rejected);
+        }
+        if !runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|p| p.control_loss.is_none())
             || !runtime
                 .bound_attacker_lease(actor, admitted.game_session_id)
                 .is_ok_and(|l| {
@@ -252,6 +276,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && l.generation() == fence.character_lease_generation
                 })
         {
+            view.refuse_hunt(RefusalDetail::AuthorityChanged);
             return bytes(PartyDisposition::Rejected);
         }
         // Keep the same guard order as attacks/spells. A hit cannot race the leave proof.
@@ -338,6 +363,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .iter()
                 .all(|p| hunt_index.is_some_and(|index| shared::identity(index, p.item).is_some()))
         {
+            view.refuse_hunt(RefusalDetail::InvalidValuationItem);
             return None;
         }
         let mut failed_step = "transaction_begin";
@@ -347,7 +373,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let (owner, permit, runtime, attack, step) = ctx;
                 let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
                 **step = "item_authority";
-                let authority = item_tx::assert_spell_item_authority_in_transaction(&mut tx, permit, owner.root, owner.character, owner.holder, &fence, CommandRef::new(admitted.game_session_id, command), binding).await.map_err(|_| DurabilityError::Unavailable)?;
+                let authority = match item_tx::assert_spell_item_authority_in_transaction(&mut tx, permit, owner.root, owner.character, owner.holder, &fence, CommandRef::new(admitted.game_session_id, command), binding).await {
+                    Ok(authority) => authority,
+                    Err(item_tx::SpellItemError::Rejected(_)) if hunt => {
+                        tx.rollback().await?;
+                        return Ok(Err(RefusalDetail::AuthorityChanged));
+                    }
+                    Err(_) => return Err(DurabilityError::Unavailable),
+                };
                 **step = "invite_target_proof";
                 let visible = if let Some((target, session)) = visible_target {
                     crate::durability::admission_journal::party_target_binding::prove_visible_party_target_in_transaction(&mut tx, owner.root, &authority, runtime, actor, target, session).await?
@@ -372,19 +405,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let shared_hunt = match (hunt_request, hunt_index) {
                     (Some(request), Some(index)) if !matches!(request, HuntRequest::Legacy(_)) => {
                         **step = "party_hunt";
-                        Some(shared::prepare(&mut tx, &authority, &view.source, shared::Context {
+                        match shared::prepare(&mut tx, &authority, &view.source, shared::Context {
                             runtime, streams: &owner.states.analyser, index, request,
-                        }).await?)
+                        }).await {
+                            Ok(plan) => Some(plan),
+                            Err(reason) => {
+                                tx.rollback().await?;
+                                return Ok(Err(reason));
+                            }
+                        }
                     }
                     _ => None,
                 };
                 **step = "transaction_commit";
                 crate::durability::party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
-                Ok((receipt, view, refused, shared_hunt))
+                Ok(Ok((receipt, view, refused, shared_hunt)))
             })
         }).await;
         match outcome {
-            Ok((receipt, source, refused, shared_hunt)) => {
+            Ok(Ok((receipt, source, refused, shared_hunt))) => {
                 if let Some(plan) = &shared_hunt {
                     plan.apply(&self.states.analyser)?;
                 }
@@ -460,7 +499,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return unavailable("session_view_projection");
                 };
                 if let Some(index) = hunt_index {
-                    view.hunt_reply = match shared_hunt {
+                    let hunt_reply = match shared_hunt {
                         Some(plan) => plan.finish(&projected, index),
                         None => match &view.hunt_request {
                             Some(HuntRequest::Legacy(prices)) => super::analyser_party::project(
@@ -474,6 +513,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             _ => None,
                         },
                     };
+                    view.hunt_reply = hunt_reply.map(Ok);
                 }
                 drop(attack);
                 drop(states);
@@ -546,6 +586,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 encode_party_result_for_peer(&projected, list_selected)
                     .ok()
                     .or_else(|| unavailable("result_encoding"))
+            }
+            Ok(Err(reason)) => {
+                view.refuse_hunt(reason);
+                unavailable(failed_step)
             }
             Err(_) => unavailable(failed_step),
         }

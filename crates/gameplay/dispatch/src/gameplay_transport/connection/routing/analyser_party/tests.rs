@@ -18,10 +18,11 @@ impl FreshAdmissionAuthority for Authority {
         _: u32,
         request: HuntRequest,
         _: &mut crate::gameplay_transport::party_command::SessionPartyView,
-    ) -> Option<Vec<u8>> {
+    ) -> Result<Vec<u8>, RefusalDetail> {
         assert_eq!(request, HuntRequest::Legacy(Vec::new()));
         self.0.set(self.0.get() + 1);
-        oteryn_protocol_oteryn::analyser_party::encode_reply(&[]).ok()
+        oteryn_protocol_oteryn::analyser_party::encode_reply(&[])
+            .map_err(|_| RefusalDetail::Unavailable)
     }
 }
 #[test]

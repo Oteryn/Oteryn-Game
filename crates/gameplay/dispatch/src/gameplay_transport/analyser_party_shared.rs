@@ -2,7 +2,6 @@
 use super::Totals;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::{
-    DurabilityError,
     spell_item_transaction::SpellItemAuthority,
     world_party::ingress::{self, HuntChange, HuntPrice, HuntSettings},
 };
@@ -11,6 +10,7 @@ use crate::gameplay_transport::analyser::AnalyserStreams;
 use oteryn_protocol_oteryn::{
     analyser_party::{HuntInterval, HuntRequest, Member, Price, ValuationSource},
     party::PartyResult,
+    refusal_detail::RefusalDetail,
 };
 use sqlx::{Postgres, Transaction};
 use std::{
@@ -62,13 +62,12 @@ pub(in crate::gameplay_transport) async fn prepare(
     authority: &SpellItemAuthority,
     party: &PartySnapshot,
     context: Context<'_>,
-) -> Result<Plan, DurabilityError> {
-    let reject = || DurabilityError::Unavailable;
-    let party_id = party.party_id.ok_or_else(reject)?;
+) -> Result<Plan, RefusalDetail> {
+    let party_id = party.party_id.ok_or(RefusalDetail::NotInParty)?;
     let census = context
         .runtime
         .positioned_actor_census()
-        .map_err(|_| reject())?;
+        .map_err(|_| RefusalDetail::Unavailable)?;
     let local_by_character: BTreeMap<_, _> = census
         .into_iter()
         .filter_map(|(actor, _, session)| {
@@ -85,7 +84,13 @@ pub(in crate::gameplay_transport) async fn prepare(
             prices
                 .iter()
                 .map(|price| {
-                    let (key, revision) = identity(context.index, price.item).ok_or_else(reject)?;
+                    let (key, revision) = identity(context.index, price.item).ok_or_else(|| {
+                        if party.leader == Some(party.character) {
+                            RefusalDetail::InvalidValuationItem
+                        } else {
+                            RefusalDetail::NotPartyLeader
+                        }
+                    })?;
                     Ok(HuntPrice {
                         key: key.to_owned(),
                         revision: revision.to_owned(),
@@ -93,14 +98,12 @@ pub(in crate::gameplay_transport) async fn prepare(
                         supply: price.supply,
                     })
                 })
-                .collect::<Result<Vec<_>, DurabilityError>>()?,
+                .collect::<Result<Vec<_>, RefusalDetail>>()?,
         )),
         HuntRequest::Interval => None,
-        HuntRequest::Legacy(_) => return Err(reject()),
+        HuntRequest::Legacy(_) => return Err(RefusalDetail::InvalidRequest),
     };
-    let settings = ingress::hunt_settings_in_transaction(tx, authority, party, change)
-        .await
-        .map_err(|_| reject())?;
+    let settings = ingress::hunt_settings_in_transaction(tx, authority, party, change).await?;
     let mut local = Vec::new();
     let mut measurements = Vec::with_capacity(party.members.len());
     let mut needed = BTreeSet::new();
@@ -167,7 +170,7 @@ pub(in crate::gameplay_transport) async fn prepare(
             .collect();
         ingress::hunt_market_prices_in_transaction(tx, authority, &definitions)
             .await
-            .map_err(|_| reject())?
+            .map_err(|_| RefusalDetail::ValuationUnavailable)?
             .into_iter()
             .filter_map(|(key, rev, price)| {
                 let item = context.index.definition_ref("Item", &key, &rev)?.get();
