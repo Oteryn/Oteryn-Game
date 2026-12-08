@@ -57,7 +57,7 @@ impl PlayLink {
     }
     #[must_use]
     pub fn weapon_proficiency_panel(&self) -> WeaponProficiencyPanel {
-        lock(&self.mailbox).weapon_proficiency.clone()
+        super::protocol::receipt::panel(self)
     }
 }
 #[cfg(test)]

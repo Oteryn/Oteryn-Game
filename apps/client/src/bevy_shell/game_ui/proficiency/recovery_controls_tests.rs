@@ -40,7 +40,8 @@ impl crate::play::PlayLink {
 #[test]
 fn proficiency_recovery_logout_honors_confirmation_preference() -> Result {
     for confirm in [false, true] {
-        let (link, mut commands, outbox) = play_channel();
+        let character = format!("recovery-confirmation-{confirm}");
+        let (link, mut commands, outbox) = recovery_channel(&character);
         outbox.bevy_proficiency_initialize();
         open(&link)?;
         assert_eq!(command(&mut commands)?.kind, 660);
@@ -53,7 +54,9 @@ fn proficiency_recovery_logout_honors_confirmation_preference() -> Result {
             .preferences
             .miscellaneous
             .confirm_logout = confirm;
-        outbox.test_proficiency_set_recovery_guidance();
+        outbox
+            .test_proficiency_set_recovery_guidance(&character)
+            .map_err(|error| error.to_string())?;
         app.update();
         click(&mut app, |kind| matches!(kind, Kind::LogoutToReconnect))?;
         tick_play(&mut app)?;
@@ -103,4 +106,429 @@ fn tick_play(app: &mut App) -> Result {
         .tick(&play.link)
         .map_err(|end| format!("unexpected end {end:?}"))?;
     Ok(())
+}
+
+#[test]
+fn proficiency_recovery_logout_accepts_activation_during_reads() -> Result {
+    for confirm in [false, true] {
+        for (intent, kind) in [
+            (Intent::Catalogue, 660),
+            (Intent::Browse, 641),
+            (Intent::State, 732),
+        ] {
+            let character = format!("recovery-reads-{confirm}-{kind}");
+            let (link, mut commands, outbox) = recovery_channel(&character);
+            outbox.bevy_proficiency_initialize();
+            outbox.bevy_proficiency_state_initialize();
+            open(&link)?;
+            assert_eq!(command(&mut commands)?.kind, 660);
+            publish(&outbox, &catalogue(150))?;
+            outbox
+                .test_proficiency_set_recovery_guidance(&character)
+                .map_err(|error| error.to_string())?;
+            let mut app = shell(link)?;
+            crate::bevy_shell::gameplay_dialogs::install(&mut app);
+            {
+                let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+                owner.settings.preferences.miscellaneous.confirm_logout = confirm;
+                let link = &owner.play.as_ref().ok_or("active play")?.link;
+                if kind == 732 {
+                    link.weapon_proficiency_select_weapon(0);
+                } else {
+                    link.weapon_proficiency_request(intent);
+                }
+                assert!(link.weapon_proficiency_panel().pending);
+            }
+            assert_eq!(command(&mut commands)?.kind, kind);
+            app.update();
+            click(&mut app, |kind| matches!(kind, Kind::LogoutToReconnect))?;
+            tick_play(&mut app)?;
+            assert_eq!(
+                app.world().non_send::<HostOwner>().dialogs.active(),
+                confirm,
+                "confirmation during command {kind}"
+            );
+            assert_eq!(
+                matches!(commands.try_recv(), Ok(PlayCommand::Logout)),
+                !confirm,
+                "logout during command {kind}"
+            );
+            assert!(commands.try_recv().is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn proficiency_recovery_logout_cancels_paced_arrow() -> Result {
+    use crate::input::StepDir;
+    let character = "recovery-paced-arrow";
+    let (link, mut commands, outbox) = recovery_channel(character);
+    outbox.bevy_proficiency_initialize();
+    outbox.test_proficiency_publish_paced_actor();
+    let mut app = shell(link)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .settings
+        .preferences
+        .miscellaneous
+        .confirm_logout = false;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view
+        .arrow(StepDir::North);
+    tick_play(&mut app)?;
+    assert!(matches!(
+        commands.try_recv()?,
+        PlayCommand::Step(StepDir::North)
+    ));
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("play")?;
+        play.view.test_proficiency_apply_north_glide()?;
+        play.view.arrow(StepDir::East);
+        assert_eq!(play.view.next_step(), None, "East is paced behind North");
+    }
+    open_toolbar_proficiency(&mut app)?;
+    assert_eq!(command(&mut commands)?.kind, 660);
+    publish(&outbox, &catalogue(150))?;
+    outbox
+        .test_proficiency_set_recovery_guidance(character)
+        .map_err(|error| error.to_string())?;
+    app.update();
+    click(&mut app, |kind| matches!(kind, Kind::LogoutToReconnect))?;
+    tick_play(&mut app)?;
+    assert!(matches!(commands.try_recv()?, PlayCommand::Logout));
+    outbox.test_proficiency_logout_refused();
+    tick_play(&mut app)?;
+    app.world_mut()
+        .non_send_mut::<HostOwner>()
+        .play
+        .as_mut()
+        .ok_or("play")?
+        .view
+        .test_proficiency_finish_glide();
+    tick_play(&mut app)?;
+    assert!(
+        commands.try_recv().is_err(),
+        "East must be cancelled after refusal"
+    );
+    Ok(())
+}
+
+#[test]
+fn proficiency_deferred_close_acknowledges_requested_head() -> Result {
+    for control in ["Close", "Escape", "Save draft and close"] {
+        crate::play::PlayLink::test_proficiency_recovered_pair(control)?;
+    }
+    Ok(())
+}
+
+impl crate::play::PlayLink {
+    pub(crate) fn test_proficiency_deferred_close(
+        self,
+        mut commands: tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+        outbox: &crate::play::Outbox,
+        control: &str,
+        first: &str,
+        second: &str,
+    ) -> std::result::Result<(), String> {
+        use oteryn_client_runtime::weapon_proficiency::{SelectPerkReply, SelectPerkResult};
+        let scenario = || -> Result {
+            outbox.bevy_proficiency_initialize();
+            let link = self.bevy_item_details_link();
+            let mut app = shell(self)?;
+            open(&link)?;
+            assert_eq!(command(&mut commands)?.kind, 660);
+            publish(outbox, &catalogue(150))?;
+            app.update();
+            let visible = |app: &mut App, expected| {
+                texts(app)
+                    .iter()
+                    .any(|text| text.lines().any(|line| line == expected))
+            };
+            assert!(visible(&mut app, first));
+            click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
+            app.update();
+            click(&mut app, |kind| matches!(kind, Kind::Perk(0, 1)))?;
+            app.update();
+            if control == "Save draft and close" {
+                click(&mut app, |kind| matches!(kind, Kind::Close))?;
+                app.update();
+                click(&mut app, |kind| matches!(kind, Kind::SaveClose))?;
+            } else {
+                click(&mut app, |kind| matches!(kind, Kind::Apply))?;
+                app.update();
+                if control == "Escape" {
+                    use bevy::input::{
+                        ButtonState,
+                        keyboard::{Key, KeyboardInput},
+                    };
+                    app.world_mut().write_message(KeyboardInput {
+                        key_code: KeyCode::Escape,
+                        logical_key: Key::Escape,
+                        state: ButtonState::Pressed,
+                        text: None,
+                        repeat: false,
+                        window: Entity::PLACEHOLDER,
+                    });
+                    app.update();
+                } else {
+                    click(&mut app, |kind| matches!(kind, Kind::Close))?;
+                }
+            }
+            assert!(matches!(
+                commands.try_recv()?,
+                PlayCommand::ProficiencySubmission(_)
+            ));
+            assert!(link.weapon_proficiency_panel().pending);
+            click(&mut app, |kind| matches!(kind, Kind::AcknowledgeNotice))?;
+            app.update();
+            assert!(
+                visible(&mut app, second),
+                "{control} while Select is pending"
+            );
+            outbox.bevy_proficiency_result(&GatedCommandResult {
+                command_id: 2,
+                server_sequence: 2,
+                status: CommandStatus::Accepted,
+                payload: SelectPerkReply {
+                    result: SelectPerkResult::Accepted,
+                    selections: vec![Some(1), None],
+                }
+                .encode()
+                .ok_or("Select reply")?,
+            });
+            app.update();
+            assert!(!link.weapon_proficiency_is_open(), "{control}");
+            open(&link)?;
+            app.update();
+            assert!(
+                visible(&mut app, second),
+                "{control} consumed the later outcome"
+            );
+            Ok(())
+        };
+        scenario().map_err(|error| error.to_string())
+    }
+}
+
+fn recovery_channel(
+    character: &str,
+) -> (
+    crate::play::PlayLink,
+    tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    crate::play::Outbox,
+) {
+    crate::play::PlayLink::admitted_play_channel("01890a5d-ac96-774b-bcce-b302099a8058", character)
+}
+
+fn open_toolbar_proficiency(app: &mut App) -> Result {
+    use crate::bevy_shell::ui::{Control as ToolbarControl, toolbar::open_toolbar};
+    assert!(open_toolbar(
+        &mut app.world_mut().non_send_mut::<HostOwner>(),
+        ToolbarControl::Shortcut("proficiency"),
+    ));
+    Ok(())
+}
+
+fn apply_device_opt_out(
+    app: &mut App,
+    folder: &std::path::Path,
+    remember: bool,
+    marker_failure: bool,
+    submit: impl FnOnce(&mut dyn FnMut(&mut App), &mut App),
+) -> Result {
+    use bevy::{ui::Checked, ui_widgets::ValueChange};
+
+    let named = |app: &mut App, expected| {
+        app.world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == expected).then_some(entity))
+            .ok_or_else(|| format!("Options widget {expected}"))
+    };
+    if marker_failure {
+        std::fs::create_dir(folder.join("preferences.session-options.json.opt-out"))?;
+    }
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.test_configure_proficiency_forget(folder)?;
+        let options = &mut owner.settings.preferences.miscellaneous;
+        options.remember_device = remember;
+        options.stay_logged_in = true;
+        owner.open_graphics();
+    }
+    app.update();
+    let source = named(app, "options.advanced")?;
+    app.world_mut().trigger(ValueChange {
+        source,
+        value: true,
+        is_final: true,
+    });
+    app.update();
+    let misc = named(app, "options.page.Misc")?;
+    app.world_mut().trigger(Activate { entity: misc });
+    app.update();
+    let row = if remember {
+        "misc.remember_device"
+    } else {
+        "misc.stay_logged_in"
+    };
+    let source = named(app, row)?;
+    assert!(app.world().get::<Checked>(source).is_some());
+    app.world_mut().trigger(ValueChange {
+        source,
+        value: false,
+        is_final: true,
+    });
+    app.update();
+    assert!(app.world().get::<Checked>(source).is_none());
+    let apply = named(app, "options.apply")?;
+    submit(
+        &mut |app| app.world_mut().trigger(Activate { entity: apply }),
+        app,
+    );
+    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+    owner.test_finish_proficiency_forget();
+    assert!(folder.join("revoke.pending").is_file());
+    assert_eq!(
+        owner
+            .settings
+            .feedback
+            .contains("Could not record device sign-out"),
+        marker_failure
+    );
+    owner.cancel();
+    Ok(())
+}
+
+async fn wait_for_proficiency(app: &mut App, link: &crate::play::PlayLink) {
+    while link.weapon_proficiency_panel().pending {
+        tokio::task::yield_now().await;
+    }
+    app.update();
+}
+
+impl crate::play::PlayLink {
+    pub(crate) async fn test_proficiency_forget_guidance(
+        self,
+        remember: bool,
+        marker_failure: bool,
+        submit: impl FnOnce(&mut dyn FnMut(&mut App), &mut App),
+    ) -> std::result::Result<(), String> {
+        let scenario = async move || -> Result {
+            let folder = tempfile::tempdir()?;
+            let link = self.bevy_item_details_link();
+            let mut app =
+                shell_with_preferences(self, Some(folder.path().join("preferences.json")))?;
+            super::super::super::options::install(&mut app);
+            // Present any room-return reset before queueing inputs for the surviving admission.
+            tick_play(&mut app)?;
+            open_toolbar_proficiency(&mut app)?;
+            wait_for_proficiency(&mut app, &link).await;
+            click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
+            wait_for_proficiency(&mut app, &link).await;
+            click(&mut app, |kind| matches!(kind, Kind::Modify(0)))?;
+            wait_for_proficiency(&mut app, &link).await;
+            let has_logout = |app: &mut App| {
+                app.world_mut()
+                    .query::<&Control>()
+                    .iter(app.world())
+                    .any(|control| matches!(control.kind, Kind::LogoutToReconnect))
+            };
+            assert!(has_logout(&mut app));
+            click(&mut app, |kind| matches!(kind, Kind::Close))?;
+            app.update();
+            apply_device_opt_out(&mut app, folder.path(), remember, marker_failure, submit)?;
+            if !marker_failure {
+                tick_play(&mut app)?;
+                loop {
+                    if let Some(crate::play::PlayEvent::LogoutRefused(result)) = link.poll() {
+                        assert!(matches!(
+                            result,
+                            Some(oteryn_session::LogoutResult::InFight { .. })
+                        ));
+                        break;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }
+            open_toolbar_proficiency(&mut app)?;
+            wait_for_proficiency(&mut app, &link).await;
+            assert!(!has_logout(&mut app));
+            assert!(
+                !texts(&mut app)
+                    .iter()
+                    .any(|text| text.contains("Log out and reconnect"))
+            );
+            Ok(())
+        };
+        scenario().await.map_err(|error| error.to_string())
+    }
+}
+
+impl crate::play::PlayLink {
+    pub(crate) async fn test_proficiency_forget_while_writing(
+        self,
+        operation: oteryn_client_runtime::weapon_proficiency::ModificationOperation,
+        started: tokio::sync::oneshot::Receiver<()>,
+        resume: tokio::sync::oneshot::Sender<()>,
+        submit: impl FnOnce(&mut dyn FnMut(&mut App), &mut App),
+    ) -> std::result::Result<(), String> {
+        use oteryn_client_runtime::weapon_proficiency::ModificationOperation;
+
+        let scenario = async move || -> Result {
+            let folder = tempfile::tempdir()?;
+            let link = self.bevy_item_details_link();
+            let mut app =
+                shell_with_preferences(self, Some(folder.path().join("preferences.json")))?;
+            super::super::super::options::install(&mut app);
+            open_toolbar_proficiency(&mut app)?;
+            wait_for_proficiency(&mut app, &link).await;
+            click(&mut app, |kind| matches!(kind, Kind::Weapon(0)))?;
+            wait_for_proficiency(&mut app, &link).await;
+            let intent = match operation {
+                ModificationOperation::Modify { .. } => Intent::Modify,
+                ModificationOperation::RankUp => Intent::RankUp,
+                ModificationOperation::OrbRank => Intent::OrbRank,
+                ModificationOperation::ReshapeOffer => Intent::ReshapeOffer,
+                ModificationOperation::ReshapeChoose { choice: Some(2) } => {
+                    click(&mut app, |kind| matches!(kind, Kind::Offer(2)))?;
+                    app.update();
+                    Intent::ReshapeChoose
+                }
+                ModificationOperation::ReshapeChoose { choice: None } => Intent::DeclineOffer,
+                ModificationOperation::Clear => {
+                    click(&mut app, |kind| matches!(kind, Kind::Shape(Intent::Clear)))?;
+                    app.update();
+                    Intent::ConfirmClear
+                }
+                _ => return Err("unexpected fixture operation".into()),
+            };
+            click(&mut app, |kind| match kind {
+                Kind::Modify(0) => intent == Intent::Modify,
+                Kind::Shape(current) => current == intent,
+                _ => false,
+            })?;
+            started.await?;
+            let panel = link.weapon_proficiency_panel();
+            assert!(panel.pending);
+            assert_eq!(panel.command_kind, operation.command_type());
+            app.update();
+            click(&mut app, |kind| matches!(kind, Kind::Close))?;
+            app.update();
+            assert!(!link.weapon_proficiency_is_open());
+            apply_device_opt_out(&mut app, folder.path(), true, true, submit)?;
+            resume.send(()).map_err(|_| "release mutation write")?;
+            wait_for_proficiency(&mut app, &link).await;
+            open_toolbar_proficiency(&mut app)?;
+            wait_for_proficiency(&mut app, &link).await;
+            Ok(())
+        };
+        scenario().await.map_err(|error| error.to_string())
+    }
 }

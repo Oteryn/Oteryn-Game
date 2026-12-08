@@ -499,7 +499,17 @@ fn perform(
         || (control.kind == Kind::Refresh && state.tab == Tab::Items);
     let displayed_summary =
         summary_click && state.snapshot.as_ref().is_some_and(|shown| shown.selected);
-    if play.view.gameplay_input_blocked(&play.link) || (!panel.selected && !displayed_summary) {
+    let achievements_tab = Tab::Character(CharacterTab::Achievements);
+    let achievement_refresh = control.kind == Kind::Tab(achievements_tab)
+        || (control.kind == Kind::Refresh
+            && state.displayed_tab == achievements_tab
+            && state.tab == achievements_tab);
+    let displayed_achievements = state.snapshot.as_ref().filter(|shown| {
+        achievement_refresh && shown.selected && shown.achievement_completion.is_some()
+    });
+    if play.view.gameplay_input_blocked(&play.link)
+        || (!panel.selected && !displayed_summary && displayed_achievements.is_none())
+    {
         return;
     }
     if let Kind::BadgeFilter(filter) = control.kind
@@ -610,7 +620,9 @@ fn perform(
             return;
         }
     };
-    if play.link.cyclopedia_character_request(intent) {
+    if let Some(displayed) = displayed_achievements {
+        play.link.cyclopedia_page_request(intent, displayed);
+    } else if play.link.cyclopedia_character_request(intent) {
         state.initial_request_pending = false;
     }
     state.projection_dirty = true;

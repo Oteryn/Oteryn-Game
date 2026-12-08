@@ -277,13 +277,9 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         let result = receipt::exchange(&mut session, &proficiency_admission, &command, stamp).await;
                         (command, result)
                     }
-                    Ok(true) if stamp.is_some_and(|stamp| stamp != receipt::submission_stamp()) => {
-                        (command, Ok(oteryn_session::GatedCommandResult {
-                            command_id: 0,
-                            status: oteryn_session::CommandStatus::Rejected,
-                            server_sequence: 0,
-                            payload: Vec::new(),
-                        }))
+                    Ok(true) if let Some(stamp) = stamp => {
+                        let result = session.proficiency_mutation(&command, stamp).await;
+                        (command, result)
                     }
                     Ok(true) => super::session_stepper::exchange_feature(&mut session, &outbox, &mut held, command).await,
                     Ok(false) => { publish(&mut session, &outbox, &mut held); continue; }

@@ -14,7 +14,8 @@ use super::{
     modal::ModalGuard,
 };
 use crate::play::feature_0195_weapon_proficiency::{
-    protocol::receipt::RecoveryPresentation, view::ProficiencyAction as ModelAction,
+    protocol::receipt::{RecoveryGuidance, RecoveryPresentation},
+    view::ProficiencyAction as ModelAction,
 };
 #[derive(Clone, Copy)]
 enum Kind {
@@ -60,6 +61,7 @@ struct State {
     key: Key,
     snapshot: Option<WeaponProficiencyPanel>,
     recovery_notice: Option<RecoveryPresentation>,
+    recovery_guidance: Option<RecoveryGuidance>,
     root: Option<widgets::Widgets>,
     draft: draft::Draft,
     dirty: bool,
@@ -93,8 +95,8 @@ fn project(
             }
             play.link.weapon_proficiency_presentation()
         });
-    let (panel, recovery_notice) = presentation
-        .map(|(panel, notice)| (Some(panel), notice))
+    let (panel, recovery_notice, recovery_guidance) = presentation
+        .map(|(panel, notice, guidance)| (Some(panel), notice, guidance))
         .unwrap_or_default();
     if state.key.generation != owner.generation() || panel.is_none() {
         state.search.clear();
@@ -113,6 +115,7 @@ fn project(
     draft::advance(&owner, &mut state, panel.as_ref());
     if !state.dirty
         && state.recovery_notice == recovery_notice
+        && state.recovery_guidance == recovery_guidance
         && state.key.generation == owner.generation()
         && state.snapshot == panel
     {
@@ -125,6 +128,7 @@ fn project(
     }
     state.dirty = false;
     state.recovery_notice = recovery_notice;
+    state.recovery_guidance = recovery_guidance;
     state.key = Key {
         generation: owner.generation(),
         serial: state.key.serial.saturating_add(1),

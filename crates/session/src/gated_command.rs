@@ -24,6 +24,24 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<GatedCommandResult, SessionError> {
+        self.gated_command_if(
+            capability,
+            command_type,
+            payload,
+            None::<fn() -> Option<()>>,
+        )
+        .await
+    }
+
+    /// Checks a caller-owned fence when the transport starts writing. The acquired guard
+    /// orders the first byte with retirement and is released before waiting for any I/O.
+    pub async fn gated_command_if<G>(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+    ) -> Result<GatedCommandResult, SessionError> {
         self.ensure_usable()?;
         let parameter_cast = capability == actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
             && command_type == actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2;
@@ -47,8 +65,17 @@ impl<S: SessionStream> Session<S> {
                 capability: item_forge::CAPABILITY_ITEM_FORGE_V1,
             });
         }
-        let outcome = self.send_and_read_result(command_type, payload).await;
-        let result = self.poison_on_error(outcome)?;
+        let outcome = self
+            .send_and_read_result_if(command_type, payload, acquire)
+            .await;
+        let Some(result) = self.poison_on_error(outcome)? else {
+            return Ok(GatedCommandResult {
+                command_id: 0,
+                status: CommandStatus::Rejected,
+                server_sequence: 0,
+                payload: Vec::new(),
+            });
+        };
         if result.error_code == FoundationProtocolError::SnapshotExpired.code()
             && self.is_selected(CAPABILITY_HIGHSCORES_LOYALTY_V2)
             && is_loyalty_snapshot_query(command_type, payload)
