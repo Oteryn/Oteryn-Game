@@ -62,6 +62,7 @@ impl WireFrame {
 pub(super) struct WireTracker {
     frame: WireFrame,
     wire: Option<ActorPosition>,
+    revision: u64,
     origin: Option<ActorPosition>,
 }
 
@@ -69,6 +70,9 @@ impl WireTracker {
     /// Records the latest raw domain-1 actor position and reports a change.
     pub(super) fn observe_wire(&mut self, position: ActorPosition) -> bool {
         let changed = self.wire.replace(position) != Some(position);
+        if changed {
+            self.revision = self.revision.wrapping_add(1);
+        }
         self.refresh();
         changed
     }
@@ -77,6 +81,10 @@ impl WireTracker {
     pub(super) fn observe_origin(&mut self, origin: ActorPosition) {
         self.origin = Some(origin);
         self.refresh();
+    }
+
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
     }
 
     pub(super) fn own_native(&self) -> Option<ActorPosition> {

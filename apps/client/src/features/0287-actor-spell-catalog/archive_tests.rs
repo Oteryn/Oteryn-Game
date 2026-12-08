@@ -14,7 +14,7 @@ fn delayed_assignment_reply_does_not_restore_a_removed_archive_spell()
     outbox.spellbook_details_initialize(true);
     outbox.spell_catalog_initialize(true, Some(oteryn_session::spell_catalog::encode_catalog(std::slice::from_ref(&spell)).map_err(|_| "catalog")?))?;
     assert!(link.spellbook_request(Default::default(), 0));
-    let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else { return Err("detail command".into()) };
+    let Some(command) = outbox.fixture_feature_command(commands.try_recv()?) else { return Err("detail command".into()) };
     assert_eq!(command.capability, 449);
     outbox.spell_catalog_initialize(true, Some(oteryn_session::spell_catalog::encode_catalog(&[]).map_err(|_| "empty catalog")?))?;
     outbox.spellbook_details_result(&GatedCommandResult { command_id: 1, server_sequence: 1,

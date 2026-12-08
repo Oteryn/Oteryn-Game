@@ -40,8 +40,7 @@ fn account_achievements_form_renders_in_german() -> TestResult {
             if load {
                 click(&mut app, Some(0))?;
             }
-            assert_eq!(commands.try_recv()?, PlayCommand::AccountAchievements(0));
-            outbox.bevy_achievements_result(&page);
+            outbox.bevy_achievements_result(&mut commands, &page);
             app.update();
             if !app
                 .world_mut()

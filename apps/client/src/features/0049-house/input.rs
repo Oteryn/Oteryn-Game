@@ -1,3 +1,5 @@
+#[path = "input/exchange.rs"]
+pub(in crate::play) mod exchange;
 #[path = "input/ownership.rs"]
 pub(in crate::play) mod ownership;
 use crate::combat_input::PlayCommand;
@@ -182,15 +184,19 @@ pub(in crate::play) fn submit(
     commands: &UnboundedSender<PlayCommand>,
     selection: usize,
 ) {
-    let panel = &mut mailbox.properties.house;
-    match prepare(panel, selection) {
+    let mut panel = mailbox.properties.house.clone();
+    match prepare(&mut panel, selection) {
         Ok(command) => {
-            if commands.send(PlayCommand::Feature(command)).is_err() {
-                panel.model.pending = None;
-                panel.model.feedback = tr!("The session has ended").into();
-            }
+            let mutation = matches!(selection, 2..=6 | 8 | 16 | 17 | 19);
+            exchange::enqueue(
+                mailbox,
+                commands,
+                command,
+                exchange::Reservation::Catalogue(Box::new(panel)),
+                mutation,
+            );
         }
-        Err(message) => panel.model.feedback = message,
+        Err(message) => mailbox.properties.house.model.feedback = message,
     }
 }
 #[cfg(all(test, bevy_shell))]
@@ -239,27 +245,34 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         let current = &mailbox.properties.house;
         let live = &current.model;
-        if mailbox.world_input_blocked() || mailbox.scope_initialize || mailbox.activity_reset_commands
+        if mailbox.world_input_blocked()
+            || mailbox.scope_initialize
+            || mailbox.activity_reset_commands
             || current.activity_revision != revision
             || live.pending.is_some()
-            || live.world != displayed.world || live.town != displayed.town
+            || live.world != displayed.world
+            || live.town != displayed.town
             || live.auction_order != displayed.auction_order
             || live.page_after != displayed.page_after
             || live.page.cursor != displayed.page.cursor
-            || crate::play::feature_0115_mail::protocol::uuid(world.trim()).ok() != Some(displayed.world)
+            || crate::play::feature_0115_mail::protocol::uuid(world.trim()).ok()
+                != Some(displayed.world)
             || town.trim() != displayed.town
         {
             return;
         }
-        let panel = &mut mailbox.properties.house.model;
-        match oteryn_client_ui::house::request(panel, None, true) {
+        let mut prepared = mailbox.properties.house.clone();
+        match oteryn_client_ui::house::request(&mut prepared.model, None, true) {
             Ok(command) => {
-                if self.commands.send(PlayCommand::Feature(command)).is_err() {
-                    panel.pending = None;
-                    panel.feedback = tr!("The session has ended").into();
-                }
+                exchange::enqueue(
+                    &mut mailbox,
+                    &self.commands,
+                    command,
+                    exchange::Reservation::Catalogue(Box::new(prepared)),
+                    false,
+                );
             }
-            Err(message) => panel.feedback = message.into(),
+            Err(message) => mailbox.properties.house.model.feedback = message.into(),
         }
     }
 
@@ -277,7 +290,11 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn house_browse_all(&self, start: bool) {
         let mut mailbox = lock(&self.mailbox);
-        let panel = &mut mailbox.properties.house.model;
+        if start && mailbox.collect_owned_house_pages() {
+            return;
+        }
+        let mut prepared = mailbox.properties.house.clone();
+        let panel = &mut prepared.model;
         if !panel.selected {
             return;
         }
@@ -289,25 +306,30 @@ impl PlayLink {
         }
         let first = panel.page_after.is_some();
         if !first && panel.page.cursor.is_none() {
-            panel.collecting = false;
+            mailbox.properties.house.model.collecting = false;
             return;
         }
         match oteryn_client_ui::house::request(panel, None, !first) {
             Ok(command) => {
-                if self.commands.send(PlayCommand::Feature(command)).is_err() {
-                    panel.pending = None;
-                    panel.collecting = false;
-                    panel.feedback = "The session has ended".into();
-                }
+                exchange::enqueue(
+                    &mut mailbox,
+                    &self.commands,
+                    command,
+                    exchange::Reservation::Catalogue(Box::new(prepared)),
+                    false,
+                );
             }
             Err(error) => {
-                panel.collecting = false;
-                panel.feedback = error.into();
+                mailbox.properties.house.model.collecting = false;
+                mailbox.properties.house.model.feedback = error.into();
             }
         }
     }
     pub fn house_request(&self, selection: usize) {
-        if matches!(selection,8|9|14) {self.house_ownership_open();return;}
+        if matches!(selection, 8 | 9 | 14) {
+            self.house_ownership_open();
+            return;
+        }
         submit(&mut lock(&self.mailbox), &self.commands, selection);
     }
     pub fn house_edit(&self, field: usize, value: String) {
@@ -338,7 +360,7 @@ impl PlayLink {
 #[test]
 fn house_query_serializes_handoff_with_draft_and_dispatch() -> Result<(), Box<dyn std::error::Error>>
 {
-    let (link, mut receiver, _) = crate::play::play_channel();
+    let (link, mut receiver, outbox) = crate::play::play_channel();
     link.bevy_house_list_fixture();
     let expected = link.house_panel();
     let mut fields = expected.fields.clone();
@@ -370,7 +392,7 @@ fn house_query_serializes_handoff_with_draft_and_dispatch() -> Result<(), Box<dy
     let current = link.house_panel();
     assert_eq!(current.activity_revision, expected.activity_revision);
     assert_eq!(current.fields, fields);
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("house query".into());
     };
     assert_eq!(command.kind, 57);

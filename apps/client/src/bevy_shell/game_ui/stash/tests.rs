@@ -189,7 +189,8 @@ fn stash_keyboard_refresh_restores_quote_on_the_same_hovered_row() -> TestResult
     assert!(quote(&mut app)?.contains("15 gold"));
 
     refresh_key(&mut app)?;
-    let PlayCommand::Stash(command) = commands.try_recv().map_err(|_| "stash refresh missing")?
+    let Some(command) =
+        outbox.stash_fixture_request(commands.try_recv().map_err(|_| "stash refresh missing")?)
     else {
         return Err("expected a stash refresh command".into());
     };
@@ -233,7 +234,7 @@ fn stash_search_filters_rows() -> TestResult {
         });
     }
     click(&mut app, Kind::Filter)?;
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
         return Err("stash command missing".into());
     };
     let (_, filter) = stash::decode_stash_query(&command.payload).map_err(|e| format!("{e:?}"))?;
@@ -252,7 +253,7 @@ fn stash_search_filters_rows() -> TestResult {
     app.update();
     assert_eq!(app.world_mut().query::<&Row>().iter(app.world()).count(), 1);
     click(&mut app, Kind::Sort)?;
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
         return Err("sort missing".into());
     };
     assert!(
@@ -303,7 +304,7 @@ fn stash_supply_controls_submit_filters_with_search_and_trader() -> TestResult {
             assert_eq!(menu.display, Display::Flex);
         }
         click(&mut app, Kind::Supply(selection))?;
-        let PlayCommand::Stash(command) = commands.try_recv()? else {
+        let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
             return Err("stash browse command missing".into());
         };
         let (intent, filter) =
@@ -321,7 +322,7 @@ fn stash_supply_controls_submit_filters_with_search_and_trader() -> TestResult {
 
 #[test]
 fn stash_amount_dialog_keys() -> TestResult {
-    let (mut app, mut commands, _) = fixture()?;
+    let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
     for (key, expected) in [
@@ -349,7 +350,7 @@ fn stash_amount_dialog_keys() -> TestResult {
     assert!(commands.try_recv().is_err());
     click(&mut app, Kind::Row(0))?;
     press(&mut app, KeyCode::Enter);
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
         return Err("withdraw missing".into());
     };
     assert_eq!(
@@ -426,7 +427,7 @@ fn stash_modal_and_session_end_fence_withdraw() -> TestResult {
 
 #[test]
 fn stash_amount_text_is_clamped_through_confirm_caller() -> TestResult {
-    let (mut app, mut commands, _) = fixture()?;
+    let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
     let mut query = app
@@ -436,7 +437,7 @@ fn stash_amount_text_is_clamped_through_confirm_caller() -> TestResult {
         *text = EditableText::new("999");
     }
     click(&mut app, Kind::Confirm)?;
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
         return Err("withdraw missing".into());
     };
     assert_eq!(
@@ -467,7 +468,7 @@ fn stash_picker_uses_server_stack_maximum() -> TestResult {
         *text = EditableText::new("999");
     }
     click(&mut app, Kind::Confirm)?;
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
         return Err("withdraw missing".into());
     };
     assert_eq!(
@@ -482,8 +483,8 @@ fn stash_picker_uses_server_stack_maximum() -> TestResult {
 
 #[test]
 fn stash_shortcut_requests_data_and_escape_closes() -> TestResult {
-    let (mut app, mut commands, _) = fixture()?;
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
+    let (mut app, mut commands, outbox) = fixture()?;
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
         return Err("browse missing".into());
     };
     assert_eq!(command.intent.action, stash::StashAction::Browse);
@@ -496,7 +497,7 @@ fn stash_shortcut_requests_data_and_escape_closes() -> TestResult {
 
 #[test]
 fn stash_amount_keys_in_one_frame_confirm_accumulated_amount() -> TestResult {
-    let (mut app, mut commands, _) = fixture()?;
+    let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
     for key_code in [KeyCode::ArrowUp, KeyCode::ArrowUp, KeyCode::Enter] {
@@ -513,7 +514,7 @@ fn stash_amount_keys_in_one_frame_confirm_accumulated_amount() -> TestResult {
             });
     }
     app.update();
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
         return Err("withdraw missing".into());
     };
     assert_eq!(
@@ -590,7 +591,7 @@ fn stash_stow_controls_are_disabled_while_request_pending() -> TestResult {
 
 #[test]
 fn stash_left_right_adjust_and_confirm_through_keyboard() -> TestResult {
-    let (mut app, mut commands, _) = fixture()?;
+    let (mut app, mut commands, outbox) = fixture()?;
     while commands.try_recv().is_ok() {}
     click(&mut app, Kind::Row(0))?;
     for (key, expected) in [
@@ -609,7 +610,7 @@ fn stash_left_right_adjust_and_confirm_through_keyboard() -> TestResult {
         assert_eq!(text.value().to_string(), expected.to_string());
     }
     press(&mut app, KeyCode::Enter);
-    let PlayCommand::Stash(command) = commands.try_recv()? else {
+    let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
         return Err("withdraw missing".into());
     };
     assert_eq!(
@@ -661,7 +662,7 @@ fn reverse_button_requests_opposite_name_and_quantity_orders() -> TestResult {
             app.update();
         }
         click(&mut app, Kind::Reverse)?;
-        let PlayCommand::Stash(command) = commands.try_recv()? else {
+        let Some(command) = outbox.stash_fixture_request(commands.try_recv()?) else {
             return Err("browse".into());
         };
         assert_eq!(command.intent.page, 0);
@@ -791,12 +792,15 @@ fn stash_row_context_sends_market_and_loot_actions() -> TestResult {
             if !play.link.stash_panel().open {
                 play.link.open_stash();
             }
-            assert!(matches!(
-                commands
-                    .try_recv()
-                    .map_err(|error| format!("reopen Stash: {error}"))?,
-                PlayCommand::Stash(_)
-            ));
+            assert!(
+                outbox
+                    .stash_fixture_request(
+                        commands
+                            .try_recv()
+                            .map_err(|error| format!("reopen Stash: {error}"))?
+                    )
+                    .is_some()
+            );
             outbox.bevy_stash_result(&reply());
             app.update();
         }

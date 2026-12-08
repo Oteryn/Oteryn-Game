@@ -44,10 +44,13 @@ impl Case {
     }
 
     fn feature(&self) -> Result<FeatureCommand, Error> {
-        let PlayCommand::Feature(command) = self.command()? else {
-            return Err("expected feature command".into());
-        };
-        Ok(command)
+        match self.command()? {
+            PlayCommand::Feature(command) => Ok(command),
+            marker => self
+                .outbox
+                .fixture_feature_command(marker)
+                .ok_or("expected feature command".into()),
+        }
     }
 
     fn idle(&self, step: &str) {
@@ -441,7 +444,12 @@ fn sweep_stash_paging_ignores_unrelated_feedback() -> Result<(), Error> {
         lock(&case.link.mailbox).stash.feedback = Some("Row prices updated".into());
         press(&mut app, next, false);
         let request = case.outbox.scope_command(&case.receiver);
-        if let Ok(PlayCommand::Stash(request)) = &request {
+        let stash = request
+            .as_ref()
+            .ok()
+            .cloned()
+            .and_then(|marker| case.outbox.stash_fixture_request(marker));
+        if let Some(request) = &stash {
             assert_eq!(request.intent.page, 1);
             press(&mut app, next, false);
             case.idle("in-flight stash paging");
@@ -456,7 +464,7 @@ fn sweep_stash_paging_ignores_unrelated_feedback() -> Result<(), Error> {
         }
         case.before_init(&mut app, next, false)?;
         assert!(
-            matches!(request, Ok(PlayCommand::Stash(_))),
+            stash.is_some(),
             "stash feedback swallowed Next: {request:?}"
         );
     }
@@ -601,8 +609,8 @@ fn sweep_house_catalogue_paging_preserves_drafts() -> Result<(), Error> {
         lock(&case.link.mailbox).properties.house.model.feedback =
             "Entrance metadata updated".into();
         press(&mut app, next, true);
-        let request = case.outbox.scope_command(&case.receiver);
-        if let Ok(PlayCommand::Feature(request)) = &request {
+        let request = case.feature();
+        if let Ok(request) = &request {
             assert_eq!(
                 house::decode_house_query(&request.payload)
                     .map_err(dbg_error)?
@@ -617,7 +625,7 @@ fn sweep_house_catalogue_paging_preserves_drafts() -> Result<(), Error> {
         }
         case.before_init(&mut app, next, true)?;
         assert!(
-            matches!(request, Ok(PlayCommand::Feature(_))),
+            request.is_ok(),
             "house metadata swallowed Next: {request:?}"
         );
     }
@@ -686,8 +694,8 @@ fn sweep_house_ownership_controls_do_not_skip_unprojected_pages() -> Result<(), 
         .model
         .feedback = "Ownership notice updated".into();
     press(&mut app, next, true);
-    let request = case.outbox.scope_command(&case.receiver);
-    if let Ok(PlayCommand::Feature(request)) = &request {
+    let request = case.feature();
+    if let Ok(request) = &request {
         case.outbox.properties_result(
             request,
             &response(true, reply("oteryn:content.house.second")?),
@@ -697,7 +705,7 @@ fn sweep_house_ownership_controls_do_not_skip_unprojected_pages() -> Result<(), 
     }
     case.before_init(&mut app, next, true)?;
     assert!(
-        matches!(request, Ok(PlayCommand::Feature(_))),
+        request.is_ok(),
         "ownership notice swallowed Next: {request:?}"
     );
     Ok(())
@@ -735,8 +743,11 @@ fn atlas_paging(caption: &str, geometry_list: bool) -> Result<(), Error> {
                 .cyclopedia_map
                 .speed_bonus = Some(10);
             press(&mut app, next, false);
-            let request = case.outbox.scope_command(&case.receiver);
-            if let Ok(PlayCommand::Feature(request)) = &request {
+            let marker = case.outbox.scope_command(&case.receiver);
+            let request = marker
+                .ok()
+                .and_then(|marker| case.outbox.fixture_feature_command(marker));
+            if let Some(request) = &request {
                 press(&mut app, next, false);
                 case.idle("in-flight atlas paging");
                 let payload = if geometry_list {
@@ -772,7 +783,7 @@ fn atlas_paging(caption: &str, geometry_list: bool) -> Result<(), Error> {
             }
             case.before_init(&mut app, next, false)?;
             assert!(
-                matches!(request, Ok(PlayCommand::Feature(_))),
+                request.is_some(),
                 "unrelated speed update swallowed {caption}: {request:?}"
             );
         }
