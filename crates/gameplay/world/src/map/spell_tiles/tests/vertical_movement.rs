@@ -33,7 +33,7 @@ pub fn world_with_gated_rope_hole(world: WorldId, channel: ChannelId) -> BundleW
         false,
         false,
         true,
-        Some("oteryn:item.tibia.i103"),
+        Some(("oteryn:item.tibia.i103", false)),
     )
 }
 
@@ -46,11 +46,27 @@ pub fn world_with_rope_hole(world: WorldId, channel: ChannelId, swimming: bool) 
         false,
         false,
         false,
-        Some(if swimming {
-            "oteryn:terrain.tibia.i629"
-        } else {
-            "oteryn:item.tibia.i103"
-        }),
+        Some((
+            if swimming {
+                "oteryn:terrain.tibia.i629"
+            } else {
+                "oteryn:item.tibia.i103"
+            },
+            false,
+        )),
+    )
+}
+
+/// A rope hole with one pickupable authored coin beneath it.
+pub fn world_with_authored_rope_hole(world: WorldId, channel: ChannelId) -> BundleWorld {
+    vertical_world(
+        world,
+        channel,
+        385,
+        false,
+        false,
+        false,
+        Some(("oteryn:item.tibia.i103", true)),
     )
 }
 
@@ -61,7 +77,7 @@ fn vertical_world(
     distant_target: bool,
     covered_spot: bool,
     gate: bool,
-    hole_landing: Option<&str>,
+    hole_landing: Option<(&str, bool)>,
 ) -> BundleWorld {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
     use oteryn_world_bundle::writer::{Extent, Sector};
@@ -90,6 +106,13 @@ fn vertical_world(
     } else {
         sector(-8, &[(10, 10, 4)])
     };
+    if hole_landing.is_some_and(|(_, authored_coin)| authored_coin) {
+        lower.tiles[0].items.push(Item {
+            palette: 5,
+            depth: 1,
+            attrs: Attrs::default(),
+        });
+    }
     let upstairs = if hole_landing.is_some() {
         sector(-7, &[(10, 10, 0), (11, 10, 4), (11, 11, 0)])
     } else {
@@ -143,7 +166,9 @@ fn vertical_world(
         &spot,
         None,
     );
-    let swimming_landing = hole_landing.filter(|&key| key != "oteryn:item.tibia.i103");
+    let swimming_landing = hole_landing
+        .map(|(key, _)| key)
+        .filter(|&key| key != "oteryn:item.tibia.i103");
     if gate || swimming_landing.is_some() {
         let mut data = oteryn_world_bundle::bundle::read(&bytes).expect("fixture bundle");
         if gate {

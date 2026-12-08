@@ -380,6 +380,17 @@ fn project(
     let status_text = vocation_status
         .or(validation)
         .unwrap_or(projection.status.as_str());
+    let server_info = play
+        .link
+        .server_info_feedback(tab == Tab::Spells, state.selected_spell);
+    let status_with_info = server_info.map(|message| {
+        if status_text.is_empty() {
+            message.to_owned()
+        } else {
+            format!("{status_text}\n{message}")
+        }
+    });
+    let status_text = status_with_info.as_deref().unwrap_or(status_text);
     let validation_text = if vocation_status.is_some() {
         validation.unwrap_or_default()
     } else {

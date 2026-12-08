@@ -58,8 +58,74 @@ pub(super) async fn exchange(
         current_target,
         false,
         None,
+        false,
+        None,
+        false,
     )
     .await
+    .and_then(|(end, result, actual)| Ok((end, result.ok_or("missing USE result")?, actual)))
+}
+
+pub(super) async fn exchange_lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    current_source: Option<std::num::NonZeroU32>,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    exchange_targeted_lost_ack(owner, admitted, command_id, payload, current_source, None).await
+}
+
+pub(super) async fn exchange_targeted_lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    current_source: Option<std::num::NonZeroU32>,
+    current_target: Option<std::num::NonZeroU32>,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    let (end, result, actual) = exchange_selected_source(
+        owner,
+        admitted,
+        command_id,
+        payload,
+        current_source,
+        current_target,
+        false,
+        None,
+        true,
+        None,
+        false,
+    )
+    .await?;
+    assert!(result.is_none(), "lost acknowledgement returned a USE result");
+    Ok((end, actual))
+}
+
+pub(super) async fn exchange_magic_toggle_lost_ack(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    command_id: u64,
+    payload: &[u8],
+    current_sources: [std::num::NonZeroU32; 2],
+    current_target: Option<std::num::NonZeroU32>,
+) -> TestResult<(AdmittedSession, Vec<u8>)> {
+    let (end, result, actual) = exchange_selected_source(
+        owner,
+        admitted,
+        command_id,
+        payload,
+        Some(current_sources[0]),
+        current_target,
+        false,
+        None,
+        true,
+        Some(current_sources[1]),
+        true,
+    )
+    .await?;
+    assert!(result.is_none(), "lost acknowledgement returned a USE result");
+    Ok((end, actual))
 }
 
 /// Select the last matching entry from the real current inventory snapshot.
@@ -80,8 +146,12 @@ pub(super) async fn exchange_latest_source(
         None,
         true,
         None,
+        false,
+        None,
+        false,
     )
     .await
+    .and_then(|(end, result, actual)| Ok((end, result.ok_or("missing USE result")?, actual)))
 }
 
 struct WireEffects {
@@ -117,8 +187,12 @@ pub(super) async fn exchange_with_visuals(
         None,
         false,
         Some(&effects),
+        false,
+        None,
+        false,
     )
     .await?;
+    let result = result.ok_or("missing USE result")?;
     Ok((end, result, actual, effects.visuals.into_inner()))
 }
 
@@ -135,7 +209,10 @@ async fn exchange_selected_source(
     current_target: Option<std::num::NonZeroU32>,
     latest_source: bool,
     effects: Option<&WireEffects>,
-) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
+    lost_ack: bool,
+    alternate_source: Option<std::num::NonZeroU32>,
+    magic_toggle_lost_ack: bool,
+) -> TestResult<(AdmittedSession, Option<UseDisposition>, Vec<u8>)> {
     if owner.root.has_ready_demand() {
         owner.root.maintain_ready_once().await.map_err(debug)?;
     }
@@ -189,7 +266,10 @@ async fn exchange_selected_source(
                             .entries
                             .iter()
                             .chain(inventory.equipment.iter().map(|entry| &entry.item))
-                            .filter(|entry| Some(entry.item_definition_ref) == current_source);
+                            .filter(|entry| {
+                                Some(entry.item_definition_ref) == current_source
+                                    || Some(entry.item_definition_ref) == alternate_source
+                            });
                         source = (if latest_source {
                             candidates.next_back()
                         } else {
@@ -228,7 +308,8 @@ async fn exchange_selected_source(
                             .find_map(|item| {
                                 if let (MapDefinition::Item(reference), MapOrigin::Handle(handle)) =
                                     (item.definition, item.origin)
-                                    && Some(reference) == current_source
+                                    && (Some(reference) == current_source
+                                        || Some(reference) == alternate_source)
                                 {
                                     Some(handle)
                                 } else {
@@ -256,7 +337,7 @@ async fn exchange_selected_source(
                 })
                 .map_err(debug)?;
             let frame = oteryn_protocol_oteryn::encode_client_command(
-                1,
+                admitted.continuity.connection_generation,
                 &oteryn_protocol_oteryn::ClientCommandValue {
                     command_id: command_id - 1,
                     command_type: containers::COMMAND_TYPE_CONTAINER_VIEW_INTENT,
@@ -309,7 +390,7 @@ async fn exchange_selected_source(
             payload.to_vec()
         };
         let frame = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
                 command_type: 2,
@@ -345,9 +426,17 @@ async fn exchange_selected_source(
                         }) =>
                 {
                     return Ok::<_, Box<dyn std::error::Error>>((
-                        result.ok_or("missing result")?,
+                        Some(result.ok_or("missing result")?),
                         actual,
                     ));
+                }
+                Err(error)
+                    if lost_ack
+                        && error.downcast_ref::<std::io::Error>().is_some_and(|error| {
+                            error.kind() == std::io::ErrorKind::UnexpectedEof
+                        }) =>
+                {
+                    return Ok::<_, Box<dyn std::error::Error>>((None, actual));
                 }
                 Err(error) => return Err(error),
             };
@@ -389,7 +478,10 @@ async fn exchange_selected_source(
                         && inventory.entries.iter().any(|item| item.handle == handle && item.item_definition_ref == restored_ref)
                     {
                         client.shutdown().await?;
-                        return Ok((result.ok_or("USE result before restored trumpet")?, actual));
+                        return Ok((
+                            Some(result.ok_or("USE result before restored trumpet")?),
+                            actual,
+                        ));
                     }
                 }
             }
@@ -400,7 +492,7 @@ async fn exchange_selected_source(
                         oteryn_protocol_oteryn::world_object::decode_use_result(reply.payload)
                             .map_err(debug)?;
                     if effects.is_none() {
-                        return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
+                        return Ok::<_, Box<dyn std::error::Error>>((Some(disposition), actual));
                     }
                     result = Some(disposition);
                 }
@@ -410,7 +502,17 @@ async fn exchange_selected_source(
     use std::future::Future;
     use std::task::Poll;
     let serving = async {
-        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        let future = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+        let end = if magic_toggle_lost_ack {
+            crate::durability::coin_exchange::magic_toggle_fault::post_commit_unknown(future)
+                .await
+        } else if lost_ack {
+            crate::gameplay_transport::consume_transform_use::CONSUME_TRANSFORM_LOST_ACK
+                .scope((), future)
+                .await
+        } else {
+            future.await
+        };
         drop(server);
         end
     };

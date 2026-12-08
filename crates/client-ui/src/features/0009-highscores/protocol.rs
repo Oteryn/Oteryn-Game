@@ -200,10 +200,14 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        p.feedback = Some(lfmt!(
-            "Server refused highscores: {:?}. Refresh to retry with the current snapshot.",
-            r.status
-        ));
+        refuse_query(
+            p,
+            if r.status == CommandStatus::DuplicateOutcomeExpired {
+                tr!("The previous highscores result expired. Refresh to request another page.")
+            } else {
+                tr!("The server refused the highscores query.")
+            },
+        );
         return;
     }
     match decode_highscores_result(&r.payload) {
@@ -217,10 +221,15 @@ pub fn apply_result(p: &mut HighscoresPanel, r: &ServerMechanicResponse) {
                 p.admitted_world = reply.world;
             }
             p.reply = Some(reply);
-            p.feedback = None;
         }
         _ => p.feedback = Some(tr!("The server returned invalid highscores").into()),
     }
+}
+
+pub fn refuse_query(panel: &mut HighscoresPanel, message: &str) {
+    panel.pending = false;
+    panel.query = None;
+    panel.feedback = Some(message.into());
 }
 
 /// Continue a World catalogue refresh or replace an expired Loyalty snapshot.
@@ -231,7 +240,10 @@ pub fn catalogue_continuation(p: &mut HighscoresPanel) -> Option<ServerMechanicC
             return None;
         }
         let world_type = p.world_type;
-        return submit_query(p, query, world_type);
+        let feedback = p.feedback.take();
+        let command = submit_query(p, query, world_type);
+        p.feedback = feedback;
+        return command;
     }
     if !p.catalogue_selected || !p.catalogue_loaded || p.reply.is_some() || p.feedback.is_some() {
         return None;

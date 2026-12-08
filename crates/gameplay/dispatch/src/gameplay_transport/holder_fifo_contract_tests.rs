@@ -944,3 +944,68 @@ async fn post_commit_followup_busy_cannot_replace_a_known_result() {
     .await;
     assert!(preflight.is_err());
 }
+
+#[test]
+fn n8_declining_probes_preserve_the_selected_production_writer()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::foundation::{ChannelId, CommandId, CommandRef, GameSessionId, WorldId};
+    use crate::gameplay_transport::connection::{
+        AdmittedSession, FirstEntryOutcome, SessionContinuity,
+    };
+    use crate::gameplay_transport::session_ingress::{
+        CommandAction, SessionCommandStream, SessionCommands, UseReceipt,
+    };
+
+    let uuid = |tag| {
+        let mut bytes = [tag; 16];
+        bytes[6] = 0x70;
+        bytes[8] = 0x80;
+        bytes
+    };
+    let admitted = AdmittedSession {
+        game_session_id: GameSessionId::decode(&uuid(1))?,
+        world_id: WorldId::decode(&uuid(2))?,
+        channel_id: ChannelId::decode(&uuid(3))?,
+        runtime_actor: None,
+        first_entry: FirstEntryOutcome::NotApplicable,
+        controller: None,
+        continuity: SessionContinuity::FRESH,
+        item_fence: None,
+    };
+    let ledger = SessionCommands::default();
+    let mut stream = SessionCommandStream::open(Some(&ledger), &admitted).ok_or("open ledger")?;
+    assert!(matches!(
+        stream.begin(1, 1, 0, false),
+        Ok(CommandAction::Execute)
+    ));
+    let command = CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+    let wire = [0x51, 0x52];
+    assert_eq!(ledger.remember_use_wire(command, &wire), Some(()));
+    assert_eq!(
+        ledger.bind_use_receipt(command, &wire, UseReceipt::Planting(vec![7])),
+        Some(())
+    );
+    // Drive the same decline operation used by each later production probe. A
+    // decline must not erase the writer selected by the planting probe.
+    assert_eq!(ledger.remember_use_wire(command, &wire), Some(()));
+    assert_eq!(ledger.remember_use_wire(command, &wire), Some(()));
+
+    // Guard the production probe order as well as the ledger primitive: the
+    // planting writer is selected before its later declining outcome.
+    let production = include_str!("item_craft/planting.rs");
+    let selected = production
+        .find("UseReceipt::Planting")
+        .ok_or("selected planting writer")?;
+    let decline = production[selected..]
+        .find("self.mark_use_receipt(command, None)")
+        .map(|offset| selected + offset)
+        .ok_or("declining production probe")?;
+    assert!(selected < decline);
+    drop(stream);
+    assert!(matches!(
+        ledger.pending_use_receipt(admitted.game_session_id, admitted.item_fence),
+        Some(Some((retained, payload, UseReceipt::Planting(owner))))
+            if retained == command && payload == wire && owner == [7]
+    ));
+    Ok(())
+}

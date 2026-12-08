@@ -186,7 +186,7 @@ fn ownership_text(keys: &[String]) -> String {
 }
 fn details_text(keys: &[String]) -> String {
     let mut text = ownership_text(keys);
-    text.push_str("Death penalty details\nRegular blessings reduce experience and skill loss. Promotion also reduces these losses.\nFive or more regular blessings protect equipment and containers; red or black skulls override this protection.\nTwist of Fate protects regular blessings on qualifying PvP deaths, rather than adding regular death-loss protection.\nExact next-death losses are unavailable in the ownership-only reply.");
+    text.push_str("Death penalty details\nRegular blessings and promotion reduce experience loss. Skill and magic progress are preserved on death.\nFive or more regular blessings protect equipment and containers; red or black skulls override this protection.\nTwist of Fate protects regular blessings on qualifying PvP deaths, rather than adding regular death-loss protection.\nExact next-death losses are unavailable in the ownership-only reply.");
     text
 }
 fn project_details(

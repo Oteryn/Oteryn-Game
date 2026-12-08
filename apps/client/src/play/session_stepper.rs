@@ -61,6 +61,14 @@ pub(super) async fn exchange_feature<T: Stepper>(
     mut command: FeatureCommand,
 ) -> (FeatureCommand, Result<GatedCommandResult, SessionError>) {
     let mut result = session.feature(&command).await;
+    if command.capability == oteryn_session::CAPABILITY_SUBAREA_V1
+        && let Ok(reply) = &result
+        && reply.status == oteryn_session::CommandStatus::Accepted
+        && !publish(session, outbox, held)
+    {
+        // The area reply samples position before the follow-up atlas exchanges.
+        outbox.subarea_sampled();
+    }
     if command.capability == CAPABILITY_TIMED_ITEM_V1
         && let Ok(reply) = &result
         && !publish(session, outbox, held)

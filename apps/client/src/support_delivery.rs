@@ -1,6 +1,6 @@
 //! Approved previews enter the same queue as other playable session commands.
 use crate::combat_input::PlayCommand;
-use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_runtime::raw_feature::{CommandStatus, FeatureCommand, GatedCommandResult};
 use oteryn_client_runtime::support_intake as wire;
 use std::{
     io::{self, Read},
@@ -46,18 +46,49 @@ fn read(path: &Path) -> io::Result<String> {
     }
     Ok(text)
 }
-pub(crate) fn acknowledge(
+pub(crate) fn delivery_notice(
     path: &Path,
     command: &FeatureCommand,
-    result: &oteryn_session::GatedCommandResult,
-) {
-    use oteryn_session::CommandStatus;
-    if matches!(
-        result.status,
-        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) && result.payload == [1]
-        && read(path).ok().as_deref() == wire::decode_submission(&command.payload).ok()
-    {
-        let _ = std::fs::remove_file(path);
+    result: DeliveryResult,
+) -> String {
+    let subject = if command.kind == wire::CRASH {
+        "Crash report"
+    } else {
+        "Survey"
+    };
+    match result {
+        DeliveryResult::Reply(GatedCommandResult {
+            status: CommandStatus::Accepted | CommandStatus::DuplicateReplay,
+            payload,
+            ..
+        }) if payload == [1] => {
+            if let Ok(approved) = wire::decode_submission(&command.payload)
+                && read(path).is_ok_and(|current| current == approved)
+                && std::fs::remove_file(path).is_err()
+            {
+                return format!("{subject} delivered. The client could not remove the local copy.");
+            }
+            format!("{subject} delivered.")
+        }
+        DeliveryResult::Reply(GatedCommandResult {
+            status: CommandStatus::Rejected,
+            ..
+        }) => format!("{subject} was refused by the server. Saved for retry."),
+        DeliveryResult::Reply(GatedCommandResult {
+            status: CommandStatus::DuplicateOutcomeExpired,
+            ..
+        }) => format!("{subject} delivery receipt expired. Saved for retry."),
+        DeliveryResult::Unavailable => {
+            format!("{subject} delivery is unavailable in this session. Saved for retry.")
+        }
+        DeliveryResult::Reply(_) | DeliveryResult::Interrupted => {
+            format!("{subject} delivery could not be confirmed. Saved for retry.")
+        }
     }
+}
+
+pub(crate) enum DeliveryResult {
+    Reply(GatedCommandResult),
+    Unavailable,
+    Interrupted,
 }

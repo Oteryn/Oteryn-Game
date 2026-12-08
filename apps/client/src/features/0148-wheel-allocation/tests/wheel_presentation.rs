@@ -298,18 +298,20 @@ fn wheel_view_drops_expired_gift_of_life_cooldown() -> Result<(), Error> {
     let reply = |millis: u64, activation| {
         let mut payload = vec![2];
         payload.extend_from_slice(&millis.to_le_bytes());
-        WheelResponse {
+        Ok::<_, Error>(WheelResponse {
             kind,
             status: CommandStatus::Accepted,
             payload,
             wheel: None,
             atelier: None,
-            gift_activation: Some(wheel::GiftActivationReply(activation)),
+            gift_activation: Some(Ok(wheel::GiftActivationReply(activation)
+                .encode()
+                .ok_or("activation encoding")?)),
             resources: None,
-        }
+        })
     };
 
-    outbox.wheel_result(&reply(0, None));
+    outbox.wheel_result(&reply(0, None)?);
     let ready = link.wheel_panel();
     assert_eq!(ready.gift_status, Some((2, 0)));
     let recheck = ready.gift_status_refresh_at.ok_or("ready recheck")?;
@@ -319,7 +321,7 @@ fn wheel_view_drops_expired_gift_of_life_cooldown() -> Result<(), Error> {
         assert_eq!(due_gift_status(&mut mailbox.wheel, recheck), Some(command.clone()));
         assert!(due_gift_status(&mut mailbox.wheel, recheck).is_none());
     }
-    outbox.wheel_result(&reply(90_001, Some([7; 16])));
+    outbox.wheel_result(&reply(90_001, Some([7; 16]))?);
     let active = link.wheel_panel();
     assert_eq!(active.gift_status, Some((2, 91)));
     assert_eq!(active.gift_activation, Some(wheel::GiftActivationReply(Some([7; 16]))));
@@ -329,7 +331,7 @@ fn wheel_view_drops_expired_gift_of_life_cooldown() -> Result<(), Error> {
     lock(&link.mailbox).wheel.gift_status_refresh_at = Some(expired);
     assert_eq!(link.wheel_panel().gift_status, None);
     assert_eq!(due_gift_status(&mut lock(&link.mailbox).wheel, expired), Some(command));
-    outbox.wheel_result(&reply(0, Some([7; 16])));
+    outbox.wheel_result(&reply(0, Some([7; 16]))?);
     assert_eq!(link.wheel_panel().gift_status, Some((2, 0)));
     Ok(())
 }

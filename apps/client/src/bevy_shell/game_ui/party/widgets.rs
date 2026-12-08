@@ -39,7 +39,13 @@ pub(super) fn build(
         ))
         .id();
     commands.entity(dock).add_child(root);
-    source::dialog_caption(commands, root, "Party", skin.font.clone());
+    let caption = source::dialog_caption(commands, root, rename::title(panel), skin.font.clone());
+    commands
+        .entity(caption)
+        .entry::<Node>()
+        .and_modify(|mut node| {
+            node.overflow = Overflow::clip();
+        });
     let header = row(commands, root);
     button(
         commands,
@@ -298,6 +304,9 @@ pub(super) fn build(
         label(commands, skin, root, feedback);
     }
     if let Some(feedback) = &panel.server_feedback {
+        label(commands, skin, root, feedback);
+    }
+    if let Some(feedback) = &panel.refresh_feedback {
         label(commands, skin, root, feedback);
     }
     root

@@ -25,15 +25,6 @@ fn holder_return_wakes_parked_command_before_deadline() -> TestResult {
 }
 
 #[test]
-fn house_buffered_attempt_does_not_refresh_its_deadline() {
-    let house = include_str!("house_transfer.rs");
-    assert!(house.contains("let retry_until = deadline;"));
-    assert!(!house.contains(
-        "tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW"
-    ));
-}
-
-#[test]
 fn committed_map_mint_is_replayed_before_retryable_preflight() {
     let pickup = include_str!("../../loop_map_pickup.rs");
     let receipt = pickup.find("let committed_mint = match");
@@ -60,6 +51,8 @@ struct MoveOwner {
     autowalk_position: Option<MovementPositionSnapshot>,
     autowalk_input_denied: bool,
     autowalk_activity_read_fails: bool,
+    autowalk_retry_delay: Option<std::time::Duration>,
+    autowalk_holder_deadline: Cell<Option<tokio::time::Instant>>,
     move_attempts: Cell<usize>,
     holder: Option<crate::durability::DurabilityRoot>,
     holder_released: Cell<bool>,
@@ -130,6 +123,11 @@ impl FreshAdmissionAuthority for MoveOwner {
         if self.autowalk_input_denied && self.step_calls.get() != 0 {
             return None;
         }
+        if self.step_calls.get() != 0
+            && let Some(delay) = self.autowalk_retry_delay
+        {
+            tokio::time::sleep(delay).await;
+        }
         let delay = self.input_delay.get();
         if !delay.is_zero() {
             tokio::time::sleep(delay).await;
@@ -165,6 +163,8 @@ impl FreshAdmissionAuthority for MoveOwner {
         Option<MovementPositionSnapshot>,
     ) {
         assert_eq!(Some(expected), self.autowalk_position);
+        self.autowalk_holder_deadline
+            .set(crate::durability::holder_deadline());
         self.step_calls.set(self.step_calls.get() + 1);
         // Model the committed item relocation performed by the doorway STEP callback.
         crate::gameplay_transport::record_committed();
@@ -482,6 +482,8 @@ impl FreshAdmissionAuthority for MoveOwner {
         assert_eq!(request.item, item(3).key);
         if let Some(attempts) = &self.sql_attempts {
             attempts.set(attempts.get() + 1);
+            // Exhaust the budget doing owner work, after the frame is dequeued.
+            tokio::time::advance(crate::gameplay_transport::COMMAND_HOLDER_WINDOW).await;
             return crate::gameplay_transport::item_move::LoopMoveResult::Retry;
         }
         if let Some(root) = &self.holder {
@@ -508,20 +510,29 @@ impl FreshAdmissionAuthority for MoveOwner {
 
 #[test]
 fn item_move_keeps_too_far_when_autowalk_arrives_without_input() -> TestResult {
-    interrupted_item_move_autowalk(true, false)
+    interrupted_item_move_autowalk(true, false, false)
 }
 
 #[test]
 fn item_move_expiry_ignores_the_autowalk_steps_item_commit() -> TestResult {
-    interrupted_item_move_autowalk(false, false)
+    interrupted_item_move_autowalk(false, false, false)
 }
 
 #[test]
 fn unavailable_read_after_autowalk_step_completes_unissued_item_move() -> TestResult {
-    interrupted_item_move_autowalk(false, true)
+    interrupted_item_move_autowalk(false, true, false)
 }
 
-fn interrupted_item_move_autowalk(input_denied: bool, activity_read_fails: bool) -> TestResult {
+#[test]
+fn item_move_autowalk_retry_keeps_holder_deadline() -> TestResult {
+    interrupted_item_move_autowalk(false, false, true)
+}
+
+fn interrupted_item_move_autowalk(
+    input_denied: bool,
+    activity_read_fails: bool,
+    holder_parked: bool,
+) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -566,6 +577,10 @@ fn interrupted_item_move_autowalk(input_denied: bool, activity_read_fails: bool)
                         autowalk_position: Some(position),
                         autowalk_input_denied: input_denied,
                         autowalk_activity_read_fails: activity_read_fails,
+                        guard_busy: Cell::new(holder_parked),
+                        // Arrival acquires its permit under a new one-second window.
+                        autowalk_retry_delay: holder_parked
+                            .then_some(crate::gameplay_transport::COMMAND_HOLDER_WINDOW * 2),
                         ..MoveOwner::default()
                     };
                     let (mut stream, _client) = tokio::io::duplex(1 << 20);
@@ -606,8 +621,32 @@ fn interrupted_item_move_autowalk(input_denied: bool, activity_read_fails: bool)
                         .await
                         .map_err(|_| "item move dispatch")?;
 
+                    if holder_parked {
+                        let deadline = session
+                            .buffered
+                            .as_ref()
+                            .ok_or("the guard must park")?
+                            .admission
+                            .execution_deadline
+                            .ok_or("parked item move execution deadline")?;
+                        authority.guard_busy.set(false);
+                        tokio::time::advance(std::time::Duration::from_millis(600)).await;
+                        let input = receive(
+                            &mut stream,
+                            &authority,
+                            &mut session,
+                            Next::StepDue(ParkWake::Turn),
+                        )
+                        .await
+                        .map_err(|_| "item move wake")?
+                        .ok_or("woken item move")?;
+                        command::execute(&mut stream, &authority, &mut session, input)
+                            .await
+                            .map_err(|_| "woken item move dispatch")?;
+                        assert_eq!(authority.autowalk_holder_deadline.get(), Some(deadline));
+                    }
                     assert_eq!(authority.step_calls.get(), 1);
-                    if input_denied {
+                    if input_denied || holder_parked {
                         assert_eq!(authority.move_attempts.get(), 1);
                         assert_move_replay(session, &authority, ItemMoveOutcome::TooFar)?;
                     } else if activity_read_fails {
@@ -1171,6 +1210,7 @@ fn expired_parked_step_without_write_is_refused_in_sequence() -> TestResult {
                             received_at,
                             dispatched_at: received_at,
                             buffered_original: false,
+                            admission: None,
                             arrived_while_buffered: false,
                             deadline,
                             holder_waiter: None,
@@ -1282,6 +1322,7 @@ fn hotkey_equip_holder_busy_parks_and_replays() -> TestResult {
                             received_at: tokio::time::Instant::now(),
                             dispatched_at: tokio::time::Instant::now(),
                             buffered_original: false,
+                            admission: None,
                             arrived_while_buffered: false,
                             deadline: tokio::time::Instant::now()
                                 + std::time::Duration::from_secs(30),
@@ -1695,6 +1736,7 @@ fn holder_parked_step(retry: bool) -> TestResult {
                             received_at: tokio::time::Instant::now(),
                             dispatched_at: tokio::time::Instant::now(),
                             buffered_original: false,
+                            admission: None,
                             arrived_while_buffered: false,
                             deadline: tokio::time::Instant::now()
                                 + std::time::Duration::from_secs(30),
@@ -1832,9 +1874,6 @@ fn command_nine_container_move(
                     .map_err(|e| format!("{e:?}"))?;
                     let frame = command_frame(1, COMMAND_TYPE_ITEM_MOVE_INTENT, &payload)?;
                     let received_at = tokio::time::Instant::now();
-                    if sql_retry {
-                        tokio::time::advance(crate::gameplay_transport::COMMAND_HOLDER_WINDOW).await;
-                    }
                     let input = receive(
                         &mut stream,
                         &authority,
@@ -1856,7 +1895,10 @@ fn command_nine_container_move(
                     if let Some(attempts) = &authority.sql_attempts {
                         assert!(session.buffered.is_none());
                         assert_eq!(attempts.get(), 1);
-                        assert_eq!(tokio::time::Instant::now(), started);
+                        assert_eq!(
+                            tokio::time::Instant::now(),
+                            started + crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+                        );
                         assert!(tokio::time::timeout(std::time::Duration::ZERO, registered.notified()).await.is_err());
                         assert_eq!(session.commands.next_command_id(), next_command + 1);
                         assert_move_replay(session, &authority, ItemMoveOutcome::Rejected)?;

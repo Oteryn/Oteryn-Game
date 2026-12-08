@@ -148,6 +148,41 @@ fn app() -> std::result::Result<
     app.update();
     Ok((app, commands, outbox))
 }
+#[test]
+fn party_dock_rename_updates_title_and_survives_membership_refresh_without_command() -> Result {
+    let (mut app, mut commands, outbox) = app()?;
+    let named = |app: &mut App, key| {
+        app.world_mut()
+            .query::<(Entity, &Name)>()
+            .iter(app.world())
+            .find_map(|(entity, name)| (name.as_str() == key).then_some(entity))
+            .ok_or("party rename control missing")
+    };
+    let field = named(&mut app, "party.list-title")?;
+    app.world_mut()
+        .get_mut::<bevy::text::EditableText>(field)
+        .ok_or("party title editor missing")?
+        .editor_mut()
+        .set_text("  Boss hunt  ");
+    let mut fresh = state();
+    fresh.members[1].name = "New member name".into();
+    publish(&outbox, &fresh, party::PartyDisposition::Ok)?;
+    app.update();
+    let rename = named(&mut app, "party.rename")?;
+    app.world_mut().trigger(Activate { entity: rename });
+    app.update();
+
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "Boss hunt")
+    );
+    assert_eq!(named(&mut app, "party.list-title")?, field);
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
 fn click(app: &mut App, kind: impl Fn(Kind) -> bool) -> Result {
     let entity = app
         .world_mut()

@@ -55,7 +55,7 @@ fn load() -> Result<(Vec<u8>, Vec<u8>, String), Error> {
 fn response(bytes: &[u8]) -> Result<TaskBoardResponse, Error> {
     Ok(TaskBoardResponse {
         status: CommandStatus::Accepted,
-        reply: task_board::decode_task_board_reply(bytes).map_err(|e| format!("{e:?}"))?,
+        reply: Some(task_board::decode_task_board_reply(bytes).map_err(|e| format!("{e:?}"))?),
     })
 }
 

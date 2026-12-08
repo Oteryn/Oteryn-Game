@@ -814,6 +814,13 @@ fn battle_header_hides_summons_using_editor_preference() -> TestResult {
     battle_header_filter("battle-filter-summons", 4, |list| list.hide_summons = true)
 }
 
+#[test]
+fn battle_header_hides_knights_using_editor_preference() -> TestResult {
+    battle_header_filter("battle-filter-knight", 3, |list| {
+        list.hidden_vocations.insert(4);
+    })
+}
+
 fn battle_header_filter(
     key: &str,
     hidden: usize,

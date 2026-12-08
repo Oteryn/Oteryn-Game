@@ -91,7 +91,9 @@ pub(crate) fn validate_result(
     command: u32,
     result: &GatedCommandResult,
 ) -> Result<(), SessionError> {
-    if command == wire::COMMAND_TYPE_APPEARANCE_CHANGE {
+    if command == wire::COMMAND_TYPE_APPEARANCE_CHANGE
+        && !(result.status == CommandStatus::Rejected && result.payload.is_empty())
+    {
         let disposition = wire::ChangeResult::decode(&result.payload).map_err(codec)?;
         let accepted = matches!(disposition, wire::ChangeResult::Committed(_));
         if accepted != (result.status == CommandStatus::Accepted) {

@@ -42,10 +42,14 @@ struct State {
 struct MiniImage(u64);
 #[derive(Component)]
 struct CaptionImage;
+mod subarea;
 pub(super) fn install(app: &mut App) {
     markers::install(app);
     app.add_systems(Startup, setup.after(super::setup))
-        .add_systems(Update, (project, shortcuts, camera_label, caption).chain());
+        .add_systems(
+            Update,
+            (project, shortcuts, camera_label, caption, subarea::project).chain(),
+        );
 }
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = images.add(Image::new_target_texture(
@@ -201,6 +205,7 @@ fn project(
             Pickable::IGNORE,
         ))
         .id();
+    let area = subarea::setup(&mut commands, &skins, generation);
     let sidebar = commands
         .spawn(Node {
             width: percent(100.),
@@ -208,7 +213,7 @@ fn project(
             flex_shrink: 0.,
             ..default()
         })
-        .add_children(&[panel, caption])
+        .add_children(&[panel, caption, area])
         .id();
     commands.entity(regions.minimap).add_child(sidebar);
     state.panel = Some(sidebar);

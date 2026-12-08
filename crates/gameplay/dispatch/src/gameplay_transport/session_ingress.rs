@@ -34,7 +34,8 @@ pub(super) use replay_visibility::RetainedCommand;
 #[path = "session_ingress/pending_use.rs"]
 mod pending_use;
 pub(super) use pending_use::{
-    ItemMutationReceipt, RotationReply, TerrainQuestController, UseReceipt,
+    ItemMutationReceipt, MapPickupReply, RotationReply, TerrainQuestController, TimedReply,
+    UseReceipt,
 };
 
 #[derive(Default)]
@@ -81,11 +82,17 @@ struct PendingDelivery {
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
     buffered_step: bool,
-    buffered_guard: Option<u32>,
+    buffered_guard: Option<BufferedGuard>,
     entered_dispatch: bool,
     chat: bool,
     binding: RetainedCommand,
     write: WriteState,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct BufferedGuard {
+    command_type: u32,
+    stash_page: Option<u32>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -378,6 +385,94 @@ impl SessionCommands {
         disposition: oteryn_protocol_oteryn::world_object::UseDisposition,
     ) -> Option<()> {
         self.retain_native_result(command, ProvenNativeReply::ItemUse(disposition))
+    }
+
+    pub(super) fn complete_timed_item(
+        &self,
+        command: crate::foundation::CommandRef,
+        result: oteryn_protocol_oteryn::timed_item::TimedItemResult,
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let selected = state.pending_delivery?.selected;
+        let encoded =
+            oteryn_protocol_oteryn::timed_item::encode_timed_item_result_with_refusal_revision(
+                result,
+            )
+            .ok()?;
+        let (status, payload) = super::timed_item_wire::reply(
+            encoded,
+            selected.contains(
+                oteryn_protocol_oteryn::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
+            ),
+        )?;
+        state.complete_reconciled(
+            command.command_id(),
+            status == crate::foundation::CommandStatus::Rejected,
+            &payload,
+        )
+    }
+
+    pub(super) fn complete_imbuement(
+        &self,
+        command: crate::foundation::CommandRef,
+        result: Option<oteryn_protocol_oteryn::imbuement::ImbuementResult>,
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let Some(result) = result else {
+            return state.complete_reconciled(command.command_id(), true, &[]);
+        };
+        let selected = state.pending_delivery?.selected;
+        let reply = oteryn_protocol_oteryn::imbuement::ImbuementReply {
+            result,
+            window: None,
+        };
+        let payload = if selected
+            .contains(oteryn_protocol_oteryn::imbuement::CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1)
+        {
+            oteryn_protocol_oteryn::imbuement::encode_imbuement_reply_with_success(&reply, &[])
+                .ok()?
+        } else {
+            oteryn_protocol_oteryn::imbuement::encode_imbuement_reply(&reply).ok()?
+        };
+        state.complete_reconciled(command.command_id(), false, &payload)
+    }
+
+    pub(super) fn complete_quick_loot(
+        &self,
+        command: crate::foundation::CommandRef,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        if state.active
+            || pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::QuickLoot { .. }))
+        {
+            return None;
+        }
+        state.complete_reconciled(command.command_id(), rejected, payload)
+    }
+
+    pub(super) fn complete_task_board(
+        &self,
+        command: crate::foundation::CommandRef,
+        rejected: bool,
+        payload: &[u8],
+    ) -> Option<()> {
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        let pending = state.pending_use.as_ref()?;
+        if state.active
+            || pending.command != command
+            || !matches!(pending.receipt, Some(UseReceipt::TaskBoard))
+        {
+            return None;
+        }
+        state.complete_reconciled(command.command_id(), rejected, payload)
     }
 
     pub(super) fn complete_rotation(
@@ -870,8 +965,11 @@ impl SessionCommandStream {
         }
     }
 
-    /// Only the common guard can prove the original is still awaiting its first dispatch.
-    pub(super) fn buffer_guard(&mut self, command_id: u64, command_type: u32) -> bool {
+    /// Record that the original is parked before its first dispatch.
+    pub(super) fn buffer_guard(
+        &mut self,
+        command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+    ) -> bool {
         let Some(entry) = &self.state else {
             return false;
         };
@@ -881,24 +979,35 @@ impl SessionCommandStream {
         let Some(pending) = state.pending_delivery.as_mut() else {
             return false;
         };
-        if pending.command != command_id
+        if pending.command != command.command_id
             || pending.entered_dispatch
             || pending.proven_native.is_some()
         {
             return false;
         }
-        pending.buffered_guard = Some(command_type);
+        use oteryn_protocol_oteryn::stash::{COMMAND_TYPE_STASH_INTENT, decode_stash_query};
+        let stash_page = (command.command_type == COMMAND_TYPE_STASH_INTENT
+            && self.selected.command_selected(command.command_type))
+        .then(|| decode_stash_query(command.payload).map_or(0, |(intent, _)| intent.page));
+        pending.buffered_guard = Some(BufferedGuard {
+            command_type: command.command_type,
+            stash_page,
+        });
         true
     }
 
     pub(super) fn has_buffered_guard(&self, command_id: u64, command_type: u32) -> bool {
-        self.state.as_ref().is_some_and(|entry| {
-            entry.lock().is_ok_and(|state| {
-                state.pending_delivery.is_some_and(|pending| {
-                    pending.command == command_id && pending.buffered_guard == Some(command_type)
-                })
-            })
-        })
+        self.buffered_guard(command_id, command_type).is_some()
+    }
+
+    fn buffered_guard(&self, command_id: u64, command_type: u32) -> Option<BufferedGuard> {
+        let state = self.state.as_ref()?.lock().ok()?;
+        let pending = state
+            .pending_delivery
+            .filter(|pending| pending.command == command_id)?;
+        pending
+            .buffered_guard
+            .filter(|guard| guard.command_type == command_type)
     }
 
     pub(super) fn cancel_buffered_guard(
@@ -911,13 +1020,15 @@ impl SessionCommandStream {
             .and_then(|envelope| envelope.client_command(generation))
             .ok()?;
         let pending = self.state.as_ref()?.lock().ok()?.pending_delivery?;
-        if pending.command != command.command_id
-            || pending.buffered_guard != Some(command.command_type)
-        {
+        let guard = pending.buffered_guard?;
+        if pending.command != command.command_id || guard.command_type != command.command_type {
             return None;
         }
-        let (status, payload) =
-            super::connection::discarded_guard_refusal(self.selected, command.command_type)?;
+        let (status, payload) = super::connection::discarded_guard_refusal(
+            self.selected,
+            guard.command_type,
+            guard.stash_page,
+        )?;
         self.cancel_undispatched(
             command.command_id,
             generation,
@@ -998,27 +1109,6 @@ impl SessionCommandStream {
         // Retain the cancellation immediately after the last actual frame.
         state.pending_delivery.as_mut()?.sequence = result_sequence;
         state.complete_reconciled(id, rejected, payload)
-    }
-
-    /// The receipt proves that this ID belongs to the original NPC command.
-    pub(super) fn bind_reconciled_bank(
-        &mut self,
-        command: u64,
-        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
-    ) -> Option<()> {
-        if let Some(state) = &self.state {
-            let mut state = state.lock().ok()?;
-            let pending = state
-                .pending_delivery
-                .as_mut()
-                .filter(|pending| pending.command == command)?;
-            pending.binding.command_type =
-                oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT;
-            pending.binding.target = None;
-            pending.write = WriteState::Committed;
-            pending.proven_native = Some(ProvenNativeReply::NpcDialogue(disposition));
-        }
-        Some(())
     }
 
     pub(super) fn requires_receipt(&self, command: u64) -> bool {

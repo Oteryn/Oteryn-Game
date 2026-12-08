@@ -1,4 +1,5 @@
 //! One pending item command drives a bounded queue on the existing actor pacing clock.
+use super::poll::ready_input;
 use super::*;
 use crate::gameplay_transport::AutoWalkTarget;
 use oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT;
@@ -13,7 +14,10 @@ pub(super) enum WalkOutcome {
     NoPath,
     InputDenied,
     Unavailable,
-    HolderBusy(crate::gameplay_transport::HolderBusy),
+    HolderBusy {
+        busy: crate::gameplay_transport::HolderBusy,
+        paced_or_moved: bool,
+    },
 }
 
 pub(super) fn too_far(dispatch: &Dispatch) -> bool {
@@ -123,6 +127,7 @@ pub(super) async fn walk<S, A>(
     session: &mut ServeState,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     target: AutoWalkTarget,
+    holder_deadline: Option<tokio::time::Instant>,
 ) -> Result<WalkOutcome, ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -134,11 +139,15 @@ where
         || command.command_type == oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
         || matches!(&target, AutoWalkTarget::AdjacentCell(_));
     let command_id = command.command_id;
-    let deadline = crate::gameplay_transport::operation_deadline(
-        crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-    );
+    let mut lookahead = WalkLookahead::default();
+    let fresh_deadline = || {
+        crate::gameplay_transport::operation_deadline(
+            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
+        )
+    };
+    let route_by = holder_deadline.unwrap_or_else(fresh_deadline);
     let input = match crate::gameplay_transport::within_operation(
-        deadline,
+        route_by,
         authority.enter_input(session.admitted.game_session_id),
     )
     .await
@@ -148,7 +157,7 @@ where
         Err(_) => return Ok(WalkOutcome::Unavailable),
     };
     let route = crate::gameplay_transport::within_operation(
-        deadline,
+        route_by,
         authority.item_walk_route(session.actor, session.admitted.game_session_id, target),
     )
     .await;
@@ -166,10 +175,15 @@ where
     authority
         .yield_chase_to_client(session.actor, session.admitted.game_session_id)
         .await;
+    let mut paced_or_moved = false;
     while let Some(direction) = queue.steps.pop_front() {
+        paced_or_moved |= session
+            .pacer
+            .wait_until(tokio::time::Instant::now())
+            .is_some();
         // A ready client action wins even if this step is already due. Liveness and owner
         // refreshes remain live while waiting; no second command reserves an ingress slot.
-        if !wait(stream, authority, session, command_id).await? {
+        if !wait(stream, authority, session, command_id, &mut lookahead).await? {
             return Ok(WalkOutcome::Cancelled);
         }
         loop {
@@ -182,17 +196,23 @@ where
             .await
             .is_some()
             {
-                if !wait(stream, authority, session, command_id).await? {
+                paced_or_moved = true;
+                if !wait(stream, authority, session, command_id, &mut lookahead).await? {
                     return Ok(WalkOutcome::Cancelled);
                 }
             } else {
                 break;
             }
         }
-        let deadline = crate::gameplay_transport::operation_deadline(
-            crate::gameplay_transport::COMMAND_HOLDER_WINDOW,
-        );
-        let attempt = crate::durability::with_holder_deadline(deadline, async {
+        // A woken command keeps its cutoff until pacing or movement starts a new turn.
+        let deadline = holder_deadline
+            .filter(|_| !paced_or_moved)
+            .unwrap_or_else(fresh_deadline);
+        let step = async {
+            // Finish the claimed step through record_actor_step even if its budget expired.
+            if tokio::time::Instant::now() >= deadline {
+                return Err(WalkOutcome::Unavailable);
+            }
             let step_input = match crate::gameplay_transport::within_operation(
                 deadline,
                 authority.enter_input(session.admitted.game_session_id),
@@ -211,10 +231,17 @@ where
                 None,
             ))
             .await
-            .map_err(WalkOutcome::HolderBusy)?;
+            .map_err(|busy| WalkOutcome::HolderBusy {
+                busy,
+                paced_or_moved,
+            })?;
             drop(step_input);
             Ok(step)
-        })
+        };
+        let attempt = crate::durability::with_pass_issuance_deadline(
+            deadline,
+            crate::durability::with_holder_deadline(deadline, step),
+        )
         .await;
         let duration = attempt.as_ref().ok().and_then(|(_, duration, _)| *duration);
         record_actor_step(
@@ -253,8 +280,9 @@ where
             });
         };
         queue.expected = current;
+        paced_or_moved = true;
     }
-    if !wait(stream, authority, session, command_id).await? {
+    if !wait(stream, authority, session, command_id, &mut lookahead).await? {
         return Ok(WalkOutcome::Cancelled);
     }
     if delay_retry
@@ -264,6 +292,7 @@ where
             session,
             command_id,
             tokio::time::Instant::now() + WALK_USE_RETRY_DELAY,
+            &mut lookahead,
         )
         .await?
     {
@@ -285,11 +314,19 @@ where
     )
 }
 
+#[derive(Default)]
+struct WalkLookahead {
+    // Checked frames remain at the head of the queue for ordinary ingress.
+    held_offset: usize,
+    successor_seen: bool,
+}
+
 async fn wait<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
     command_id: u64,
+    lookahead: &mut WalkLookahead,
 ) -> Result<bool, ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -299,7 +336,7 @@ where
         .pacer
         .wait_until(tokio::time::Instant::now())
         .unwrap_or_else(tokio::time::Instant::now);
-    wait_until(stream, authority, session, command_id, due).await
+    wait_until(stream, authority, session, command_id, due, lookahead).await
 }
 
 async fn wait_until<S, A>(
@@ -308,27 +345,53 @@ async fn wait_until<S, A>(
     session: &mut ServeState,
     command_id: u64,
     due: tokio::time::Instant,
+    lookahead: &mut WalkLookahead,
 ) -> Result<bool, ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
     let mut deadline = WaitDeadline::new(due);
+    let mut scan_until = None;
     loop {
-        let event = deadline.next(poll::next(stream, authority, session)).await;
+        let event = if scan_until.is_none() {
+            deadline
+                .next(poll::next_with_held(
+                    stream,
+                    authority,
+                    session,
+                    lookahead.held_offset,
+                ))
+                .await
+        } else {
+            None
+        };
         let reached_deadline = event.is_none();
         let event = match event {
             Some(event) => event,
             None => {
-                // A slow owner refresh must not starve the due action. Still give one
-                // already complete client frame its cancellation/ACK/retransmit handling,
-                // without polling another owner cadence or waiting for partial input.
-                let Some(event) = ready_input(
+                // Read the ready prefix in wire order for at most one liveness
+                // interval per due turn. Retries and ACKs share that allowance.
+                let until = *scan_until
+                    .get_or_insert_with(|| tokio::time::Instant::now() + session.policy.interval);
+                tokio::task::consume_budget().await;
+                let probe_due = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(session.cadence.poll_tick(cx).is_ready())
+                })
+                .await;
+                if probe_due {
+                    let _ = inbound::receive(stream, authority, session, poll::Next::Probe).await?;
+                }
+                if tokio::time::Instant::now() >= until {
+                    return Ok(true);
+                }
+                // A cooperative yield must not look like a gap in socket input.
+                let Some(event) = tokio::task::unconstrained(ready_input(
                     stream,
                     &mut session.frames,
                     &mut session.held,
-                    session.buffered.is_some(),
-                )
+                    session.buffered.is_none().then_some(lookahead.held_offset),
+                ))
                 .await
                 else {
                     return Ok(true);
@@ -354,27 +417,40 @@ where
                 if let Err(error) = ack {
                     return Err(close(stream, session.admitted, error).await);
                 }
-                if reached_deadline {
-                    return Ok(true);
-                }
                 continue;
             }
-            // FND-02: a retransmission remains the same pending operation, even when its
-            // replacement bytes differ. It neither cancels nor queues a second item action.
-            if let Ok(envelope) = decode_wire_envelope(&input.frame)
-                && envelope.connection_generation() == session.generation
-                && let Ok(command) = envelope.client_command(session.generation)
-                && command.command_id == command_id
+            let command = decode_wire_envelope(&input.frame)
+                .and_then(|envelope| envelope.client_command(session.generation));
+            if let Ok(command) = command {
+                if super::command::consume_duplicate(stream, authority, session, command).await? {
+                    continue;
+                }
+                // Transport-only fixtures advance the counter at terminalization.
+                if command.command_id == command_id {
+                    continue;
+                }
+            }
+            let cancels_walk = if !lookahead.successor_seen
+                && let Ok(command) = command
+                && command_id.checked_add(1) == Some(command.command_id)
             {
-                if reached_deadline {
-                    return Ok(true);
-                }
-                continue;
+                lookahead.successor_seen = true;
+                super::command::selected_for_controller(authority, session.admitted, command)
+                    .await?
+            } else {
+                false
+            };
+            session.held.insert(
+                lookahead.held_offset,
+                (input.frame, input.arrived_while_buffered, input.received_at),
+            );
+            lookahead.held_offset += 1;
+            if cancels_walk {
+                return Ok(false);
             }
-            session
-                .held
-                .push_front((input.frame, input.arrived_while_buffered, input.received_at));
-            return Ok(false);
+            if reached_deadline && lookahead.successor_seen {
+                return Ok(true);
+            }
         }
         // A combat tick may arm chase; item walks retain the single Movement clock.
         session.chase_due = None;
@@ -411,29 +487,6 @@ impl WaitDeadline {
         self.yielded = true;
         event
     }
-}
-
-async fn ready_input<S: AsyncRead + Unpin>(
-    stream: &mut S,
-    frames: &mut FrameReader,
-    held: &mut std::collections::VecDeque<(Vec<u8>, bool, tokio::time::Instant)>,
-    buffered: bool,
-) -> Option<poll::Next> {
-    if !buffered && let Some((frame, behind_step, received_at)) = held.pop_front() {
-        return Some(poll::Next::Held(frame, behind_step, received_at));
-    }
-    if held.len() >= MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP {
-        return None;
-    }
-    let mut read = std::pin::pin!(frames.next(stream));
-    // FrameReader retains every partial prefix/body byte when this one poll is cancelled.
-    std::future::poll_fn(|context| {
-        std::task::Poll::Ready(match read.as_mut().poll(context) {
-            std::task::Poll::Ready(frame) => Some(poll::Next::Frame(frame)),
-            std::task::Poll::Pending => None,
-        })
-    })
-    .await
 }
 
 #[cfg(all(test, not(oteryn_pg_shard_secondary)))]

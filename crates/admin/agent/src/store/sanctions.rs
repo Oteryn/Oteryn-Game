@@ -7,6 +7,7 @@ use oteryn_gameplay_durability::durability::platform_streams::{
     enforcement_wire::{Code, Command, EnforcementResult, RuntimeEffect, StreamState},
 };
 use serde_json::{Value, json};
+use sqlx::types::Json;
 
 impl PostgresStore {
     pub(super) async fn prepare_sanction(
@@ -25,6 +26,10 @@ impl PostgresStore {
         let mut tx = self.pool.begin().await.map_err(ack_error)?;
         sqlx::query("SELECT set_config('statement_timeout','5s',true), set_config('lock_timeout','100ms',true), set_config('search_path','pg_catalog,public',true)")
             .execute(&mut *tx).await.map_err(ack_error)?;
+        let request_json = serde_json::to_value(r).map_err(|_| E::AdmInternal)?;
+        let attempt = lock_effect_attempt(&mut tx, &request_json, &commit.response.agent_id)
+            .await
+            .map_err(attempt_error)?;
         let locked: bool = sqlx::query_scalar(
             "SELECT pg_try_advisory_xact_lock(hashtextextended('admin-sanction:'||$1,0))",
         )
@@ -51,6 +56,20 @@ impl PostgresStore {
                 serde_json::from_value(value).map_err(|_| E::AdmInternal)?,
             ));
         }
+        if attempt == Attempt::Recorded {
+            return Err(E::AdmIdempotencyConflict);
+        }
+        if attempt != Attempt::Legacy && r.risk_class == RiskClass::R4 && !r.dry_run {
+            // The legacy sanction preview lacks a Game-owned canonical impact.
+            return Err(E::AdmControlMissing);
+        }
+        let legacy_preview = r.dry_run && attempt == Attempt::Legacy;
+        if legacy_preview {
+            sqlx::query("SAVEPOINT admin_sanction_preview")
+                .execute(&mut *tx)
+                .await
+                .map_err(ack_error)?;
+        }
         let (outcome, fenced) =
             decide_admin_enforcement(&mut tx, &decision)
                 .await
@@ -61,7 +80,20 @@ impl PostgresStore {
                 })?;
         let mut response = commit.response.clone();
         match outcome.result_code {
-            Code::Ok => response.result = Some(public_result(op, &decision, &outcome)?),
+            Code::Ok => {
+                let targets: Json<Vec<Value>> = sqlx::query_scalar(
+                    "SELECT game_admin_sanction_effect_targets($1::uuid, $2::uuid)",
+                )
+                .bind(decision.account)
+                .bind(decision.character)
+                .fetch_one(&mut *tx)
+                .await
+                .map_err(ack_error)?;
+                authorize_legacy_effect(&mut tx, &request_json, &targets.0)
+                    .await
+                    .map_err(authority_error)?;
+                response.result = Some(public_result(op, &decision, &outcome)?);
+            }
             other => {
                 let code = match other {
                     Code::OperationConflict => E::AdmIdempotencyConflict,
@@ -79,9 +111,46 @@ impl PostgresStore {
         finish_sanction_projection(r, &decision, &mut response, fenced)?;
         if r.dry_run {
             response.game_ledger_id = None;
-            tx.rollback().await.map_err(ack_error)?;
             response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
-            return Ok((None, response));
+            if legacy_preview && response.dry_run_preview.is_some() {
+                sqlx::query("ROLLBACK TO SAVEPOINT admin_sanction_preview")
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(ack_error)?;
+                let Json(response) = sqlx::query_scalar(
+                    "UPDATE public.admin_result_delivery AS d
+                     SET rollback_preview=COALESCE(d.rollback_preview,$5)
+                     WHERE d.agent_id=$1 AND d.request_id=$2::uuid
+                       AND d.request=$3 AND d.binding=$4 AND d.retry_at <> 'infinity'
+                     RETURNING d.rollback_preview",
+                )
+                .bind(&response.agent_id)
+                .bind(&r.request_id)
+                .bind(&request_json)
+                .bind(commit.replay_digest)
+                .bind(Json(&response))
+                .fetch_optional(&mut *tx)
+                .await
+                .map_err(ack_error)?
+                .ok_or(E::AdmIdempotencyConflict)?;
+                return Ok((Some(tx), response));
+            }
+            tx.rollback().await.map_err(ack_error)?;
+            if legacy_preview {
+                return Ok((None, response));
+            }
+            // The sanction simulation has rolled back. Retain only its
+            // signed response so recovery can deliver it without resimulation.
+            let mut preview = self.pool.begin().await.map_err(ack_error)?;
+            record_effect_attempt(
+                &mut preview,
+                &request_json,
+                &response.agent_id,
+                &serde_json::to_value(&response).map_err(|_| E::AdmInternal)?,
+            )
+            .await
+            .map_err(attempt_error)?;
+            return Ok((Some(preview), response));
         }
         response.signature = sign(&response, commit.signing_key).map_err(|_| E::AdmInternal)?;
         let inserted = sqlx::query(
@@ -111,6 +180,14 @@ impl PostgresStore {
             effects.as_slice(),
         )
         .await?;
+        record_effect_attempt(
+            &mut tx,
+            &request_json,
+            &response.agent_id,
+            &serde_json::to_value(&response).map_err(|_| E::AdmInternal)?,
+        )
+        .await
+        .map_err(attempt_error)?;
         Ok((Some(tx), response))
     }
 }

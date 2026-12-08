@@ -3,6 +3,8 @@ mod delivery_market;
 mod extras;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+pub(super) use tests::delivery_market::click_delivery_market_fixture;
 mod weekly_results;
 use super::{
     super::{owner::HostOwner, ui::Skins},

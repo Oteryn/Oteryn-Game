@@ -192,7 +192,7 @@ async fn gift_field_case(admin: String, rollback: bool) -> TestResult {
 }
 
 #[test]
-fn field_runes_postgres_safe_wall_unknown_commit_never_repeats_movement() -> TestResult {
+fn field_runes_postgres_safe_wall_rollback_keeps_step_and_barrier_atomic() -> TestResult {
     large_stack(|| {
         run(async |admin| {
             for after in [false, true] {
@@ -1329,7 +1329,7 @@ async fn field_scenario_inner(
             // Map publication has its own cadence: a command result does not
             // guarantee that the client has received the field's session handle.
             // Await that dependency before cooldown readers can discard its delta.
-            if matches!(output, 2128 | 2130) {
+            if matches!(output, 2128 | 2130 | 10181 | 10182) {
                 while field_handle.is_none() {
                     let frame = read_frame(&mut client).await?;
                     let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -1659,6 +1659,18 @@ async fn field_scenario_inner(
             } else {
                 assert_eq!(after.position().x, start.x + 1);
                 assert_eq!(after.position().y, start.y);
+                if matches!(output, 10181 | 10182) {
+                    let durable_barrier: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE i.definition_production_key=$1)",
+                    )
+                    .bind(format!("oteryn:item.tibia.i{output}"))
+                    .fetch_one(&harness.pool)
+                    .await?;
+                    assert!(
+                        !durable_barrier,
+                        "a completed safe-wall step cannot leave its durable barrier behind"
+                    );
+                }
             }
             if matches!(output, 2128 | 2130) {
                 let use_tool = UseIntent {

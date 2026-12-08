@@ -157,6 +157,9 @@ impl State {
                 .map_or_else(unavailable, Ok);
         }
         match command.command_type {
+            oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
+                return Ok(routing::weapon_proficiency_receipt::route(authority, admitted, command).await);
+            }
             oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING => {
                 return Ok(routing::mana_shield_remaining::route(
                     authority,
@@ -267,6 +270,8 @@ impl State {
                                     intent.use_with_map_item,
                                     Some(
                                         oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
+                                            _
+                                        ) | oteryn_protocol_oteryn::world_object::MapUseTarget::Item(
                                             _
                                         )
                                     )

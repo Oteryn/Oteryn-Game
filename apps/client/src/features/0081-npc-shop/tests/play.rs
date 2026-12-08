@@ -145,7 +145,9 @@ fn closed_server_shop_retains_inline_refusal_and_removes_tradeable_quotes() {
     let panel = link.npc_shop_panel();
     assert!(panel.open);
     assert!(panel.live.quotes().is_empty());
-    assert!(panel.live.text().contains("NotInRange"));
+    let text = panel.live.text();
+    assert_eq!(text.lines().nth(1), Some("NPC shop refused: not in range"));
+    assert_eq!(text.lines().nth(2), Some("Trade refused: Move closer to the NPC"));
 }
 
 struct HouseViewsPeer {

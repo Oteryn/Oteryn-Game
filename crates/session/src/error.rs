@@ -12,6 +12,10 @@ pub enum SessionError {
         received: u64,
     },
     Protocol(FoundationProtocolError),
+    /// A correlated command ended with an operation-terminal code. The session remains usable.
+    CommandRefused {
+        code: u32,
+    },
     /// The server diagnosed this admitted connection and closed it after this frame.
     ServerProtocolError {
         code: u32,
@@ -187,6 +191,7 @@ impl fmt::Display for SessionError {
             }
             Self::Io(error) => write!(formatter, "transport I/O failed: {error}"),
             Self::Protocol(error) => write!(formatter, "FND-02 protocol error: {error}"),
+            Self::CommandRefused { code } => write!(formatter, "command refused with E{code:04}"),
             Self::ServerProtocolError {
                 code,
                 connection_trace,

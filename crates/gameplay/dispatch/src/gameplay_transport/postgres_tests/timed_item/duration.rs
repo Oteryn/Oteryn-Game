@@ -8,23 +8,23 @@ async fn move_item(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
     command: u64,
-    handle: u64,
+    handle: ItemHandle,
     destination: ItemMoveDestination,
-) -> TestResult {
+) -> TestResult<AdmittedSession> {
     let intent = encode_item_move_intent_for(
         &ItemMoveIntent {
-            source: ItemHandle::new(handle).ok_or("boots handle")?,
+            source: handle,
             destination,
         },
         ItemMoveSelection {
             equip_drop: true,
-            container_tree: false,
+            container_tree: true,
             world_interaction: false,
             manual_sort: false,
         },
     )
     .map_err(debug)?;
-    let result = exchange_kind(
+    let (result, admitted) = exchange_kind(
         owner,
         admitted,
         COMMAND_TYPE_ITEM_MOVE_INTENT,
@@ -36,7 +36,7 @@ async fn move_item(
         oteryn_protocol_oteryn::item_view::decode_item_move_result(&result[0]).map_err(debug)?,
         oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved
     );
-    Ok(())
+    Ok(admitted)
 }
 async fn stored(h: &Harness) -> TestResult<(String, Option<i64>, String)> {
     Ok(sqlx::query_as("SELECT i.definition_production_key,t.remaining_ms,t.state_revision::text FROM game_item_instances i JOIN game_item_timed_states t USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid").bind(id(90).as_slice()).fetch_one(&h.pool).await?)
@@ -52,14 +52,14 @@ pub(super) async fn exercise(
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(
             crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES,
-            &[4, 6, 12, CAPABILITY_TIMED_ITEM_V1],
+            &[4, 6, 12, 15, CAPABILITY_TIMED_ITEM_V1],
         )
         .ok_or("equip selection")?;
-    move_item(
+    admitted = move_item(
         owner,
         admitted,
-        20,
-        3,
+        admitted.continuity.next_command_id,
+        live_item_handle(owner, &admitted, id(90)).await?,
         ItemMoveDestination::Equipment(EquipmentSlot::Feet),
     )
     .await?;
@@ -91,7 +91,14 @@ pub(super) async fn exercise(
     );
     assert_eq!(checkpoint.2, "1");
     // Unequip drains accrued time; time in the backpack never consumes the budget.
-    move_item(owner, admitted, 21, 4, ItemMoveDestination::MainBackpack).await?;
+    admitted = move_item(
+        owner,
+        admitted,
+        admitted.continuity.next_command_id,
+        live_item_handle(owner, &admitted, id(90)).await?,
+        ItemMoveDestination::MainBackpack,
+    )
+    .await?;
     let paused = stored(h).await?;
     owner.clock_origin -= std::time::Duration::from_secs(100);
     owner.tick_timed_items().await;
@@ -109,11 +116,11 @@ pub(super) async fn exercise(
         assert_eq!(sqlx::query_scalar::<_,serde_json::Value>("SELECT to_jsonb(t) FROM game_item_timed_states t WHERE item_instance_id=encode($1,'hex')::uuid").bind(id(90).as_slice()).fetch_one(&h.pool).await?,frozen);
     }
     drop(permit);
-    move_item(
+    admitted = move_item(
         owner,
         admitted,
-        22,
-        2,
+        admitted.continuity.next_command_id,
+        live_item_handle(owner, &admitted, id(90)).await?,
         ItemMoveDestination::Equipment(EquipmentSlot::Feet),
     )
     .await?;
@@ -166,18 +173,17 @@ pub(super) async fn expired_boots_refusals(
         .observe_character_inventory(actor, admitted.game_session_id)
         .await
         .ok_or("expired boots inventory")?;
-    if !inventory.entries.iter().any(|entry| entry.key == ItemKey::Instance(id(90))) {
-        let handle = (inventory.entries.len() + 2).try_into()?;
-        move_item(owner, admitted, 60, handle, ItemMoveDestination::MainBackpack).await?;
+    if !inventory
+        .main_backpack
+        .iter()
+        .chain(&inventory.entries)
+        .any(|entry| entry.key == ItemKey::Instance(id(90)))
+    {
+        let command = admitted.continuity.next_command_id;
+        let handle = live_item_handle(owner, &admitted, id(90)).await?;
+        admitted = move_item(owner, admitted, command, handle, ItemMoveDestination::MainBackpack).await?;
     }
-    let inventory = owner
-        .observe_character_inventory(actor, admitted.game_session_id)
-        .await
-        .ok_or("worn boots backpack")?;
-    let index = inventory.entries.iter()
-        .position(|entry| entry.key == ItemKey::Instance(id(90)))
-        .ok_or("worn boots in backpack")?;
-    let target = ItemHandle::new((index + 2).try_into()?).ok_or("expired boots handle")?;
+    let target = live_item_handle(owner, &admitted, id(90)).await?;
 
     let revision: u64 = stored(h).await?.2.parse()?;
     assert!(revision > 1, "expiry must leave an older nonzero revision");
@@ -194,10 +200,14 @@ pub(super) async fn expired_boots_refusals(
         ..inspect
     };
     let before = writes(h).await?;
-    let legacy = exchange(
+    let legacy_start = admitted.continuity.next_command_id;
+    let (legacy, mut admitted) = exchange(
         owner,
         admitted,
-        &[(66, intent_bytes(inspect)?), (67, intent_bytes(repair)?)],
+        &[
+            (legacy_start, intent_bytes(inspect)?),
+            (legacy_start + 1, intent_bytes(repair)?),
+        ],
     )
     .await?;
     assert_eq!(
@@ -231,19 +241,27 @@ pub(super) async fn expired_boots_refusals(
             .contains(CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1)
     );
 
-    let mut commands = vec![(61, intent_bytes(inspect)?)];
-    for (number, expected_revision) in [(62, 0), (63, revision + 1), (64, revision - 1)] {
+    let target = live_item_handle(owner, &admitted, id(90)).await?;
+    let inspect = TimedItemIntent { target, ..inspect };
+    let repair = TimedItemIntent { target, ..repair };
+    let matrix_start = admitted.continuity.next_command_id;
+    let mut commands = vec![(matrix_start, intent_bytes(inspect)?)];
+    for (number, expected_revision) in [
+        (matrix_start + 1, 0),
+        (matrix_start + 2, revision + 1),
+        (matrix_start + 3, revision - 1),
+    ] {
         commands.push((number, intent_bytes(TimedItemIntent {
             expected_revision,
             ..repair
         })?));
     }
-    let results = exchange(owner, admitted, &commands).await?;
+    let (results, admitted) = exchange(owner, admitted, &commands).await?;
     assert_eq!(results.len(), commands.len());
     for ((number, _), bytes) in commands.iter().zip(results) {
         let result =
             decode_timed_item_result_with_refusal_revision(&bytes).map_err(debug)?;
-        let expected = if *number == 61 {
+        let expected = if *number == matrix_start {
             TimedDisposition::Rejected
         } else {
             TimedDisposition::Stale
@@ -253,8 +271,13 @@ pub(super) async fn expired_boots_refusals(
     }
     assert_eq!(writes(h).await?, before, "wrong revisions must never repair the boots");
 
-    let corrected = intent_bytes(TimedItemIntent { expected_revision: revision, ..repair })?;
-    let results = exchange(owner, admitted, &[(65, corrected)]).await?;
+    let corrected = intent_bytes(TimedItemIntent {
+        target: live_item_handle(owner, &admitted, id(90)).await?,
+        expected_revision: revision,
+        ..repair
+    })?;
+    let corrected_command = admitted.continuity.next_command_id;
+    let (results, _) = exchange(owner, admitted, &[(corrected_command, corrected)]).await?;
     assert_eq!(results.len(), 1);
     let repaired = result_value(&results[0])?;
     assert_eq!(repaired.disposition, TimedDisposition::Ok);

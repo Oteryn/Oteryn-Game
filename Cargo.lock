@@ -4844,6 +4844,8 @@ name = "oteryn-admin-agent"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "cap-fs-ext",
+ "cap-std",
  "ed25519-dalek",
  "hmac",
  "httparse",
@@ -5288,6 +5290,7 @@ dependencies = [
  "oteryn-world-bundle",
  "prost",
  "serde",
+ "serde_jcs",
  "serde_json",
  "sha2 0.11.3",
  "sqlx",

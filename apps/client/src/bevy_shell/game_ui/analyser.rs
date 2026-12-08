@@ -456,13 +456,16 @@ fn project(
         };
         if let Some(root) = window.boss_rows {
             let bosses = play.link.boss_encounter_panel();
-            let keys = oteryn_client_ui::analyser::bosses::rows(&panel, &bosses)
+            let rows = oteryn_client_ui::analyser::bosses::rows(&panel, &bosses)
                 .into_iter()
-                .map(|(key, _)| key.clone())
+                .map(|(key, _)| {
+                    let label = oteryn_client_ui::boss_encounter::boss_label(&bosses, key);
+                    (key.clone(), label.into_owned())
+                })
                 .collect::<Vec<_>>();
-            if keys != window.boss_keys {
-                boss_rows::replace(&mut commands, root, &skins, owner.generation(), &keys);
-                window.boss_keys = keys;
+            if rows != window.boss_links {
+                boss_rows::replace(&mut commands, root, &skins, owner.generation(), &rows);
+                window.boss_links = rows;
             }
         }
         if window.needs_cooldowns && !play.link.boss_encounter_panel().pending {

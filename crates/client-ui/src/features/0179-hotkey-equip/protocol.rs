@@ -42,9 +42,15 @@ pub fn apply_result(p: &mut HotkeyEquipPanel, r: &ServerMechanicResponse) -> Opt
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        p.feedback = Some(lfmt!("Server refused hotkey equip: {:?}", r.status));
-        return Some(tr!("Sorry, not possible."));
+    ) || (r.status == CommandStatus::DuplicateReplay && r.payload.is_empty())
+    {
+        let message = if r.status == CommandStatus::DuplicateOutcomeExpired {
+            tr!("The equip result expired. Check your equipment.")
+        } else {
+            tr!("The server refused the equip action")
+        };
+        p.feedback = Some(message.into());
+        return Some(message);
     }
     // Capability 66 appends field 15 to a refusal; the outcome codec still refuses it.
     let decoded = refusal_detail::split_refusal_detail(&r.payload)
@@ -58,7 +64,7 @@ pub fn apply_result(p: &mut HotkeyEquipPanel, r: &ServerMechanicResponse) -> Opt
             p.outcome = Some(outcome);
             let detail = detail.map(|detail| crate::localization::tr(detail.reference_message()));
             p.feedback = detail.map(str::to_owned);
-            detail.or_else(|| outcome_notice(outcome))
+            detail.or_else(|| (outcome != ItemMoveOutcome::Moved).then(|| outcome_label(outcome)))
         }
         None => {
             let notice = tr!("The server returned an invalid equip result");
@@ -68,20 +74,22 @@ pub fn apply_result(p: &mut HotkeyEquipPanel, r: &ServerMechanicResponse) -> Opt
     }
 }
 
-fn outcome_notice(outcome: ItemMoveOutcome) -> Option<&'static str> {
+pub fn outcome_label(outcome: ItemMoveOutcome) -> &'static str {
     use ItemMoveOutcome::*;
-    Some(match outcome {
-        Moved => return None,
+    match outcome {
+        Moved => tr!("Equipment updated"),
         Stale => tr!("The item revision is stale; inspect the item again"),
         TooFar => tr!("Too far away"),
         NoBackpack => tr!("Equip a main backpack first"),
         NoRoom => tr!("There is not enough room"),
         NotOwner => tr!("You do not own this item"),
         NotPickupable => tr!("You cannot take this object"),
-        NotSupported | Rejected | Blocked => tr!("Sorry, not possible."),
+        NotSupported => tr!("This equip action is unavailable."),
+        Rejected => tr!("The server refused the equip action"),
+        Blocked => tr!("That item cannot be equipped or removed right now."),
         SlotMismatch => tr!("This item does not fit this slot"),
         RequirementNotMet => tr!("You do not meet this item’s requirements"),
-    })
+    }
 }
 #[cfg(test)]
 // Direct fixture construction keeps the wire assertions readable.

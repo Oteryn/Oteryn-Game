@@ -250,7 +250,10 @@ where
             let (link, commands, outbox) = play_channel();
             let task = runtime.spawn(run_session(session, commands, outbox))?;
             let deadline = std::time::Instant::now() + DEADLINE;
-            while !link.highscores_panel().selected {
+            while !link.highscores_panel().selected
+                || (matches!(initial_request, Request::Catalogue)
+                    && !link.highscores_panel().catalogue_selected)
+            {
                 if std::time::Instant::now() >= deadline {
                     return Err("highscores admission deadline".into());
                 }
@@ -457,6 +460,10 @@ fn loyalty_snapshot_expired_refreshes() -> Result {
             }
             std::thread::yield_now();
         }
+        assert!(has_text(
+            app,
+            "The highscores snapshot expired. The list restarts at page 1."
+        ));
         ready
             .send(())
             .map_err(|_| "peer stopped before the refresh")?;
@@ -487,11 +494,173 @@ fn loyalty_v1_snapshot_expiry_keeps_manual_refresh() -> Result {
         assert!(has_text(app, "World Hero"));
         assert!(has_text(
             app,
-            "Server refused highscores: Rejected. Refresh to retry with the current snapshot."
+            "The highscores snapshot expired. Refresh to start again."
         ));
         click(app, Kind::Refresh)?;
         assert!(has_text(app, "Fresh Hero"));
         Ok(())
     })?;
     Ok(())
+}
+
+#[test]
+fn legacy_highscores_shows_wire_refusals() -> Result {
+    highscores_wire_refusals(false)
+}
+
+#[test]
+fn filtered_highscores_shows_wire_refusals() -> Result {
+    highscores_wire_refusals(true)
+}
+
+fn highscores_wire_refusals(filtered: bool) -> Result {
+    use wire::{FoundationProtocolError as ErrorCode, highscores_catalogue as catalogue};
+    let refusals = [
+        (
+            Some(ErrorCode::SnapshotExpired),
+            "The highscores snapshot expired. Refresh to start again.",
+        ),
+        (
+            Some(ErrorCode::NotSupported),
+            "The server does not offer Loyalty highscores.",
+        ),
+        (
+            Some(ErrorCode::PayloadLimitExceeded),
+            "The highscores reply is too large. Narrow your filters and retry.",
+        ),
+        (None, "The server refused the highscores query."),
+    ];
+    wire_scenario(
+        if filtered {
+            Request::Catalogue
+        } else {
+            Request::Filter {
+                category: LOYALTY_CATEGORY,
+                vocation: 0,
+            }
+        },
+        move |mut peer, finished| async move {
+            let mut selected = vec![9, CAPABILITY_HIGHSCORES_LOYALTY_V1];
+            if filtered {
+                selected.push(catalogue::CAPABILITY);
+            }
+            admit_peer(&mut peer, &selected).await?;
+            let mut id = 1;
+            for (index, error) in std::iter::once(None)
+                .chain(refusals.map(|(code, _)| Some(code)))
+                .enumerate()
+            {
+                if filtered && matches!(index, 0 | 3) {
+                    let bytes = read_frame(&mut peer).await?;
+                    let command = wire::decode_wire_envelope(&bytes)?.client_command(1)?;
+                    assert_eq!(
+                        (command.command_id, command.command_type),
+                        (id, catalogue::COMMAND_CATALOGUE)
+                    );
+                    let entries = catalogue::encode_catalogue(&[catalogue::Entry {
+                        world: wire::WorldId::decode(&self::id(2))?,
+                        world_type: catalogue::WorldType::Optional,
+                    }])
+                    .map_err(|error| format!("{error:?}"))?;
+                    write_frame(
+                        &mut peer,
+                        &wire::encode_command_result(1, id, id, CommandStatus::Accepted, &entries)?,
+                    )
+                    .await?;
+                    id += 1;
+                }
+                let bytes = read_frame(&mut peer).await?;
+                let command = wire::decode_wire_envelope(&bytes)?.client_command(1)?;
+                assert_eq!(
+                    (command.command_id, command.command_type),
+                    (id, if filtered { 6245 } else { 14 })
+                );
+                let query = if filtered {
+                    catalogue::decode_query(command.payload)
+                        .map_err(|error| format!("{error:?}"))?
+                        .0
+                } else {
+                    wire::highscores::decode_highscores_query(command.payload)
+                        .map_err(|error| format!("{error:?}"))?
+                };
+                let reply = match error {
+                    Some(Some(code)) => {
+                        if code == ErrorCode::SnapshotExpired {
+                            assert_eq!((query.page, query.snapshot_id), (2, id - 1));
+                        } else {
+                            assert_eq!(query.category, LOYALTY_CATEGORY);
+                        }
+                        wire::encode_command_error_result(1, id, id, code)?
+                    }
+                    Some(None) => {
+                        wire::encode_command_result(1, id, id, CommandStatus::Rejected, &[])?
+                    }
+                    None => {
+                        let payload =
+                            wire::highscores::encode_highscores_result(&HighscoresResult {
+                                world: Some(wire::WorldId::decode(&self::id(2))?),
+                                own_page: None,
+                                own_row: None,
+                                category: query.category,
+                                snapshot_id: id,
+                                computed_at: 60000,
+                                page: query.page,
+                                has_more: true,
+                                rows: full_page(1, "World Hero"),
+                            })
+                            .map_err(|error| format!("{error:?}"))?;
+                        wire::encode_command_result(1, id, id, CommandStatus::Accepted, &payload)?
+                    }
+                };
+                write_frame(&mut peer, &reply).await?;
+                id += 1;
+            }
+            finished.await?;
+            Ok(())
+        },
+        move |app| {
+            for (index, (_, expected)) in refusals.into_iter().enumerate() {
+                if filtered && index == 1 {
+                    let owner = app.world().non_send::<HostOwner>();
+                    owner
+                        .play
+                        .as_ref()
+                        .ok_or("play")?
+                        .link
+                        .highscores_request(Request::Filter {
+                            category: LOYALTY_CATEGORY,
+                            vocation: 0,
+                        });
+                } else {
+                    let kind = match index {
+                        0 => Kind::Next,
+                        3 if filtered => Kind::Vocation,
+                        _ => Kind::Refresh,
+                    };
+                    activate_kind(app, kind)?;
+                }
+                let deadline = std::time::Instant::now() + DEADLINE;
+                loop {
+                    app.update();
+                    let owner = app.world().non_send::<HostOwner>();
+                    let panel = owner.play.as_ref().ok_or("play")?.link.highscores_panel();
+                    if !panel.pending
+                        && panel.feedback.is_some()
+                        && app.world().resource::<State>().seen.as_ref() == Some(&panel)
+                    {
+                        break;
+                    }
+                    if std::time::Instant::now() >= deadline {
+                        return Err("highscores refusal did not reach the window".into());
+                    }
+                    std::thread::yield_now();
+                }
+                assert!(
+                    has_text(app, expected),
+                    "missing highscores feedback {expected}"
+                );
+            }
+            Ok(())
+        },
+    )
 }

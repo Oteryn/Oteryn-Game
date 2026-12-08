@@ -52,9 +52,16 @@ pub(super) async fn refresh<A: FreshAdmissionAuthority>(
     if accepted(payload)
         && let Some(view) = view
     {
-        let inventory =
-            super::item_move::observe_inventory(authority, actor, session, view).await?;
-        deltas.extend(view.inventory_committed(inventory).ok()?);
+        // The timed result is already durable.  A presentation read cannot turn that
+        // result into an ambiguous command or tear down its connection; the regular
+        // inventory cadence will retry the observation.
+        if let Some(inventory) =
+            super::item_move::observe_inventory(authority, actor, session, view).await
+        {
+            deltas.extend(view.inventory_committed(inventory).ok()?);
+        } else {
+            view.inventory_refresh_pending = true;
+        }
     }
     Some(deltas)
 }

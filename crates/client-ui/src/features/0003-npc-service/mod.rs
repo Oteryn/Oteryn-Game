@@ -11,6 +11,20 @@ pub struct DialoguePanel {
     pub lines: Vec<String>,
     pub feedback: Option<String>,
 }
+/// Player-facing feedback shared by the conversation and live shop windows.
+pub fn intent_feedback(result: NpcIntentDisposition) -> &'static str {
+    match result {
+        NpcIntentDisposition::Ok => tr!("Completed"),
+        NpcIntentDisposition::NotInRange => tr!("Move closer to the NPC"),
+        NpcIntentDisposition::NoConversation => tr!("Start a conversation with the NPC first"),
+        NpcIntentDisposition::RateLimited => tr!("Too many requests. Wait a moment and try again"),
+        NpcIntentDisposition::Stale => tr!("The NPC interaction changed. Try again"),
+        NpcIntentDisposition::Rejected => tr!("The NPC could not complete the request"),
+        NpcIntentDisposition::InsufficientFunds => tr!("Insufficient funds"),
+        NpcIntentDisposition::InsufficientCapacity => tr!("Not enough room or carrying capacity"),
+    }
+}
+
 impl DialoguePanel {
     pub fn request(&mut self, npc: EntityRef, text: &str) -> Option<npc_service::NpcTalkIntent> {
         if !self.selected || self.pending {
@@ -46,7 +60,7 @@ impl DialoguePanel {
     pub fn result(&mut self, result: NpcIntentDisposition) {
         self.pending = false;
         if result != NpcIntentDisposition::Ok {
-            self.feedback = Some(lfmt!("Talk refused: {result:?}", result = result));
+            self.feedback = Some(lfmt!("Talk refused: {}", intent_feedback(result)));
             if matches!(
                 result,
                 NpcIntentDisposition::NotInRange

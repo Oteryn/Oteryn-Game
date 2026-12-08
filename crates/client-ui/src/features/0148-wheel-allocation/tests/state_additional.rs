@@ -32,7 +32,7 @@ fn stale_or_incomplete_live_queries_never_partially_replace_the_view() -> Result
         &wheel,
         &atelier,
     )?;
-    incomplete.atelier = Some(vec![255]);
+    incomplete.atelier = Some(Ok(vec![255]));
     assert!(!apply_result(&mut panel, &incomplete));
     assert_eq!(
         (&panel.confirmed_wheel, &panel.confirmed_atelier),

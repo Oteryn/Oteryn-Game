@@ -1,6 +1,7 @@
 //! Typed personal boss reward commands sent through the admitted session.
 pub use oteryn_session::{CommandStatus, boss_rewards};
-use oteryn_session::{Session, SessionError, SessionStream};
+use oteryn_session::{Session, SessionError, SessionStream, inspection};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BossRewardsCommand {
@@ -38,6 +39,7 @@ impl BossRewardsReply {
 pub struct BossRewardsResponse {
     pub status: CommandStatus,
     pub reply: Option<BossRewardsReply>,
+    pub item_names: BTreeMap<u32, String>,
 }
 
 pub async fn send<S: SessionStream>(
@@ -96,9 +98,24 @@ pub async fn send<S: SessionStream>(
         };
         Some(reply)
     };
+    let page =
+        match &reply {
+            Some(
+                BossRewardsReply::Browse(page) | BossRewardsReply::CollectWithPage { page, .. },
+            ) if page.status == boss_rewards::BossRewardStatus::Ok => Some(page),
+            _ => None,
+        };
+    let item_names = if let Some(page) = page
+        && session.is_selected(inspection::CAPABILITY_INSPECTION_V1)
+    {
+        resolve_item_names(session, page).await?
+    } else {
+        BTreeMap::new()
+    };
     Ok(BossRewardsResponse {
         status: result.status,
         reply,
+        item_names,
     })
 }
 
@@ -130,4 +147,47 @@ async fn refresh_page<S: SessionStream>(
         return Ok(None);
     };
     Ok((page.death == death && page.status == boss_rewards::BossRewardStatus::Ok).then_some(page))
+}
+
+async fn resolve_item_names<S: SessionStream>(
+    session: &mut Session<S>,
+    page: &boss_rewards::BrowseReply,
+) -> Result<BTreeMap<u32, String>, SessionError> {
+    let references: BTreeSet<_> = page
+        .rows
+        .iter()
+        .map(|row| row.definition_reference)
+        .collect();
+    let mut names = BTreeMap::new();
+    for reference in references {
+        let request = inspection::encode_request(inspection::Request::Catalogue(reference))
+            .map_err(|_| SessionError::SessionUnusable)?;
+        let result = match session
+            .gated_command(
+                inspection::CAPABILITY_INSPECTION_V1,
+                inspection::COMMAND_TYPE_INSPECTION,
+                &request,
+            )
+            .await
+        {
+            Ok(result) => result,
+            // Publish the confirmed result with any names already resolved. The
+            // next play-loop exchange will observe the unusable session.
+            Err(_) if !session.is_usable() => break,
+            Err(error) => return Err(error),
+        };
+        if matches!(
+            result.status,
+            CommandStatus::Accepted | CommandStatus::DuplicateReplay
+        ) && let Ok(reply) = inspection::decode_reply(&result.payload)
+            && reply.status == 1
+            && let Some(item) = reply
+                .items
+                .into_iter()
+                .find(|item| item.definition_ref == reference && !item.name.trim().is_empty())
+        {
+            names.insert(reference, item.name);
+        }
+    }
+    Ok(names)
 }

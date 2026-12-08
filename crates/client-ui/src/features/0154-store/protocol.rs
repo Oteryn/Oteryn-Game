@@ -3,6 +3,7 @@ use oteryn_client_runtime::cui3::store::{self, *};
 use oteryn_client_runtime::server_mechanic::{
     CommandStatus, ServerMechanicCommand, ServerMechanicResponse,
 };
+use oteryn_client_runtime::server_modal::COMMAND_TYPE_HIRELING_STORE_SELECTION;
 
 pub fn command(command_type: u32, payload: Vec<u8>) -> Option<ServerMechanicCommand> {
     if matches!(
@@ -182,6 +183,14 @@ pub fn request(
     }
     panel.pending = true;
     panel.pending_action = command.command_type;
+    if matches!(
+        command.command_type,
+        COMMAND_TYPE_STORE_PURCHASE
+            | store::cosmetic_tokens::PURCHASE
+            | COMMAND_TYPE_HIRELING_STORE_SELECTION
+    ) {
+        panel.purchase = None;
+    }
     panel.inbox_query_pending = if command.command_type != COMMAND_TYPE_STORE_INBOX_CLAIM {
         None
     } else if command.payload == STORE_INBOX_QUERY {
@@ -211,7 +220,27 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.feedback = Some(lfmt!("Server refused store action: {:?}", result.status));
+        if let Some(notice) = action_refusal(panel.pending_action, result.status) {
+            panel.feedback = Some(notice.into());
+            return;
+        }
+        panel.feedback = Some(match panel.pending_action {
+            COMMAND_TYPE_STORE_CATALOGUE_PAGE => "Could not load the Store catalogue. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_HISTORY_PAGE if coin_history => "Could not load coin history. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_HISTORY_PAGE => "Could not load Store purchase history. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_INBOX_CLAIM if inbox_query.is_some() => "Could not load the Store Inbox. Try refreshing it.".into(),
+            COMMAND_TYPE_STORE_INBOX_CLAIM if result.status == CommandStatus::DuplicateOutcomeExpired => {
+                "The claim result has expired. Check your inventory and refresh the Store Inbox before trying again.".into()
+            }
+            COMMAND_TYPE_STORE_INBOX_CLAIM => "The server refused the claim. Refresh the Store Inbox before trying again.".into(),
+            COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE if result.status == CommandStatus::DuplicateOutcomeExpired => {
+                "The purchase result has expired. Check your purchase history before trying again.".into()
+            }
+            COMMAND_TYPE_STORE_PURCHASE | store::cosmetic_tokens::PURCHASE => {
+                "The server refused the purchase. You can retry the same confirmation.".into()
+            }
+            _ => lfmt!("Server refused store action: {:?}", result.status),
+        });
         return;
     }
     if panel.pending_action
@@ -283,6 +312,30 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
     panel.feedback = decoded
         .err()
         .map(|_| tr!("The server returned invalid store data").into());
+}
+
+fn action_refusal(action: u32, status: CommandStatus) -> Option<&'static str> {
+    Some(match (action, status) {
+        (store::cosmetic_tokens::BALANCE, CommandStatus::Rejected) => {
+            "The server refused the Cosmetic Token balance request. Use Refresh token balance to try again."
+        }
+        (store::cosmetic_tokens::BALANCE, CommandStatus::DuplicateOutcomeExpired) => {
+            "The Cosmetic Token balance reply expired. Use Refresh token balance to try again."
+        }
+        (store::cosmetic_tokens::PURCHASE, CommandStatus::Rejected) => {
+            "The server refused the Cosmetic Token purchase. Use Retry purchase to try again."
+        }
+        (store::cosmetic_tokens::PURCHASE, CommandStatus::DuplicateOutcomeExpired) => {
+            "The Cosmetic Token purchase receipt expired. Use Retry purchase to check the original purchase."
+        }
+        (COMMAND_TYPE_HIRELING_STORE_SELECTION, CommandStatus::Rejected) => {
+            "The server refused the Hireling selection. Use Retry purchase to request the selection again."
+        }
+        (COMMAND_TYPE_HIRELING_STORE_SELECTION, CommandStatus::DuplicateOutcomeExpired) => {
+            "The Hireling selection reply expired. Use Retry purchase to request the selection again."
+        }
+        _ => return None,
+    })
 }
 
 pub fn browse_request(
@@ -626,6 +679,9 @@ mod tests {
                 payload: vec![],
             },
         );
-        assert!(p.feedback.unwrap().contains("refused"));
+        assert_eq!(
+            p.feedback.as_deref(),
+            Some("Could not load the Store catalogue. Try refreshing it.")
+        );
     }
 }

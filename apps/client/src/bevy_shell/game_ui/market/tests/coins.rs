@@ -75,6 +75,25 @@ fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
         command_id: 1,
         server_sequence: 1,
         status: CommandStatus::Accepted,
+        payload: coin_wire::encode_reply(r#"{"result":"depot_required"}"#)
+            .map_err(|error| format!("{error:?}"))?,
+    });
+    app.update();
+    let label = named(&mut app, "coin_market.server")?;
+    assert!(
+        app.world()
+            .get::<Text>(label)
+            .ok_or("coin market message")?
+            .0
+            .contains("Open the Coin Market while standing at a depot.")
+    );
+    let refresh = named(&mut app, "coin_market.action.0")?;
+    app.world_mut().trigger(Activate { entity: refresh });
+    assert_eq!(request(&mut commands)?, book);
+    outbox.bevy_coin_market_response(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
         payload: coin_wire::encode_reply(r#"{"result":"ok","offers":[{"offer":"07070707-0707-7007-8007-070707070707","remaining":5,"price":18446744073709551615,"side":"sell","state":1}]}"#)
             .map_err(|error| format!("{error:?}"))?,
     });
@@ -182,5 +201,26 @@ fn coin_market_accept_requires_confirm_and_bound_session() -> TestResult {
     assert!(replacement_commands.try_recv().is_err());
     assert!(commands.try_recv().is_err());
     drop(original);
+
+    app.update();
+    let retry = named(&mut app, "coin_market.action.7")?;
+    app.world_mut().trigger(Activate { entity: retry });
+    assert_eq!(request(&mut replacement_commands)?, accepted);
+    replacement_outbox.bevy_coin_market_response(&GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: coin_wire::encode_reply(r#"{"result":"junior"}"#)
+            .map_err(|error| format!("{error:?}"))?,
+    });
+    app.update();
+    let label = named(&mut app, "coin_market.server")?;
+    assert!(
+        app.world()
+            .get::<Text>(label)
+            .ok_or("coin market message")?
+            .0
+            .contains("Junior characters cannot trade coins. Use a character that has graduated.")
+    );
     Ok(())
 }

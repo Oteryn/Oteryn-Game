@@ -31,6 +31,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (99, &[115], &[]),
         (60, &[78], &[26]),
         (62, &[79], &[27]),
+        // Capability 588 changes the catalogue payload on the existing Market route.
         (63, &[80, 6126, 6128], &[28]),
         (64, &[81], &[]),
         (68, &[85], &[]),
@@ -40,6 +41,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (76, &[93], &[]),
         (81, &[97], &[]),
         (82, &[98], &[]),
+        (93, &[109], &[]),
         // P-C03 routes the existing character-info and raid-schedule commands.
         (97, &[113], &[]),
         (149, &[171, 172, 173], &[]),
@@ -154,6 +156,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (199, &[387, 388], &[]),
         (504, &[6243], &[]),
         (224, &[428, 429, 430], &[]),
+        // Advertised 225 still sends command 431 through the gated feature route.
         (225, &[431], &[]),
         (230, &[440], &[]),
         (233, &[447], &[]),
@@ -189,6 +192,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (602, &[6365], &[]),
         // Raid warnings extend command 72 with a separately gated selector.
         (626, &[], &[]),
+        (631, &[], &[]),
         // B03: Container Pages uses the gated seek command.
         (606, &[6375], &[]),
         (607, &[6376, 6377], &[]),
@@ -200,6 +204,7 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (693, &[6466], &[]),
         (694, &[6467], &[]),
         (733, &[6475], &[]),
+        (737, &[], &[]),
     ];
     let expected: std::collections::BTreeSet<_> = expected.iter().copied().collect();
     let derived: std::collections::BTreeSet<_> = gated_routes().collect();

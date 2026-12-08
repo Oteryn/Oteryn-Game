@@ -8,7 +8,7 @@ use oteryn_session::{Admission, CLIENT_SUPPORTED_CAPABILITIES, Session};
 use std::time::Duration;
 use tokio::io::DuplexStream;
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+pub(in crate::bevy_shell::game_ui) type TestResult = Result<(), Box<dyn std::error::Error>>;
 const DEADLINE: Duration = Duration::from_secs(5);
 const POSITION: oteryn_session::ActorPosition = oteryn_session::ActorPosition {
     x: 100,
@@ -46,7 +46,13 @@ fn player(entity: EntityRef, x: i32) -> WorldSpatialEntity {
 async fn admission(
     capability: u32,
 ) -> Result<(Session<DuplexStream>, DuplexStream), Box<dyn std::error::Error>> {
-    let caps = [6, capability];
+    admit(&[6, capability], &[]).await
+}
+
+pub(in crate::bevy_shell::game_ui) async fn admit(
+    caps: &[u32],
+    extra_domains: &[DomainSnapshot<'_>],
+) -> Result<(Session<DuplexStream>, DuplexStream), Box<dyn std::error::Error>> {
     let own = EntityRef {
         identity: id(1),
         generation: 1,
@@ -69,37 +75,35 @@ async fn admission(
         current_server_sequence: 0,
         next_command_id: 1,
         schema_revision: 1,
-        selected_capabilities: &caps,
+        selected_capabilities: caps,
     })?;
-    let frames = wire::encode_single_chunk_snapshot(
-        1,
-        1,
-        0,
-        &[
-            DomainSnapshot {
-                domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-                revision: 1,
-                snapshot_type: spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
-                payload: &spatial,
-            },
-            DomainSnapshot {
-                domain_id: wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
-                revision: 1,
-                snapshot_type: wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
-                payload: &overlay,
-            },
-        ],
-    )?;
+    let mut domains = vec![DomainSnapshot {
+        domain_id: wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        revision: 1,
+        snapshot_type: spatial::SNAPSHOT_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+        payload: &spatial,
+    }];
+    if !caps.contains(&oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1) {
+        domains.push(DomainSnapshot {
+            domain_id: wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+            revision: 1,
+            snapshot_type: wire::world_object::SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1,
+            payload: &overlay,
+        });
+    }
+    domains.extend_from_slice(extra_domains);
+    let frames = wire::encode_single_chunk_snapshot(1, 1, 0, &domains)?;
     let (client, mut peer) = tokio::io::duplex(64 * 1024);
     let server = async {
         let hello = oteryn_session::read_frame(&mut peer).await?;
-        assert!(
-            wire::decode_wire_envelope(&hello)?
-                .client_bootstrap()?
-                .supported_capabilities
-                .contains(&capability),
-            "the native bootstrap must offer capability {capability}"
-        );
+        let envelope = wire::decode_wire_envelope(&hello)?;
+        let offered = envelope.client_bootstrap()?;
+        for capability in caps {
+            assert!(
+                offered.supported_capabilities.contains(capability),
+                "the native bootstrap must offer capability {capability}"
+            );
+        }
         oteryn_session::write_frame(&mut peer, &accepted).await?;
         for frame in frames {
             oteryn_session::write_frame(&mut peer, &frame).await?;
@@ -123,7 +127,12 @@ async fn admission(
     Ok((session?, peer))
 }
 
-async fn command(peer: &mut DuplexStream, id: u64, kind: u32, payload: &[u8]) -> TestResult {
+pub(in crate::bevy_shell::game_ui) async fn command(
+    peer: &mut DuplexStream,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult {
     let frame = tokio::time::timeout(DEADLINE, oteryn_session::read_frame(peer))
         .await
         .map_err(|_| format!("native command {kind} did not reach the session"))??;
@@ -142,7 +151,7 @@ async fn result(peer: &mut DuplexStream, id: u64, sequence: u64, payload: &[u8])
     Ok(())
 }
 
-async fn until(
+pub(in crate::bevy_shell::game_ui) async fn until(
     app: &mut App,
     stage: &str,
     mut ready: impl FnMut(&mut World) -> bool,
@@ -161,14 +170,16 @@ async fn until(
     Ok(())
 }
 
-fn has_text(world: &mut World, text: &str) -> bool {
+pub(in crate::bevy_shell::game_ui) fn has_text(world: &mut World, text: &str) -> bool {
     world
         .query::<&Text>()
         .iter(world)
         .any(|value| value.0 == text)
 }
 
-fn run(f: impl FnOnce() -> TestResult + Send + 'static) -> TestResult {
+pub(in crate::bevy_shell::game_ui) fn run(
+    f: impl FnOnce() -> TestResult + Send + 'static,
+) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || f().map_err(|error| error.to_string()))?
@@ -298,6 +309,95 @@ fn gap_0605_actor_live_follow_and_mana_shield() -> TestResult {
                 result(&mut peer, 4, 4, &[0; 4]).await?;
                 until(&mut app, "cleared follow and shield", |world| {
                     !has_text(world, "Following") && !has_text(world, "312")
+                })
+                .await?;
+                task.abort();
+                Ok(())
+            })
+    })
+}
+
+#[test]
+fn gap_6371_follow_query_refusal_is_visible() -> TestResult {
+    actor_live_refusal(true, "Follow state query was refused.", "No follow target.")
+}
+
+#[test]
+fn gap_6372_mana_shield_query_refusal_is_visible() -> TestResult {
+    actor_live_refusal(
+        false,
+        "Mana shield query was refused.",
+        "No mana shield remaining.",
+    )
+}
+
+fn actor_live_refusal(follow: bool, refusal: &'static str, empty: &'static str) -> TestResult {
+    run(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?
+            .block_on(async {
+                let (session, mut peer) =
+                    admission(actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1).await?;
+                let (mut app, commands, outbox) = super::super::tests::app()?;
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+                let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
+                until(&mut app, "visible follow row", |world| {
+                    world
+                        .query::<&TargetFrame>()
+                        .iter(world)
+                        .any(|row| row.0 == TARGET)
+                })
+                .await?;
+                for (id, kind, rejected, payload) in [
+                    (1, target_move::COMMAND_TYPE_FOLLOW_STATE, follow, &[][..]),
+                    (
+                        2,
+                        actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
+                        !follow,
+                        &[0; 4][..],
+                    ),
+                ] {
+                    command(&mut peer, id, kind, &[]).await?;
+                    if rejected {
+                        let frame = wire::encode_command_result(
+                            1,
+                            id,
+                            id,
+                            wire::CommandStatus::Rejected,
+                            &[],
+                        )?;
+                        oteryn_session::write_frame(&mut peer, &frame).await?;
+                    } else {
+                        result(&mut peer, id, id, payload).await?;
+                    }
+                }
+                let other_empty = if follow {
+                    "No mana shield remaining."
+                } else {
+                    "No follow target."
+                };
+                until(&mut app, refusal, |world| {
+                    has_text(world, refusal) && has_text(world, other_empty)
+                })
+                .await?;
+                assert!(!has_text(app.world_mut(), empty));
+
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs(2)));
+                app.update();
+                app.insert_resource(TimeUpdateStrategy::ManualDuration(Duration::ZERO));
+                command(&mut peer, 3, target_move::COMMAND_TYPE_FOLLOW_STATE, &[]).await?;
+                result(&mut peer, 3, 3, &[]).await?;
+                command(
+                    &mut peer,
+                    4,
+                    actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
+                    &[],
+                )
+                .await?;
+                result(&mut peer, 4, 4, &[0; 4]).await?;
+                until(&mut app, empty, |world| {
+                    has_text(world, empty) && !has_text(world, refusal)
                 })
                 .await?;
                 task.abort();
