@@ -7955,7 +7955,7 @@
                   "monsters": [
                     {
                       "position": {
-                        "x": 33713,
+                        "x": 33712,
                         "y": 32780,
                         "floor": -5
                       },
@@ -8527,6 +8527,7 @@
               "quest": "oteryn:quest.within_the_tides_quest",
               "trigger": "use",
               "actor_kind": "player",
+              "use_range": 2,
               "selector": {
                 "position": {
                   "x": 33776,
@@ -8587,6 +8588,7 @@
               "quest": "oteryn:quest.within_the_tides_quest",
               "trigger": "use",
               "actor_kind": "player",
+              "use_range": 2,
               "selector": {
                 "position": {
                   "x": 33776,
@@ -8650,6 +8652,7 @@
               "quest": "oteryn:quest.within_the_tides_quest",
               "trigger": "use",
               "actor_kind": "player",
+              "use_range": 2,
               "selector": {
                 "position": {
                   "x": 33776,

@@ -289,6 +289,15 @@ PRE_TIDES_QUEST_OBJECT_NOTE = QUEST_OBJECT_NOTE
 PRE_LOVERS_QUEST_OBJECT_NOTE = " Additionally fourteen Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
 QUEST_OBJECT_NOTE = " Additionally fifteen Marapur quest WorldObjects, one Venore storehouse web and one Recifar gong."
 PRE_GONG_QUEST_OBJECT_NOTE = " Additionally twelve Marapur quest WorldObjects and one Venore storehouse web."
+KUSUMA_OBJECT_NOTE = " Additionally six walkable Kusuma chamber WorldObjects."
+KUSUMA_APPEARANCES = {
+    28952: "Kusuma chamber arrival decoration",
+    28966: "Kusuma chamber exit decoration",
+    28967: "Kusuma chamber chest approach decoration",
+    38078: "Kusuma chamber arrival border",
+    38085: "Kusuma chamber arrival floor ornament",
+    39547: "Kusuma energy vein",
+}
 WAREHOUSE_WEB = 12747
 REGISTRY = "content/world/source-static-definitions.json"
 NOTE = " Additionally SRX-3 pinned activity static geometry: 61 Terrain and 177 WorldObject records; no Item aliases."
@@ -702,6 +711,19 @@ def outputs(root=ROOT):
             },
         ))
     quest_objects.extend(cook_static.records(*official, cook_static.CONTROLLER_IDS))
+    for source_id, role in KUSUMA_APPEARANCES.items():
+        record = shards_static.fixed_record(
+            source_id,
+            role,
+            *official,
+            shards_static.SOURCE | {
+                "profile": "OTERYN_WITHIN_THE_TIDES_APPEARANCES/v1",
+                "evidence": "https://www.tibiawiki.com.br/wiki/Within_the_Tides_Quest#Kusuma",
+            },
+        )
+        if record["policy"]["block_solid"]:
+            raise ValueError(f"Kusuma chamber source {source_id} must be walkable")
+        quest_objects.append(record)
     quest_objects.sort(key=lambda row: row["source_item_id"])
     existing_quest_objects = list(shards_static.published_records(root, *official))
     files[QUEST_OBJECT_SHARD] = traversal_shard(
@@ -765,9 +787,18 @@ def outputs(root=ROOT):
         for row in existing_quest_objects
         if row["source_item_id"] != shards_static.TIDE_MARKER
     }
+    kusuma_world_objects = {
+        row["source_item_id"]: row["identity"]["key"]
+        for row in quest_objects
+        if row["source_item_id"] in KUSUMA_APPEARANCES
+    }
     for row in placement["palette"]:
         identifier = row["source_item_id"]
-        exact = ground_keys.get(identifier) or citadel_world_objects.get(identifier)
+        exact = (
+            ground_keys.get(identifier)
+            or citadel_world_objects.get(identifier)
+            or kusuma_world_objects.get(identifier)
+        )
         if exact is not None:
             row.update(key=exact, provisional=False)
     files[placement_path] = encode(placement)
@@ -786,10 +817,12 @@ def outputs(root=ROOT):
                 ).replace(note, "").replace(COOK_NOTE, "").replace(QUEST_OBJECT_NOTE, "").replace(OLD_QUEST_OBJECT_NOTE, "").replace(PRE_GONG_QUEST_OBJECT_NOTE, "").replace(PRE_TIDES_QUEST_OBJECT_NOTE, "").replace(PRE_LOVERS_QUEST_OBJECT_NOTE, "")
                 .replace(" Additionally two Marapur research WorldObject records.", "")
                 .replace(" Additionally three Marapur quest WorldObject records.", "")
+                .replace(KUSUMA_OBJECT_NOTE, "")
                 + NOTE
                 + note
                 + COOK_NOTE
                 + QUEST_OBJECT_NOTE
+                + KUSUMA_OBJECT_NOTE
             )
         files[name] = (json.dumps(marker, indent=2, ensure_ascii=False) + "\n").encode()
     return files
