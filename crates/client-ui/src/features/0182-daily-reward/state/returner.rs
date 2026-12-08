@@ -55,7 +55,7 @@ impl ReturnerRewardPanel {
             .is_some_and(|o| self.claimed_offer == Some(o.id))
     }
     /// Returns an entitlement identity for a server claim, never a local grant.
-    pub fn claim(&mut self, now_epoch: u64) -> Option<[u8; 16]> {
+    pub fn claim_identity(&self, now_epoch: u64) -> Option<[u8; 16]> {
         let offer = self.offer.as_ref()?;
         if self.pending
             || self.claimed_offer == Some(offer.id)
@@ -64,9 +64,14 @@ impl ReturnerRewardPanel {
         {
             return None;
         }
-        self.pending = true;
-        self.pending_offer = Some(offer.id);
         Some(offer.id)
+    }
+
+    pub fn claim(&mut self, now_epoch: u64) -> Option<[u8; 16]> {
+        let id = self.claim_identity(now_epoch)?;
+        self.pending = true;
+        self.pending_offer = Some(id);
+        Some(id)
     }
     pub fn finish(&mut self, id: [u8; 16], accepted: bool) -> bool {
         if !self.pending || self.pending_offer != Some(id) {

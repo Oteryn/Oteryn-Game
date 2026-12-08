@@ -98,7 +98,11 @@ fn managed_container_session_sends_in_order_and_keeps_remaining_items_after_refu
                 .spawn(crate::play::run_session(session, commands, outbox))
                 .map_err(|e| e.to_string())?;
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-            while link.container_panel().views.is_none() {
+            while link
+                .mailbox
+                .lock()
+                .is_ok_and(|mailbox| mailbox.scope_initialize || mailbox.containers.views.is_none())
+            {
                 if std::time::Instant::now() >= deadline {
                     return Err("container initialization deadline".into());
                 }

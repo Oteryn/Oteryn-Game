@@ -1,9 +1,162 @@
+use super::input::{ActiveRequest, PendingRequest};
 use super::input::{Kind, ReplyFor, Window, drain_cyclopedia_intents};
+use crate::play::mailbox::logout::{
+    ExchangeCommand, ExchangeId, ExchangeKind, ExchangeOutcome, ExchangeProjection,
+    ExchangeReduction, ExchangeReply, ExchangeRequest, ExchangeSlot,
+};
 use crate::play::{
     Outbox,
     mailbox::{Mailbox, lock},
 };
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
+use oteryn_client_ui::cyclopedia_character::{Intent, PreparedRequest};
+
+#[derive(Debug)]
+struct CharacterAchievementExchange {
+    entry: Option<PendingRequest<PreparedRequest>>,
+    active_id: Option<u64>,
+}
+
+pub(super) fn character_achievement_exchange(
+    entry: PendingRequest<PreparedRequest>,
+    kind: ExchangeKind,
+) -> ExchangeRequest<ExchangeCommand> {
+    ExchangeRequest {
+        kind,
+        command: entry.prepared.command().clone().into(),
+        stamp: None,
+        recovery: None,
+        projection: Box::new(CharacterAchievementExchange {
+            entry: Some(entry),
+            active_id: None,
+        }),
+    }
+}
+
+impl CharacterAchievementExchange {
+    fn active<'a>(&self, mailbox: &'a Mailbox) -> Option<&'a ActiveRequest> {
+        mailbox
+            .cyclopedia_active
+            .as_ref()
+            .filter(|active| Some(active.id) == self.active_id)
+    }
+}
+
+impl ExchangeProjection for CharacterAchievementExchange {
+    fn slot(&self) -> Option<ExchangeSlot> {
+        Some(ExchangeSlot::CharacterAchievements)
+    }
+
+    fn reserve(&mut self, mailbox: &mut Mailbox, _: ExchangeId) -> bool {
+        if mailbox.cyclopedia_active.is_some() {
+            return false;
+        }
+        let Some(entry) = self.entry.take() else {
+            return false;
+        };
+        if !entry.context.is_current(mailbox)
+            || !entry.prepared.supported_by(&mailbox.cyclopedia_character)
+        {
+            return false;
+        }
+        entry
+            .prepared
+            .mark_pending(&mut mailbox.cyclopedia_character);
+        mailbox.cyclopedia_request_id = mailbox.cyclopedia_request_id.wrapping_add(1);
+        self.active_id = Some(mailbox.cyclopedia_request_id);
+        mailbox.cyclopedia_active = Some(ActiveRequest {
+            id: mailbox.cyclopedia_request_id,
+            statistics: None,
+            entry,
+            started: false,
+            holdings_started: false,
+        });
+        true
+    }
+
+    fn current(&self, mailbox: &Mailbox, _: ExchangeId) -> bool {
+        self.active(mailbox).is_some_and(|active| {
+            active.entry.context.is_current(mailbox)
+                && active
+                    .entry
+                    .prepared
+                    .supported_by(&mailbox.cyclopedia_character)
+                && (active.entry.context.kind != Kind::FilteredAchievements
+                    || !mailbox
+                        .cyclopedia_requests
+                        .iter()
+                        .any(|queued| queued.context.supersedes(&active.entry.context)))
+        })
+    }
+
+    fn revoke_action(&mut self, _: &mut Mailbox, _: ExchangeId) {}
+
+    fn reduce(
+        &mut self,
+        mailbox: &mut Mailbox,
+        reply: ExchangeReply,
+        current: bool,
+    ) -> ExchangeReduction {
+        let ExchangeReply::Feature(result) = reply else {
+            return ExchangeReduction::Applied;
+        };
+        if !current || self.active(mailbox).is_none() {
+            return ExchangeReduction::Applied;
+        }
+        let Some(active) = mailbox.cyclopedia_active.take() else {
+            return ExchangeReduction::Applied;
+        };
+        let context = active.entry.context;
+        active.entry.prepared.apply_reply(
+            &mut mailbox.cyclopedia_character,
+            None,
+            &result,
+            context
+                .opening
+                .is_some_and(|opening| opening.window == Window::Character),
+        );
+        #[cfg(bevy_shell)]
+        if let Some(tab) = context.feedback_tab
+            && mailbox.cyclopedia_character.feedback.is_some()
+        {
+            mailbox.cyclopedia_character.feedback_tab = Some(tab);
+        }
+        if context.kind == Kind::LegacyAchievements
+            && mailbox.cyclopedia_requests.is_empty()
+            && super::input::reply_follow_up(mailbox) == Some(Intent::Next)
+            && let Some(prepared) =
+                PreparedRequest::character(&mailbox.cyclopedia_character, Intent::Next)
+        {
+            return ExchangeReduction::Continue(character_achievement_exchange(
+                PendingRequest { context, prepared },
+                ExchangeKind::ReadContinuation,
+            ));
+        }
+        ExchangeReduction::Applied
+    }
+
+    fn resolved(
+        &mut self,
+        mailbox: &mut Mailbox,
+        _: ExchangeId,
+        outcome: ExchangeOutcome,
+        _: bool,
+    ) {
+        if matches!(
+            outcome,
+            ExchangeOutcome::Applied | ExchangeOutcome::Released(_)
+        ) && self.active(mailbox).is_some()
+            && let Some(active) = mailbox.cyclopedia_active.take()
+        {
+            active
+                .entry
+                .prepared
+                .retire(&mut mailbox.cyclopedia_character, None);
+            mailbox.cyclopedia_character.achievements.catalog.collecting = false;
+        }
+    }
+}
+
 impl Outbox {
     pub(in crate::play) fn blessings_details_initialize(&self, selected: bool) {
         lock(&self.0)
@@ -167,6 +320,9 @@ fn start_exchange(
     mailbox: &mut Mailbox,
     command: &oteryn_client_runtime::raw_feature::FeatureCommand,
 ) -> Option<ReplyFor> {
+    if mailbox.owns_exchange_slot(ExchangeSlot::CharacterAchievements) {
+        return None;
+    }
     let active = mailbox.cyclopedia_active.as_ref()?;
     if active.started || active.holdings_started {
         return None;
@@ -218,6 +374,9 @@ fn resolve_reply(
     reply: ReplyFor,
     result: &oteryn_session::GatedCommandResult,
 ) {
+    if mailbox.owns_exchange_slot(ExchangeSlot::CharacterAchievements) {
+        return;
+    }
     let Some(active) = mailbox.cyclopedia_active.as_mut() else {
         return;
     };
@@ -315,4 +474,53 @@ fn test_request_id(
         .as_ref()
         .filter(|active| active.entry.prepared.command() == command && active.statistics.is_some())
         .map(|active| active.id)
+}
+
+#[cfg(test)]
+pub(crate) struct TestCharacterRead(crate::play::mailbox::logout::WireExchange);
+
+#[cfg(test)]
+impl TestCharacterRead {
+    pub(crate) fn command(&self) -> &FeatureCommand {
+        &self.0.command
+    }
+}
+
+#[cfg(test)]
+impl Outbox {
+    pub(crate) fn take_test_character_read(
+        &self,
+        commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+    ) -> Option<TestCharacterRead> {
+        drain_cyclopedia_intents(&mut lock(&self.0));
+        match commands.try_recv() {
+            Ok(marker) => self.take_fifo_feature(marker),
+            Err(_) => self.next_exchange(),
+        }
+        .map(TestCharacterRead)
+    }
+
+    pub(crate) fn finish_test_character_read(
+        &self,
+        TestCharacterRead(attempt): TestCharacterRead,
+        result: GatedCommandResult,
+    ) -> Result<(), &'static str> {
+        use crate::play::feature_local_account_achievements::protocol::test_support::character_exchange;
+
+        let gate = lock(&self.0).logout_gate();
+        let reply = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(|_| "character fixture runtime")?
+            .block_on(character_exchange(
+                gate,
+                &attempt.command,
+                &attempt.progress,
+                async { Ok(result) },
+            ));
+        self.hold_exchange_reply(attempt.id, reply)
+            .map_err(|_| "hold character reply")?;
+        self.publish_exchange_reply(attempt.id);
+        Ok(())
+    }
 }

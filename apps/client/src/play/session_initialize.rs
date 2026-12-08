@@ -1,11 +1,11 @@
-use super::*;
+use super::{mailbox::logout::ExchangeSlot, *};
 
 /// Seed spell cooldowns before publishing the admission queue.
 pub(super) fn initialize_admission<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
-    mailbox::lock(&outbox.0).scope_initialize = true;
+    outbox.begin_exchange_admission();
     initialize_scope_state(session, outbox)?;
     outbox.spell_bar_initialize(session.actor_cooldown_snapshot());
     outbox.scope_initialized();
@@ -47,6 +47,13 @@ pub(super) fn initialize<T: Stepper>(
     session: &T,
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
+    outbox.initialize_modal_selection(
+        session.feature_selected(450),
+        session.feature_selected(505),
+        session.feature_selected(
+            oteryn_session::property_services::server_modal::input::CAPABILITY_SERVER_MODAL_INPUT_V1,
+        ),
+    );
     outbox.diagonal_initialize(
         session.feature_selected(oteryn_session::CAPABILITY_DIAGONAL_MOVEMENT_V1),
     );
@@ -64,7 +71,9 @@ pub(super) fn initialize<T: Stepper>(
         mailbox.rune_use_selected = session.feature_selected(22);
         mailbox.party.typed_feedback = session.feature_selected(617);
     }
-    outbox.properties_initialize(session);
+    outbox.initialize_exchange_panels(&[ExchangeSlot::House, ExchangeSlot::Training], |staged| {
+        staged.properties_initialize(session);
+    });
     outbox.subarea_initialize(session.feature_selected(oteryn_session::CAPABILITY_SUBAREA_V1));
     outbox.cyclopedia_raid_warnings_initialize(session.feature_selected(
         oteryn_client_runtime::cyclopedia_map::raid_warnings::CAPABILITY_CYCLOPEDIA_RAID_WARNINGS_V1,
@@ -130,7 +139,10 @@ pub(super) fn initialize<T: Stepper>(
     outbox.wheel_presentation_initialize(session.feature_selected(148));
     outbox.exiva_initialize(session.exiva_selected());
     outbox.loyalty_skills_initialize(session.loyalty_skills_selected());
-    outbox.spellbook_details_initialize(session.feature_selected(449));
+    let spellbook_selected = session.feature_selected(449);
+    outbox.initialize_exchange_panels(&[ExchangeSlot::Spellbook], |staged| {
+        staged.spellbook_details_initialize(spellbook_selected);
+    });
     outbox.mechanics_status_initialize(session.feature_selected(384));
     outbox.condition_status_initialize(session.feature_selected(276));
     outbox.rest_status_initialize(session.feature_selected(277));
@@ -148,7 +160,10 @@ pub(super) fn initialize<T: Stepper>(
         session.feature_selected(oteryn_session::death_protection::CAPABILITY_DEATH_OUTCOME_V1),
     );
     outbox.quest_initialize(session.quest_state());
-    outbox.server_info_initialize(session.feature_selected(500));
+    let server_info_selected = session.feature_selected(500);
+    outbox.initialize_exchange_panels(&[ExchangeSlot::ServerInfo], |staged| {
+        staged.server_info_initialize(server_info_selected);
+    });
     outbox.task_board_initialize(session.task_board_selected());
     outbox.task_board_markers_initialize(
         session
@@ -179,10 +194,15 @@ pub(super) fn initialize<T: Stepper>(
     );
     outbox.vip_initialize(session.vip_selected());
     outbox.guild_initialize(session.guild_selected());
-    outbox.party_initialize(
-        session.party_selected(),
-        session.feature_selected(oteryn_session::CAPABILITY_CHAT_V1),
-    );
+    let party_selected = session.party_selected();
+    let party_chat_selected = session.feature_selected(oteryn_session::CAPABILITY_CHAT_V1);
+    let party_icons_selected = session
+        .feature_selected(oteryn_client_runtime::party::party::CAPABILITY_PARTY_REVOKE_V1)
+        && session.feature_selected(oteryn_client_runtime::party_skull::CAPABILITY_PARTY_SKULL_V1);
+    outbox.initialize_exchange_panels(&[ExchangeSlot::Party], |staged| {
+        staged.party_initialize(party_selected, party_chat_selected);
+        mailbox::lock(&staged.0).party_icon_enrichment = party_icons_selected;
+    });
     outbox.hireling_initialize(session.hireling_selected());
     outbox.hireling_management_initialize(session.feature_selected(250));
     outbox.market_initialize(session.market_selected());
@@ -212,13 +232,19 @@ pub(super) fn initialize<T: Stepper>(
     outbox.guild_chat_publish(session);
     outbox.chat_initialize(session.feature_selected(oteryn_session::CAPABILITY_CHAT_V1));
     outbox.chat_party_room_initialize(session.feature_selected(240));
-    outbox.cyclopedia_character_initialize_with_capabilities(
-        session.feature_selected(199),
-        session.feature_selected(oteryn_session::cyclopedia_character::gallery::owned::CAPABILITY),
-        session.feature_selected(
-            oteryn_session::cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
-        ),
+    let cyclopedia_selected = session.feature_selected(199);
+    let owned_gallery_selected =
+        session.feature_selected(oteryn_session::cyclopedia_character::gallery::owned::CAPABILITY);
+    let achievement_filter_selected = session.feature_selected(
+        oteryn_session::cyclopedia_character::achievements::CAPABILITY_CYCLOPEDIA_CHARACTER_ACHIEVEMENT_FILTER_V1,
     );
+    outbox.initialize_exchange_panels(&[ExchangeSlot::CharacterAchievements], |staged| {
+        staged.cyclopedia_character_initialize_with_capabilities(
+            cyclopedia_selected,
+            owned_gallery_selected,
+            achievement_filter_selected,
+        );
+    });
     outbox.blessings_details_initialize(session.feature_selected(503));
     outbox.blessing_holdings_initialize(
         session
@@ -248,10 +274,13 @@ pub(super) fn initialize<T: Stepper>(
         session.feature_selected(498),
         session.feature_selected(667),
     );
-    outbox.highscores_catalogue_initialize(
-        session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY),
-        session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY_BATTLEYE),
-    );
+    let highscores_selected =
+        session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY);
+    let battleye_selected =
+        session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY_BATTLEYE);
+    outbox.initialize_exchange_panels(&[ExchangeSlot::Highscores], |staged| {
+        staged.highscores_catalogue_initialize(highscores_selected, battleye_selected);
+    });
     outbox.tutorial_vocation_initialize(session.feature_selected(504));
     outbox.sanction_initialize(session.feature_selected(497));
     outbox.depot_search_initialize(session.server_mechanic_selected(153));
@@ -267,10 +296,9 @@ pub(super) fn initialize<T: Stepper>(
     outbox.hotkey_equip_items(session.hotkey_equip_items());
     outbox.hotkey_own_actor(session.hotkey_own_actor());
     outbox.item_forge_initialize(session.server_mechanic_selected(152));
-    outbox.store_initialize(
-        session.server_mechanic_selected(154),
-        session.feature_selected(450),
-    );
+    let store_selected = session.server_mechanic_selected(154);
+    let store_modal_selected = session.feature_selected(450);
+    outbox.store_initialize(store_selected, store_modal_selected);
     {
         use oteryn_client_runtime::cui3::store::{
             CAPABILITY_NAME_INPUT_V1, browse::CAPABILITY_HOME_V1,
@@ -287,12 +315,21 @@ pub(super) fn initialize<T: Stepper>(
         session
             .feature_selected(oteryn_client_runtime::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1),
     );
+    let receipts_selected = session.feature_selected(
+        oteryn_session::GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY,
+    );
+    mailbox::lock(&outbox.0)
+        .connection
+        .proficiency_receipts_selected = receipts_selected;
     outbox.weapon_proficiency_initialize(session.feature_selected(195));
     outbox.weapon_proficiency_state_initialize(session.feature_selected(448));
     outbox.depot_initialize(session.feature_selected(37));
-    outbox.achievements_initialize_with_completion(session.feature_selected(
+    let achievement_completion_selected = session.feature_selected(
         oteryn_client_runtime::account_achievements::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
-    ));
+    );
+    outbox.initialize_exchange_panels(&[ExchangeSlot::AccountAchievements], |staged| {
+        staged.achievements_initialize_with_completion(achievement_completion_selected);
+    });
     outbox.player_trade_items(session.player_trade_items());
     Ok(())
 }

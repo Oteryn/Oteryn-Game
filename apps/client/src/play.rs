@@ -111,6 +111,7 @@ mod resource_hud;
 pub use hud_layout::{HudAction, HudDock, HudLayout, HudPane, HudPanel};
 #[cfg(bevy_shell)]
 pub(crate) use resource_hud::GROUPS as SKILLS_GROUPS;
+mod ordered_step;
 mod session_initialize;
 mod session_loop;
 mod session_stepper;
@@ -155,7 +156,7 @@ pub(crate) use feature_0148_wheel_allocation::input::gem_presentation::Action as
 pub use feature_0148_wheel_allocation::input::shared::WheelControl;
 pub use feature_0450_server_modal::protocol::ServerModalPanel;
 pub use mailbox::{Outbox, PlayEvent, PlayLink, Pushed, play_channel};
-pub use session_loop::Stepper;
+pub use session_loop::{Stepper, SubmissionStamp};
 
 #[cfg(test)]
 mod audit_c10_tests;
@@ -166,6 +167,9 @@ mod screenshots_live_tests;
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(all(test, bevy_shell))]
+pub(crate) use tests::tests_audit::fixture_feature_exchange;
 
 #[cfg(all(test, bevy_shell))]
 pub(crate) fn audit_step_reply(outbox: &Outbox, outcome: oteryn_session::StepOutcome) {

@@ -58,6 +58,16 @@ fn refused_door_read(timing: ReplyTiming) -> TestResult {
 struct MissingDoor;
 
 impl crate::play::Stepper for MissingDoor {
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let reply = self.feature(command).await?;
+        crate::play::fixture_feature_exchange(command, progress, reply)
+    }
+
     fn feature_selected(&self, capability: u32) -> bool {
         capability == 49
     }
@@ -142,10 +152,7 @@ fn house_window_action_with_map(
         ReplyTiming::AfterMapProjection | ReplyTiming::BeforeMapProjection
     );
     let reply_before_map_projection = timing == ReplyTiming::BeforeMapProjection;
-    use crate::{
-        combat_input::PlayCommand,
-        play::{PlayView, play_channel},
-    };
+    use crate::play::{PlayView, play_channel};
     use bevy::input::keyboard::{Key as LogicalKey, KeyboardInput};
     let (link, mut receiver, outbox) = play_channel();
     link.use_shared_frontend();
@@ -181,7 +188,7 @@ fn house_window_action_with_map(
             raw_feature::{CommandStatus, GatedCommandResult},
         };
         link.house_ownership_open();
-        let PlayCommand::Feature(query) = receiver.try_recv()? else {
+        let Some(query) = outbox.fixture_feature_command(receiver.try_recv()?) else {
             return Err("query".into());
         };
         let reply = wire::HouseSaleReply {
@@ -304,10 +311,11 @@ fn house_window_action_with_map(
             app.update();
             if caption == "Guildhalls" {
                 use oteryn_session::property_services::house as wire;
-                let PlayCommand::Feature(cmd) = receiver
-                    .try_recv()
-                    .map_err(|_| "filtered browse did not continue to the next town page")?
-                else {
+                let Some(cmd) = outbox.fixture_feature_command(
+                    receiver
+                        .try_recv()
+                        .map_err(|_| "filtered browse did not continue to the next town page")?,
+                ) else {
                     return Err("house page".into());
                 };
                 let row = wire::HouseSummary {
@@ -600,7 +608,7 @@ fn house_window_action_with_map(
             let next = button(&mut app, "Next")?;
             app.world_mut().trigger(Activate { entity: next });
             app.update();
-            let PlayCommand::Feature(query) = receiver.try_recv()? else {
+            let Some(query) = outbox.fixture_feature_command(receiver.try_recv()?) else {
                 return Err("catalogue page query".into());
             };
             assert!(
@@ -640,9 +648,13 @@ fn house_window_action_with_map(
             return Ok(());
         }
     }
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
-        return Err("house intent".into());
-    };
+    let marker = receiver.try_recv()?;
+    let command = if routed.is_some() {
+        outbox.fixture_peek_ordered_feature(&marker)
+    } else {
+        outbox.fixture_feature_command(marker.clone())
+    }
+    .ok_or("house intent")?;
     if matches!(caption, "Load guests" | "Load subowners" | "Load door") {
         use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
         use oteryn_session::property_services::house;
@@ -703,7 +715,7 @@ fn house_window_action_with_map(
             let selected = link.house_panel().model;
             assert_eq!(selected.index, 1);
             assert_eq!(selected.pending.as_ref(), Some(&command));
-            send.send(PlayCommand::Feature(command))?;
+            send.send(marker)?;
             advance_session(session.as_mut());
             let restored = link.house_panel().model;
             assert!(
@@ -781,7 +793,7 @@ fn house_window_action_with_map(
             let entity = button(&mut app, "Save guests")?;
             app.world_mut().trigger(Activate { entity });
             app.update();
-            let PlayCommand::Feature(save) = receiver.try_recv()? else {
+            let Some(save) = outbox.fixture_feature_command(receiver.try_recv()?) else {
                 return Err("save guests".into());
             };
             let intent = oteryn_protocol_oteryn::house::decode_house_intent(&save.payload)
@@ -904,14 +916,18 @@ fn house_window_action_with_map(
 
 #[test]
 fn entrance_map_keeps_the_edit_row_bound_while_a_bid_is_pending() -> TestResult {
-    use crate::{combat_input::PlayCommand, play::play_channel};
+    use crate::play::play_channel;
 
-    let (link, mut commands, _) = play_channel();
+    let (link, mut commands, outbox) = play_channel();
     link.bevy_house_map_fixture();
     link.house_edit(3, "1250".into());
     link.house_edit(6, "CONFIRM".into());
     link.house_request(2);
-    assert!(matches!(commands.try_recv()?, PlayCommand::Feature(_)));
+    assert!(
+        outbox
+            .fixture_feature_command(commands.try_recv()?)
+            .is_some()
+    );
     let pending = link.house_panel();
     assert!(pending.model.pending.is_some());
     let mut drafts = pending.fields.clone();

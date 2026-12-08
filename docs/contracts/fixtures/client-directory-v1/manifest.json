@@ -1,9 +1,9 @@
 {
   "contract_id": "client-directory-v1",
-  "base_commit": "5510ab0a840a009eecdab01fd988823a258d1f30",
+  "base_commit": "5a715ecf297ca145e43e7459ce25806abf366c6a",
   "game_consumer": {
     "repository": "Oteryn/Oteryn-Game",
-    "commit": "e2152d050038cecdb3728c222af2ac184e1cac5a",
+    "commit": "d913eed2b3df70fa7659a34c9b5afe1d76a2309f",
     "path": "crates/platform-client/src/lib.rs"
   },
   "synthetic_access_token": "QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVpbXF1eX2A",
@@ -167,6 +167,5 @@
       "response": "directory-unavailable.json",
       "client_outcome": "retryable HTTP 503"
     }
-  ],
-  "supplemental_platform_commit": "da5db26e09a6bf035206c569cb31d746c6f32ccf"
+  ]
 }

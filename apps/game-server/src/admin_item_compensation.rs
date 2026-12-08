@@ -381,7 +381,7 @@ pub async fn dispatch_compensation(
     .execute(&mut *effect)
     .await?;
     check_window(&mut effect, request).await?;
-    let (issuer, binding) = authorize_item_delivery(
+    authorize_item_delivery(
         &mut effect,
         request,
         agent,
@@ -403,16 +403,13 @@ pub async fn dispatch_compensation(
         return Err(CompensationFailure::NotIssued(ErrorCode::AdmPreviewStale));
     }
     let sqlx::types::Json(reply): sqlx::types::Json<EffectReply> = sqlx::query_scalar(
-        "SELECT game_admin_item_compensate_effect(
-             $1,(q->>'admin_operation_id')::uuid,$2,(p->>'line_id')::uuid,$3,$4,$5,
-             $6::text::numeric,$7,(p->>'expected_loss_revision')::bigint,p->>'expected_inventory_revision',
-             (p->>'quantity')::bigint,q->>'risk_class',p->>'item_definition_key',p->>'definition_revision',
-             (p->>'provenance_ref')::uuid,(q->>'expires_at')::timestamptz)
-         FROM (SELECT $8::jsonb AS q, $8::jsonb->'params' AS p) AS input",
+        "SELECT game_admin_dispatch_item_effect($1,$2,$3::text::numeric,NULL,NULL)",
     )
-    .bind(issuer).bind(binding).bind(selection.subject.account).bind(selection.subject.character)
-    .bind(selection.subject.world).bind(&snapshot.lease_generation).bind(selection.subject.loss)
-    .bind(sqlx::types::Json(request)).fetch_one(&mut *effect).await?;
+    .bind(sqlx::types::Json(request))
+    .bind(agent)
+    .bind(&snapshot.lease_generation)
+    .fetch_one(&mut *effect)
+    .await?;
     let result = match reply {
         EffectReply::Succeeded(result) => result,
         EffectReply::Refused {

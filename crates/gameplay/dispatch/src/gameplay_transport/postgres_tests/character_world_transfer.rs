@@ -81,7 +81,7 @@ async fn exercise(h: &Harness, case: &str, expected: &str) -> TestResult {
         "CREATE OR REPLACE FUNCTION game_character_service_now() RETURNS BIGINT
          LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM preadm_clock.instant';
          CREATE OR REPLACE FUNCTION game_character_service_projection_now() RETURNS BIGINT
-         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value*1000 FROM preadm_clock.instant';",
+         LANGUAGE sql STABLE SET search_path=pg_catalog,public AS 'SELECT value FROM preadm_clock.instant';",
     )
     .execute(&h.pool)
     .await?;
@@ -396,16 +396,7 @@ impl Transfer<'_, '_, '_> {
     ) -> TestResult<Vec<u8>> {
         let operation_id = operation(revision);
         let mut tx = self.h.pool.begin().await?;
-        let mut fields = vec![
-            ("contract_version".into(), json!(2)),
-            ("operation".into(), json!("PublishCharacterCommandReceiptV2")),
-            ("source_authority".into(), json!("oteryn:character-authority:primary")),
-            ("command".into(), json!(COMMAND)),
-            ("operation_id".into(), json!(operation_id)),
-            ("recovery_generation".into(), json!(generation.to_string())),
-            ("decided_at".into(), json!(self.now.to_string())),
-        ];
-        let (outcome, code) = if let Some((from, target, prior)) = moved {
+        let (outcome, code, details) = if let Some((from, target, prior)) = moved {
             let next = (prior.parse::<u64>()? + 1).to_string();
             sqlx::query(
                 "INSERT INTO game_character_world_transfers
@@ -430,22 +421,35 @@ impl Transfer<'_, '_, '_> {
                  FROM game_character_service_revisions WHERE account_id=$1::uuid",
             )
             .bind(self.account).fetch_one(&mut *tx).await?;
-            fields.extend([
-                ("account_id".into(), json!(self.account)),
-                ("character_id".into(), json!(self.character)),
-                ("character_revision".into(), json!(next)),
-                ("from_world_id".into(), json!(from)),
-                ("projection_epoch".into(), json!(projection_epoch)),
-                ("projection_revision".into(), json!(projection_revision)),
-                ("world_id".into(), json!(target)),
-            ]);
-            ("COMMITTED", "CHAR_CMD_OK")
+            (
+                "COMMITTED",
+                "CHAR_CMD_OK",
+                vec![
+                    ("character_id".into(), json!(self.character)),
+                    ("account_id".into(), json!(self.account)),
+                    ("character_revision".into(), json!(next)),
+                    ("projection_epoch".into(), json!(projection_epoch)),
+                    ("projection_revision".into(), json!(projection_revision)),
+                    ("from_world_id".into(), json!(from)),
+                    ("world_id".into(), json!(target)),
+                ],
+            )
         } else {
-            ("REJECTED", "CHAR_CMD_INTENT_EXPIRED")
+            ("REJECTED", "CHAR_CMD_INTENT_EXPIRED", Vec::new())
         };
-        fields.extend([
+        let mut fields = vec![
+            ("contract_version".into(), json!(2)),
+            ("operation".into(), json!("PublishCharacterCommandReceiptV2")),
+            ("source_authority".into(), json!("oteryn:character-authority:primary")),
+            ("command".into(), json!(COMMAND)),
+            ("operation_id".into(), json!(operation_id)),
             ("outcome".into(), json!(outcome)),
             ("result_code".into(), json!(code)),
+        ];
+        fields.extend(details);
+        fields.extend([
+            ("recovery_generation".into(), json!(generation.to_string())),
+            ("decided_at".into(), json!(self.now.to_string())),
         ]);
         let receipt = PublishCharacterCommandReceiptV2::from_fields(fields)
             .and_then(|receipt| receipt.encode())
@@ -664,6 +668,10 @@ async fn seed_obligation(
     let fixture = operation(90);
     match case {
         "guild_leader" | "guild_member" => {
+            // Seed a historical roster. The transfer runs with normal guards after commit.
+            sqlx::query("SET LOCAL session_replication_role=replica")
+                .execute(&mut *tx)
+                .await?;
             let rank: i16 = if case == "guild_leader" { 1 } else { 3 };
             sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at)
                 VALUES($1::uuid,$2::uuid,'Transfer Guild',2,$3+86400,1,$3)")
@@ -729,8 +737,8 @@ async fn seed_obligation(
             sqlx::query("INSERT INTO game_market_books(world_id,definition_key) VALUES($1::uuid,'oteryn:test-item')")
                 .bind(world).execute(&mut *tx).await?;
             sqlx::query("INSERT INTO game_market_offers(offer_id,world_id,definition_key,definition_revision,side,account_id,character_id,
-                piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold)
-                VALUES($1::uuid,$2::uuid,'oteryn:test-item','r1',1,$3::uuid,$4::uuid,100,1,1,$5,$5+2592000000000,1,100)")
+                piece_price,amount,remaining,created_at_us,expires_at_us,state,escrow_gold,held_credit_gold)
+                VALUES($1::uuid,$2::uuid,'oteryn:test-item','r1',1,$3::uuid,$4::uuid,100,1,1,$5,$5+2592000000000,1,100,0)")
                 .bind(&fixture).bind(world).bind(account).bind(character).bind(now*1_000_000)
                 .execute(&mut *tx).await?;
         }

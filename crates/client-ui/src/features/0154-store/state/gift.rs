@@ -1,7 +1,7 @@
 use super::{GiftDraft, StorePanel};
 use oteryn_client_runtime::{
     CommandStatus, coin_transfer as wire,
-    server_mechanic::{ServerMechanicCommand, ServerMechanicResponse},
+    raw_feature::{FeatureCommand, GatedCommandResult},
 };
 use serde_json::Value;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -39,7 +39,7 @@ pub fn gift_control(
     action: usize,
     fields: [String; 2],
     operation: [u8; 16],
-) -> Option<ServerMechanicCommand> {
+) -> Option<(wire::Request, FeatureCommand)> {
     if action == 2 {
         p.gift_open = false;
         return None;
@@ -82,7 +82,6 @@ pub fn gift_control(
             }
             r.action = 2;
             r.operation = operation;
-            p.gift.confirmed = Some(r.clone());
             r
         }
         3 => p.gift.confirmed.clone()?,
@@ -106,13 +105,14 @@ pub fn gift_control(
             return None;
         }
     };
-    p.gift.pending = Some(r);
-    p.feedback = Some("Waiting for the server; no local coin debit".into());
-    Some(ServerMechanicCommand {
-        capability: wire::CAPABILITY,
-        command_type: wire::COMMAND,
-        payload,
-    })
+    Some((
+        r,
+        FeatureCommand {
+            capability: wire::CAPABILITY,
+            kind: wire::COMMAND,
+            payload,
+        },
+    ))
 }
 fn balance(v: &Value, transferable: &str, non_transferable: &str) -> String {
     let coins = |key: &str| v[key].as_str().and_then(|s| s.parse::<u64>().ok());
@@ -154,8 +154,8 @@ fn gift_refusal(code: &str) -> &'static str {
     }
 }
 
-pub fn gift_result(p: &mut StorePanel, response: &ServerMechanicResponse) {
-    let Some(request) = p.gift.pending.take() else {
+pub fn gift_result(p: &mut StorePanel, response: &GatedCommandResult) {
+    let Some(request) = p.gift.pending.as_ref() else {
         return;
     };
     let refused = match response.status {
@@ -275,7 +275,9 @@ mod tests {
                 ..Default::default()
             };
             let fields = ["Alice".into(), "75".into()];
-            assert!(gift_control(&mut panel, 0, fields.clone(), [0; 16]).is_some());
+            let review = gift_control(&mut panel, 0, fields.clone(), [0; 16]);
+            assert!(review.is_some());
+            panel.gift.pending = review.map(|(request, _)| request);
             let payload = wire::encode_reply(
                 &serde_json::json!({
                     "result": "ok", "quote": "019a65f0-0000-7000-8000-000000000001",
@@ -287,13 +289,14 @@ mod tests {
             .map_err(|e| format!("{e:?}"))?;
             gift_result(
                 &mut panel,
-                &ServerMechanicResponse {
+                &GatedCommandResult {
                     command_id: 1,
                     server_sequence: 1,
                     status: oteryn_client_runtime::CommandStatus::Accepted,
                     payload,
                 },
             );
+            panel.gift.pending = None;
             let text = panel.feedback.as_deref().ok_or("feedback")?;
             assert!(
                 text.contains(&format!("75 coins. Balance: {total}.")),

@@ -58,6 +58,7 @@ mod depot;
 #[path = "features/0037-depot/protocol.rs"]
 mod depot_containers;
 mod domain_dispatch;
+pub use domain_dispatch::decode_stash_reply_with_stack_maximum;
 mod entities;
 mod error;
 pub use error::AdmissionError;
@@ -215,7 +216,8 @@ pub use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
 pub use oteryn_protocol_oteryn::tutorial_vocation;
 pub use oteryn_protocol_oteryn::{
     arena, boss_difficulty, boss_rewards, character_info, cyclopedia_character, cyclopedia_tracker,
-    premium_overview, weapon_proficiency, weapon_proficiency_state, zones_nologout::ServerMessage,
+    premium_overview, weapon_proficiency, weapon_proficiency_receipt, weapon_proficiency_state,
+    zones_nologout::ServerMessage,
 };
 mod vip_presence;
 pub use oteryn_protocol_oteryn::achievement_notices::{AchievementEarned, AchievementWatermark};
@@ -230,7 +232,7 @@ pub use oteryn_protocol_oteryn::imbuement;
 /// The capability-21 logout result a client reads, re-exported so it needs no protocol import.
 pub use oteryn_protocol_oteryn::logout::LogoutResult;
 mod logout_gate;
-pub use logout_gate::LogoutGate;
+pub use logout_gate::{ExchangeProgress, LogoutGate, LogoutGateOwner};
 pub use oteryn_protocol_oteryn::loyalty_skills;
 pub use oteryn_protocol_oteryn::mechanics_status;
 pub use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTradeSide};
@@ -412,6 +414,7 @@ pub struct Session<S> {
     join_snapshot: JoinSnapshot,
     unusable: bool,
     logout_gate: LogoutGate,
+    legacy_logout_results: bool,
     last_refusal_detail: Option<item_movement::RefusalDetail>,
     first_command_id: u64,
     duplicates: Vec<DuplicateOutcome>,

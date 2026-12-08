@@ -1,5 +1,6 @@
 //! Invoke the production node caller after the Unix peer boundary in routed PG cases.
 use super::{Config, Owner};
+use crate::character_recovery_fence::SealedCharacterRecoveryFence;
 use crate::durability::DurabilityRoot;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::runtime_scope_assignment::NodeRegistrationFact;
@@ -18,6 +19,14 @@ pub struct AdmG10Route<'a, 'f, 's> {
 
 impl AdmG10Route<'_, '_, '_> {
     pub async fn process(&self, request: NodeAdminRequest) -> NodeAdminReply {
+        self.process_with_recovery(request, None).await
+    }
+
+    pub async fn process_with_recovery(
+        &self,
+        request: NodeAdminRequest,
+        recovery: Option<&SealedCharacterRecoveryFence<'_>>,
+    ) -> NodeAdminReply {
         if self.root.await_ready().await.is_err() {
             return NodeAdminReply::NotIssued {
                 code: oteryn_admin_contracts::ErrorCode::AdmBusy,
@@ -34,8 +43,14 @@ impl AdmG10Route<'_, '_, '_> {
             registration: self.registration,
             generation: self.generation,
             staff_rename_recovery: None,
-            value_changes: Owner::capture(self.root, self.authority, self.native, &config),
+            value_changes: match recovery {
+                Some(seal) => Owner::capture_offline(seal, self.native, &config),
+                None => Owner::capture(self.root, self.authority, self.native, &config),
+            },
         };
-        DurabilityRoot::with_holder_owner(super::super::execute(self.root, &scope, request)).await
+        DurabilityRoot::with_holder_owner(super::super::execute_with_recovery(
+            self.root, &scope, request, recovery,
+        ))
+        .await
     }
 }

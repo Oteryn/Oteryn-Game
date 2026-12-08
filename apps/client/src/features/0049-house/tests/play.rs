@@ -1,4 +1,3 @@
-use crate::combat_input::PlayCommand;
 use crate::play::{feature_0049_house::input::submit, play_channel};
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 
@@ -18,7 +17,7 @@ fn house_production_queue_and_result_cleanup() -> Result<(), Box<dyn std::error:
         fields[1] = "oteryn:content.area.city.thais".into();
         submit(&mut mailbox, &link.commands, 0);
     }
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("house did not enqueue its protocol command".into());
     };
     assert_eq!((command.capability, command.kind), (49, 57));
@@ -154,7 +153,7 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
         ),
     ] {
         link.house_request(read_button);
-        let PlayCommand::Feature(read) = receiver.try_recv()? else {
+        let Some(read) = outbox.fixture_feature_command(receiver.try_recv()?) else {
             return Err("read missing".into());
         };
         let query = wire::decode_house_query(&read.payload).map_err(|e| format!("{e:?}"))?;
@@ -184,7 +183,7 @@ fn house_acl_editor_loads_each_server_list_and_saves_its_revision()
         assert_eq!(link.house_panel().model.page.rows[0].acl_revision, revision);
         link.house_edit(6, "CONFIRM".into());
         link.house_request(save_button);
-        let PlayCommand::Feature(save) = receiver.try_recv()? else {
+        let Some(save) = outbox.fixture_feature_command(receiver.try_recv()?) else {
             return Err("save missing".into());
         };
         let intent = wire::decode_house_intent(&save.payload).map_err(|e| format!("{e:?}"))?;
@@ -245,10 +244,14 @@ fn house_acl_handoff_cancels_pending_read_and_ignores_late_snapshot()
         });
     }
     link.house_request(11);
-    let PlayCommand::Feature(read) = receiver.try_recv()? else {
+    let Some(read) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("read missing".into());
     };
-    crate::play::mailbox::lock(&link.mailbox).cancel_activity_requests();
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.commit_exchange_handoff(None);
+        mailbox.cancel_activity_requests();
+    }
     assert!(link.house_panel().model.pending.is_none());
     assert!(!link.house_panel().model.pending_acl_read);
     assert!(link.house_panel().fields[6].is_empty());
@@ -305,7 +308,7 @@ fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_
         });
     }
     link.house_request(3);
-    let PlayCommand::Feature(stale_edit) = receiver.try_recv()? else {
+    let Some(stale_edit) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("stale ACL edit missing".into());
     };
     assert!(matches!(wire::decode_house_intent(&stale_edit.payload).map_err(|e| format!("{e:?}"))?.action,
@@ -334,7 +337,7 @@ fn stale_acl_edit_after_owner_handoff_is_refused_and_new_owner_acl_is_read_back_
         });
     }
     link.house_request(11);
-    let PlayCommand::Feature(readback) = receiver.try_recv()? else {
+    let Some(readback) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("ACL readback missing".into());
     };
     outbox.properties_result(&readback, &GatedCommandResult {
@@ -360,7 +363,7 @@ fn house_catalogue_details_reach_production_panel() -> Result<(), Box<dyn std::e
     link.house_edit(0, "01010101-0101-7101-8101-010101010101".into());
     link.house_edit(1, "oteryn:content.area.city.thais".into());
     link.house_request(0);
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("missing house query".into());
     };
     assert!(command.payload.ends_with(&[32, 1]), "request map details explicitly");

@@ -1,6 +1,5 @@
 //! chsw (capability 512): the Change Channel window's actions.
-use super::protocol::now_ms;
-use crate::combat_input::PlayCommand;
+use super::protocol::{exchange::Request, now_ms};
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_runtime::channel_switch::SwitchLock;
 use oteryn_client_ui::channel_switch;
@@ -48,20 +47,8 @@ impl PlayLink {
             row.ping_ms = channel_ping(row.channel, current, live, &mailbox.channel_probe_pings);
         }
         panel.confirming = None;
-        self.refresh_channel_switch_status(panel);
-        // The online column; a lost query leaves it at "—".
-        if let Some(command) = channel_switch::request_load(panel) {
-            let _ = self.commands.send(PlayCommand::Feature(command));
-        }
-    }
-
-    fn refresh_channel_switch_status(&self, panel: &mut channel_switch::ChannelSwitchPanel) {
-        if let Some(command) = channel_switch::request_status(panel)
-            && self.commands.send(PlayCommand::Feature(command)).is_err()
-        {
-            panel.pending = false;
-            panel.error = Some(tr!("The session has ended").to_owned());
-        }
+        Request::Status.enqueue(mailbox, &self.commands);
+        Request::Load.enqueue(mailbox, &self.commands);
     }
 
     /// A click on a Channel row: the confirmation, or the error of the lock in the way.
@@ -76,17 +63,8 @@ impl PlayLink {
     /// The confirmed switch request.
     pub fn channel_switch_confirm(&self) -> bool {
         let mut mailbox = lock(&self.mailbox);
-        let panel = &mut mailbox.channel_switch;
-        let Some(command) = channel_switch::confirm(panel) else {
-            return false;
-        };
-        if self.commands.send(PlayCommand::Feature(command)).is_err() {
-            panel.pending = false;
-            panel.switching = None;
-            panel.error = Some(tr!("The session has ended").to_owned());
-            return false;
-        }
-        true
+        let Some(target) = mailbox.channel_switch.confirming else { return false };
+        Request::Confirm(target).enqueue(&mut mailbox, &self.commands)
     }
 
     /// Back from a confirmation or an error dialog to the Channel list.
@@ -99,7 +77,7 @@ impl PlayLink {
             && dismissed_error
             && panel.status.is_some_and(|status| status.lock != SwitchLock::None)
         {
-            self.refresh_channel_switch_status(panel);
+            Request::Status.enqueue(&mut mailbox, &self.commands);
         }
     }
 

@@ -1,7 +1,6 @@
 //! N01 replay: a captured house-owner guest-list update and its stale refusal, applied through the
 //! production apps/client house path (`house_request` -> `prepare` -> `properties_result` ->
 //! client-ui `Panel::apply`). The server-side decoder checks the request the client builds.
-use crate::combat_input::PlayCommand;
 use crate::play::{mailbox::lock, play_channel};
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 use oteryn_protocol_oteryn::house as wire;
@@ -104,7 +103,7 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
     link.house_world(&text(&capture.world));
     link.house_edit(1, TOWN.into());
     link.house_request(0);
-    let PlayCommand::Feature(query) = receiver.try_recv()? else {
+    let Some(query) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("catalogue query was not enqueued".into());
     };
     assert_eq!((query.capability, query.kind), (49, 57));
@@ -127,7 +126,7 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
     link.house_edit(4, member);
     link.house_edit(6, "CONFIRM".into());
     link.house_request(3);
-    let PlayCommand::Feature(command) = receiver.try_recv()? else {
+    let Some(command) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("guest update was not enqueued".into());
     };
     assert_eq!((command.capability, command.kind), (49, 56));
@@ -156,7 +155,7 @@ fn e2e_n01_house_owner_guest_update_and_stale_refusal() -> Result<(), Box<dyn st
     // The stale refusal (disposition 3) answers a resend of the update and changes nothing.
     link.house_edit(6, "CONFIRM".into());
     link.house_request(3);
-    let PlayCommand::Feature(resend) = receiver.try_recv()? else {
+    let Some(resend) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("second guest update was not enqueued".into());
     };
     outbox.properties_result(&resend, &reply(&capture.stale));
@@ -183,7 +182,7 @@ fn guildhall_bid_dispositions_reach_player_feedback() -> Result<(), Box<dyn std:
         ..summary(HOUSE, 3)
     };
     link.house_request(0);
-    let PlayCommand::Feature(query) = receiver.try_recv()? else {
+    let Some(query) = outbox.fixture_feature_command(receiver.try_recv()?) else {
         return Err("catalogue query was not enqueued".into());
     };
     let page = wire::encode_house_page(&[row], None, true)
@@ -202,7 +201,7 @@ fn guildhall_bid_dispositions_reach_player_feedback() -> Result<(), Box<dyn std:
     ] {
         link.house_edit(6, "CONFIRM".into());
         link.house_request(2);
-        let PlayCommand::Feature(bid) = receiver.try_recv()? else {
+        let Some(bid) = outbox.fixture_feature_command(receiver.try_recv()?) else {
             return Err("guildhall bid was not enqueued".into());
         };
         outbox.properties_result(&bid, &reply(&wire::encode_house_result(disposition, 0)));

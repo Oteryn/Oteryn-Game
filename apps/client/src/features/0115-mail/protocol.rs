@@ -188,6 +188,10 @@ impl Outbox {
         command: &FeatureCommand,
         result: &GatedCommandResult,
     ) {
+        #[cfg(test)]
+        if command.capability == 57 && self.settle_fixture_feature(|pending| pending == command, result) {
+            return;
+        }
         let mut shared = lock(&self.0);
         if command.capability == 152 {
             oteryn_client_ui::item_forge::preview::apply(&mut shared.item_forge, command, result);

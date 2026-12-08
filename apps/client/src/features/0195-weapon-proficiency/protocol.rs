@@ -1,4 +1,7 @@
-use crate::play::{Outbox, mailbox::lock};
+use crate::play::{
+    Outbox,
+    mailbox::{lock, logout::ExchangeSlot},
+};
 use oteryn_client_runtime::raw_feature::GatedCommandResult;
 #[path = "receipt.rs"]
 pub(crate) mod receipt;
@@ -8,15 +11,29 @@ impl Outbox {
         lock(&self.0).weapon_proficiency.state_selected = selected;
     }
     pub(in crate::play) fn weapon_proficiency_initialize(&self, selected: bool) {
-        lock(&self.0).weapon_proficiency =
-            oteryn_client_ui::weapon_proficiency::WeaponProficiencyPanel {
-                selected,
-                ..Default::default()
-            };
-    }
-    pub(in crate::play) fn weapon_proficiency_result(&self, result: &GatedCommandResult) {
         let mut mailbox = lock(&self.0);
+        let owned = mailbox.owns_exchange_slot(ExchangeSlot::Proficiency);
         let panel = &mut mailbox.weapon_proficiency;
+        if owned {
+            // The projection carried the request identity. Observations belong to the old scope.
+            panel.advancements.clear();
+            panel.next_poll = None;
+            panel.catalogue = None;
+            panel.catalogue_next = None;
+            panel.progress_next = None;
+            panel.page = None;
+            panel.shaping = None;
+            panel.state_refresh_needed = false;
+        } else {
+            *panel = Default::default();
+        }
+        panel.selected = selected;
+    }
+}
+
+impl crate::play::mailbox::Mailbox {
+    pub(in crate::play) fn apply_weapon_proficiency_result(&mut self, result: &GatedCommandResult) {
+        let panel = &mut self.weapon_proficiency;
         #[cfg(bevy_shell)]
         let before: std::collections::BTreeMap<_, _> = panel
             .catalogue
@@ -43,7 +60,16 @@ impl Outbox {
                 })
                 .map(|entry| format!("Weapon proficiency improved: {}", entry.name))
                 .collect();
-            mailbox.achievement_banners.extend(notices);
+            self.achievement_banners.extend(notices);
+        }
+    }
+}
+
+#[cfg(test)]
+impl Outbox {
+    pub(in crate::play) fn weapon_proficiency_result(&self, result: &GatedCommandResult) {
+        if !self.settle_fixture_feature(|command| matches!(command.capability, 195 | 448), result) {
+            lock(&self.0).apply_weapon_proficiency_result(result);
         }
     }
 }

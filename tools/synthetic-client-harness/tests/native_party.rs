@@ -1,10 +1,12 @@
 //! C36: party controls through the production play loop and mailbox.
 use oteryn_client::combat_input::{CombatCommand, CombatReport};
-use oteryn_client::play::{PlayLink, Stepper, play_channel, run_session};
+use oteryn_client::play::{PlayLink, Stepper, SubmissionStamp, play_channel, run_session};
+use oteryn_client_runtime::raw_feature::FeatureCommand;
+use oteryn_client_ui::party::party;
 use oteryn_client_ui::party::{Intent, panel_text};
-use oteryn_client_ui::party::{PartyCommand, PartyResponse, party};
 use oteryn_session::{
-    CommandStatus, LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome,
+    CommandStatus, ExchangeProgress, GatedCommandResult, LogoutResult, SessionError, SessionEvent,
+    StepDirection, StepOutcome,
 };
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -13,18 +15,39 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 
 struct Peer {
     view: party::PartyResult,
-    commands: Arc<Mutex<Vec<PartyCommand>>>,
+    commands: Arc<Mutex<Vec<FeatureCommand>>>,
+    command_id: u64,
+}
+
+impl Peer {
+    fn first_write(&mut self, progress: &ExchangeProgress, kind: u32) -> Result<u64, SessionError> {
+        self.command_id += 1;
+        if !progress.fixture_first_write(kind, self.command_id) {
+            return Err(SessionError::LogoutInterrupted { sent: false });
+        }
+        Ok(self.command_id)
+    }
 }
 
 impl Stepper for Peer {
     fn feature_selected(&self, capability: u32) -> bool {
-        capability == oteryn_session::CAPABILITY_CHAT_V1
+        matches!(
+            capability,
+            oteryn_session::CAPABILITY_CHAT_V1 | party::CAPABILITY_PARTY_V1
+        )
     }
 
     fn party_selected(&self) -> bool {
         true
     }
-    async fn party(&mut self, request: &PartyCommand) -> Result<PartyResponse, SessionError> {
+    async fn feature_exchange(
+        &mut self,
+        request: &FeatureCommand,
+        _: Option<SubmissionStamp>,
+        progress: &ExchangeProgress,
+    ) -> Result<GatedCommandResult, SessionError> {
+        assert_eq!(request.capability, party::CAPABILITY_PARTY_V1);
+        let command_id = self.first_write(progress, request.kind)?;
         self.commands
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
@@ -70,20 +93,22 @@ impl Stepper for Peer {
                     });
                 }
                 party::PartyIntent::Invite(_) => {
-                    return Ok(PartyResponse {
+                    return Ok(GatedCommandResult {
+                        command_id,
+                        server_sequence: command_id,
                         status: CommandStatus::Accepted,
-                        operation: party::encode_party_result(&party::PartyResult::refused(
+                        payload: party::encode_party_result(&party::PartyResult::refused(
                             party::PartyDisposition::NotVisible,
                         ))
                         .map_err(|_| bad())?,
-                        view: Some(party::encode_party_result(&self.view).map_err(|_| bad())?),
                     });
                 }
                 party::PartyIntent::Revoke(_) => {
-                    return Ok(PartyResponse {
+                    return Ok(GatedCommandResult {
+                        command_id,
+                        server_sequence: command_id,
                         status: CommandStatus::Rejected,
-                        operation: Vec::new(),
-                        view: None,
+                        payload: Vec::new(),
                     });
                 }
                 party::PartyIntent::PassLeadership(handle) => {
@@ -99,15 +124,17 @@ impl Stepper for Peer {
             party::encode_party_result(&party::PartyResult::refused(party::PartyDisposition::Ok))
                 .map_err(|_| bad())?
         };
-        Ok(PartyResponse {
+        Ok(GatedCommandResult {
+            command_id,
+            server_sequence: command_id,
             status: CommandStatus::Accepted,
-            operation,
-            view: Some(party::encode_party_result(&self.view).map_err(|_| bad())?),
+            payload: operation,
         })
     }
-    async fn chat_public(
+    async fn chat_exchange(
         &mut self,
         intent: &oteryn_session::ChatIntent,
+        progress: &ExchangeProgress,
     ) -> Result<oteryn_session::ChatOutcome, SessionError> {
         assert_eq!(
             *intent,
@@ -116,13 +143,14 @@ impl Stepper for Peer {
                 text: "/sharedxp off".into()
             }
         );
+        let command_id = self.first_write(progress, oteryn_session::COMMAND_TYPE_CHAT_INTENT)?;
         self.view.shared_xp_enabled = false;
         Ok(oteryn_session::ChatOutcome {
-            command_id: 1,
+            command_id,
             status: CommandStatus::Accepted,
             disposition: oteryn_session::ChatDisposition::Ok,
             wait_seconds: 0,
-            result_server_sequence: 1,
+            result_server_sequence: command_id,
         })
     }
     async fn serve(&mut self, duration: Duration) -> Result<(), SessionError> {
@@ -189,6 +217,7 @@ fn party_controls_use_real_codec_requests_and_apply_server_views() -> Result<(),
                         }],
                     },
                     commands: Arc::clone(&commands),
+                    command_id: 0,
                 };
                 let (link, incoming, outbox) = play_channel();
                 link.party_own_character("Own");
@@ -206,10 +235,13 @@ fn party_controls_use_real_codec_requests_and_apply_server_views() -> Result<(),
                 link.party_request(Intent::Join);
                 ready(&link, 3).await?;
                 assert!(panel_text(&link.party_panel()).contains("Member: Aster"));
-                let recorded = commands
+                let mut recorded = commands
                     .lock()
                     .unwrap_or_else(PoisonError::into_inner)
                     .clone();
+                let reconciliation = recorded.pop().ok_or("missing roster reconciliation")?;
+                assert_eq!(reconciliation.kind, party::COMMAND_TYPE_PARTY_QUERY);
+                assert!(reconciliation.payload.is_empty());
                 assert_eq!(recorded.len(), 2);
                 assert_eq!(
                     party::decode_party_intent(&recorded[1].payload),

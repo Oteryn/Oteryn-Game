@@ -43,6 +43,31 @@ impl<S: SessionStream> Session<S> {
         payload: &[u8],
         acquire: Option<impl Fn() -> Option<G>>,
     ) -> Result<GatedCommandResult, SessionError> {
+        self.gated_command_with_progress(capability, command_type, payload, acquire, None)
+            .await
+    }
+
+    /// Delivers the definitive result of a registered attempt even if Logout activates on wire.
+    pub async fn gated_exchange_if<G>(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+        progress: &ExchangeProgress,
+    ) -> Result<GatedCommandResult, SessionError> {
+        self.gated_command_with_progress(capability, command_type, payload, acquire, Some(progress))
+            .await
+    }
+
+    async fn gated_command_with_progress<G>(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+        acquire: Option<impl Fn() -> Option<G>>,
+        progress: Option<&ExchangeProgress>,
+    ) -> Result<GatedCommandResult, SessionError> {
         self.ensure_usable()?;
         let parameter_cast = capability == actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2
             && command_type == actor_spell_v2::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_PARAMETERS_V2;
@@ -66,6 +91,8 @@ impl<S: SessionStream> Session<S> {
                 capability: item_forge::CAPABILITY_ITEM_FORGE_V1,
             });
         }
+        let legacy = progress.is_none() && self.legacy_logout_results;
+        let house = command_type == property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER;
         // Raid subscribe and notice ack control the capability 92 server-message stream.
         if capability == oteryn_protocol_oteryn::raid_schedule::CAPABILITY_RAID_SCHEDULE_V1
             && matches!(
@@ -81,7 +108,7 @@ impl<S: SessionStream> Session<S> {
             });
         }
         let outcome = self
-            .send_and_read_result_if(command_type, payload, acquire)
+            .send_and_read_result_if(command_type, payload, acquire, progress)
             .await;
         let Some(result) = self.poison_on_error(outcome)? else {
             return Ok(GatedCommandResult {
@@ -91,6 +118,9 @@ impl<S: SessionStream> Session<S> {
                 payload: Vec::new(),
             });
         };
+        if legacy && !house {
+            self.legacy_result_gate(command_type)?;
+        }
         // A refusal detail must use the carrier this session negotiated; otherwise the reply is
         // malformed and no panel may act on it.
         if result.status == CommandStatus::Rejected {
@@ -148,10 +178,10 @@ impl<S: SessionStream> Session<S> {
                 return self.poison_on_error(Err(SessionError::SessionUnusable));
             }
         }
-        if command_type == property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER {
+        if house {
             let handoff = self.house_handoff(payload, &result).await;
             self.poison_on_error(handoff)?;
-            if self.logout_gate.is_closed() {
+            if legacy && self.logout_gate.is_closed() {
                 return Err(
                     if matches!(
                         result.status,

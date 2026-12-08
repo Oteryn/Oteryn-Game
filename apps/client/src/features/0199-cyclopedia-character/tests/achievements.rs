@@ -1,5 +1,4 @@
 use super::*;
-use crate::combat_input::PlayCommand;
 use crate::play::play_channel;
 use oteryn_client_runtime::account_achievements::{
     AccountAchievementRow, AccountAchievementsResult,
@@ -12,9 +11,10 @@ fn character_achievements_use_the_targeted_adapter_and_server_metadata() -> Resu
     let (link, mut commands, outbox) = play_channel();
     outbox.cyclopedia_character_initialize(true);
     link.cyclopedia_character_request(Intent::Achievements);
-    let Ok(PlayCommand::Feature(command)) = commands.try_recv() else {
-        return Err("command");
-    };
+    let attempt = outbox
+        .take_test_character_read(&mut commands)
+        .ok_or("command")?;
+    let command = attempt.command();
     assert_eq!(command.kind, 388);
     assert_eq!(
         decode_request(&command.payload)
@@ -22,32 +22,35 @@ fn character_achievements_use_the_targeted_adapter_and_server_metadata() -> Resu
             .target,
         None
     );
-    outbox.cyclopedia_character_result(&GatedCommandResult {
-        command_id: 1,
-        status: CommandStatus::Accepted,
-        server_sequence: 1,
-        payload: AchievementPage {
-            character: [1; 16],
-            name: "Test Hero".into(),
-            page: AccountAchievementsResult {
-                total_points: 7,
-                fact_count: 1,
-                page: 0,
-                has_more: false,
-                rows: vec![AccountAchievementRow {
-                    key: "oteryn:achievement/explorer".into(),
-                    name: "Explorer".into(),
-                    description: "Explore a new place".into(),
-                    grade: 1,
-                    points: 7,
-                    earned_at: 1234,
-                    secret: true,
-                }],
-            },
-        }
-        .encode()
-        .map_err(|_| "page")?,
-    });
+    outbox.finish_test_character_read(
+        attempt,
+        GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: AchievementPage {
+                character: [1; 16],
+                name: "Test Hero".into(),
+                page: AccountAchievementsResult {
+                    total_points: 7,
+                    fact_count: 1,
+                    page: 0,
+                    has_more: false,
+                    rows: vec![AccountAchievementRow {
+                        key: "oteryn:achievement/explorer".into(),
+                        name: "Explorer".into(),
+                        description: "Explore a new place".into(),
+                        grade: 1,
+                        points: 7,
+                        earned_at: 1234,
+                        secret: true,
+                    }],
+                },
+            }
+            .encode()
+            .map_err(|_| "page")?,
+        },
+    )?;
     let panel = link.cyclopedia_character_panel();
     assert!(panel.achievements.catalog.ready);
     let rows = oteryn_client_ui::account_achievements::catalog_rows(&panel.achievements.catalog);
@@ -70,9 +73,10 @@ fn t092_selecting_achievement_tab_loads_filterable_server_catalog() -> Result<()
     let (link, mut commands, outbox) = play_channel();
     outbox.cyclopedia_character_initialize(true);
     link.cyclopedia_character_request(Intent::SelectTab(CharacterTab::Achievements));
-    let Ok(PlayCommand::Feature(command)) = commands.try_recv() else {
-        return Err("command");
-    };
+    let attempt = outbox
+        .take_test_character_read(&mut commands)
+        .ok_or("command")?;
+    let command = attempt.command();
     assert_eq!(
         decode_request(&command.payload)
             .map_err(|_| "targeted catalog request")?
@@ -98,24 +102,27 @@ fn t092_selecting_achievement_tab_loads_filterable_server_catalog() -> Result<()
         secret,
     })
     .collect();
-    outbox.cyclopedia_character_result(&GatedCommandResult {
-        command_id: 1,
-        status: CommandStatus::Accepted,
-        server_sequence: 1,
-        payload: AchievementPage {
-            character: [1; 16],
-            name: "Hero".into(),
-            page: AccountAchievementsResult {
-                total_points: 14,
-                fact_count: 3,
-                page: 0,
-                has_more: false,
-                rows,
-            },
-        }
-        .encode()
-        .map_err(|_| "encode")?,
-    });
+    outbox.finish_test_character_read(
+        attempt,
+        GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: AchievementPage {
+                character: [1; 16],
+                name: "Hero".into(),
+                page: AccountAchievementsResult {
+                    total_points: 14,
+                    fact_count: 3,
+                    page: 0,
+                    has_more: false,
+                    rows,
+                },
+            }
+            .encode()
+            .map_err(|_| "encode")?,
+        },
+    )?;
     let mut panel = link.cyclopedia_character_panel();
     assert!(panel.achievements.catalog.ready);
     let catalog = &mut panel.achievements.catalog;
@@ -181,29 +188,24 @@ fn cyclopedia_achievement_queue_discards_superseded_filter_and_page_replies()
             payload,
         })
     };
-    let capture = |commands: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
-                   payload: [u8; 2]| {
-        let PlayCommand::Feature(command) = outbox
-            .poll_cyclopedia_command(commands)
-            .map_err(|_| "feature command")?
-        else {
-            return Err("expected a feature command");
-        };
+    let mut capture = |payload: [u8; 2]| {
+        let attempt = outbox
+            .take_test_character_read(&mut commands)
+            .ok_or("feature command")?;
+        let command = attempt.command();
         assert_eq!((command.capability, command.kind), (738, 6478));
         assert_eq!(command.payload, payload);
-        assert!(is_cyclopedia_command(&command));
-        outbox
-            .start_cyclopedia_exchange(&command)
-            .ok_or("started exchange")
+        assert!(is_cyclopedia_command(command));
+        Ok::<_, &'static str>(attempt)
     };
 
     link.cyclopedia_character_request(Intent::Achievements);
-    let completed = capture(&mut commands, [0, 0])?;
+    let completed = capture([0, 0])?;
     link.cyclopedia_character_request(Intent::AchievementPage {
         completion: Completion::All,
         page: 0,
     });
-    outbox.cyclopedia_reply(completed, &reply(1, "Old filter", 0)?);
+    outbox.finish_test_character_read(completed, reply(1, "Old filter", 0)?)?;
     assert!(
         link.cyclopedia_character_panel()
             .achievements
@@ -211,12 +213,12 @@ fn cyclopedia_achievement_queue_discards_superseded_filter_and_page_replies()
             .is_none()
     );
 
-    let all_first = capture(&mut commands, [2, 0])?;
+    let all_first = capture([2, 0])?;
     link.cyclopedia_character_request(Intent::AchievementPage {
         completion: Completion::All,
         page: 1,
     });
-    outbox.cyclopedia_reply(all_first, &reply(2, "Old page", 0)?);
+    outbox.finish_test_character_read(all_first, reply(2, "Old page", 0)?)?;
     assert!(
         link.cyclopedia_character_panel()
             .achievements
@@ -224,8 +226,8 @@ fn cyclopedia_achievement_queue_discards_superseded_filter_and_page_replies()
             .is_none()
     );
 
-    let all_next = capture(&mut commands, [2, 1])?;
-    outbox.cyclopedia_reply(all_next, &reply(3, "Test Hero", 1)?);
+    let all_next = capture([2, 1])?;
+    outbox.finish_test_character_read(all_next, reply(3, "Test Hero", 1)?)?;
     let panel = link.cyclopedia_character_panel();
     assert_eq!(
         panel.achievement_profile,
@@ -304,6 +306,7 @@ async fn check_room_return_achievements(
     let selection_at_boundary = std::sync::OnceLock::new();
     crate::play::run_session(
         AchievementRoomReturn {
+            gate: Default::default(),
             link: &link,
             character,
             phase: 0,
@@ -341,6 +344,7 @@ fn return_id(last_byte: u8) -> [u8; 16] {
 }
 
 struct AchievementRoomReturn<'a> {
+    gate: oteryn_session::LogoutGate,
     link: &'a crate::play::PlayLink,
     character: [u8; 16],
     phase: u8,
@@ -353,6 +357,25 @@ struct AchievementRoomReturn<'a> {
 }
 
 impl crate::play::Stepper for AchievementRoomReturn<'_> {
+    fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
+        self.gate = gate;
+    }
+
+    async fn feature_exchange(
+        &mut self,
+        command: &oteryn_client_runtime::raw_feature::FeatureCommand,
+        _: Option<crate::play::feature_0195_weapon_proficiency::protocol::receipt::SubmissionStamp>,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<GatedCommandResult, oteryn_session::SessionError> {
+        crate::play::feature_local_account_achievements::protocol::test_support::character_exchange(
+            self.gate.clone(),
+            command,
+            progress,
+            self.feature(command),
+        )
+        .await
+    }
+
     fn game_session_id(&self) -> Option<[u8; 16]> {
         Some(return_id(if self.phase == 0 { 1 } else { 2 }))
     }
@@ -468,3 +491,6 @@ impl crate::play::Stepper for AchievementRoomReturn<'_> {
         Ok(None)
     }
 }
+
+#[path = "achievements_logout.rs"]
+mod achievements_logout;

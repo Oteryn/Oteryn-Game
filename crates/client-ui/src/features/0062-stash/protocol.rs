@@ -15,6 +15,13 @@ pub enum Intent {
 }
 
 pub fn request(panel: &mut StashPanel, intent: Intent) -> Option<StashCommand> {
+    let command = prepare_request(panel, intent)?;
+    panel.pending = true;
+    panel.feedback = None;
+    Some(command)
+}
+
+pub fn prepare_request(panel: &mut StashPanel, intent: Intent) -> Option<StashCommand> {
     if !panel.selected || panel.pending {
         return None;
     }
@@ -64,8 +71,6 @@ pub fn request(panel: &mut StashPanel, intent: Intent) -> Option<StashCommand> {
         );
         return None;
     };
-    panel.pending = true;
-    panel.feedback = None;
     Some(command)
 }
 

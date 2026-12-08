@@ -12,7 +12,7 @@ pub struct BulkMove {
 }
 impl ContainerPanel {
     /// Snapshot only direct entries. The server revalidates custody for every move.
-    pub fn move_all(&mut self, destination_view: u8) -> Option<Vec<MoveRequest>> {
+    pub fn plan_move_all(&self, destination_view: u8) -> Option<Vec<MoveRequest>> {
         if self.pending || self.bulk.pending || self.views.is_none() {
             return None;
         }
@@ -43,9 +43,11 @@ impl ContainerPanel {
                 count: None,
             })
             .collect();
-        if requests.is_empty() {
-            return None;
-        }
+        (!requests.is_empty()).then_some(requests)
+    }
+
+    pub fn move_all(&mut self, destination_view: u8) -> Option<Vec<MoveRequest>> {
+        let requests = self.plan_move_all(destination_view)?;
         self.bulk = BulkMove {
             pending: true,
             completed: 0,

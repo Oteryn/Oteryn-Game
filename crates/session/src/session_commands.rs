@@ -348,6 +348,23 @@ impl<S: SessionStream> Session<S> {
     /// result is a normal outcome that changes no local state; the command returns at its result
     /// and every resulting delta goes through the domain store and the event queue.
     pub async fn chat(&mut self, intent: &ChatIntent) -> Result<ChatOutcome, SessionError> {
+        self.chat_with_progress(intent, None).await
+    }
+
+    /// Sends a chat attempt under its registered first-write permit.
+    pub async fn chat_exchange(
+        &mut self,
+        intent: &ChatIntent,
+        progress: &ExchangeProgress,
+    ) -> Result<ChatOutcome, SessionError> {
+        self.chat_with_progress(intent, Some(progress)).await
+    }
+
+    async fn chat_with_progress(
+        &mut self,
+        intent: &ChatIntent,
+        progress: Option<&ExchangeProgress>,
+    ) -> Result<ChatOutcome, SessionError> {
         self.ensure_usable()?;
         if !self.is_selected(CAPABILITY_CHAT_V1) {
             return Err(SessionError::CapabilityNotSelected {
@@ -356,18 +373,26 @@ impl<S: SessionStream> Session<S> {
         }
         guild_chat::check_intent(intent, &self.selected_capabilities)?;
         let payload = chat::encode_chat_intent(intent)?;
-        let outcome = self.exchange_chat(&payload, intent).await;
+        let outcome = self.exchange_chat(&payload, intent, progress).await;
         self.poison_on_error(outcome)
     }
 
-    pub(super) async fn exchange_chat(
+    async fn exchange_chat(
         &mut self,
         payload: &[u8],
         intent: &ChatIntent,
+        progress: Option<&ExchangeProgress>,
     ) -> Result<ChatOutcome, SessionError> {
-        let result = self
-            .send_and_read_result(COMMAND_TYPE_CHAT_INTENT, payload)
-            .await?;
+        let result = match progress {
+            Some(progress) => {
+                self.send_registered_result(COMMAND_TYPE_CHAT_INTENT, payload, progress)
+                    .await?
+            }
+            None => {
+                self.send_and_read_result(COMMAND_TYPE_CHAT_INTENT, payload)
+                    .await?
+            }
+        };
         let decoded = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
             chat::ChatIntentResult {
                 disposition: ChatDisposition::Rejected,

@@ -1,5 +1,18 @@
 //! Session outbox delivery and command lifecycle; state remains owned by the mailbox.
 use super::*;
+impl Mailbox {
+    pub(in crate::play) fn apply_step_outcome(&mut self, mut outcome: StepOutcome) {
+        if let Some(delta) = &mut outcome.world_spatial_delta {
+            self.observe_actor_position(delta.value.actor_position);
+            delta.value.actor_position = self.wire_frame().to_native(delta.value.actor_position);
+        }
+        self.movement_turn = None;
+        let older = std::mem::take(&mut self.pushed);
+        self.before.absorb(older);
+        self.check_server_messages();
+        self.stepped = Some(Box::new(outcome));
+    }
+}
 impl Outbox {
     pub(in crate::play) fn session_cancelled(&self) -> bool {
         // Only owner disposal sets this permanent dialog-lifetime flag. A transport end
@@ -7,17 +20,9 @@ impl Outbox {
         lock(&self.0).player_typing_shutdown
     }
 
-    pub(in crate::play) fn stepped(&self, mut outcome: StepOutcome) {
-        let mut mailbox = lock(&self.0);
-        if let Some(delta) = &mut outcome.world_spatial_delta {
-            mailbox.observe_actor_position(delta.value.actor_position);
-            delta.value.actor_position = mailbox.wire_frame().to_native(delta.value.actor_position);
-        }
-        mailbox.movement_turn = None;
-        let older = std::mem::take(&mut mailbox.pushed);
-        mailbox.before.absorb(older);
-        mailbox.check_server_messages();
-        mailbox.stepped = Some(Box::new(outcome));
+    #[cfg(test)]
+    pub(in crate::play) fn stepped(&self, outcome: StepOutcome) {
+        self.fixture_step_result(outcome);
     }
 
     /// Delivers validated session events to the native view (also used by the headless harness).
@@ -35,6 +40,8 @@ impl Outbox {
     pub(in crate::play) fn end(&self, class: PublicClass) {
         self.market_details_end();
         self.performance_reset();
+        lock(&self.0).terminate_exchanges();
+        self.flush_support_settlements();
         self.inventory_end();
         self.container_end();
         let mut mailbox = lock(&self.0);
@@ -158,14 +165,7 @@ impl PlayLink {
     }
 
     pub fn request(&self, direction: StepDir) {
-        let mut mailbox = lock(&self.mailbox);
-        if mailbox.world_input_blocked() {
-            return;
-        }
-        // A manual step ends a click or minimap walk.
-        oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
-        // A closed task has already reported or will report `Ended`.
-        let _ = self.commands.send(PlayCommand::Step(direction));
+        self.try_ordered_step(direction);
     }
 
     pub fn request_combat(&self, command: CombatCommand) {
@@ -180,7 +180,7 @@ impl PlayLink {
     pub(crate) fn stalled_logout(&self, now: std::time::Instant) -> Option<std::time::Instant> {
         let mailbox = lock(&self.mailbox);
         mailbox
-            .logout
+            .logout_gate()
             .requested_at()
             .filter(|sent| {
                 now.saturating_duration_since(*sent) >= std::time::Duration::from_secs(5)
@@ -200,14 +200,15 @@ impl PlayLink {
 
     #[cfg(bevy_shell)]
     pub(crate) fn force_disconnect(&self, sent: std::time::Instant) -> bool {
-        let mailbox = lock(&self.mailbox);
-        let current = mailbox.logout.requested_at() == Some(sent)
+        let mut mailbox = lock(&self.mailbox);
+        let current = mailbox.logout_gate().requested_at() == Some(sent)
             || mailbox
                 .traffic
                 .as_ref()
                 .and_then(|traffic| traffic.last_read())
                 == Some(sent);
-        if current && let Some(task) = &mailbox.connection.session_task {
+        if current && let Some(task) = mailbox.connection.session_task.clone() {
+            mailbox.terminate_exchanges();
             task.abort();
         }
         current
@@ -278,6 +279,7 @@ impl Drop for PlayLink {
         if !self.owns_session {
             return;
         }
+        lock(&self.mailbox).terminate_exchanges();
         self.channel_switch_close();
         let mut mailbox = lock(&self.mailbox);
         mailbox.end_custom_hotkeys();
