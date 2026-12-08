@@ -361,7 +361,7 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
                 .bind(id(41).as_slice()).bind(id(70).as_slice()).bind(id(seed).as_slice()).bind(id(42).as_slice()).bind(ordinal.to_string()).bind(id(seed+2).as_slice()).execute(&mut *tx).await?;
         }
         if equipped_checkpoint {
-            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,7,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
+            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,4,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)")
                 .bind(id(41).as_slice()).bind(id(90).as_slice()).bind(id(42).as_slice()).bind(id(92).as_slice()).execute(&mut *tx).await?;
         } else {
             sqlx::query("INSERT INTO game_item_container_entries(character_id,parent_item_instance_id,item_instance_id,world_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,3,encode($5,'hex')::uuid)")
@@ -441,12 +441,6 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
                 1,
             );
             let binding: [u8; 32] = Sha256::digest(&payload).into();
-            let ingress = &owner.states.command_ingress;
-            assert!(ingress.pending_reconciliation(reference));
-            let (pending, original, receipt) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence).flatten().ok_or("timed receipt")?;
-            assert_eq!(pending, reference);
-            assert_eq!(original, payload);
-            assert!(matches!(receipt, UseReceipt::TimedItem { transaction: retained_transaction, binding: retained_binding, reply: TimedReply::Standalone } if retained_transaction == transaction && retained_binding == binding));
             let timed_key = if equipped_checkpoint {
                 "oteryn:item.tibia.i6529"
             } else {
@@ -494,6 +488,12 @@ fn scenario_with_lost_ack(lost_ack: bool, equipped_checkpoint: bool) -> TestResu
                     },
                 );
             }
+            let ingress = &owner.states.command_ingress;
+            assert!(ingress.pending_reconciliation(reference));
+            let (pending, original, receipt) = ingress.pending_use_receipt(lost.game_session_id, lost.item_fence).flatten().ok_or("timed receipt")?;
+            assert_eq!(pending, reference);
+            assert_eq!(original, payload);
+            assert!(matches!(receipt, UseReceipt::TimedItem { transaction: retained_transaction, binding: retained_binding, reply: TimedReply::Standalone } if retained_transaction == transaction && retained_binding == binding));
             owner.root.await_ready().await?;
             assert_eq!(
                 owner

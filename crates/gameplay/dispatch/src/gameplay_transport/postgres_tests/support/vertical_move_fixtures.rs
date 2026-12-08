@@ -60,6 +60,7 @@ pub(super) enum RopeUse {
     GroundHandle,
     GroundHandleExplicit,
     GroundHandleBusy,
+    GroundHandleCraftBusy,
     Jam,
     /// The jam's durable commit meets a busy holder.
     JamBusy,
@@ -106,7 +107,10 @@ impl RopeUse {
     fn ground_handle(self) -> bool {
         matches!(
             self,
-            Self::GroundHandle | Self::GroundHandleExplicit | Self::GroundHandleBusy
+            Self::GroundHandle
+                | Self::GroundHandleExplicit
+                | Self::GroundHandleBusy
+                | Self::GroundHandleCraftBusy
         )
     }
 
@@ -986,11 +990,18 @@ async fn run(
                     admitted,
                     command_id,
                     &payload,
-                    (action == RopeUse::GroundHandleExplicit).then_some(definition),
+                    matches!(
+                        action,
+                        RopeUse::GroundHandleExplicit | RopeUse::GroundHandleCraftBusy
+                    )
+                    .then_some(definition),
                     0,
-                    Some((10, 10, 8, 3031)),
+                    (action != RopeUse::GroundHandleCraftBusy).then_some((10, 10, 8, 3031)),
                 );
-                let result = if action == RopeUse::GroundHandleBusy {
+                let result = if matches!(
+                    action,
+                    RopeUse::GroundHandleBusy | RopeUse::GroundHandleCraftBusy
+                ) {
                     use crate::durability::DurabilityRoot;
                     use crate::gameplay_transport::{
                         COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED,
@@ -1001,6 +1012,8 @@ async fn run(
 
                     let entered = Arc::new((Notify::new(), Notify::new()));
                     let registered = Arc::new(Notify::new());
+                    let completed = Arc::new(Notify::new());
+                    let command_completed = Arc::clone(&completed);
                     let command = DurabilityRoot::with_holder_owner(
                         HOLDER_TICKET_REGISTERED.scope(
                             Arc::clone(&registered),
@@ -1010,16 +1023,41 @@ async fn run(
                             ),
                         ),
                     );
+                    let command = async move {
+                        let result = command.await;
+                        command_completed.notify_one();
+                        result
+                    };
                     let contend = async {
                         tokio::time::timeout(COMMAND_HOLDER_WINDOW, entered.0.notified()).await?;
-                        let holder = owner.root.issue_ready_semantic_pass().await?;
+                        let mut holder = Some(owner.root.issue_ready_semantic_pass().await?);
                         entered.1.notify_one();
-                        tokio::time::timeout(
+                        let registrations = tokio::time::timeout(
                             COMMAND_HOLDER_WINDOW * 3,
-                            registered.notified(),
+                            async {
+                                let mut registrations = 0;
+                                loop {
+                                    tokio::select! {
+                                        biased;
+                                        () = registered.notified() => {
+                                            registrations += 1;
+                                            if registrations == 2
+                                                && let Some(holder) = holder.take()
+                                            {
+                                                holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                                            }
+                                        }
+                                        () = completed.notified() => break,
+                                    }
+                                }
+                                Ok::<_, Box<dyn std::error::Error>>(registrations)
+                            },
                         )
-                        .await?;
-                        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                        .await??;
+                        assert_eq!(
+                            registrations, 2,
+                            "the command registers one inner ticket and parks exactly once at command level"
+                        );
                         Ok::<_, Box<dyn std::error::Error>>(())
                     };
                     let (result, contention) = tokio::time::timeout(

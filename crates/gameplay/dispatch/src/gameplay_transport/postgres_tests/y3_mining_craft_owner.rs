@@ -175,8 +175,8 @@ fn scenario() -> TestResult {
             .ok_or("oven placement")?
             .to_be_bytes(),
         );
-        let intent = UseIntent {
-            target: UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("source handle")?),
+        let mut intent = UseIntent {
+            target: UseTarget::Item(std::num::NonZeroU64::MIN),
             use_with: None,
             use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
                 placement,
@@ -184,17 +184,28 @@ fn scenario() -> TestResult {
             })),
             use_with_position: None,
         };
-        let payload = encode_item_use_intent(&intent).map_err(debug)?;
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
+        let dough_ref = reference(DOUGH).ok_or("dough ref")?;
         let client_task = async {
+            let mut source = None;
             loop {
                 let raw = super::item_look_fixtures::read_frame(&mut client).await?;
-                if crate::foundation::decode_wire_envelope(&raw)?.message_type()
-                    == crate::foundation::MessageType::SnapshotCommit
-                {
+                let envelope = crate::foundation::decode_wire_envelope(&raw)?;
+                if envelope.message_type() == crate::foundation::MessageType::SnapshotChunk {
+                    let (_, domains) = oteryn_protocol_oteryn::decode_snapshot_chunk(envelope.payload())?;
+                    for domain in domains {
+                        if domain.domain_id == oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                            let inventory = oteryn_protocol_oteryn::item_view::decode_character_inventory_with_equip_drop(domain.payload, false).map_err(debug)?;
+                            source = inventory.entries.iter().find(|entry| entry.item_definition_ref == dough_ref).map(|entry| entry.handle).or(source);
+                        }
+                    }
+                }
+                if envelope.message_type() == crate::foundation::MessageType::SnapshotCommit {
                     break;
                 }
             }
+            intent.target = UseTarget::Item(source.ok_or("carried dough handle")?);
+            let payload = encode_item_use_intent(&intent).map_err(debug)?;
             let frame = oteryn_protocol_oteryn::encode_client_command(
                 1,
                 &oteryn_protocol_oteryn::ClientCommandValue {
@@ -207,14 +218,19 @@ fn scenario() -> TestResult {
             client.write_u32(u32::try_from(frame.len())?).await?;
             client.write_all(&frame).await?;
             client.shutdown().await?;
-            Ok::<_, Box<dyn std::error::Error>>(())
+            Ok::<_, Box<dyn std::error::Error>>(payload)
         };
-        let serving = serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS);
+        let serving = crate::durability::item_craft::lose_item_craft_ack(serve_admitted(
+            &mut server,
+            admitted,
+            &owner,
+            IDLE_LIVENESS,
+        ));
         let (end, sent) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
             tokio::join!(serving, client_task)
         })
         .await?;
-        sent?;
+        let payload = sent?;
         let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
             return Err(format!("lost Craft acknowledgement ended with {end:?}").into());
         };
