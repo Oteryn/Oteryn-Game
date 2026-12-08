@@ -45,8 +45,16 @@ pub fn apply_result(p: &mut DepotSearchPanel, r: &ServerMechanicResponse) {
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
-    ) {
-        p.feedback = Some(lfmt!("Server refused depot search: {:?}", r.status));
+    ) || (r.status == CommandStatus::DuplicateReplay && r.payload.is_empty())
+    {
+        p.feedback = Some(
+            if r.status == CommandStatus::DuplicateOutcomeExpired {
+                tr!("The depot search result expired. Try the search again.")
+            } else {
+                tr!("The server refused the depot search.")
+            }
+            .into(),
+        );
         return;
     }
     match depot_search::decode_reply(&r.payload) {

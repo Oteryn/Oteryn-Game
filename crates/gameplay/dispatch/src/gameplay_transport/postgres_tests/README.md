@@ -22,7 +22,7 @@ The value command inventory lives in `tests/value_commands.tsv` relative to the
 dispatch crate. Run `cargo test -p oteryn-gameplay-dispatch --lib value_command_guard`
 with the shard selector unset to validate the whole inventory. The guard checks
 the production mechanic manifests and handwritten ingress routes. It accounts for
-the shared Bank and training write paths, which run before mechanic dispatch.
+the shared training write path, which runs before mechanic dispatch.
 Each coverage case is a plain Rust test in a module named after its command,
 with a compile-time assertion for the wire ID. Each PostgreSQL mount with
 coverage also declares a `value_command_guard` test so the fast archive runs

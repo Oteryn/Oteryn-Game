@@ -6,12 +6,12 @@ mod admin_socket;
 mod boot_report;
 pub mod broadcast;
 mod character_relocation;
-pub use admin_socket::execute_offline_character_admin;
 pub mod config;
 pub mod descriptor_facts;
 mod log_file;
 mod metrics_exporter;
 mod metrics_http;
+pub mod offline_admin;
 mod quest_log_content;
 mod runtime_status;
 mod scheduler_diagnostics;
@@ -20,6 +20,9 @@ pub(crate) mod world_admission;
 
 #[cfg(feature = "test-support")]
 pub use admin_socket::adm_g10::AdmG10Route;
+#[cfg(test)]
+pub(crate) use admin_socket::conformance_socket;
+pub use admin_socket::execute_offline_character_admin;
 pub use admin_socket::gpo_3::execute_character_session_disconnect;
 pub use admin_socket::staff_rename::StaffRenameRoute;
 pub use admin_socket::{RescuePlacementMap, execute_character_rescue};

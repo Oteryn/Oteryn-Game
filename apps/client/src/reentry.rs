@@ -48,6 +48,7 @@ pub struct Reentry {
     attempt_cancellation: Option<CancellationToken>,
     browser_delivery: Arc<crate::native_entry::BrowserEpoch>,
     progress: Option<tokio::sync::watch::Receiver<Option<AdmissionWait>>>,
+    world_info: Option<tokio::sync::watch::Receiver<Option<String>>>,
     waiting: Option<(AdmissionWait, QueueWait)>,
     last_wait_text: Option<String>,
     pending: Option<Receiver<Result<AdmittedSession, GameplayEntryError>>>,
@@ -84,6 +85,7 @@ impl Reentry {
             attempt_cancellation: None,
             browser_delivery: Arc::default(),
             progress: None,
+            world_info: None,
             waiting: None,
             last_wait_text: None,
             pending: None,
@@ -168,6 +170,13 @@ impl Reentry {
         }
         let (progress, updates) = tokio::sync::watch::channel(None);
         self.progress = Some(updates);
+        let world_info = if cfg!(bevy_shell) {
+            let (sender, receiver) = tokio::sync::watch::channel(None);
+            self.world_info = Some(receiver);
+            Some(sender)
+        } else {
+            None
+        };
         self.waiting = None;
         self.last_wait_text = None;
         // Dropping the sender on a stopped runtime is handled as a public refusal by poll.
@@ -183,6 +192,7 @@ impl Reentry {
                             &config,
                             attempt_cancellation.clone(),
                             Some(progress),
+                            world_info,
                         )
                         .await
                     }
@@ -232,6 +242,15 @@ impl Reentry {
             tr!("Cancelling sign-in…").to_owned()
         } else {
             let wait = (*self.progress.as_mut()?.borrow_and_update())?;
+            // Keep the queue and World information together in the login form.
+            // Admission and its retries continue independently of this presentation.
+            if self
+                .world_info
+                .as_ref()
+                .is_some_and(|info| info.has_changed().is_ok() && info.borrow().is_none())
+            {
+                return None;
+            }
             if self
                 .waiting
                 .as_ref()
@@ -257,6 +276,16 @@ impl Reentry {
         }
         self.last_wait_text = Some(text.clone());
         Some(text)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn world_info_text(&self) -> Option<String> {
+        self.world_info.as_ref()?.borrow().clone()
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn take_world_info(&mut self) -> Option<String> {
+        self.world_info.take()?.borrow().clone()
     }
 
     /// Both initial admission and subsequent admissions start play through this same path.
@@ -290,6 +319,7 @@ impl Reentry {
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled)
         {
+            self.world_info = None;
             Err(GameplayEntryError::Rejected(
                 PublicClass::SessionUnavailable,
             ))
@@ -309,6 +339,12 @@ impl Reentry {
             }
             let details = project(&admitted);
             let (view, link) = self.client.start_play(admitted)?;
+            #[cfg(bevy_shell)]
+            if self.world_info_text().is_none()
+                && let Some(updates) = self.world_info.take()
+            {
+                let _ = self.client.runtime.spawn(link.receive_world_info(updates));
+            }
             self.bulletin = bulletin;
             Ok((view, link, details))
         });

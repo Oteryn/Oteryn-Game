@@ -331,11 +331,14 @@ impl HostOwner {
         if self.entry.as_ref().is_some_and(Reentry::is_entering) {
             self.phase = Phase::Entering;
         }
-        if let Some(message) = self
-            .entry
-            .as_mut()
-            .and_then(|e| e.poll_wait(std::time::Instant::now()))
-        {
+        if let Some(message) = self.entry.as_mut().and_then(|entry| {
+            let mut message = entry.poll_wait(std::time::Instant::now())?;
+            if let Some(info) = entry.world_info_text() {
+                message.push('\n');
+                message.push_str(&info);
+            }
+            Some(message)
+        }) {
             self.status.clone_from(&message);
             self.login.form.feedback(message);
         }
@@ -346,7 +349,17 @@ impl HostOwner {
             && let Some(result) = self.entry.as_mut().and_then(Reentry::poll)
         {
             let bulletin = self.entry.as_mut().and_then(Reentry::take_bulletin);
+            let world_info = self.entry.as_mut().and_then(Reentry::take_world_info);
             self.finish_admission(result, bulletin);
+            if let Some(info) = world_info {
+                if let Some(play) = &self.play {
+                    play.link.world_login_notice(info);
+                } else if self.phase == Phase::Offline {
+                    self.login
+                        .form
+                        .feedback(format!("{}\n{}", self.status, info));
+                }
+            }
             if self.phase == Phase::Closed {
                 return;
             }

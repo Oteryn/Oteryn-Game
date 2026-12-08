@@ -343,7 +343,7 @@ fn forge_world_open_resume_rejects_malformed_before_gameplay()
 }
 
 #[test]
-fn forge_world_open_resume_replies_unavailable_with_either_capability_missing()
+fn forge_world_open_resume_replays_unavailable_with_either_capability_missing()
 -> Result<(), Box<dyn Error + Send + Sync>> {
     for supported in [&FULL[..5], &[4, 6, 12, 14, CAPABILITY_FORGE_WORLD_OPEN_V1]] {
         for valid in [false, true] {
@@ -402,7 +402,6 @@ fn resumed_forge_refusal(
                             },
                         )
                     };
-                    // Replacement bytes cannot change either the original refusal or the capability gate.
                     let first = if valid_request {
                         &valid[..]
                     } else {
@@ -418,6 +417,9 @@ fn resumed_forge_refusal(
                         .iter()
                         .filter_map(|frame| decode_wire_envelope(frame).ok())
                         .filter(|envelope| envelope.message_type() == MessageType::CommandResult);
+                    assert_eq!(authority.input_calls.get(), 0, "entered gameplay input");
+                    assert_eq!(authority.training_calls.get(), 0);
+                    assert_eq!(authority.calls.get(), 0);
                     for expected_status in [
                         status,
                         CommandStatus::DuplicateReplay,
@@ -437,10 +439,10 @@ fn resumed_forge_refusal(
                         );
                     }
                     assert!(results.next().is_none());
-                    assert_eq!(authority.terminalized.get(), Some(command_id));
-                    assert_eq!(authority.input_calls.get(), 0, "entered gameplay input");
-                    assert_eq!(authority.training_calls.get(), 0);
-                    assert_eq!(authority.calls.get(), 0);
+                    assert_eq!(
+                        authority.terminalized.get(),
+                        (status == CommandStatus::Rejected).then_some(command_id)
+                    );
                     assert!(matches!(
                         end,
                         ConnectionEnd::AdmittedThenDisconnected(ended)

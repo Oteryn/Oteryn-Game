@@ -131,3 +131,61 @@ fn party_mark_images(
     }
     Ok(images)
 }
+
+#[test]
+fn background_party_icon_refusals_appear_in_battle_feedback() -> TestResult {
+    use crate::combat_input::PlayCommand;
+    use oteryn_client_runtime::{
+        boss_encounter::COMMAND_BUSY_REFUSAL,
+        raw_feature::{CommandStatus, GatedCommandResult},
+    };
+    for (payload, expected) in [
+        (vec![], "The server refused the party icon request."),
+        (vec![0xff], "Invalid party icons reply"),
+        (
+            COMMAND_BUSY_REFUSAL.to_vec(),
+            "The server is busy. Party icons will retry shortly.",
+        ),
+    ] {
+        let (mut app, mut commands, outbox) = super::super::tests::app()?;
+        outbox.bevy_pvp_initialize();
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            let play = owner.play.as_mut().ok_or("play")?;
+            assert!(!play.link.party_skull_panel().open);
+            play.view
+                .tick(&play.link)
+                .map_err(|error| format!("{error:?}"))?;
+        }
+        let command = std::iter::from_fn(|| commands.try_recv().ok())
+            .find_map(|command| match command {
+                PlayCommand::Feature(command) if command.kind == 155 => Some(command),
+                _ => None,
+            })
+            .ok_or("background icon query")?;
+        assert!(command.payload.is_empty());
+        outbox.bevy_pvp_result(
+            &command,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: if payload == [0xff] {
+                    CommandStatus::Accepted
+                } else {
+                    CommandStatus::Rejected
+                },
+                payload,
+            },
+        );
+        app.update();
+        let world = app.world_mut();
+        assert!(
+            world
+                .query_filtered::<&Text, With<super::Feedback>>()
+                .iter(world)
+                .any(|text| text.0.contains(expected)),
+            "{expected}"
+        );
+    }
+    Ok(())
+}

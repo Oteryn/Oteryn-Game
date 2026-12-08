@@ -2,6 +2,7 @@ mod analytics;
 mod backup_list;
 mod bazaar_custody;
 mod channel;
+mod console_slice;
 mod gpo_7;
 mod metrics_exporter;
 mod node_identity;

@@ -116,6 +116,36 @@ pub(super) async fn prepare_channel(
         ),
         None => (channel_pin, movement_cells),
     };
+    if let Some(world) = &bundle
+        && let Some((default_town, temples)) =
+            crate::node::offline_admin::TempleMap::qualified_temples(world.base())
+    {
+        let temples = temples
+            .into_iter()
+            .map(|(town, cell)| {
+                (
+                    town.to_string(),
+                    serde_json::json!([cell.x, cell.y, cell.floor]),
+                )
+            })
+            .collect();
+        root.record_activation_temples(
+            proof,
+            crate::durability::content_activation::ActivationTempleCatalogue {
+                world: material.world,
+                channel: material.channel,
+                sequence: channel_pin.activation_sequence(),
+                artifact: channel_pin.server_artifact_digest(),
+                map: world.map_revision_digest(),
+                frame: world.frame_binding_digest(material.world),
+                bundle: world.base().digest(),
+                default_town,
+                temples: serde_json::Value::Object(temples),
+            },
+        )
+        .await
+        .map_err(|_| BootError::ContentActivation("offline temple catalogue"))?;
+    }
     boot_report::loaded(Step::Maps, 1); // One active Channel map, bundle or native entry.
     boot_report::start(Step::Houses);
     let houses = bundle.as_ref().map_or(0, |world| {

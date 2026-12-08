@@ -70,7 +70,11 @@ pub(crate) struct Database {
 }
 
 impl Database {
-    async fn create(admin_url: String, name: &str) -> TestResult<Self> {
+    pub(crate) async fn create(
+        admin_url: String,
+        name: &str,
+        migrator: &sqlx::migrate::Migrator,
+    ) -> TestResult<Self> {
         if !admin_url.starts_with("postgresql://oteryn_test_admin:")
             || !admin_url.rsplit_once('@').is_some_and(|(_, host)| {
                 host.strip_prefix("127.0.0.1:")
@@ -106,9 +110,7 @@ impl Database {
             if version != oteryn_gameplay_durability::CANONICAL_POSTGRES_SERVER_VERSION_NUM {
                 return Err("canonical target is PostgreSQL 18.6".into());
             }
-            oteryn_gameplay_durability::GAME_MIGRATOR
-                .run(&mut connection)
-                .await?;
+            migrator.run(&mut connection).await?;
             connection.close().await?;
             Ok(())
         }
@@ -127,7 +129,7 @@ impl Database {
         }
     }
 
-    async fn cleanup(self) -> TestResult {
+    pub(crate) async fn cleanup(self) -> TestResult {
         let mut admin = sqlx::PgConnection::connect(&self.admin_url).await?;
         admin
             .execute(sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -318,7 +320,8 @@ impl Harness {
         seed_session: bool,
         birth_vocation: Option<&'static str>,
     ) -> TestResult<Self> {
-        let database = Database::create(admin, tag).await?;
+        let database =
+            Database::create(admin, tag, &oteryn_gameplay_durability::GAME_MIGRATOR).await?;
         let cleanup = database.clone();
         let tag = tag.to_owned();
         let setup = tokio::task::LocalSet::new()
@@ -426,6 +429,29 @@ impl Harness {
         )))
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    /// The policy revision carried by the readiness publication for this fixture's scope.
+    pub(crate) async fn readiness_world_policy_revision(&self) -> TestResult<String> {
+        let key = AdmissionAuthorityGuardKeyV1::Runtime(scope()?);
+        let publication =
+            crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(
+                self.root.clone(),
+            )
+            .load(std::slice::from_ref(&key))
+            .await
+            .map_err(debug)?
+            .pop()
+            .flatten()
+            .ok_or("runtime readiness publication")?;
+        let AdmissionAuthorityGuardStateV1::Runtime {
+            world_policy_revision,
+            ..
+        } = publication.state
+        else {
+            return Err("runtime readiness state".into());
+        };
+        Ok(world_policy_revision)
     }
 
     pub(crate) async fn root_revision(&self) -> TestResult<String> {
@@ -569,7 +595,7 @@ pub(crate) async fn publish_readiness_for_scope(
             ruleset_revision: "ruleset-1".into(),
             content_revision: "content-1".into(),
             map_revision: "map-1".into(),
-            world_policy_revision: "world-policy-1".into(),
+            world_policy_revision: "policy-1".into(),
             offer_revision: "offer-1".into(),
         },
     };

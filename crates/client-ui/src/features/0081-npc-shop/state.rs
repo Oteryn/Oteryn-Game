@@ -225,10 +225,32 @@ impl LiveShop {
         self.pending = false;
         self.pending_pack_in_backpacks = None;
         self.feedback = match result {
-            NpcIntentDisposition::Ok => tr!("Completed").into(),
-            NpcIntentDisposition::InsufficientFunds => tr!("Insufficient funds").into(),
-            NpcIntentDisposition::InsufficientCapacity => tr!("Capacity").into(),
-            _ => lfmt!("Trade refused: {result:?}", result = result),
+            NpcIntentDisposition::Ok | NpcIntentDisposition::InsufficientFunds => {
+                crate::npc_dialogue::intent_feedback(result).into()
+            }
+            NpcIntentDisposition::Stale => format!(
+                "{}\n{}",
+                tr!("NPC shop refused: stale catalogue or price"),
+                tr!("The shop quote changed. Check the new price before trading")
+            ),
+            NpcIntentDisposition::InsufficientCapacity => {
+                tr!("Trade refused: insufficient backpack space or carrying capacity").into()
+            }
+            _ => {
+                let reason = match result {
+                    NpcIntentDisposition::NotInRange => tr!("NPC shop refused: not in range"),
+                    NpcIntentDisposition::NoConversation => {
+                        tr!("NPC shop refused: no open conversation")
+                    }
+                    NpcIntentDisposition::RateLimited => tr!("NPC shop refused: rate limited"),
+                    _ => tr!("NPC shop request rejected"),
+                };
+                let guidance = lfmt!(
+                    "Trade refused: {}",
+                    crate::npc_dialogue::intent_feedback(result)
+                );
+                format!("{reason}\n{guidance}")
+            }
         };
     }
     pub fn text(&self) -> String {

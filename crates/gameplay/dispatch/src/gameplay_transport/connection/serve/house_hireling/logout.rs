@@ -8,43 +8,88 @@ pub(in crate::gameplay_transport::connection::serve) struct Outcome {
 }
 
 impl Queue {
+    async fn hold_logout_frame(
+        &mut self,
+        stream: &mut (impl AsyncWrite + Unpin),
+        authority: &impl FreshAdmissionAuthority,
+        ingress: &mut route::WaitingCommands<'_>,
+        held: HeldFrame,
+    ) -> Result<bool, ServeEnd> {
+        if ingress
+            .consume_duplicate(stream, authority, &held.frame)
+            .await?
+        {
+            return Ok(false);
+        }
+        let second = route::second_logout(
+            &held.frame,
+            *ingress.admitted,
+            ingress.require_session_binding,
+            ingress.commands.next_command_id(),
+        );
+        self.held.push_back(held);
+        Ok(second)
+    }
+
     pub(in crate::gameplay_transport::connection::serve) async fn logout<S, A>(
         &mut self,
         stream: &mut S,
         authority: &A,
-        admitted: AdmittedSession,
         original: crate::gameplay_transport::PendingCommand,
+        mut ingress: route::WaitingCommands<'_>,
     ) -> Outcome
     where
-        S: AsyncRead + Unpin,
+        S: AsyncRead + AsyncWrite + Unpin,
         A: FreshAdmissionAuthority,
     {
-        let generation = admitted.continuity.connection_generation;
-        let mut second = self
-            .held
-            .iter()
-            .any(|(frame, _, _)| is_logout_command(frame, generation));
+        let mut second = false;
         let mut lost = false;
-        let mut logout = std::pin::pin!(authority.logout(admitted));
+        for _ in 0..self.held.len() {
+            let Some(held) = self.held.pop_front() else {
+                break;
+            };
+            match self
+                .hold_logout_frame(stream, authority, &mut ingress, held)
+                .await
+            {
+                Ok(another) => second |= another,
+                Err(_) => {
+                    lost = true;
+                    break;
+                }
+            }
+        }
+        let mut logout = std::pin::pin!(authority.logout(*ingress.admitted));
         let reply = loop {
             let reading = !lost && self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
-            let mut read = std::pin::pin!(self.frames.next(stream));
-            let next = std::future::poll_fn(|cx| {
-                if let std::task::Poll::Ready(reply) = logout.as_mut().poll(cx) {
-                    return std::task::Poll::Ready(Ok(reply));
-                }
-                if reading && let std::task::Poll::Ready(frame) = read.as_mut().poll(cx) {
-                    return std::task::Poll::Ready(Err(frame));
-                }
-                std::task::Poll::Pending
-            })
-            .await;
+            let next = {
+                let mut read = std::pin::pin!(self.frames.next(stream));
+                std::future::poll_fn(|cx| {
+                    if let std::task::Poll::Ready(reply) = logout.as_mut().poll(cx) {
+                        return std::task::Poll::Ready(Ok(reply));
+                    }
+                    if reading && let std::task::Poll::Ready(frame) = read.as_mut().poll(cx) {
+                        return std::task::Poll::Ready(Err(frame));
+                    }
+                    std::task::Poll::Pending
+                })
+                .await
+            };
             match next {
                 Ok(reply) => break reply,
                 Err(Ok(frame)) => {
-                    second |= is_logout_command(&frame, generation);
-                    self.held
-                        .push_back((frame, false, tokio::time::Instant::now()));
+                    let held = HeldFrame {
+                        frame,
+                        arrived_while_buffered: false,
+                        received_at: tokio::time::Instant::now(),
+                    };
+                    match self
+                        .hold_logout_frame(stream, authority, &mut ingress, held)
+                        .await
+                    {
+                        Ok(another) => second |= another,
+                        Err(_) => lost = true,
+                    }
                 }
                 Err(Err(_)) => lost = true,
             }

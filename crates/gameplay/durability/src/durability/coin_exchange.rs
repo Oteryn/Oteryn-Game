@@ -105,7 +105,6 @@ impl DurabilityRoot {
                     if character != fence.character_id.as_bytes()
                         || world != fence.runtime_scope.world_id().as_bytes()
                         || row.try_get::<Option<Vec<u8>>, _>("item_source")?.is_none()
-                        || row.try_get::<Option<Vec<u8>>, _>("converter_source")?.is_some()
                     {
                         return Err(DurabilityError::InvalidStoredState);
                     }
@@ -373,6 +372,51 @@ pub mod audit_commit_probe {
 }
 
 impl DurabilityRoot {
+    pub async fn read_magic_converter_toggle(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        transaction_id: [u8; 16],
+        converter: [u8; 16],
+    ) -> Result<Option<bool>, DurabilityError> {
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_type2_transaction(holder, deadline).await?;
+                    assert_recovery_fence(&mut tx, &record).await?;
+                    if super::character_progression::assert_item_only_fence(
+                        &mut tx, &fence, &node,
+                    )
+                    .await?
+                    .is_err()
+                    {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let replay = sqlx::query("SELECT uuid_send(item_instance_id) AS item,definition_after_production_key FROM game_item_timed_state_writes WHERE transaction_id=encode($1,'hex')::uuid AND cause=9")
+                        .bind(transaction_id.as_slice())
+                        .fetch_optional(&mut **tx)
+                        .await?;
+                    let Some(replay) = replay else {
+                        tx.commit(deadline).await?;
+                        return Ok(None);
+                    };
+                    if replay.try_get::<Vec<u8>, _>("item")? != converter {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    let on = replay.try_get::<String, _>("definition_after_production_key")?
+                        == MAGIC_CONVERTER_ACTIVE;
+                    tx.commit(deadline).await?;
+                    Ok(Some(on))
+                })
+            })
+            .await
+    }
+
     /// MAGICCONV: toggle a carried magic gold converter between its two admitted forms.
     /// The charge row moves unchanged with the definition under one cause-9 timed write.
     /// `transaction_id` is derived from the command, so a retry replays the committed toggle.
@@ -459,6 +503,10 @@ impl DurabilityRoot {
                 return Err(DurabilityError::InvalidStoredState);
             }
             tx.commit(deadline).await?;
+            #[cfg(any(test, feature = "test-support"))]
+            if magic_toggle_fault::armed() {
+                return Err(DurabilityError::CommitOutcomeUnknown);
+            }
             Ok(Some(after.production_key == MAGIC_CONVERTER_ACTIVE))
         })).await
     }
@@ -466,6 +514,24 @@ impl DurabilityRoot {
 
 pub const MAGIC_CONVERTER_INACTIVE: &str = "oteryn:item.tibia.i28525";
 pub const MAGIC_CONVERTER_ACTIVE: &str = "oteryn:item.tibia.i28526";
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod magic_toggle_fault {
+    use std::future::Future;
+
+    tokio::task_local! {
+        static POST_COMMIT_UNKNOWN: ();
+    }
+
+    /// Loses a successful toggle acknowledgement only after its PostgreSQL COMMIT.
+    pub async fn post_commit_unknown<F: Future>(operation: F) -> F::Output {
+        POST_COMMIT_UNKNOWN.scope((), operation).await
+    }
+
+    pub(super) fn armed() -> bool {
+        POST_COMMIT_UNKNOWN.try_with(|()| ()).is_ok()
+    }
+}
 
 async fn lock(
     tx: &mut super::item_mint_audit::Type2Transaction<'_>,

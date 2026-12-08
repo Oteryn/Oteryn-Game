@@ -1,15 +1,24 @@
 {
   "mechanic": "0631-house-podium-projection",
   "kind": "handlers",
-  "id": "0631-house-podium-projection-unsupported",
-  "status": "unsupported",
-  "reason": "Native Renown appearance editing and rendering are pending client integration.",
+  "id": "0631-house-podium-projection-handler",
+  "status": "supported",
   "commands": [],
+  "direction": "client_to_server",
+  "capability": 631,
+  "entry_owner": "native",
+  "entry": "features/0150-house-podium/protocol.rs::command",
+  "test": "bevy_shell/gameplay_dialogs/furniture_tests.rs::podium_form_round_trips_full_projection_and_set",
+  "shared_commands": [
+    174,
+    175,
+    176
+  ],
   "not_applicable": {
-    "state": "The existing panel stores one display key.",
-    "protocol": "The native client has yet to select capability 631.",
-    "view": "The existing podium panel renders the legacy display.",
-    "input": "The existing panel sends the legacy request.",
-    "settings": "The capability adds no client setting."
+    "state": "The podium draft retains the full appearance and visibility flags.",
+    "protocol": "The negotiated projection and set use the full podium codecs.",
+    "view": "The native podium form displays the confirmed appearance.",
+    "input": "The native podium form edits and submits the appearance.",
+    "settings": "The layout follows session negotiation."
   }
 }

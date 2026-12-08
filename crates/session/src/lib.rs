@@ -477,6 +477,10 @@ pub use entities::WorldEntities;
 pub use error::SessionError;
 use framing::*;
 pub use framing::{read_frame, write_frame};
+pub use oteryn_protocol_oteryn::{
+    COMMAND_BUSY_REFUSAL,
+    cyclopedia::{CAPABILITY_SUBAREA_V1, COMMAND_TYPE_SUBAREA_QUERY},
+};
 pub use outcomes::*;
 
 /// Optional server-executed Gem modifier presentation.

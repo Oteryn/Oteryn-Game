@@ -45,6 +45,15 @@ pub(in crate::gameplay_transport) fn original_wire(
         .flatten()
 }
 
+pub(in crate::gameplay_transport) fn probed_wire(reference: CommandRef) -> Option<Vec<u8>> {
+    PROBED_COMMAND
+        .try_with(|command| {
+            (command.reference == reference).then(|| command.payload.clone())
+        })
+        .ok()
+        .flatten()
+}
+
 pub(in crate::gameplay_transport::connection) async fn after_probe<F: Future>(
     session: GameSessionId,
     command: ClientCommandView<'_>,

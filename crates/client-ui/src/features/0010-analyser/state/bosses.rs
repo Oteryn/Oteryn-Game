@@ -1,6 +1,9 @@
 //! Analyser projection over existing boss owners; no invented kills or reward grants.
 use super::Panel;
-use crate::{boss_encounter::BossEncounterPanel, boss_rewards::BossRewardsPanel};
+use crate::{
+    boss_encounter::{BossEncounterPanel, boss_label},
+    boss_rewards::BossRewardsPanel,
+};
 use oteryn_client_runtime::boss_rewards::{
     BossRewardsReply, BossRewardsResponse, CommandStatus, boss_rewards,
 };
@@ -76,14 +79,11 @@ pub fn rows<'a>(panel: &Panel, bosses: &'a BossEncounterPanel) -> Vec<&'a (Strin
         .iter()
         .filter(|(key, _)| {
             key.to_lowercase().contains(&query)
-                || bosses
-                    .boss_names
-                    .get(key)
-                    .is_some_and(|name| name.to_lowercase().contains(&query))
+                || boss_label(bosses, key).to_lowercase().contains(&query)
         })
         .collect::<Vec<_>>();
     if panel.display.boss_name_order {
-        rows.sort_by_key(|(key, _)| bosses.boss_names.get(key).unwrap_or(key).to_lowercase());
+        rows.sort_by_key(|(key, _)| boss_label(bosses, key).to_lowercase());
     } else {
         rows.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
     }
@@ -110,7 +110,7 @@ pub fn text_at(
             text.push_str("No matching cooldown records on this page\r\n");
         }
         for (key, deadline) in rows {
-            let key = bosses.boss_names.get(key).unwrap_or(key);
+            let key = boss_label(bosses, key);
             let remaining = deadline
                 .saturating_sub(snapshot.now)
                 .saturating_sub(elapsed);
@@ -155,7 +155,7 @@ pub fn text_at(
             let _ = lwrite!(
                 text,
                 "{} | {} items | death {} | expires {}\r\n",
-                entry.boss_key,
+                boss_label(bosses, &entry.boss_key),
                 entry.item_count,
                 death,
                 entry.expires_at_unix_ms

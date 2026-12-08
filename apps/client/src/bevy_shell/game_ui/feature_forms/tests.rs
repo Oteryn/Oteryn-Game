@@ -356,6 +356,7 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
         }
     );
     outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Browse(boss_rewards::BrowseReply {
             status: boss_rewards::BossRewardStatus::Ok,
@@ -391,6 +392,7 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
     };
     assert_eq!((take.death, take.ordinal), ([9; 16], 4));
     outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Collect(boss_rewards::CollectReply {
             status: boss_rewards::BossRewardStatus::Ok,
@@ -404,6 +406,22 @@ fn boss_rewards_key_browses_the_typed_death_and_shows_the_server_rows() -> TestR
         return Err("boss reward collect all missing".into());
     };
     assert_eq!(all.death, None);
+    outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
+        status: CommandStatus::Accepted,
+        reply: Some(BossRewardsReply::Collect(boss_rewards::CollectReply {
+            status: boss_rewards::BossRewardStatus::Ok,
+            moved: 2,
+            remaining: 0,
+        })),
+    });
+    app.update();
+    assert!(
+        app.world_mut()
+            .query_filtered::<&Text, With<Summary>>()
+            .iter(app.world())
+            .any(|text| text.0.contains("Moved 2. 0 remaining."))
+    );
     Ok(())
 }
 
@@ -444,6 +462,7 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
         return Err("boss reward browse missing".into());
     };
     outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: [(700, "Silver sword".into())].into(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Browse(boss_rewards::BrowseReply {
             status: boss_rewards::BossRewardStatus::Ok,
@@ -458,13 +477,14 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
         })),
     });
     app.update();
-    assert!(summary(&mut app).contains("#4: item 700 x3"));
+    assert!(summary(&mut app).contains("#4: Silver sword x3"));
     click(&mut app, Some(1))?;
     let PlayCommand::BossRewards(BossRewardsCommand::Take(take)) = commands.try_recv()? else {
         return Err("boss reward take missing".into());
     };
     assert_eq!((take.death, take.ordinal), ([9; 16], 4));
     outbox.bevy_boss_rewards_result(&BossRewardsResponse {
+        item_names: Default::default(),
         status: CommandStatus::Accepted,
         reply: Some(BossRewardsReply::Collect(boss_rewards::CollectReply {
             status: boss_rewards::BossRewardStatus::Ok,
@@ -475,10 +495,11 @@ fn boss_rewards_collect_removes_the_collected_rows_from_the_form() -> TestResult
     app.update();
     let shown = summary(&mut app);
     assert!(
-        !shown.contains("#4: item 700 x3"),
+        !shown.contains("#4: Silver sword x3"),
         "the collected reward is still listed: {shown}"
     );
     assert!(shown.contains("Enter the server death id, then browse"));
+    assert!(shown.contains("Moved 1. 0 remaining."), "{shown}");
     Ok(())
 }
 

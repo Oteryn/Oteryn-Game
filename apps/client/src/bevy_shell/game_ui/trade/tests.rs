@@ -220,7 +220,7 @@ fn refusal_reenables_accept_and_source_grid_never_displays_internal_identifiers(
     outbox.bevy_trade_response(&PlayerTradeResponse {
         status: CommandStatus::Rejected,
         result: player_trade::ResultCode::PartnerBusy,
-        state: panel().state.ok_or("state")?,
+        state: Some(panel().state.ok_or("state")?),
     });
     app.update();
     let accept = control(&mut app, Kind::Accept)?;
@@ -447,7 +447,7 @@ fn source_offer_clicks_and_reject_use_existing_look_and_cancel_commands() -> Tes
     outbox.bevy_trade_response(&PlayerTradeResponse {
         status: CommandStatus::Accepted,
         result: player_trade::ResultCode::Offered,
-        state: response,
+        state: Some(response),
     });
     app.update();
     assert!(
@@ -514,7 +514,7 @@ fn labelled_offer_inspection_routes_each_side_and_displays_server_description() 
         outbox.bevy_trade_response(&PlayerTradeResponse {
             status: CommandStatus::Accepted,
             result: player_trade::ResultCode::Offered,
-            state: reply,
+            state: Some(reply),
         });
         app.update();
         assert!(

@@ -139,7 +139,7 @@ impl PlayView {
             y: self.own.y,
             floor: self.floor,
         });
-        self.target_walk_feedback = link.target_walk_feedback();
+        self.movement = link.movement_status();
         self.pump_touch_step(link);
         // One chronological queue: each input goes out in the order it was given. A step still
         // in flight holds back the arrow and what was given after it.

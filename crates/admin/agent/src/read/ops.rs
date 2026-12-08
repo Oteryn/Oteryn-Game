@@ -14,6 +14,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 const BUDGET: usize = 32 * 1024 * 1024;
 const SCRAPE_BYTES: usize = 1024 * 1024;
 const LOG_BYTES: u64 = 1024 * 1024;
+pub(crate) static LOG_READER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -392,7 +393,6 @@ pub(super) async fn logs(
     if from < 0 || from >= to || to - from > 400 * 86400 * 1_000_000_000i128 {
         return Err(E::AdmInvalidParams);
     }
-    static LOG_READER: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(1);
     let permit = LOG_READER.try_acquire().map_err(|_| E::AdmBusy)?;
     let path = source.path.clone();
     let (bytes, first) = oteryn_task_supervisor::spawn_blocking_lifecycle_supervised(

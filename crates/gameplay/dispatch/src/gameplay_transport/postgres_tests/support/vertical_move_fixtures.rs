@@ -41,6 +41,9 @@ pub(super) async fn scenario(admin: String, case: u8, use_bundle: bool) -> TestR
 pub(super) enum RopeUse {
     Climb,
     Pull,
+    PullLostAck,
+    PullAuthoredMintAckLost,
+    PullAuthoredMintRollback,
     PullFromFullLanding,
     PullInterrupted,
     PullCreature,
@@ -56,6 +59,7 @@ pub(super) enum RopeUse {
     CoveredHandle,
     GroundHandle,
     GroundHandleExplicit,
+    GroundHandleBusy,
     Jam,
     /// The jam's durable commit meets a busy holder.
     JamBusy,
@@ -78,6 +82,9 @@ impl RopeUse {
         matches!(
             self,
             Self::Pull
+                | Self::PullLostAck
+                | Self::PullAuthoredMintAckLost
+                | Self::PullAuthoredMintRollback
                 | Self::PullInterrupted
                 | Self::PullFromFullLanding
                 | Self::PullCreature
@@ -97,7 +104,10 @@ impl RopeUse {
     }
 
     fn ground_handle(self) -> bool {
-        matches!(self, Self::GroundHandle | Self::GroundHandleExplicit)
+        matches!(
+            self,
+            Self::GroundHandle | Self::GroundHandleExplicit | Self::GroundHandleBusy
+        )
     }
 
     fn covered(self) -> bool {
@@ -128,6 +138,9 @@ async fn run(
     use_bundle: bool,
     tool: Option<(&str, u32, RopeUse)>,
 ) -> TestResult {
+    let probe_exhausted = crate::gameplay_transport::item_craft::rope::ROPE_INSTANCE_PROBE_BUSY
+        .try_with(std::cell::Cell::get)
+        .is_ok();
     let h =
         Harness::create_with_admission_seed(admin, &format!("vertical_move_{case}"), false, false)
             .await?;
@@ -138,6 +151,18 @@ async fn run(
         .open_character_authority(&seal)
         .await
         .map_err(debug)?;
+    let recovery = if tool.is_some_and(|(_, _, action)| {
+        matches!(
+            action,
+            RopeUse::PullLostAck
+                | RopeUse::PullAuthoredMintAckLost
+                | RopeUse::PullAuthoredMintRollback
+        )
+    }) {
+        Some(super::house_transfer_fixtures::RecoverySource::start(&h).await?)
+    } else {
+        None
+    };
     let world = crate::foundation::WorldId::decode(&id(42)).map_err(debug)?;
     let (controller, pin) = production_generation_with_source(
         world,
@@ -161,6 +186,13 @@ async fn run(
                     Some(crate::map::door::DoorUse::Toggled { open: true, .. })
                 ));
                 bundle
+            }
+            Some((
+                _,
+                _,
+                RopeUse::PullAuthoredMintAckLost | RopeUse::PullAuthoredMintRollback,
+            )) => {
+                vertical_movement::world_with_authored_rope_hole(world, channel)
             }
             Some((_, _, action)) if action.pulls() => vertical_movement::world_with_rope_hole(
                 world,
@@ -258,6 +290,9 @@ async fn run(
         None
     };
     let mut owner = deps.owner(&h, &authority);
+    if let Some(recovery) = &recovery {
+        owner.evidence = &recovery.evidence;
+    }
     owner.active_generation = Some(active);
     owner.premium_coordinator = premium.as_ref();
     owner.movement_cells = (room.movement_cells()).into();
@@ -382,7 +417,12 @@ async fn run(
         let repetitions = if action == RopeUse::Jam { 10 } else { 1 };
         let mut entries = vec![(tool, 1); repetitions];
         // The doorway variant keeps the pulled player's doorway free of items.
-        let ground_coin = action.ground_handle() || (pull && !action.pulls_from_door());
+        let authored_pull = matches!(
+            action,
+            RopeUse::PullAuthoredMintAckLost | RopeUse::PullAuthoredMintRollback
+        );
+        let ground_coin =
+            action.ground_handle() || (pull && !action.pulls_from_door() && !authored_pull);
         if ground_coin {
             entries.push(("oteryn:item.tibia.i3031", if pull { 7 } else { 1 }));
         }
@@ -676,6 +716,259 @@ async fn run(
                 use_with_position: None,
                 use_with_map_item: Some(map_target.clone()),
             };
+            if matches!(
+                action,
+                RopeUse::PullLostAck
+                    | RopeUse::PullAuthoredMintAckLost
+                    | RopeUse::PullAuthoredMintRollback
+            ) {
+                use crate::foundation::{CommandId, CommandRef};
+                use crate::gameplay_transport::{
+                    connection::{ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted},
+                    item_craft::rope::ROPE_PULL_LOST_ACK,
+                    loop_move::map_pickup::{MAP_MINT_ACK_LOST, MAP_MINT_ROLLBACK},
+                    session_ingress::{ItemMutationReceipt, MapPickupReply, UseReceipt},
+                };
+                use std::{cell::RefCell, sync::Arc};
+                use tokio::io::AsyncWriteExt;
+                use tokio::sync::Notify;
+
+                assert_eq!(command_id, admitted.continuity.next_command_id);
+                admitted.runtime_actor = Some(actor);
+                admitted.first_entry = FirstEntryOutcome::Positioned;
+                admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+                admitted.continuity.selected_capabilities =
+                    crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                        owner.offered_capabilities(),
+                        &[4, 6, 11, 15, 18],
+                    )
+                    .ok_or("rope capability offer")?;
+                let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(
+                    &UseIntent {
+                        target: UseTarget::ItemByDefinition(definition),
+                        ..intent
+                    },
+                )
+                .map_err(debug)?;
+                let frame = oteryn_protocol_oteryn::encode_client_command(
+                    admitted.continuity.connection_generation,
+                    &oteryn_protocol_oteryn::ClientCommandValue {
+                        command_id,
+                        command_type:
+                            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                        payload: &payload,
+                    },
+                )
+                .map_err(debug)?;
+                let last_sequence = admitted.continuity.server_sequence;
+                let (mut server, mut client) = tokio::io::duplex(1 << 20);
+                crate::gameplay_transport::tcp_tls::write_frame(&mut client, &frame).await?;
+                client.shutdown().await?;
+                let serve = crate::durability::DurabilityRoot::with_holder_owner(serve_admitted(
+                    &mut server,
+                    admitted,
+                    &owner,
+                    IDLE_LIVENESS,
+                ));
+                let end = if authored_pull {
+                    let barrier = Arc::new((Notify::new(), Notify::new()));
+                    let release = Arc::clone(&barrier);
+                    let serve = MAP_MINT_ACK_LOST.scope(RefCell::new(Some(barrier)), serve);
+                    let serve = async {
+                        if action == RopeUse::PullAuthoredMintRollback {
+                            MAP_MINT_ROLLBACK.scope((), serve).await
+                        } else {
+                            serve.await
+                        }
+                    };
+                    tokio::time::timeout(std::time::Duration::from_secs(30), async move {
+                        let release = async move {
+                            release.0.notified().await;
+                            release.1.notify_one();
+                        };
+                        let (end, ()) = tokio::join!(serve, release);
+                        end
+                    })
+                    .await
+                    .map_err(|_| "authored rope ground-drop fault hook timed out")?
+                } else {
+                    ROPE_PULL_LOST_ACK.scope((), serve).await
+                };
+                let ConnectionEnd::AdmittedThenDisconnected(lost) = end else {
+                    return Err(format!("lost rope-pull acknowledgement ended with {end:?}").into());
+                };
+                let reference = CommandRef::new(
+                    lost.game_session_id,
+                    CommandId::new(command_id).map_err(debug)?,
+                );
+                let moved = if authored_pull {
+                    None
+                } else {
+                    let moved = rope_pull_position(&h).await?;
+                    assert_eq!(moved, (11, 11, -7, 7, 2));
+                    Some(moved)
+                };
+                let ingress = &owner.states.command_ingress;
+                assert!(ingress.pending_reconciliation(reference));
+                let (pending, original, receipt) = ingress
+                    .pending_use_receipt(lost.game_session_id, lost.item_fence)
+                    .flatten()
+                    .ok_or("one outstanding rope-pull receipt")?;
+                assert_eq!(pending, reference);
+                assert_eq!(original, payload);
+                if authored_pull {
+                    assert!(matches!(
+                        receipt,
+                        UseReceipt::ItemMutation(receipt)
+                            if matches!(
+                                receipt.as_ref(),
+                                ItemMutationReceipt::MapPickup {
+                                    reply: MapPickupReply::ItemUse,
+                                    ..
+                                }
+                            )
+                    ));
+                } else {
+                    assert!(matches!(
+                        receipt,
+                        UseReceipt::ItemMutation(receipt)
+                            if matches!(receipt.as_ref(), ItemMutationReceipt::RopePull)
+                    ));
+                }
+                owner.root.await_ready().await?;
+                if action == RopeUse::PullAuthoredMintRollback {
+                    let mut runtime = deps.runtime.lock().await;
+                    position_fixture_actor(
+                        &mut runtime,
+                        room.movement_cells(),
+                        actor,
+                        session,
+                        at(11, 10, 8),
+                    )?;
+                }
+                assert_eq!(
+                    owner
+                        .lose_control_for_cause(lost, std::time::Duration::ZERO, None)
+                        .await,
+                    crate::gameplay_transport::connection::ControlLossResult::Recorded
+                );
+                let (resumed, replay, snapshot_chunks) =
+                    super::item_mutation_receipt::resume_replay_command_with_snapshot(
+                        &owner,
+                        lost,
+                        reference,
+                        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                        &payload,
+                        last_sequence,
+                    )
+                    .await?;
+                assert_eq!(resumed.continuity.next_command_id, command_id + 1);
+                assert!(!ingress.pending_reconciliation(reference));
+                let expected = if action == RopeUse::PullAuthoredMintRollback {
+                    UseDisposition::Rejected
+                } else {
+                    UseDisposition::Committed
+                };
+                assert_eq!(
+                    oteryn_protocol_oteryn::world_object::decode_use_result(&replay)
+                        .map_err(debug)?,
+                    expected
+                );
+                if let Some(moved) = moved {
+                    assert_eq!(rope_pull_position(&h).await?, moved);
+                } else {
+                    let counts: (i64, i64) = sqlx::query_as(
+                        "SELECT (SELECT count(*) FROM game_map_item_mint_receipts), \
+                                (SELECT count(*) FROM game_item_loop_move_receipts)",
+                    )
+                    .fetch_one(&h.pool)
+                    .await?;
+                    assert_eq!(
+                        counts,
+                        if expected == UseDisposition::Committed {
+                            (1, 1)
+                        } else {
+                            (0, 0)
+                        }
+                    );
+                    let ground: Vec<(Vec<u8>, i64)> = sqlx::query_as(
+                        "SELECT g.spatial_position,i.quantity FROM game_item_ground_locations g \
+                         JOIN game_item_instances i USING(item_instance_id) \
+                         WHERE i.definition_production_key='oteryn:item.tibia.i3031'",
+                    )
+                    .fetch_all(&h.pool)
+                    .await?;
+                    let ground: Vec<_> = ground
+                        .into_iter()
+                        .map(|(position, quantity)| {
+                            crate::durability::spell_items_abi::decode_ground_cell(&position)
+                                .map(|cell| (cell.x, cell.y, cell.z, quantity))
+                                .map_err(debug)
+                        })
+                        .collect::<Result<_, _>>()?;
+                    assert_eq!(
+                        ground,
+                        if expected == UseDisposition::Committed {
+                            vec![(11, 11, -7, 1)]
+                        } else {
+                            Vec::new()
+                        },
+                        "the authored source is empty and only a committed drop has destination custody"
+                    );
+                    {
+                        use oteryn_protocol_oteryn::world_map::{
+                            MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot,
+                        };
+
+                        let mut framed = snapshot_chunks
+                            .iter()
+                            .map(|chunk| {
+                                oteryn_protocol_oteryn::decode_snapshot_chunk_framing(chunk)
+                                    .map(|(index, body)| (index, body.to_vec()))
+                                    .map_err(debug)
+                            })
+                            .collect::<Result<Vec<_>, _>>()?;
+                        framed.sort_by_key(|(index, _)| *index);
+                        let body = framed.into_iter().flat_map(|(_, body)| body).collect::<Vec<_>>();
+                        let domains = oteryn_protocol_oteryn::decode_snapshot_body(&body)
+                            .map_err(debug)?;
+                        let map = domains
+                            .iter()
+                            .find(|domain| domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW)
+                            .ok_or("replacement rope world-map snapshot")?;
+                        let map = decode_world_map_snapshot(map.payload).map_err(debug)?;
+                        let expected_position = if expected == UseDisposition::Committed {
+                            (11, 11, 7)
+                        } else {
+                            (11, 10, 8)
+                        };
+                        let tile = map
+                            .tiles
+                            .iter()
+                            .find(|tile| {
+                                (tile.position.x, tile.position.y, tile.position.floor)
+                                    == expected_position
+                            })
+                            .ok_or("authored rope coin origin")?;
+                        assert_eq!(
+                            tile.items
+                                .iter()
+                                .filter(|item| {
+                                    item.appearance_id == 3031
+                                        && matches!(item.origin, MapOrigin::Handle(_))
+                                })
+                                .count(),
+                            1,
+                            "the replacement snapshot shows the authored coin at its durable position"
+                        );
+                    }
+                }
+                eprintln!("ROPE_PULL_LOST_ACK_OK");
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             if action.ground_handle() {
                 assert_eq!(command_id, admitted.continuity.next_command_id);
                 use crate::gameplay_transport::capabilities::SelectedCapabilities;
@@ -688,7 +981,7 @@ async fn run(
                         .ok_or("rope capability offer")?;
                 let payload = oteryn_protocol_oteryn::world_object::encode_item_use_intent(&intent)
                     .map_err(debug)?;
-                let (_, disposition, _) = super::item_craft_fixtures::exchange_with_map_item(
+                let exchange = super::item_craft_fixtures::exchange_with_map_item(
                     &owner,
                     admitted,
                     command_id,
@@ -696,9 +989,58 @@ async fn run(
                     (action == RopeUse::GroundHandleExplicit).then_some(definition),
                     0,
                     Some((10, 10, 8, 3031)),
-                )
-                .await?;
-                assert_eq!(disposition, UseDisposition::Committed, "{tool}");
+                );
+                let result = if action == RopeUse::GroundHandleBusy {
+                    use crate::durability::DurabilityRoot;
+                    use crate::gameplay_transport::{
+                        COMMAND_HOLDER_WINDOW, HOLDER_TICKET_REGISTERED,
+                        item_craft::rope::ROPE_TOOL_ENTERED,
+                    };
+                    use std::{cell::RefCell, sync::Arc};
+                    use tokio::sync::Notify;
+
+                    let entered = Arc::new((Notify::new(), Notify::new()));
+                    let registered = Arc::new(Notify::new());
+                    let command = DurabilityRoot::with_holder_owner(
+                        HOLDER_TICKET_REGISTERED.scope(
+                            Arc::clone(&registered),
+                            ROPE_TOOL_ENTERED.scope(
+                                RefCell::new(Some(Arc::clone(&entered))),
+                                exchange,
+                            ),
+                        ),
+                    );
+                    let contend = async {
+                        tokio::time::timeout(COMMAND_HOLDER_WINDOW, entered.0.notified()).await?;
+                        let holder = owner.root.issue_ready_semantic_pass().await?;
+                        entered.1.notify_one();
+                        tokio::time::timeout(
+                            COMMAND_HOLDER_WINDOW * 3,
+                            registered.notified(),
+                        )
+                        .await?;
+                        holder.run(|_, _| Box::pin(async { Ok(()) })).await?;
+                        Ok::<_, Box<dyn std::error::Error>>(())
+                    };
+                    let (result, contention) = tokio::time::timeout(
+                        COMMAND_HOLDER_WINDOW * 5,
+                        super::fixture::join_two(command, contend),
+                    )
+                    .await?;
+                    contention?;
+                    result?
+                } else {
+                    exchange.await?
+                };
+                let (_, disposition, _) = result;
+                // The synthetic probe hook keeps the instance holder busy until the
+                // command's retry budget is spent, so the real caller reports Exhausted.
+                let expected = if probe_exhausted {
+                    UseDisposition::Exhausted
+                } else {
+                    UseDisposition::Committed
+                };
+                assert_eq!(disposition, expected, "{tool}");
                 continue;
             }
             let operation = crate::gameplay_transport::item_craft::dispatch(
@@ -769,7 +1111,8 @@ async fn run(
                 "{tool}"
             );
         }
-        let expected = if action.climbs() {
+        // An exhausted rope USE moves nobody and closes no gate.
+        let expected = if action.climbs() && !probe_exhausted {
             at(10, 11, 7)
         } else {
             start
@@ -784,7 +1127,13 @@ async fn run(
             expected,
             "{tool}"
         );
-        if action.ground_handle() {
+        if action.ground_handle() && probe_exhausted {
+            let moves: i64 =
+                sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+                    .fetch_one(&h.pool)
+                    .await?;
+            assert_eq!(moves, 1, "an exhausted rope USE relocates nothing");
+        } else if action.ground_handle() {
             let gate = oteryn_world_bundle::bundle::placement_key(-8, 10, 10, 1)
                 .ok_or("rope doorway placement")?;
             assert_eq!(
@@ -1094,6 +1443,20 @@ async fn run(
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn rope_pull_position(h: &Harness) -> TestResult<(i32, i32, i32, i64, i64)> {
+    let (position, quantity): (Vec<u8>, i64) = sqlx::query_as(
+        "SELECT g.spatial_position, i.quantity FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid",
+    )
+    .bind(id(72).as_slice())
+    .fetch_one(&h.pool)
+    .await?;
+    let cell = crate::durability::spell_items_abi::decode_ground_cell(&position).map_err(debug)?;
+    let moves: i64 = sqlx::query_scalar("SELECT count(*) FROM game_item_loop_move_receipts")
+        .fetch_one(&h.pool)
+        .await?;
+    Ok((cell.x, cell.y, cell.z, quantity, moves))
 }
 
 async fn seed_rope_blockers(

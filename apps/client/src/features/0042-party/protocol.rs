@@ -29,6 +29,7 @@ impl Outbox {
         panel.awaiting_shared_feedback = false;
         panel.server_feedback = None;
         panel.feedback = None;
+        panel.refresh_feedback = None;
         mailbox.refresh_party_summons();
     }
 
@@ -53,17 +54,26 @@ impl Outbox {
         let feedback = mailbox.party.feedback;
         let applied = oteryn_client_ui::party_list::apply_result(&mut mailbox.party, response);
         if query {
+            let accepted = applied
+                && matches!(
+                    response.status,
+                    CommandStatus::Accepted | CommandStatus::DuplicateReplay
+                );
+            let reason = mailbox.party.feedback;
             if mailbox.party_notice_refresh.automatic_pending() {
                 mailbox.party.feedback = feedback;
             }
-            mailbox.party_notice_refresh.finish_query(
-                applied
-                    && matches!(
-                        response.status,
-                        CommandStatus::Accepted | CommandStatus::DuplicateReplay
-                    ),
-                received_at,
-            );
+            let exhausted = mailbox
+                .party_notice_refresh
+                .finish_query(accepted, received_at);
+            if accepted {
+                mailbox.party.refresh_feedback = None;
+            } else if exhausted {
+                mailbox.party.refresh_feedback = Some(lfmt!(
+                    "Automatic party refresh failed. Refresh the party window to retry. {}",
+                    reason.unwrap_or(tr!("The server refused the party request"))
+                ));
+            }
         }
         if applied {
             mailbox.refresh_party_summons();

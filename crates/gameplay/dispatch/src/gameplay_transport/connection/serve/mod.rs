@@ -216,7 +216,6 @@ struct ServeState {
     liveness: Liveness,
     frames: FrameReader,
     activity_ack: Option<oteryn_protocol_oteryn::activity_scope::ActivityScopeAck>,
-    reconcile_original_bank: bool,
     commands: crate::gameplay_transport::session_ingress::SessionCommandStream,
     sequence: u64,
     movement_effect_revision: u64,
@@ -756,8 +755,8 @@ where
                 Ok(None) => {}
                 Err(end) => return end.finish(session.admitted),
             }
-            // A ready command can replay after losing live control. A miss
-            // still crosses the ordinary staff refresh and activity barrier.
+            // A ready receipt may precede staff refresh once its command has
+            // passed the capability and controller checks.
             let staff_due = tokio::time::Instant::now() >= next_staff_refresh;
             let replayed = if priority_reply.is_some() {
                 priority_reply

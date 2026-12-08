@@ -6,7 +6,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         &mut self,
         request: &Request,
         error: E,
-    ) -> Result<(), E> {
+    ) -> Result<Option<DeliveryEvidence>, FinishError> {
         // The signed delivery passed authentication. Record eligible preflight
         // refusals so Game can seal them using the shared no-effect ledger.
         if request.kind == Kind::Command
@@ -29,8 +29,13 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
             let binding = effect_command_digest(request).map_err(|_| E::AdmInvalidParams)?;
             let expires = crate::policy::timestamp(&request.expires_at).ok_or(E::AdmExpired)?;
             let deadline = tokio::time::Instant::now() + self.clock.until(expires);
-            self.journal(request, &binding, deadline).await?;
+            let legacy = self.journal(request, &binding, deadline).await?;
+            return Ok(Some(if legacy {
+                DeliveryEvidence::LegacyJournal
+            } else {
+                DeliveryEvidence::EffectJournal
+            }));
         }
-        Ok(())
+        Ok(None)
     }
 }

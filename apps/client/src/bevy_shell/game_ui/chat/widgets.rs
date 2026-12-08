@@ -231,9 +231,20 @@ pub(super) fn setup(mut commands: Commands, regions: Res<GameRegions>, skins: Re
         Action::ComposerMode,
     );
     commands.entity(chat_mode).insert(ChatModeButton);
+    let typing = commands
+        .spawn((
+            ComposerTypingStatus,
+            source::text("", source::font(skins.font.clone(), false)),
+            chat_font(11.),
+            Node {
+                display: Display::None,
+                ..default()
+            },
+        ))
+        .id();
     commands
         .entity(compose)
-        .add_children(&[mode, frame, chat_mode]);
+        .add_children(&[mode, frame, typing, chat_mode]);
     // The read-only mirror takes the right third of the console, as the drop target did; the
     // transcript shrinks to the rest while it is open.
     let mirror = commands
@@ -322,6 +333,30 @@ pub(super) fn overflow_colors(
 }
 #[derive(Component)]
 pub(super) struct Placeholder;
+
+#[derive(Component)]
+pub(super) struct ComposerTypingStatus;
+
+pub(super) fn typing_status(
+    owner: NonSend<HostOwner>,
+    mut widgets: Query<(&mut Text, &mut Node), With<ComposerTypingStatus>>,
+) {
+    let feedback = owner
+        .play
+        .as_ref()
+        .and_then(|play| play.link.composer_typing_feedback());
+    let value = feedback.unwrap_or_default();
+    for (mut text, mut node) in &mut widgets {
+        if text.0 != value {
+            value.clone_into(&mut text.0);
+            node.display = if value.is_empty() {
+                Display::None
+            } else {
+                Display::Flex
+            };
+        }
+    }
+}
 
 mod input_hint;
 pub(super) use input_hint::{auto_release, placeholder, tab_colors, tab_cycle};

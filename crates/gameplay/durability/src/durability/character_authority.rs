@@ -696,6 +696,13 @@ pub(super) async fn recovery_fence_is_current(
         .fetch_optional(&mut **tx)
         .await?
         .ok_or(DurabilityError::Unavailable)?;
+    compare_recovery_fence(&row, record)
+}
+
+pub(super) fn compare_recovery_fence(
+    row: &sqlx::postgres::PgRow,
+    record: &CharacterRecoveryFenceV1,
+) -> std::result::Result<bool, DurabilityError> {
     let generation = row
         .try_get::<String, _>("recovery_generation")?
         .parse::<u64>()
@@ -718,7 +725,7 @@ pub(super) async fn recovery_fence_is_current(
         || predecessor != record.predecessor_generation
         || issued_at != record.issued_at
         || row.try_get::<String, _>("issuer_identity")? != record.issuer_identity
-        || stored_predecessor_evidence(&row)? != predecessor_evidence(record)
+        || stored_predecessor_evidence(row)? != predecessor_evidence(record)
     {
         return Err(DurabilityError::Unavailable);
     }

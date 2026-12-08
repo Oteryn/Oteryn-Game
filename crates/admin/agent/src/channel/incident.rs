@@ -419,7 +419,7 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         })
     }
 
-    pub(super) async fn incident_publish(
+    pub(super) async fn incident_publish_page(
         &mut self,
         request: &Request,
         body: Value,
@@ -455,24 +455,19 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
                 return Ok(());
             }
         }
-        let committed = body["status"] == "succeeded";
         match self.transport.post("results", body).await {
-            Ok(_) if committed => self.incident_ack(&request.request_id).await,
-            Ok(_) => {}
+            Ok(_) => self.incident_ack(request).await,
             Err(E::AdmAgentSuperseded) => return Err(E::AdmAgentSuperseded),
             Err(_) => {}
         }
         Ok(())
     }
 
-    async fn incident_ack(&mut self, request_id: &str) {
+    async fn incident_ack(&mut self, request: &Request) {
         let _ = tokio::time::timeout(
             DATABASE_REPLY_BUDGET,
-            self.store.close_delivery(
-                &self.config.agent_id,
-                self.config.owner_epoch as i64,
-                request_id,
-            ),
+            self.store
+                .close_delivery(&self.config.agent_id, self.config.owner_epoch, request),
         )
         .await;
     }
@@ -483,15 +478,15 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
     ) -> Result<(), E> {
         let r = &pending.request;
         if self.check_incident_authority(r).is_err() {
-            self.incident_ack(&r.request_id).await;
+            self.incident_ack(r).await;
             return Ok(());
         }
         let Ok(query) = Query::parse(r) else {
-            self.incident_ack(&r.request_id).await;
+            self.incident_ack(r).await;
             return Ok(());
         };
         if intent(r)? != pending.binding {
-            self.incident_ack(&r.request_id).await;
+            self.incident_ack(r).await;
             return Ok(());
         }
         let deadline = Instant::now() + self.clock.until(query.expires);
@@ -501,11 +496,9 @@ impl<T: Transport + Clone, S: NonceStore + IdempotencyStore, C: Clock + Clone> A
         {
             Ok(response) => {
                 let body = serde_json::to_value(response).map_err(|_| E::AdmInternal)?;
-                self.incident_publish(r, body).await?;
+                self.incident_publish_page(r, body).await?;
             }
-            Err(FinishError::Rejected(code)) if !code.retryable() => {
-                self.incident_ack(&r.request_id).await
-            }
+            Err(FinishError::Rejected(code)) if !code.retryable() => self.incident_ack(r).await,
             Err(_) => {}
         }
         Ok(())

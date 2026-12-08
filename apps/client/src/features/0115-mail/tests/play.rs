@@ -19,11 +19,14 @@ struct Script {
 struct Peer {
     exchanges: Arc<Script>,
     inventory: Option<oteryn_session::CharacterInventory>,
+    house_extensions: bool,
 }
 impl Stepper for Peer {
     fn inventory(&self) -> Option<oteryn_session::CharacterInventory> { self.inventory.clone() }
     fn feature_selected(&self, capability: u32) -> bool {
-        capability == 115 || (capability == 4 && self.inventory.is_some())
+        capability == 115
+            || (capability == 4 && self.inventory.is_some())
+            || (self.house_extensions && matches!(capability, 18 | 150 | 207 | 489 | 631 | 737))
     }
     async fn feature(
         &mut self,
@@ -126,7 +129,7 @@ fn cp01_mail_scenario() -> Result<(), Error> {
                     assert!(incoming.try_recv().is_err());
                     let task = tokio::spawn(run_session(
                         Peer {
-                            exchanges: Arc::clone(&exchanges),
+                            house_extensions: false, exchanges: Arc::clone(&exchanges),
                             inventory: None,
                         },
                         incoming,
@@ -260,7 +263,7 @@ fn srx1_native_writing_selected_item_utf8_save_and_write_once_refusal() -> Resul
             let exchanges = Arc::new(Script { entries: Mutex::new(VecDeque::new()), release: tokio::sync::Semaphore::new(0) });
             let (link, incoming, outbox) = play_channel();
             let item = oteryn_session::ItemEntry { appearance_id: 0, handle: 7.try_into()?, item_definition_ref: 1.try_into()?, count: 1.try_into()?, sub_type: 0 };
-            let task = tokio::spawn(run_session(Peer { exchanges: Arc::clone(&exchanges), inventory: Some(oteryn_session::CharacterInventory { main_backpack: Some(oteryn_session::ItemEntry { handle: 1.try_into()?, ..item }), entries: vec![item], equipment: vec![] }) }, incoming, outbox));
+            let task = tokio::spawn(run_session(Peer { house_extensions: false, exchanges: Arc::clone(&exchanges), inventory: Some(oteryn_session::CharacterInventory { main_backpack: Some(oteryn_session::ItemEntry { handle: 1.try_into()?, ..item }), entries: vec![item], equipment: vec![] }) }, incoming, outbox));
             ready(&link).await?;
             // Mail readiness is published before the initial inventory snapshot.
             tokio::time::timeout(Duration::from_secs(3), async {
@@ -338,7 +341,7 @@ fn e2e_e09_real_mail_outcomes_replay_into_mail_panel() -> Result<(), Error> {
         oteryn_client_runtime::ClientRuntime::new().checked()?.block_on(async {
             let exchanges = Arc::new(Script { entries: Mutex::new(VecDeque::new()), release: tokio::sync::Semaphore::new(0) });
             let (link, incoming, outbox) = play_channel();
-            let task = tokio::spawn(run_session(Peer { exchanges: Arc::clone(&exchanges), inventory: None }, incoming, outbox));
+            let task = tokio::spawn(run_session(Peer { house_extensions: false, exchanges: Arc::clone(&exchanges), inventory: None }, incoming, outbox));
             ready(&link).await?;
             let address = "Alice\nThais".to_string();
             link.mail_edit(0, "7".into());
@@ -404,6 +407,7 @@ fn writing_drafts_follow_item_and_session_identity() -> Result<(), Error> {
     use crate::play::mailbox::lock;
     let (link, _, outbox) = play_channel();
     let selected = Peer {
+        house_extensions: false,
         exchanges: Arc::new(Script {
             entries: Mutex::new(VecDeque::new()),
             release: tokio::sync::Semaphore::new(0),
@@ -439,6 +443,16 @@ impl crate::play::Outbox {
         mailbox.properties.timed_item.selected = true;
         mailbox.properties.house_furniture_rotation.selected = true;
         mailbox.properties.house_furniture_wrap.selected = true;
+    }
+    pub(crate) fn bevy_house_extensions_selected(&self) {
+        self.properties_initialize(&Peer {
+            house_extensions: true,
+            exchanges: Arc::new(Script {
+                entries: Mutex::new(VecDeque::new()),
+                release: tokio::sync::Semaphore::new(0),
+            }),
+            inventory: None,
+        });
     }
     /// Admits capability 511, the writing window's item text read.
     pub(crate) fn bevy_item_inscription_selected(&self) {

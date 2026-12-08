@@ -20,6 +20,7 @@ struct Action {
 enum Kind {
     Request(Intent),
     Boss(bool),
+    Difficulty,
     Search,
     Rarity(u8),
     Stage(u8),
@@ -49,6 +50,7 @@ struct Snapshot(
         u64,
         oteryn_client_ui::boss_encounter::BossEncounterPanel,
         Tracking,
+        bool,
     )>,
 );
 pub(super) fn install(app: &mut App) {
@@ -84,25 +86,27 @@ fn project(
                 owner.generation(),
                 play.link.boss_encounter_panel(),
                 tracking,
+                play.link.boss_difficulty_panel().selected,
             )
         });
     if snapshot.0 == panel {
         return;
     }
-    let draft = snapshot
-        .0
-        .as_ref()
-        .zip(panel.as_ref())
-        .and_then(|((old, _, _), (new, _, _))| {
-            (old == new)
-                .then(|| drafts.single().ok().map(|field| field.value().to_string()))
-                .flatten()
-        });
+    let draft =
+        snapshot
+            .0
+            .as_ref()
+            .zip(panel.as_ref())
+            .and_then(|((old, _, _, _), (new, _, _, _))| {
+                (old == new)
+                    .then(|| drafts.single().ok().map(|field| field.value().to_string()))
+                    .flatten()
+            });
     snapshot.0 = panel.clone();
     for root in &roots {
         commands.entity(root).despawn();
     }
-    let Some((generation, panel, tracking)) = panel else {
+    let Some((generation, panel, tracking, difficulty_selected)) = panel else {
         return;
     };
     let root = commands
@@ -225,6 +229,7 @@ fn project(
         ("Raise hazard", Kind::Request(Intent::HazardRaise)),
         ("Previous boss", Kind::Boss(true)),
         ("Next boss", Kind::Boss(false)),
+        (tr!("Boss difficulty"), Kind::Difficulty),
         ("Enter boss room", Kind::Request(Intent::Enter)),
         ("Leave: defeated", Kind::Request(Intent::Defeated)),
         ("Leave: time out", Kind::Request(Intent::Timeout)),
@@ -235,6 +240,9 @@ fn project(
         ("Equip slot", Kind::Request(Intent::SlotEquipSelected)),
         ("Remove slot", Kind::Request(Intent::SlotRemoveSelected)),
     ] {
+        if kind == Kind::Difficulty && !difficulty_selected {
+            continue;
+        }
         let button = commands
             .spawn((
                 oteryn_client_ui_bevy::button(skins.buttons.clone(), 120.),
@@ -424,7 +432,7 @@ fn activate(
     {
         match action.kind {
             Kind::Request(intent @ (Intent::CatalogueNext | Intent::CataloguePrevious)) => {
-                if let Some((generation, displayed, _)) = &snapshot.0
+                if let Some((generation, displayed, _, _)) = &snapshot.0
                     && *generation == action.generation
                 {
                     play.link.boss_encounter_page(displayed, intent);
@@ -443,6 +451,7 @@ fn activate(
                 }
             }
             Kind::Boss(previous) => play.link.bosstiary_select_boss(previous),
+            Kind::Difficulty => play.link.bosstiary_difficulty_open(),
             Kind::Slot => play.link.boss_slot_select_slot(),
             Kind::SlotBoss(previous) => play.link.boss_slot_select_boss(previous),
         }

@@ -178,7 +178,14 @@ fn project(
         play.link.bestiary_catalogue_request(10);
         panel = play.link.charm_progression_panel();
     }
-    if state.snapshot.as_ref() != Some(&panel) {
+    let capture_feedback = panel.capture_feedback;
+    if let Some(previous) = &state.snapshot {
+        // Capture feedback updates the window without changing the confirmed charm action.
+        panel.capture_feedback = previous.capture_feedback;
+    }
+    let action_changed = state.snapshot.as_ref() != Some(&panel);
+    panel.capture_feedback = capture_feedback;
+    if action_changed {
         state.confirm = None;
     } else if let Some((intent, shown)) = state.confirm {
         let fee = current_fee(play, &panel, intent);

@@ -126,7 +126,7 @@ fn pc05_boss_activity_uses_existing_codec_and_keeps_confirmed_state() {
             payload: vec![8, 2, 32, 13],
         };
         assert!(apply_result(&mut panel, &reply));
-        assert!(panel_text(&panel).contains("Cooldown"));
+        assert!(panel_text(&panel).contains("A party member is still on cooldown for this boss."));
         assert!(!panel.pending);
     }
     let confirmed = panel.summary.clone();
@@ -300,9 +300,9 @@ fn cooldown_widget_counts_down_confirmed_deadlines_and_keeps_progress_out() {
         }
     ));
     assert!(panel.cooldown_received_at.is_some());
-    assert!(cooldown_text(&panel, 0).contains("a:b: 20 ms remaining"));
-    assert!(cooldown_text(&panel, 15).contains("a:b: 5 ms remaining"));
-    assert!(cooldown_text(&panel, u64::MAX).contains("a:b: Ready"));
+    assert!(cooldown_text(&panel, 0).contains("B: 20 ms remaining"));
+    assert!(cooldown_text(&panel, 15).contains("B: 5 ms remaining"));
+    assert!(cooldown_text(&panel, u64::MAX).contains("B: Ready"));
     assert!(!cooldown_text(&panel, 0).contains("3 kills"));
     assert!(panel.snapshot.as_ref().is_some_and(|s| s.now == 100));
 }
@@ -357,7 +357,9 @@ fn cooldown_widget_lists_the_next_available_boss_first() {
         }
     ));
     let text = cooldown_text(&panel, 0);
-    assert!(text.find("b:b:") < text.find("a:a:"));
+    assert!(text.find("B:").is_some());
+    assert!(text.find("A:").is_some());
+    assert!(text.find("B:") < text.find("A:"));
 }
 
 #[test]
