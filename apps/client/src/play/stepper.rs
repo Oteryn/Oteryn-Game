@@ -376,6 +376,13 @@ super::feature_0014_container_tree::protocol::session_trait! {
     fn chat_extras(&self) -> oteryn_client_ui::chat::ChatExtras {
         Default::default()
     }
+    fn chat_exchange(
+        &mut self,
+        _intent: &oteryn_session::ChatIntent,
+        _progress: &oteryn_session::ExchangeProgress,
+    ) -> impl Future<Output = Result<oteryn_session::ChatOutcome, SessionError>> + Send {
+        async { Err(SessionError::CapabilityNotSelected { capability: oteryn_session::CAPABILITY_CHAT_V1 }) }
+    }
     fn chat_public(
         &mut self,
         _intent: &oteryn_session::ChatIntent,

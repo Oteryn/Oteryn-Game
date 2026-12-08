@@ -42,6 +42,11 @@ pub enum PlayCommand {
     ),
     ServerMechanic(oteryn_client_runtime::server_mechanic::ServerMechanicCommand),
     Step(StepDir),
+    /// A shell FIFO position reserved by the exchange registry.
+    RegisteredExchange {
+        epoch: u64,
+        serial: u64,
+    },
     TargetWalk(oteryn_session::ActorPosition),
     MoveContainerContents(Vec<oteryn_client_runtime::inventory::MoveRequest>),
     MoveItem(oteryn_client_runtime::inventory::MoveRequest),

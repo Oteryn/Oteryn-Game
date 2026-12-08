@@ -6,6 +6,12 @@ use oteryn_session::LogoutResult;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 mod initialize;
+mod ordered;
+
+#[cfg(test)]
+mod ordered_tests;
+
+use ordered::OrderedAttempt;
 
 use oteryn_client_runtime::raw_feature::{FeatureCommand, GatedCommandResult};
 use oteryn_session::{ExchangeProgress, LogoutGate, LogoutGateOwner, SessionError};
@@ -116,6 +122,7 @@ pub(in crate::play) enum ExchangeSlot {
 #[derive(Debug)]
 pub(in crate::play) enum ExchangeReply {
     Feature(GatedCommandResult),
+    Chat(oteryn_session::ChatOutcome),
     CommandRefused {
         command_id: u64,
         code: u32,
@@ -154,6 +161,7 @@ impl ExchangeReply {
     fn command_id(&self) -> u64 {
         match self {
             Self::Feature(reply) => reply.command_id,
+            Self::Chat(reply) => reply.command_id,
             Self::Step { outcome, .. } => outcome.command_id,
             Self::CommandRefused { command_id, .. }
             | Self::ItemMove { command_id, .. }
@@ -280,6 +288,7 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
             ExchangeReply::ItemMove { response, .. } => ExchangeReduction::Applied,
             ExchangeReply::Step { detail, .. } => ExchangeReduction::Applied,
             ExchangeReply::Stash { response, .. } => ExchangeReduction::Applied,
+            ExchangeReply::Chat(_) => ExchangeReduction::Applied,
             ExchangeReply::Decoded { response, .. } => ExchangeReduction::Applied,
             ExchangeReply::DecodeFailed { error, .. } => ExchangeReduction::Applied,
         }
@@ -317,6 +326,7 @@ pub(in crate::play) enum ExchangeCommand {
         not_before: Option<tokio::time::Instant>,
     },
     ItemMove(oteryn_session::item_movement::MoveRequest),
+    Chat(oteryn_session::ChatIntent),
 }
 
 impl ExchangeCommand {
@@ -384,6 +394,7 @@ struct Exchange {
     progress: ExchangeProgress,
     held: Option<ExchangeReply>,
     continuations: Continuations,
+    order: Option<OrderedAttempt>,
 }
 
 pub(in crate::play) struct WireExchange<C = FeatureCommand> {
@@ -491,6 +502,7 @@ impl ExchangeRegistry {
                 progress: self.gate.new_exchange(),
                 held: None,
                 continuations,
+                order: None,
             },
         );
         self.queue.push_back(id);
@@ -650,9 +662,13 @@ impl ExchangeRegistry {
         } else {
             Continuations::ReadOnly
         };
-        mailbox
-            .exchanges
-            .queue(new_id, entry.request, continuations);
+        if !transfer && let Some(order) = entry.order.take() {
+            Self::insert_ordered(mailbox, new_id, entry.request, continuations, order);
+        } else {
+            mailbox
+                .exchanges
+                .queue(new_id, entry.request, continuations);
+        }
     }
 
     fn retire(mailbox: &mut Mailbox, transition: Retirement) {
@@ -1069,7 +1085,24 @@ impl ExchangeRegistry {
                 }
                 return Ok(());
             }
-            Err(error) => return Err(error),
+            Err(error) => {
+                if !matches!(
+                    error,
+                    SessionError::ScopeChanged
+                        | SessionError::ActivityScopeChanged
+                        | SessionError::LogoutInterrupted { .. }
+                ) && let Some(entry) = mailbox.exchanges.entries.remove(&id)
+                {
+                    let reason =
+                        if entry.request.kind.durable() && entry.progress.command_id().is_some() {
+                            Release::Uncertain
+                        } else {
+                            Release::Retired
+                        };
+                    Self::release(mailbox, id, entry, reason);
+                }
+                return Err(error);
+            }
         };
         if let Some(entry) = mailbox.exchanges.entries.get_mut(&id)
             && entry.progress.command_id() == Some(reply.command_id())
@@ -1091,7 +1124,24 @@ impl ExchangeRegistry {
             } else {
                 entry.continuations
             };
+            let paced = entry
+                .order
+                .as_ref()
+                .filter(|route| route.paced)
+                .map(|route| route.commands.clone());
             let reduction = Self::apply(mailbox, id, entry)?;
+            if let Some(commands) = paced
+                && let ExchangeReduction::Continue(request) = &reduction
+                && request.kind == ExchangeKind::ActionContinuation
+            {
+                if continuations.allows(request.kind)
+                    && let ExchangeReduction::Continue(request) = reduction
+                    && let Some(commands) = commands.upgrade()
+                {
+                    Self::register_ordered(mailbox, &commands, request, true);
+                }
+                return None;
+            }
             return Self::reserve_children(mailbox, reduction, continuations);
         }
         None

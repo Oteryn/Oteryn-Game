@@ -547,6 +547,13 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
             }),
         }
     }
+    async fn chat_exchange(
+        &mut self,
+        intent: &oteryn_session::ChatIntent,
+        progress: &oteryn_session::ExchangeProgress,
+    ) -> Result<oteryn_session::ChatOutcome, SessionError> {
+        Session::chat_exchange(self, intent, progress).await
+    }
     async fn chat_public(
         &mut self,
         intent: &oteryn_session::ChatIntent,

@@ -268,7 +268,21 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
             publish(&mut session, &outbox, &mut held);
         }
-        if let Some(mut exchange) = outbox.next_registered_exchange() {
+        let (exchange, command) = if let Some(exchange) = outbox.next_registered_exchange() {
+            (Some(exchange), None)
+        } else {
+            outbox.enqueue_eligible_ordered_exchange();
+            let command = bar_fallback
+                .take()
+                .and_then(|fallback| outbox.resume_bar_cast(fallback))
+                .map_or_else(|| outbox.scope_command(&commands), Ok);
+            if let Ok(PlayCommand::RegisteredExchange { epoch, serial }) = command {
+                (outbox.take_ordered_exchange(epoch, serial), None)
+            } else {
+                (None, Some(command))
+            }
+        };
+        if let Some(mut exchange) = exchange {
             loop {
                 let reply = registered_exchange(&mut session, &exchange).await;
                 if let Err(error) = outbox.hold_registered_reply(exchange.id, reply) {
@@ -298,12 +312,10 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             }
             continue;
         }
-        let command = bar_fallback
-            .take()
-            .and_then(|fallback| outbox.resume_bar_cast(fallback))
-            .map_or_else(|| outbox.scope_command(&commands), Ok);
+        let Some(command) = command else { continue };
         let ended = super::feature_0014_container_tree::protocol::dispatch! {
             command, session, outbox, held, publish;
+            Ok(PlayCommand::RegisteredExchange { .. }) => continue,
             Ok(command @ (PlayCommand::SkillsCombat(_) | PlayCommand::HudStamina(_))) => match outbox.hud_character_query(&mut session, command).await {
                 Ok(()) => {
                     publish(&mut session, &outbox, &mut held);
@@ -786,7 +798,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     }
 }
 
-async fn registered_exchange(
+pub(super) async fn registered_exchange(
     session: &mut impl Stepper,
     exchange: &WireExchange<ExchangeCommand>,
 ) -> Result<ExchangeReply, oteryn_session::SessionError> {
@@ -818,6 +830,10 @@ async fn registered_exchange(
                 detail: session.refusal_detail(),
             })
         }
+        ExchangeCommand::Chat(intent) => session
+            .chat_exchange(intent, progress)
+            .await
+            .map(ExchangeReply::Chat),
         ExchangeCommand::ItemMove(request) => session
             .move_item_exchange(*request, progress)
             .await

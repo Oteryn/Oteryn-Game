@@ -1113,3 +1113,54 @@ fn a2_malformed_registered_stash_browse_ends_session_and_retires_projection()
         Ok(())
     })
 }
+
+#[test]
+fn a2_registered_party_shared_xp_malformed_reply_poisons_and_retires() -> Result<(), WireError> {
+    wire_test(async {
+        let (session, peer) = wire_admission(1, &[6, 7, 21, 42], None).await?;
+        let mut session = session?;
+        let mut peer = Peer(peer);
+        let (link, _commands, outbox) = play_channel();
+        session.set_logout_gate(lock(&outbox.0).logout_gate());
+        let (mut request, state) = request(ExchangeKind::Mutation, 7, 13);
+        request.projection = Box::new(consumer(&state, None, Some(ExchangeSlot::Party)));
+        let intent = oteryn_client_runtime::party::shared_intent(true);
+        let id = link
+            .register_exchange(request.with_command(ExchangeCommand::Chat(intent.clone())))
+            .ok_or("register shared XP")?;
+        let attempt = outbox
+            .next_registered_exchange()
+            .ok_or("shared XP attempt")?;
+        let (reply, sent) = tokio::join!(
+            crate::play::session_loop::registered_exchange(&mut session, &attempt),
+            async {
+                let (id, payload) = peer.request(13).await?;
+                assert_eq!(
+                    payload,
+                    wire::chat::encode_chat_intent(&intent)
+                        .map_err(|error| format!("{error:?}"))?
+                );
+                peer.reply(id, CommandStatus::Accepted, &[0xff]).await?;
+                Ok::<(), WireError>(())
+            }
+        );
+        sent?;
+        let error = outbox
+            .hold_registered_reply(id, reply)
+            .err()
+            .ok_or("registered shared XP accepted a malformed reply")?;
+        assert!(!matches!(error, SessionError::LogoutInterrupted { .. }));
+        assert!(matches!(
+            session.chat(&intent).await,
+            Err(SessionError::SessionUnusable)
+        ));
+        assert!(!lock(&outbox.0).owns_exchange_slot(ExchangeSlot::Party));
+        outbox.end(crate::play::public_class(&error));
+        assert!(outbox.next_registered_exchange().is_none());
+        assert_eq!(
+            projection_lock(&state).outcomes,
+            [ExchangeOutcome::Released(Release::Uncertain)]
+        );
+        Ok(())
+    })
+}

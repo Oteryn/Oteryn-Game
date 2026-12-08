@@ -596,7 +596,7 @@ impl<S: SessionStream> Session<S> {
         Ok((result.command_id, self.poison_on_error(decoded)?))
     }
 
-    async fn send_registered_result(
+    pub(super) async fn send_registered_result(
         &mut self,
         command: u32,
         payload: &[u8],
