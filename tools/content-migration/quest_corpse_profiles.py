@@ -279,22 +279,32 @@ def required_with_loot_scope(root, creatures, *, defer_authored=False):
 def bind_marapur_foam_stalker(creatures):
     """Use the shared Foam Stalker body for the quest variant seen in Marapur."""
     keys = ("oteryn:creature.foam_stalker", "oteryn:creature.venerable_foam_stalker")
-    bodies = {}
+    profiles = {}
     for row in creatures["records"]:
         profile = row["profile"]
         key = profile["target"]["key"]
         if key in keys:
-            if key in bodies:
+            if key in profiles:
                 raise ValueError("MARAPUR_FOAM_STALKER_DUPLICATE")
-            bodies[key] = profile["data"]["profile"]["details"]
-    ordinary, venerable = (bodies[key] for key in keys)
-    shared = ordinary["corpse_item"]
+            profiles[key] = row
+    ordinary, venerable = (profiles[key] for key in keys)
+    shared = ordinary["profile"]["data"]["profile"]["details"]["corpse_item"]
+    source_profile = venerable["profile"]
+    (attack_profile,) = (
+        profile
+        for profile in venerable["attack_definitions"]["profiles"]
+        if profile["target"] == source_profile["target"]
+    )
     # Crystal 201189f8 items.xml:72786-72791 and the ordinary Foam Stalker
     # source bind the retained corpse. Global names the quest variant's spume
     # but does not publish a distinct body for it.
-    if item_id(shared) != 39344 or venerable.get("corpse_item") not in (None, shared):
+    details = [profile["data"]["profile"]["details"] for profile in (source_profile, attack_profile)]
+    if item_id(shared) != 39344 or any(body.get("corpse_item") not in (None, shared) for body in details):
         raise ValueError("MARAPUR_FOAM_STALKER_CORPSE")
-    venerable["corpse_item"] = shared.copy()
+    for body in details:
+        body["corpse_item"] = shared.copy()
+    if source_profile != attack_profile:
+        raise ValueError("MARAPUR_FOAM_STALKER_ATTACK_PROFILE")
 
 
 def decay_closure(roots, xml):
