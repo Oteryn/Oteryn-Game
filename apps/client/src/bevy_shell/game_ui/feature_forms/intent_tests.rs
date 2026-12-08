@@ -949,3 +949,6 @@ fn oversized_replacements_reject_the_entire_form_action() -> TestResult {
     }
     Ok(())
 }
+
+#[path = "account_achievement_tests.rs"]
+mod account_achievements;

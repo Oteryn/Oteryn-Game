@@ -227,6 +227,7 @@ pub(super) struct Mailbox {
     pub(super) quest_pending: bool,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
+    pub(super) stash_previous_order: Option<(bool, Option<u32>)>,
     pub(super) stash_stow_source: Option<oteryn_session::ItemEntry>,
     #[cfg(any(test, bevy_shell))]
     /// Handle of the inspected row and its confirmed quote, or None while awaiting the server.
@@ -246,11 +247,10 @@ pub(super) struct Mailbox {
     pub(super) pushed: Pushed,
     /// Combat answers not yet polled; the oldest is dropped past [`MAX_COMBAT_REPORTS`].
     combat: VecDeque<CombatReport>,
-    /// The latest refused logout not yet polled.
-    logout_requested: Option<std::time::Instant>,
-    logout_discarded_commands: bool,
+    pub(super) logout: oteryn_session::LogoutGate,
     #[cfg(bevy_shell)]
     logout_generation: u64,
+    /// The latest refused logout not yet polled.
     logout_refused: Option<Option<LogoutResult>>,
     ended: Option<PlayEvent>,
     pub(super) task_board: oteryn_client_ui::task_board::TaskBoardPanel,
@@ -318,6 +318,9 @@ impl Mailbox {
         self.server_modal.clear();
         let mut destination = Self {
             connection: std::mem::take(&mut self.connection),
+            logout: self.logout.clone(),
+            #[cfg(bevy_shell)]
+            logout_generation: self.logout_generation,
             player_typing_shutdown: self.player_typing_shutdown,
             server_modal: std::mem::take(&mut self.server_modal),
             party_notice_refresh: std::mem::take(&mut self.party_notice_refresh),

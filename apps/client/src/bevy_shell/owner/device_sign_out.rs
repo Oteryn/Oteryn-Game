@@ -86,7 +86,10 @@ impl HostOwner {
             .as_ref()
             .and_then(Reentry::config_for_forget)
             .cloned();
+        let retire_receipts =
+            crate::play::feature_0195_weapon_proficiency::protocol::receipt::device_receipt_retirement();
         if config.is_none() && self.preferences_path.is_none() {
+            retire_receipts();
             self.settings.finish_device_opt_out();
             self.apply_forget(action);
             return;
@@ -94,8 +97,6 @@ impl HostOwner {
         let record_opt_out = self.settings.record_device_opt_out();
         let worker_config = config.clone();
         let picker = matches!(action, ForgetAction::CancelPicker(_));
-        let retire_receipts =
-            crate::play::feature_0195_weapon_proficiency::protocol::receipt::device_receipt_retirement();
         match std::thread::Builder::new()
             .name("device-forget".into())
             .spawn(move || {
@@ -625,6 +626,21 @@ fn check_proficiency_preference_failure(
         check_proficiency_device_forget(character, write, forget)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn proficiency_j2_bevy_forget_without_config_or_preferences_retires_receipts()
+-> ReceiptForgetTestResult {
+    crate::play::Outbox::check_device_forget("j2-bevy-forget", || {
+        let mut owner = HostOwner::new(None).map_err(|error| error.to_string())?;
+        owner.phase = Phase::Entering;
+        owner.settings.preferences.miscellaneous.remember_device = true;
+        owner.sign_out_device();
+        assert!(owner.forget_intent.is_none());
+        assert!(!owner.settings.preferences.miscellaneous.remember_device);
+        Ok(())
+    })
 }
 
 #[cfg(test)]

@@ -78,7 +78,7 @@ impl Tab {
             Self::Character(CharacterTab::Misc) => "Miscellaneous",
             Self::Character(CharacterTab::RecentDeaths) => "Recent deaths",
             Self::Character(CharacterTab::RecentPvpKills) => "Recent PvP kills",
-            Self::Character(CharacterTab::Achievements) => "Achievements",
+            Self::Character(CharacterTab::Achievements) => tr!("Achievements"),
             Self::Character(CharacterTab::Appearances) => "All appearances",
             Self::Character(CharacterTab::StoreSummary) => "Store summary",
             Self::Character(CharacterTab::Inspection) => "Character profile",
@@ -130,6 +130,18 @@ impl Tab {
                 Intent::SpellAugments(intent)
             }
             Self::KillCredits => Intent::KillCredits(credit_page(next)),
+            Self::Character(CharacterTab::Achievements)
+                if panel.achievement_completion.is_none() =>
+            {
+                let page = panel.achievements.page.as_ref()?;
+                if next && page.has_more && page.page < u32::from(u8::MAX) {
+                    Intent::Next
+                } else if !next && page.page > 0 {
+                    Intent::Previous
+                } else {
+                    return None;
+                }
+            }
             Self::Items => {
                 if next {
                     Intent::ItemsNext

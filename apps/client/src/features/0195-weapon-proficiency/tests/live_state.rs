@@ -477,14 +477,13 @@ fn proficiency_receipt_reconnect(
                             }
                         })
                         .await?;
-                        assert_eq!(queries.lock().map_err(|_| "receipt queries lock")?.len(), 1,);
+                        assert_eq!(
+                            queries.lock().map_err(|_| "receipt queries lock")?.len(),
+                            usize::from(reply.is_some()),
+                        );
                         assert_eq!(
                             link.weapon_proficiency_recovery_text().as_deref(),
-                            Some(if reply.is_none() {
-                                "Modification: Accepted; slot: None"
-                            } else {
-                                "The server refused the proficiency action"
-                            }),
+                            reply.is_some().then_some("The server refused the proficiency action"),
                         );
                         assert!(link.weapon_proficiency_panel().result.is_none());
                         drop(link);

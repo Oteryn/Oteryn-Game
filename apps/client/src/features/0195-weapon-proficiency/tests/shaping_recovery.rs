@@ -11,6 +11,13 @@ const A: u32 = 258;
 const B: u32 = 259;
 const DEADLINE: Duration = Duration::from_secs(5);
 
+mod receipt_lifecycle {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/features/0195-weapon-proficiency/tests/receipt_lifecycle.rs"
+    ));
+}
+
 // Activate the weapon control when the worker publishes the catalogue reply,
 // before it reaches the next recovery check. All exchanges use the real Session.
 struct SelectOnCatalogue {
@@ -71,7 +78,7 @@ impl Stepper for SelectOnCatalogue {
     }
 }
 
-async fn admit_peer(peer: &mut DuplexStream, id: u8) -> TestResult {
+async fn admit_peer(peer: &mut DuplexStream, id: u8, capabilities: &[u32]) -> TestResult {
     assert_eq!(
         wire::decode_wire_envelope(&read_frame(peer).await?)?.message_type(),
         wire::MessageType::ClientBootstrap
@@ -86,7 +93,7 @@ async fn admit_peer(peer: &mut DuplexStream, id: u8) -> TestResult {
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
-            selected_capabilities: CAPS,
+            selected_capabilities: capabilities,
         })?,
     )
     .await?;
@@ -182,11 +189,14 @@ async fn reply(
     Ok(())
 }
 
-async fn open_panel(
+type RunningPlay = (Arc<PlayLink>, DuplexStream, tokio::task::JoinHandle<()>);
+
+async fn start_session(
     character: &str,
     id: u8,
     row: Option<usize>,
-) -> TestResult<(Arc<PlayLink>, DuplexStream, tokio::task::JoinHandle<()>)> {
+    capabilities: &[u32],
+) -> TestResult<RunningPlay> {
     let (client, mut peer) = tokio::io::duplex(64 << 10);
     let (session, admitted) = tokio::join!(
         Session::admit(
@@ -201,7 +211,7 @@ async fn open_panel(
                 deadline: DEADLINE,
             }
         ),
-        admit_peer(&mut peer, id),
+        admit_peer(&mut peer, id, capabilities),
     );
     admitted?;
     let (link, commands, outbox) = PlayLink::admitted_play_channel(WORLD_A, character);
@@ -215,7 +225,11 @@ async fn open_panel(
         commands,
         outbox,
     ));
+    Ok((link, peer, task))
+}
 
+async fn open_panel(character: &str, id: u8, row: Option<usize>) -> TestResult<RunningPlay> {
+    let (link, mut peer, task) = start_session(character, id, row, CAPS).await?;
     let (info, _) = read_command(&mut peer, 6241).await?;
     assert!(
         link.weapon_proficiency_input(&[NormalizedInputEvent::Key {
@@ -276,12 +290,13 @@ async fn state_reply(peer: &mut DuplexStream, weapon: u32) -> TestResult<State> 
     Ok(state)
 }
 
-async fn lose_shaping_reply(
+async fn submit_shaping(
     character: &str,
+    session: u8,
     intent: Intent,
     operation: ModificationOperation,
-) -> TestResult<Request> {
-    let (link, mut peer, task) = open_panel(character, 1, Some(0)).await?;
+) -> TestResult<(RunningPlay, Request)> {
+    let (link, mut peer, task) = open_panel(character, session, Some(0)).await?;
     state_reply(&mut peer, A).await?;
     while link.weapon_proficiency_panel().pending {
         tokio::task::yield_now().await;
@@ -305,14 +320,24 @@ async fn lose_shaping_reply(
     assert_eq!(request.definition.get(), A);
     assert_eq!(request.operation, operation);
     assert_eq!(request.expected_revision, u64::from(A));
-    drop(peer);
-    task.await?;
-    Ok(Request {
+    let receipt = Request {
         actor_placement: [42; 16],
-        original_session: wire::GameSessionId::decode(&receipt_session(1))?,
+        original_session: wire::GameSessionId::decode(&receipt_session(session))?,
         original_command_id: std::num::NonZeroU64::new(id).ok_or("mutation command id")?,
         submission: Submission::Modify,
-    })
+    };
+    Ok(((link, peer, task), receipt))
+}
+
+async fn lose_shaping_reply(
+    character: &str,
+    intent: Intent,
+    operation: ModificationOperation,
+) -> TestResult<Request> {
+    let ((_link, peer, task), receipt) = submit_shaping(character, 1, intent, operation).await?;
+    drop(peer);
+    task.await?;
+    Ok(receipt)
 }
 
 async fn check_recovery(

@@ -23,6 +23,7 @@ pub(super) enum Kind {
     Vocation,
     HoldingsFilter,
     FilteredAchievements,
+    LegacyAchievements,
     StoreInbox(Discriminant<Intent>),
     Blessings,
     HistoryPage {
@@ -35,6 +36,18 @@ pub(super) enum Kind {
     #[cfg(bevy_shell)]
     OutfitGalleryPage(Discriminant<Intent>),
     Character(Discriminant<Intent>),
+}
+
+impl Kind {
+    fn for_request(prepared: &PreparedRequest, fallback: Self) -> Self {
+        if prepared.command().kind == ACHIEVEMENT_FILTER_COMMAND {
+            Self::FilteredAchievements
+        } else if prepared.is_legacy_achievement_read() {
+            Self::LegacyAchievements
+        } else {
+            fallback
+        }
+    }
 }
 
 impl From<Intent> for Kind {
@@ -286,17 +299,14 @@ fn submit_from(
 fn submit_request(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
-    mut kind: Kind,
+    kind: Kind,
     opening: Option<Opening>,
     prepared: PreparedRequest,
 ) -> bool {
-    if prepared.command().kind == ACHIEVEMENT_FILTER_COMMAND {
-        kind = Kind::FilteredAchievements;
-    }
     enqueue_request(
         mailbox,
         commands,
-        kind,
+        Kind::for_request(&prepared, kind),
         opening,
         QueuedRequest::Captured(prepared),
     )
@@ -351,8 +361,10 @@ fn enqueue_request(
             .cyclopedia_requests
             .retain(|previous| !entry.context.supersedes(&previous.context));
         // The active read can also satisfy the latest selection after intervening queued reads.
-        if entry.context.kind == Kind::FilteredAchievements
-            && mailbox.cyclopedia_active.as_ref().is_some_and(|active| {
+        if matches!(
+            entry.context.kind,
+            Kind::FilteredAchievements | Kind::LegacyAchievements
+        ) && mailbox.cyclopedia_active.as_ref().is_some_and(|active| {
                 entry.context.supersedes(&active.entry.context)
                     && active.entry.prepared.supported_by(panel)
                     && entry.prepared.captured().is_some_and(|prepared| {
@@ -388,11 +400,7 @@ fn dispatch(
             let Some(prepared) = PreparedRequest::character(panel, intent) else {
                 return false;
             };
-            let kind = if prepared.command().kind == ACHIEVEMENT_FILTER_COMMAND {
-                Kind::FilteredAchievements
-            } else {
-                intent.into()
-            };
+            let kind = Kind::for_request(&prepared, intent.into());
             (kind, prepared)
         }
         QueuedRequest::AchievementRefresh(_) => return false,

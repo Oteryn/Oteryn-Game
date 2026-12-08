@@ -244,5 +244,9 @@
  "Item #{item}",
  "{} × {} (equipped backpack)",
  "{} × {}",
- "{} · Levels lost {} · Progress lost {}"
+ "{} · Levels lost {} · Progress lost {}",
+ "{} points | {} earned",
+ "{} | Grade {} | {} points | Earned: {} (server Unix ms)\n{}",
+ "{points} points · {earned} earned · {matching} {scope} · Page {page}\n{status}\n",
+ "{} — Grade {} — {} points{}\n  {}\n"
 ]

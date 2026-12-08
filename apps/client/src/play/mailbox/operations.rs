@@ -179,7 +179,8 @@ impl PlayLink {
     pub(crate) fn stalled_logout(&self, now: std::time::Instant) -> Option<std::time::Instant> {
         let mailbox = lock(&self.mailbox);
         mailbox
-            .logout_requested
+            .logout
+            .requested_at()
             .filter(|sent| {
                 now.saturating_duration_since(*sent) >= std::time::Duration::from_secs(5)
             })
@@ -199,7 +200,7 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn force_disconnect(&self, sent: std::time::Instant) -> bool {
         let mailbox = lock(&self.mailbox);
-        let current = mailbox.logout_requested == Some(sent)
+        let current = mailbox.logout.requested_at() == Some(sent)
             || mailbox
                 .traffic
                 .as_ref()
@@ -223,6 +224,11 @@ impl PlayLink {
         if let Some(outcome) = mailbox.stepped.take() {
             return Some(PlayEvent::Stepped(outcome));
         }
+        // Retire the local step prediction before presenting authoritative movement
+        // received while Logout was pending.
+        if let Some(result) = mailbox.logout_refused.take() {
+            return Some(PlayEvent::LogoutRefused(result));
+        }
         if mailbox.pushed != Pushed::default() {
             return Some(PlayEvent::Pushed(Box::new(std::mem::take(
                 &mut mailbox.pushed,
@@ -233,9 +239,6 @@ impl PlayLink {
         }
         if let Some(report) = mailbox.combat.pop_front() {
             return Some(PlayEvent::Combat(report));
-        }
-        if let Some(result) = mailbox.logout_refused.take() {
-            return Some(PlayEvent::LogoutRefused(result));
         }
         mailbox.ended.take()
     }

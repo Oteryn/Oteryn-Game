@@ -23,6 +23,22 @@ const MAX_NOTICES_PER_CHARACTER: usize = 8;
 const MAX_RETAINED_NOTICES: usize = 128;
 pub(in crate::play) type Character = ([u8; 16], String);
 
+/// Lifecycle of a key retained for the original proficiency mutation.
+///
+/// | Event | Retained key |
+/// | --- | --- |
+/// | Mutation prepared with capability 736 | Store the original key before sending. |
+/// | Admission with capability 736 | Look up the key once per admission. Retire on a decoded match, `NotFound`, or the third inconclusive reply. |
+/// | Admission without capability 736 | Retire the admitted character's key. |
+/// | Original reply accepted and decoded | Retire the key. |
+/// | Original reply accepted but undecodable | Keep the key for receipt recovery. |
+/// | Original reply refused | Retire the key. |
+/// | Transport error | Keep the key for receipt recovery. |
+/// | Capability refusal, command ID exhaustion, or `SessionUnusable` | Retire the key. |
+/// | Logout interrupts submission before any bytes are sent | Retire the unsent key. |
+/// | Configured device forget | Retire all keys once remembered sign-in is fenced. |
+/// | Device forget without login configuration | Retire all keys once local opt-out is recorded, or immediately if there is no preferences store. |
+/// | Game logout | Keep the key for the next admission. |
 #[derive(Clone, Copy)]
 struct Outstanding {
     key: [u8; 41],
@@ -147,14 +163,14 @@ fn pending() -> MutexGuard<'static, Retained> {
 }
 
 fn device_generation(retained: &Retained) -> u64 {
-    #[cfg(all(test, bevy_shell))]
+    #[cfg(test)]
     {
         let generation = FORGET_GENERATION.with(|counter| {
             counter.load(std::sync::atomic::Ordering::Relaxed)
         });
         retained.device_generation.wrapping_add(generation)
     }
-    #[cfg(not(all(test, bevy_shell)))]
+    #[cfg(not(test))]
     {
         retained.device_generation
     }
@@ -176,14 +192,14 @@ fn clear_outstanding(character: &Character, outstanding: Outstanding) -> bool {
     true
 }
 
-#[cfg(all(test, bevy_shell))]
+#[cfg(test)]
 thread_local! {
     // Share the test thread's fence with its device worker, isolated from other fixtures.
     static FORGET_GENERATION: std::sync::Arc<std::sync::atomic::AtomicU64> = std::sync::Arc::default();
     static FORGET_FIXTURE: std::cell::RefCell<Option<Character>> = const { std::cell::RefCell::new(None) };
 }
 
-#[cfg(all(test, bevy_shell))]
+#[cfg(test)]
 pub(in crate::play) fn with_device_forget_fixture<R>(
     character: Character,
     action: impl FnOnce() -> R,
@@ -198,7 +214,6 @@ pub(in crate::play) fn with_device_forget_fixture<R>(
     action()
 }
 
-#[cfg(bevy_shell)]
 pub(crate) fn device_receipt_retirement() -> impl FnOnce() + Send {
     #[cfg(test)]
     let fixture = FORGET_FIXTURE.with_borrow(Clone::clone);
@@ -450,11 +465,13 @@ pub(in crate::play) async fn exchange<T: Stepper>(
             kind: STATE,
             payload: weapon.to_be_bytes().to_vec(),
         })
-        .await?;
+        .await
+        .map_err(|error| match error {
+            SessionError::LogoutInterrupted { .. } => SessionError::LogoutInterrupted { sent: false },
+            error => error,
+        })?;
     if admission.outbox.logout_pending() {
-        probe.status = CommandStatus::Rejected;
-        probe.payload.clear();
-        return Ok(probe);
+        return Err(SessionError::LogoutInterrupted { sent: false });
     }
     let key = (|| {
         let character = admission.character.as_ref()?;
@@ -500,14 +517,24 @@ pub(in crate::play) async fn exchange<T: Stepper>(
     };
 
     let result = session.proficiency_mutation(command, stamp).await;
-    if result.is_ok()
-        || matches!(
-            result,
-            Err(SessionError::CapabilityNotSelected { .. }
+    let definitive = match &result {
+        Ok(reply) if accepted(reply) => apply_result(
+            &mut WeaponProficiencyPanel {
+                command_kind: command.kind,
+                ..Default::default()
+            },
+            reply,
+        ),
+        Ok(_) => true,
+        Err(error) => matches!(
+            error,
+            SessionError::CapabilityNotSelected { .. }
                 | SessionError::CommandIdExhausted
-                | SessionError::SessionUnusable)
-        )
-    {
+                | SessionError::SessionUnusable
+                | SessionError::LogoutInterrupted { sent: false }
+        ),
+    };
+    if definitive {
         clear_outstanding(character, outstanding);
     }
     result
@@ -522,6 +549,7 @@ pub(in crate::play) async fn recover<T: Stepper>(
         return Ok(true);
     };
     if !session.feature_selected(GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY) {
+        pending().keys.remove(character);
         return Ok(true);
     }
 

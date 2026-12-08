@@ -3,6 +3,9 @@ mod own_actor;
 use super::*;
 
 impl<S: SessionStream + Send> Stepper for Session<S> {
+    fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
+        Session::set_logout_gate(self, gate);
+    }
     fn game_session_id(&self) -> Option<[u8; 16]> {
         Some(*self.join_snapshot().game_session_id.as_bytes())
     }

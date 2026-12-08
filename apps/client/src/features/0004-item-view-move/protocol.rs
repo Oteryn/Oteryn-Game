@@ -81,7 +81,9 @@ macro_rules! dispatch {
                 let result = async {
                     let mut last = None;
                     for request in requests {
-                        if $outbox.logout_pending() { break; }
+                        if $outbox.logout_pending() {
+                            return Err(oteryn_session::SessionError::LogoutInterrupted { sent: last.is_some() });
+                        }
                         last = $session.move_item(request).await?;
                         let moved = last.is_some_and(|reply| reply.outcome == oteryn_session::ItemMoveOutcome::Moved);
                         $publish(&mut $session, &$outbox, &mut $held);

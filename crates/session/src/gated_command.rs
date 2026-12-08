@@ -93,6 +93,18 @@ impl<S: SessionStream> Session<S> {
         if command_type == property_services::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER {
             let handoff = self.house_handoff(payload, &result).await;
             self.poison_on_error(handoff)?;
+            if self.logout_gate.is_closed() {
+                return Err(
+                    if matches!(
+                        result.status,
+                        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+                    ) {
+                        SessionError::ScopeChanged
+                    } else {
+                        SessionError::LogoutInterrupted { sent: true }
+                    },
+                );
+            }
         }
         if parameter_cast {
             let outcome = self.publish_parameter_spell_result(&result);

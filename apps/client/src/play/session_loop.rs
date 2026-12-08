@@ -40,6 +40,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
     outbox: Outbox,
     mut modal: super::feature_0450_server_modal::protocol::Driver,
 ) {
+    session.set_logout_gate(super::mailbox::lock(&outbox.0).logout.clone());
     modal = modal.with_outbox(&outbox);
     outbox.performance_reset();
     let commands = std::sync::Arc::new(std::sync::Mutex::new(commands));
@@ -348,7 +349,15 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     }
                     continue;
                 }
-                Err(error) => error,
+                Err(error) => {
+                    if matches!(error, oteryn_session::SessionError::LogoutInterrupted { sent: true })
+                        && oteryn_session::GatedCommandResult::is_proficiency_mutation(command.kind)
+                        && command.capability == 195 {
+                        let mut mailbox = super::mailbox::lock(&outbox.0);
+                        mailbox.weapon_proficiency.invalidate_observation();
+                    }
+                    error
+                }
             }},
             Ok(PlayCommand::BrowseFieldMove(intent)) => match session.move_item(oteryn_client_runtime::inventory::MoveRequest {source:intent.source,destination:intent.destination,count:None}).await {
                 Ok(response) => {
@@ -499,6 +508,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     return;
                 }
                 Ok(refused) => {
+                    reset_modal(&session, &outbox, &mut modal);
                     outbox.logout_refused(refused);
                     publish(&mut session, &outbox, &mut held);
                     continue;
@@ -649,7 +659,11 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
         };
         if publish_scope_transition(&ended, &mut session, &outbox, &mut held, &mut modal) {
-            recover_proficiency = true;
+            recover_proficiency |= outbox.scope_waiting()
+                || !matches!(
+                    ended,
+                    oteryn_session::SessionError::LogoutInterrupted { .. }
+                );
             continue;
         }
         outbox.end(public_class(&ended));
