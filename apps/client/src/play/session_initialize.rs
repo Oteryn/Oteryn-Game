@@ -6,7 +6,6 @@ pub(super) fn initialize_admission<T: Stepper>(
     outbox: &Outbox,
 ) -> Result<(), oteryn_session::SessionError> {
     outbox.begin_exchange_admission();
-    mailbox::lock(&outbox.0).scope_initialize = true;
     initialize_scope_state(session, outbox)?;
     outbox.spell_bar_initialize(session.actor_cooldown_snapshot());
     outbox.scope_initialized();
@@ -298,6 +297,12 @@ pub(super) fn initialize<T: Stepper>(
         session
             .feature_selected(oteryn_client_runtime::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1),
     );
+    let receipts_selected = session.feature_selected(
+        oteryn_session::GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY,
+    );
+    mailbox::lock(&outbox.0)
+        .connection
+        .proficiency_receipts_selected = receipts_selected;
     outbox.weapon_proficiency_initialize(session.feature_selected(195));
     outbox.weapon_proficiency_state_initialize(session.feature_selected(448));
     outbox.depot_initialize(session.feature_selected(37));

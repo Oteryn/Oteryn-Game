@@ -242,6 +242,12 @@ pub(in crate::play) trait ExchangeProjection: std::fmt::Debug + Send {
         }
     }
 
+    /// The reverse-page probe may fail after a committed stash mutation. The
+    /// legacy path retains that mutation's receipt at features/0062-stash/reverse.rs:143.
+    fn recover_stash_reverse_probe_decode(&self) -> bool {
+        false
+    }
+
     fn reserve(&mut self, mailbox: &mut Mailbox, id: ExchangeId) -> bool;
     fn current(&self, mailbox: &Mailbox, id: ExchangeId) -> bool;
     fn revoke_action(&mut self, mailbox: &mut Mailbox, id: ExchangeId);
@@ -905,7 +911,13 @@ impl ExchangeRegistry {
     }
 
     fn begin_admission(mailbox: &mut Mailbox) {
-        mailbox.exchanges.registration_closed = false;
+        mailbox.scope_initialize = true;
+        if mailbox.exchanges.registration_closed {
+            mailbox.ended = None;
+            mailbox.exchanges.terminal_end = false;
+            mailbox.exchanges.gate.reopen_logout_fence();
+            mailbox.exchanges.registration_closed = false;
+        }
         mailbox.exchanges.handoff_committed = false;
         mailbox.exchanges.gift_registered = false;
     }
@@ -1016,6 +1028,22 @@ impl ExchangeRegistry {
                 }
                 return Ok(());
             }
+            Ok(ExchangeReply::DecodeFailed { command_id, error })
+                if mailbox.exchanges.entries.get(&id).is_some_and(|entry| {
+                    entry.progress.command_id() == Some(command_id)
+                        && !(entry.request.kind == ExchangeKind::ReadContinuation
+                            && entry.request.projection.slot() == Some(ExchangeSlot::Stash)
+                            && entry
+                                .request
+                                .projection
+                                .recover_stash_reverse_probe_decode())
+                }) =>
+            {
+                if let Some(entry) = mailbox.exchanges.entries.remove(&id) {
+                    Self::release(mailbox, id, entry, Release::Retired);
+                }
+                return Err(error);
+            }
             Ok(reply) => reply,
             Err(SessionError::CommandRefused { code }) => {
                 let Some(command_id) = mailbox
@@ -1029,7 +1057,13 @@ impl ExchangeRegistry {
                 ExchangeReply::CommandRefused { command_id, code }
             }
             Err(SessionError::LogoutInterrupted { sent: false }) => return Ok(()),
-            Err(SessionError::CapabilityNotSelected { .. }) => {
+            Err(SessionError::CapabilityNotSelected { .. })
+                if mailbox
+                    .exchanges
+                    .entries
+                    .get(&id)
+                    .is_none_or(|entry| entry.progress.command_id().is_none()) =>
+            {
                 if let Some(entry) = mailbox.exchanges.entries.remove(&id) {
                     Self::release(mailbox, id, entry, Release::Unavailable);
                 }

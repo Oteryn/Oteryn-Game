@@ -47,6 +47,7 @@ pub(super) struct ConnectionInputs {
         Option<std::sync::Weak<dyn AsRef<std::sync::atomic::AtomicU64> + Send + Sync>>,
     // Captured when the admitted play channel is created.
     pub(super) proficiency_character: Option<Character>,
+    pub(super) proficiency_receipts_selected: bool,
     pub(super) channel_character: String,
     pub(super) channel_current: Option<[u8; 16]>,
     pub(super) channel_rows: Vec<oteryn_client_ui::channel_switch::ChannelRow>,

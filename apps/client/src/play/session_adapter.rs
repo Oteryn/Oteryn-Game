@@ -3,6 +3,9 @@ mod own_actor;
 use super::*;
 
 impl<S: SessionStream + Send> Stepper for Session<S> {
+    fn poison_registered_exchange(&mut self, error: &SessionError) {
+        Session::poison_registered_exchange(self, error);
+    }
     fn set_logout_gate(&mut self, gate: oteryn_session::LogoutGate) {
         Session::set_legacy_logout_gate(self, gate);
     }

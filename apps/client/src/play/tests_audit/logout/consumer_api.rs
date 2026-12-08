@@ -22,6 +22,7 @@ struct Consumer {
     reads: Vec<ExchangeRequest<ExchangeCommand>>,
     slot: Option<ExchangeSlot>,
     expected_carried: Option<oteryn_session::ItemEntry>,
+    reverse_probe: bool,
     refusal: Arc<Mutex<Option<u32>>>,
     stash_observation: Arc<Mutex<Option<StashObservation>>>,
 }
@@ -29,6 +30,10 @@ struct Consumer {
 impl ExchangeProjection for Consumer {
     fn slot(&self) -> Option<ExchangeSlot> {
         self.slot
+    }
+
+    fn recover_stash_reverse_probe_decode(&self) -> bool {
+        self.reverse_probe
     }
 
     fn reserve(&mut self, mailbox: &mut Mailbox, id: ExchangeId) -> bool {
@@ -157,6 +162,7 @@ fn consumer(
         reads: Vec::new(),
         slot,
         expected_carried: None,
+        reverse_probe: false,
         refusal: Arc::default(),
         stash_observation: Arc::default(),
     }
@@ -950,13 +956,14 @@ fn a2_stash_reply_uses_negotiation_and_holds_decode_failure() -> Result<(), Wire
             let features: &[u32] = if stack_maximum { &[62, 735] } else { &[62] };
             let (link, mut peer) = fixture(features).await?;
             for malformed in [true, false] {
-                let (mut request, state) = request(ExchangeKind::Read, 62, 79);
+                let (mut request, state) = request(ExchangeKind::ReadContinuation, 62, 79);
                 request.command.payload = stash::encode_stash_intent(stash::StashIntent {
                     page: 0,
                     action: stash::StashAction::Browse,
                 })
                 .map_err(|error| format!("{error:?}"))?;
-                let owner = consumer(&state, None, Some(ExchangeSlot::Stash));
+                let mut owner = consumer(&state, None, Some(ExchangeSlot::Stash));
+                owner.reverse_probe = true;
                 let observation = Arc::clone(&owner.stash_observation);
                 request.projection = Box::new(owner);
                 link.register_exchange(request)
@@ -1050,6 +1057,59 @@ fn h0_destination_initializers_keep_owned_panel_state() -> Result<(), WireError>
         assert_eq!(mailbox.server_info.pending, [Query::Quests]);
         assert_eq!(mailbox.quest_info_revision, Some(6));
         assert!(mailbox.spellbook_details.pending.is_some());
+        Ok(())
+    })
+}
+
+#[test]
+fn h0_proficiency_receipt_capability_is_published_at_admission_and_destination()
+-> Result<(), WireError> {
+    use oteryn_session::GatedCommandResult;
+    const RECEIPTS: u32 = GatedCommandResult::WEAPON_PROFICIENCY_RECEIPT_CAPABILITY;
+    wire_test(async {
+        let (admitted, _admitted_peer) =
+            wire_admission(1, &[4, 6, 21, 195, 448, RECEIPTS], None).await?;
+        let (destination, _destination_peer) =
+            wire_admission(2, &[4, 6, 21, 195, 448], None).await?;
+        let (link, _commands, outbox) = play_channel();
+        crate::play::session_initialize::initialize_admission(&admitted?, &outbox)?;
+        assert!(lock(&link.mailbox).connection.proficiency_receipts_selected);
+        {
+            let mut mailbox = lock(&link.mailbox);
+            assert!(mailbox.commit_exchange_handoff(None));
+            mailbox.present_exchange_destination(None);
+        }
+        crate::play::session_initialize::initialize_scope(&destination?, &outbox)?;
+        assert!(!lock(&link.mailbox).connection.proficiency_receipts_selected);
+        Ok(())
+    })
+}
+
+#[test]
+fn a2_malformed_registered_stash_browse_ends_session_and_retires_projection()
+-> Result<(), WireError> {
+    wire_test(async {
+        let (link, mut peer) = fixture(&[62]).await?;
+        let (mut request, state) = request(ExchangeKind::Read, 62, 79);
+        request.projection = Box::new(consumer(&state, None, Some(ExchangeSlot::Stash)));
+        link.register_exchange(request)
+            .ok_or("register Stash browse")?;
+        let (id, _) = peer.request(79).await?;
+        peer.reply(id, CommandStatus::Accepted, &[0]).await?;
+        tokio::time::timeout(Duration::from_secs(1), async {
+            loop {
+                if matches!(link.poll(), Some(crate::play::PlayEvent::Ended(_))) {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        })
+        .await?;
+        assert_eq!(
+            projection_lock(&state).outcomes,
+            [ExchangeOutcome::Released(Release::Retired)]
+        );
+        assert!(!lock(&link.mailbox).owns_exchange_slot(ExchangeSlot::Stash));
         Ok(())
     })
 }

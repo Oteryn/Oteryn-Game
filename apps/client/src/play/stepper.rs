@@ -9,6 +9,7 @@ use oteryn_session::{
 use std::{future::Future, time::Duration};
 super::feature_0014_container_tree::protocol::session_trait! {
     fn set_logout_gate(&mut self, _gate: oteryn_session::LogoutGate) {}
+    fn poison_registered_exchange(&mut self, _error: &oteryn_session::SessionError) {}
     fn refusal_detail(&self) -> Option<oteryn_session::refusal_detail::RefusalDetail> { None }
     fn target_walk(
         &mut self,

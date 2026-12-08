@@ -272,6 +272,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             loop {
                 let reply = registered_exchange(&mut session, &exchange).await;
                 if let Err(error) = outbox.hold_registered_reply(exchange.id, reply) {
+                    session.poison_registered_exchange(&error);
                     if publish_scope_transition(
                         &error,
                         &mut session,

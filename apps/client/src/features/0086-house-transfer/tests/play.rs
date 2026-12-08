@@ -263,6 +263,12 @@ fn pc04_house_transfer_scenario() -> Result<(), Error> {
                         outbox,
                     ));
                     ready(&reconnected).await.checked()?;
+                    assert!(
+                        !reconnected.logout_pending()
+                            && !std::iter::from_fn(|| reconnected.poll())
+                                .any(|event| matches!(event, crate::play::PlayEvent::Ended(_))),
+                        "fresh admission retained the previous transport end or logout fence"
+                    );
                     let fresh = reconnected.house_transfer_panel();
                     assert!(!fresh.pending && !fresh.open && fresh.summary.is_empty());
                     for (index, value) in fields.into_iter().enumerate() {

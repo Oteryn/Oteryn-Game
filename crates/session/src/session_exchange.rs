@@ -260,17 +260,22 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         outcome: Result<T, SessionError>,
     ) -> Result<T, SessionError> {
-        if outcome.as_ref().is_err_and(|error| {
-            !matches!(
-                error,
-                SessionError::ScopeChanged
-                    | SessionError::ActivityScopeChanged
-                    | SessionError::LogoutInterrupted { .. }
-            )
-        }) {
-            self.unusable = true;
+        if let Err(error) = &outcome {
+            self.poison_registered_exchange(error);
         }
         outcome
+    }
+
+    /// Applies the transport's fatal-error policy to a registered reply decoded by the client.
+    pub fn poison_registered_exchange(&mut self, error: &SessionError) {
+        if !matches!(
+            error,
+            SessionError::ScopeChanged
+                | SessionError::ActivityScopeChanged
+                | SessionError::LogoutInterrupted { .. }
+        ) {
+            self.unusable = true;
+        }
     }
 
     /// One typed movement attempt. A paced retry has its own registered first-write permit.
