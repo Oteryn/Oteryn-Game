@@ -642,9 +642,22 @@ async fn verify_guild_acl(
     let mut snapshot = Vec::new();
     bytes(&mut snapshot, 2, &nested);
     bytes(&mut expected, 5, &snapshot);
+    let read_command = admitted.continuity.next_command_id;
     assert_eq!(
         send(owner, admitted, 57, &query).await?,
-        (CommandStatus::Accepted, expected)
+        (CommandStatus::Accepted, expected.clone())
+    );
+    // A retained House query reply carries the ACL read under the permission of
+    // that moment. A duplicate of the same ordinal must not hand it out again
+    // without a fresh permission check, e.g. after the reader lost its role.
+    let (status, replayed) = resend(owner, admitted, read_command, 57, &query).await?;
+    assert_eq!(status, CommandStatus::DuplicateReplay);
+    assert_ne!(replayed, expected);
+    assert!(
+        !replayed
+            .windows(b"Member@House Guild".len())
+            .any(|window| window == b"Member@House Guild"),
+        "a duplicate House query must not replay the retained ACL"
     );
     verify_guild_acl_write_fence(h, admitted).await?;
 
