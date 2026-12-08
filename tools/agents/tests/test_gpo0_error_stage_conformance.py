@@ -187,8 +187,10 @@ def _check_result_key_window(validity, now):
 
     # portal-rs/crates/admin/src/control/signer.rs:200-207
     # Revocation removes the configured key from the current binding.
-    starts, ends = (_rfc3339_instant(validity[field])[0] for field in ("not_before", "not_after"))
-    if validity["revoked"] or not starts <= _rfc3339_instant(now)[0] < ends:
+    if validity.get("revoked") is not False or not (
+        _rfc3339_instant(validity["not_before"])[0] <= _rfc3339_instant(now)[0]
+        < _rfc3339_instant(validity["not_after"])[0]
+    ):
         raise ReceiverError("Signer trust", "publication authority: inactive result key")
 
 
@@ -206,8 +208,8 @@ def _check_current_result_key(public_key, validity, now):
     _check_result_key_window(validity, now)
 
 
-def authenticate_publication_session(hello, key, *, claimant, environment, generation, validity, now):
-    # portal-rs/crates/admin/src/control/http.rs:379-391,501-511
+def authenticate_publication_session(hello, key, *, claimant, environment, generation, now):
+    # portal-rs/crates/admin/src/control/http.rs:82-96,218-223,275-286,379-391,501-511
     # Revision one also binds the current publisher to the persisted hello and key registry.
     version = "oteryn.admin-dispatch.v1"
     epoch = hello["session_epoch"]
@@ -224,7 +226,7 @@ def authenticate_publication_session(hello, key, *, claimant, environment, gener
     if key.get("owner_epoch") != epoch:
         raise ReceiverError("Authority/scope", "publication authority: result key epoch differs from current session")
     public_key = key.get("public_key")
-    _check_current_result_key(public_key, validity, now)
+    _check_current_result_key(public_key, key.get("validity", {}), now)
     return (claimant, epoch), public_key
 
 

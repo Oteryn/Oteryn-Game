@@ -224,6 +224,8 @@ Use a dedicated typed error mapper for `/delivery-dispositions`, `/delivery-evid
 
 For authenticated `/hello` and `/results`, the pinned guard checks JSON transport headers first, then declared length and collected length. The cap is 1 MiB. It then parses a UTF-8 object with unique members, and the handler deserializes its closed type. Invalid transport, JSON or typed members yield `400 ADM_INVALID_PARAMS`. On bare `/results`, the typed agent ID is compared with the authenticated agent. The receiver selects a current trusted key before decoding the signature. The verified result then goes through delivery epoch lookup, ownership, target scope and the phase-2 audit or qualified-read check. The receiver rechecks the signing window against the database clock before qualifying and recording the receipt. A qualified invalid live success can follow the pre-recording refusal branch. Normal live phase-2 recording checks store bounds before validating the operation receipt and returning an exact retry. On `/hello`, the typed agent, epoch and scope precede clock, advertised operations and catalogue digest, followed by the ownership checks and registration. Revision one adds the publication-header cap and outer decoding between the ingress cap and body decoding. After typed decoding, revision one authenticates the current negotiated session, its epoch and its trusted key. It then verifies the signatures and body hash and binds the proof to that authenticated publisher and epoch. Only then does it resolve dispatch visibility using the negotiated World scope and applicable recovery grants. It returns the visibility 404 for a hidden reference and checks a visible reference for conflicts before dispatch validation and receipt comparison. After dispatch validation it qualifies the signed parameters and applies the negotiated store checks before comparing the receipt. The session and scoped visibility rules extend the pinned claimant and key checks before signature verification and delivery lookup at `portal-rs/crates/admin/src/control/http.rs:501–511,520–530` and `portal-rs/crates/admin/src/control/signer.rs:200–207,356–371`. See `portal-rs/crates/internal-api/src/guard.rs:253–285,324–359`, `portal-rs/crates/admin/src/control/canonical.rs:60–67,104–118`, `portal-rs/crates/admin/src/control/http.rs:290–318,340–424,496–574`, `portal-rs/crates/admin/src/control/commands.rs:1828–1841` and `portal-rs/crates/admin/src/control/store.rs:324–389,1062–1079,1138–1165`.
 
+In the negotiated fixtures, the authenticated publisher's key record supplies both the public key and its validity window. Only an explicit boolean `false` for that record's `revoked` field represents a key available for the window check. The pinned receiver selects the binding from the verified agent and checks the key and window on that binding at `portal-rs/crates/admin/src/control/http.rs:82–96,218–223,275–286,501–511` and `portal-rs/crates/admin/src/control/signer.rs:198–207`.
+
 | HTTP | Code | `retryable` | Stage | Condition and sender behavior |
 | --- | --- | --- | --- | --- |
 | 413 | — | — | Ingress guard | Raw internal guard response to a declared or collected body over cap. Empty body. `portal-rs/crates/internal-api/src/guard.rs:234–239,275–285,324–345`. |
@@ -331,7 +333,7 @@ For bridged dispatch `706`, the operator authorization binds dispatch digest `3A
 
 ### Recovery sequence vectors
 
-These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `ZJe8P-JpsdDeyDH49bNxeFrXliWzpNmOciy7qFaExIk` is over the JCS of the JSON object below.
+These are contract state vectors. They reuse the existing signed wire fixtures and add no wire members. For the replay traces use the original live disclosure grant throughout. For the fallback trace keep the original claimant and its publication epoch valid and preserve the mapped dispatch. SHA-256 `ixq75I5gyxKXrX8M0DQjkE6rG_t9nBVdaBFKW5EPRYs` is over the JCS of the JSON object below.
 
 ```json
 {
@@ -507,11 +509,6 @@ These are contract state vectors. They reuse the existing signed wire fixtures a
       "hello_ref": "policies.json#/negotiation",
       "route_owners_ref": "policies.json#/route_owners",
       "result_key_ref": "policies.json#/key_examples/agent",
-      "result_key_validity": {
-        "not_before": "2026-11-05T11:59:00Z",
-        "not_after": "2026-11-05T13:00:00Z",
-        "revoked": false
-      },
       "current_admission_generation": 7,
       "install_confirmed": false,
       "issuance_ref": "control.json#/lookup_bare_issuance/response",

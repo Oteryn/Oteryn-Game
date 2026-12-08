@@ -22,12 +22,7 @@
     "session_epoch": 10,
     "result_key_id": "fixture-result-a",
     "admission_generation": 7,
-    "world_scope": ["019a5620-0000-7000-8000-000000000011"],
-    "result_key_validity": {
-      "not_before": "2026-11-05T11:59:00Z",
-      "not_after": "2026-11-05T13:00:00Z",
-      "revoked": false
-    }
+    "world_scope": ["019a5620-0000-7000-8000-000000000011"]
   },
   "current_admission_generation": 7,
   "bare_result_binding": {
@@ -64,7 +59,25 @@
       "environment": "staging",
       "agent_id": "agent-a",
       "owner_epoch": 10,
-      "public_key": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA"
+      "public_key": "oJql9HpnWYAv-VX43C0qFKXJnSO-l_hkEn_5ODRVpPA",
+      "validity": {
+        "not_before": "2026-11-05T11:59:00Z",
+        "not_after": "2026-11-05T13:00:00Z",
+        "revoked": false
+      }
+    },
+    "successor_agent": {
+      "key_id": "fixture-result-b",
+      "purpose": "agent_result",
+      "environment": "staging",
+      "agent_id": "agent-b",
+      "owner_epoch": 11,
+      "public_key": "F8t5-ytBIPKx7GXkGY1uCLKOgT_rAeSkAIObheGAgM4",
+      "validity": {
+        "not_before": "2026-11-05T11:59:00Z",
+        "not_after": "2026-11-05T13:00:00Z",
+        "revoked": false
+      }
     }
   },
   "ownership_lock_order": [

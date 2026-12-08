@@ -3,7 +3,7 @@
 import json
 import unittest
 from copy import deepcopy
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from tools.agents.tests import test_gpo0_recovery_contract as recovery
 from tools.agents.tests.test_gpo0_disposition_fixtures import _check_schema, _jcs, _load
@@ -109,11 +109,13 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
         self.assertEqual(schema["properties"].keys(), body.keys())
         self.assertTrue(_check_schema({**body, "result": None}, schema, schema["$defs"]))
         self.assertEqual(body["agent_id"], profile["authenticated_agent_id"])
-        validity = profile["result_key_validity"]
+        policies = self.qualification.authority_records["policies.json"]
+        key = policies["key_examples"]["agent"]
+        self.assertEqual(body["agent_id"], key["agent_id"])
+        validity = policies["bare_result_binding"]["validity"]
         self.assertLessEqual(validity["not_before"], now)
         self.assertLess(now, validity["not_after"])
-        self.assertFalse(validity["revoked"])
-        key = self.qualification.authority_records["policies.json"]["key_examples"]["agent"]
+        self.assertIs(validity.get("revoked"), False, "bare result key is inactive")
         self.assertTrue(verify_signed_object(body, key["public_key"]), "bare result signature verification failed")
 
         # portal-rs/crates/admin/src/control/http.rs:528-555 and store.rs:1607-1612
@@ -133,6 +135,13 @@ class Gpo0PinnedSequencesTests(unittest.TestCase):
                          (request["request_id"], request["admin_operation_id"]))
         self.qualification.qualify_prepared_result(body, request, now)
         return body
+
+    def test_bare_706_sequence_uses_the_bound_key_validity(self):
+        records = deepcopy(self.qualification.authority_records)
+        records["policies.json"]["bare_result_binding"]["validity"]["revoked"] = True
+        with patch.object(self.qualification, "authority_records", records):
+            with self.assertRaisesRegex(AssertionError, "bare result key is inactive"):
+                self.qualified_body(self.vector["posts"]["matching_success"])
 
     def test_bare_706_records_rejection_before_both_successes(self):
         agent = self.issuance["original_agent_id"]

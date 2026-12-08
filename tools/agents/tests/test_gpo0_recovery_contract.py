@@ -578,7 +578,7 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             environment = frame["payload"]["evidence"]["issuer"].removeprefix("platform/")
             publisher, public_key = authenticate_publication_session(
                 hello, negotiated_key, claimant=state["authenticated_agent_id"], environment=environment,
-                generation=state["current_admission_generation"], validity=state["result_key_validity"],
+                generation=state["current_admission_generation"],
                 now=state["db_now"],
             )
             self.assertEqual(public_key, key["public_key"], "publication authority: result key material")
@@ -928,16 +928,50 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
             for ref in ("704", "999"):
                 with self.subTest(field=field, ref=ref):
                     vector, case, frame = self.post_context("matching_success")
-                    vector = deepcopy(vector)
                     state = vector["negotiated"]
-                    state["result_key_validity"][field] = state["db_now"] if value is None else value
+                    records = deepcopy(self.authority_records)
+                    key = _authority_record(records, state["result_key_ref"])
+                    key["validity"][field] = state["db_now"] if value is None else value
                     case["publication"]["proof"]["dispatch_ref"] = ref
                     _rebind_result_proof(case)
                     compare = Mock()
                     with self.assertRaises(ReceiverError) as caught:
-                        self.compare_prepared_post(vector, case, frame, self.authority_records, compare)
+                        self.compare_prepared_post(vector, case, frame, records, compare)
                     self.assertEqual(caught.exception.response, self.http["ADM_SIGNER_UNTRUSTED"])
                     compare.assert_not_called()
+
+    def test_706_uses_the_authenticated_key_record_for_revocation(self):
+        vector, case, frame = self.post_context("matching_success")
+        records = deepcopy(self.authority_records)
+        records["policies.json"]["key_examples"]["successor_agent"]["validity"]["revoked"] = True
+        compare = Mock(return_value=(True, "match"))
+        self.assertEqual(self.compare_prepared_post(vector, case, frame, records, compare), (True, "match"))
+        compare.assert_called_once()
+
+        records["policies.json"]["key_examples"]["successor_agent"]["validity"]["revoked"] = False
+        key = _authority_record(records, vector["negotiated"]["result_key_ref"])
+        key["validity"]["revoked"] = True
+        compare.reset_mock()
+        with self.assertRaises(ReceiverError) as caught:
+            self.compare_prepared_post(vector, case, frame, records, compare)
+        self.assertEqual(caught.exception.response, self.http["ADM_SIGNER_UNTRUSTED"])
+        compare.assert_not_called()
+
+    def test_706_requires_explicit_boolean_revocation_status(self):
+        vector, case, frame = self.post_context("matching_success")
+        records = deepcopy(self.authority_records)
+        key = _authority_record(records, vector["negotiated"]["result_key_ref"])
+        validity = key["validity"]
+        for revoked in (None, 0, ...):
+            with self.subTest(revoked=revoked):
+                if revoked is ...:
+                    del validity["revoked"]
+                else:
+                    validity["revoked"] = revoked
+                with patch.object(self, "authority_records", records):
+                    self.assert_post_refused_before_comparison(
+                        vector, case, frame, "Signer trust", "inactive result key",
+                    )
 
     def test_706_missing_negotiated_scope_hides_assigned_refs(self):
         for ref in ("704", "701", "999"):
@@ -1176,8 +1210,8 @@ class Gpo0RecoveryContractTests(unittest.TestCase):
         frame = self.check_frame(vector["attested_history"])
         route = frame["route"]
         mutations = (
-            ("revoked key", ("negotiated", "result_key_validity", "revoked"), True),
-            ("expired key", ("negotiated", "result_key_validity", "not_after"),
+            ("revoked key", ("policies.json", "key_examples", "agent", "validity", "revoked"), True),
+            ("expired key", ("policies.json", "key_examples", "agent", "validity", "not_after"),
              vector["negotiated"]["db_now"]),
             ("wrong generation", ("negotiated", "current_admission_generation"), 8),
             ("dangling hello", ("negotiated", "hello_ref"), "policies.json#/absent"),

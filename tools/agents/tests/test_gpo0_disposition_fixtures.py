@@ -837,7 +837,6 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             receive_post,
             visible_original_dispatch_refs,
         )
-        from tools.agents.tests.test_gpo0_publication_signatures import FIXTURE_RESULT_KEYS
 
         publications = item.get("publication", [])
         if not isinstance(publications, list) or len(publications) != 1:
@@ -853,13 +852,12 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
             claimant, epoch = authenticated_publisher
             authenticated_hello = dict(hello, verified_agent_id=claimant, session_epoch=epoch,
                                        result_key_id="fixture-result-b", world_scope=[])
-            key = dict(key, agent_id=claimant, owner_epoch=epoch, key_id=authenticated_hello["result_key_id"],
-                       public_key=FIXTURE_RESULT_KEYS.get(authenticated_publisher))
+            key = self.policies["key_examples"]["successor_agent"]
 
         def publication_authority():
             return authenticate_publication_session(
                 authenticated_hello, key, claimant=claimant, environment="staging",
-                generation=self.policies["current_admission_generation"], validity=hello["result_key_validity"],
+                generation=self.policies["current_admission_generation"],
                 now=self.policies["clock"]["db_now"],
             )
 
@@ -1003,7 +1001,7 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
                     elif mutation == "stale key epoch":
                         hello["session_epoch"] = 11
                     else:
-                        validity = hello.setdefault("result_key_validity", {})
+                        validity = policies["key_examples"]["agent"]["validity"]
                         if mutation == "revoked":
                             validity["revoked"] = True
                         else:
@@ -1023,16 +1021,20 @@ class Gpo0DispositionFixtureTests(unittest.TestCase):
         from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
 
         for ref in ("705", "999"):
-            with self.subTest(ref=ref):
-                item = deepcopy(self.wire["705"])
-                publication = item["publication"][0]
-                proof = publication["proof"]
-                proof.update(dispatch_ref=ref, publisher_agent_id="agent-b", publishing_epoch=11)
-                proof["signature"] = _sign_fixture(proof, "33")
-                publication["header_base64url"] = _b64(_jcs(proof))
-                with self.assertRaises(ReceiverError) as caught:
-                    self.check_705_disposition_proof(item, authenticated_publisher=("agent-b", 11))
-                self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
+            item = deepcopy(self.wire["705"])
+            publication = item["publication"][0]
+            proof = publication["proof"]
+            proof.update(dispatch_ref=ref, publisher_agent_id="agent-b", publishing_epoch=11)
+            proof["signature"] = _sign_fixture(proof, "33")
+            publication["header_base64url"] = _b64(_jcs(proof))
+            for revoked in (False, True):
+                with self.subTest(ref=ref, original_key_revoked=revoked):
+                    policies = deepcopy(self.policies)
+                    policies["key_examples"]["agent"]["validity"]["revoked"] = revoked
+                    with patch.object(self, "policies", policies):
+                        with self.assertRaises(ReceiverError) as caught:
+                            self.check_705_disposition_proof(item, authenticated_publisher=("agent-b", 11))
+                    self.assertEqual(caught.exception.response, self.http["ADM_TARGET_NOT_FOUND"])
 
     def test_705_distinguishes_publisher_mismatch_from_foreign_dispatch(self):
         from tools.agents.tests.test_gpo0_error_stage_conformance import ReceiverError
