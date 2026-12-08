@@ -820,6 +820,88 @@ mod gift_of_life_tests {
         Ok(())
     }
     #[test]
+    fn gift_of_life_deferred_edit_survives_auto_insert_in_another_slot() -> TestResult {
+        use bevy::text::{EditableTextSystems, FontCx, LayoutCx, apply_text_edits};
+
+        let (mut app, _) = fixture()?;
+        app.init_resource::<FontCx>()
+            .init_resource::<LayoutCx>()
+            .init_resource::<bevy::clipboard::Clipboard>()
+            .add_systems(PostUpdate, apply_text_edits.in_set(EditableTextSystems));
+        let (link, mut commands, outbox) = play_channel();
+        assert!(link.spell_bar_bind(&[const { String::new() }; 4]));
+        assert!(link.assign_bar_action(
+            0,
+            BarAction::Passive {
+                ability: PassiveAbility::Harmony,
+            },
+        ));
+        let generation = {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.settings.preferences.action_bar.auto_insert = true;
+            owner.settings.sync_local_preferences(&link);
+            owner.play.as_mut().ok_or("play")?.link = link;
+            owner.generation()
+        };
+        app.world_mut()
+            .resource_mut::<EditorState>()
+            .open(0, generation);
+        app.update();
+
+        let gift = captioned(&mut app, "Gift of Life")?;
+        let field = app
+            .world_mut()
+            .query::<(Entity, &Field)>()
+            .iter(app.world())
+            .find_map(|(entity, field)| (field.0 == 2).then_some(entity))
+            .ok_or("text field")?;
+        app.world_mut()
+            .get_mut::<EditableText>(field)
+            .ok_or("editor")?
+            .queue_edit(bevy::text::TextEdit::Insert("pending".into()));
+        app.world_mut().trigger(Activate { entity: gift });
+        assert!(app.world().resource::<EditorState>().pending.is_some());
+
+        outbox.bevy_journal_catalogue(assign::spell_catalogue()?)?;
+        let labels = app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .spell_slot_labels();
+        assert!(labels[0].contains("Harmony"));
+        assert!(labels[1].contains("Mending"));
+
+        app.update();
+        assert_eq!(
+            app.world()
+                .get::<EditableText>(field)
+                .ok_or("editor")?
+                .value(),
+            "pending"
+        );
+        assert_eq!(
+            app.world().resource::<EditorState>().message,
+            "Saved action assignment"
+        );
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let owner = &mut *owner;
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        owner.settings.sync_bar_actions(link);
+        assert_eq!(
+            owner.settings.preferences.bar_actions.0.get(&0),
+            Some(&BarAction::Passive {
+                ability: PassiveAbility::GiftOfLife
+            }),
+        );
+        assert!(link.spell_slot_labels()[1].contains("Mending"));
+        assert!(commands.try_recv().is_err());
+        Ok(())
+    }
+
+    #[test]
     fn gift_of_life_deferred_selection_survives_wheel_reply() -> TestResult {
         use oteryn_client_runtime::wheel_allocation::{CommandStatus, WheelResponse};
         let (mut app, _) = fixture()?;
