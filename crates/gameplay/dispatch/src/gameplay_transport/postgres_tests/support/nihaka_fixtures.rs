@@ -342,6 +342,19 @@ pub(super) async fn exercise(
     )
     .await?;
     assert_eq!(track(h, "lovers-kusuma-defeated").await?, 1);
+    travel(owner, admitted, KUSUMA_LANDING).await?;
+    let command = admitted.continuity.next_command_id;
+    step(owner, admitted, command, StepDirection::West).await?;
+    assert_eq!(
+        owner
+            .runtime
+            .lock()
+            .await
+            .read_actor_position(admitted.runtime_actor.ok_or("Kusuma visitor")?)
+            .map_err(debug)?
+            .position(),
+        local(KUSUMA_APPROACH)
+    );
     travel(owner, admitted, START).await?;
     speak(owner, admitted, nihaka, &["hi", "mission", "mission"]).await?;
     assert_eq!(quantity(h, owner, 39754).await?, 1);

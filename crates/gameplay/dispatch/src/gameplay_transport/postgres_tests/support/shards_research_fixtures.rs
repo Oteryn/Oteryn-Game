@@ -13,6 +13,7 @@ use oteryn_protocol_oteryn::world_object::{
 use oteryn_protocol_oteryn::world_spatial::{CAPABILITY_DIAGONAL_MOVEMENT_V1, StepDirection};
 
 pub(super) const NAME: &str = "authored-shards-marapur-research";
+pub(super) const FULL_VARIANT: &str = "full";
 pub(super) const SEALING: &str = "citadel-seal-runes";
 pub(super) const WITHIN_TIDES: &str = "within-the-tides-asuri-investigation";
 const STORY: &str = "oteryn:quest-progress/authored/shards-of-a-broken-moon/story";
@@ -90,6 +91,7 @@ const LAVA_APPROACH: Position = at(33097, 32947, -6);
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
     start: Position,
+    full: bool,
 ) -> TestResult<crate::map::boot::BundleWorld> {
 
     if start == MARAPUR_APPROACH {
@@ -131,48 +133,57 @@ pub(super) fn world(
     if start == TARUN_APPROACH {
         return super::qc_pinned_world::crop(native, start, &[ORNATE_CASE, GILMAK_APPROACH]);
     }
-    super::qc_pinned_world::crop(
-        native,
-        start,
-        &[
-            SUNDARA,
-            TARISU,
-            DHIRA,
-            UDU,
-            LAGOON,
-            SOUTH_GARDEN,
-            NORTH_GARDEN,
-            VEIL,
-            REED,
-            REFINER,
-            CRATER_APPROACH,
-            SHARAI,
-            ROCKS,
-            CITADEL_LANDING,
-            SHARD_APPROACH,
-            DOOR,
-            JAVALA,
-            LOWER_HALLS,
-            PLINTH,
-            SEALED_DOOR,
-            SMALL_APPARATUS,
-            LARGE_APPARATUS,
-            NIRAL,
-            RAKESH_APPROACH,
-            RAKESH_LAIR,
-            FLASK_PILE,
-            LAVA_POOL,
-            SEAL_PLATES[0].0,
-            SEAL_PLATES[1].0,
-            SEAL_PLATES[2].0,
-            SEAL_PLATES[3].0,
-        ],
-    )
+    let mut sites = vec![
+        SUNDARA,
+        TARISU,
+        DHIRA,
+        UDU,
+        LAGOON,
+        SOUTH_GARDEN,
+        NORTH_GARDEN,
+        VEIL,
+        REED,
+        REFINER,
+        CRATER_APPROACH,
+        SHARAI,
+        ROCKS,
+        CITADEL_LANDING,
+        SHARD_APPROACH,
+        DOOR,
+        JAVALA,
+        LOWER_HALLS,
+        PLINTH,
+        SEALED_DOOR,
+        SMALL_APPARATUS,
+        LARGE_APPARATUS,
+        NIRAL,
+        RAKESH_APPROACH,
+        RAKESH_LAIR,
+        FLASK_PILE,
+        LAVA_POOL,
+        SEAL_PLATES[0].0,
+        SEAL_PLATES[1].0,
+        SEAL_PLATES[2].0,
+        SEAL_PLATES[3].0,
+    ];
+    if full {
+        sites.extend(super::magnolia_fixtures::ROUTE_SECTORS);
+    }
+    super::qc_pinned_world::crop(native, start, &sites)
 }
 
 pub(super) async fn quantity(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
+    item: u32,
+) -> TestResult<i64> {
+    quantity_for(h, owner, &id(41), item).await
+}
+
+pub(super) async fn quantity_for(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    character: &[u8; 16],
     item: u32,
 ) -> TestResult<i64> {
     Ok(sqlx::query_scalar(
@@ -181,7 +192,7 @@ pub(super) async fn quantity(
          JOIN game_item_instances i ON i.item_instance_id=c.item
          WHERE i.lifecycle=1 AND i.definition_production_key=$3",
     )
-    .bind(id(41).as_slice())
+    .bind(character.as_slice())
     .bind(owner.world_id.as_bytes().as_slice())
     .bind(format!("oteryn:item.tibia.i{item}"))
     .fetch_one(&h.pool)
@@ -1615,9 +1626,23 @@ pub(super) async fn brew_the_beaver_cure(
     }
     assert_eq!(track("story").await?, 9);
     let journal = native_journal_description_and_resume(
-        owner, admitted, "Within the Tides Quest", "Coastal Concerns", false,
-    ).await?;
+        owner,
+        admitted,
+        "Within the Tides Quest",
+        "Coastal Concerns",
+        true,
+    )
+    .await?;
     assert!(journal.contains("Timira"), "{journal}");
+    let next = native_journal_description_and_resume(
+        owner,
+        admitted,
+        "Within the Tides Quest",
+        "Timira the Many-Headed",
+        false,
+    )
+    .await?;
+    assert!(next.contains("sparkling water"), "{next}");
     Ok(())
 }
 

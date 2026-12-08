@@ -6,7 +6,9 @@ use super::pressure_plate_sewer_fixtures::{
 use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
 use super::quest_world_callbacks_fixtures::{local, native_journal_description_and_resume};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
-use super::shards_research_fixtures::{enable_native_views, interact_from, quantity, speak_quest_wire};
+use super::shards_research_fixtures::{
+    enable_native_views, interact_from, quantity, quantity_for, speak_quest_wire,
+};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::world_respawns::timira_water;
 use crate::map::overlay::TilePos;
@@ -814,11 +816,28 @@ pub(super) async fn exercise_party(
     .await?;
     assert_eq!(credited, 2);
     owner.drain_quest_encounter_deadlines().await;
-    assert!(see_peaceful_timira(owner, leader).await?);
-    travel(owner, leader, EXIT_APPROACH).await?;
-    do_step(owner, leader, StepDirection::South, EXIT_LANDING).await?;
-    travel(owner, leader, NILAVARNA_APPROACH).await?;
-    speak_quest_wire(owner, leader, nilavarna, &["hi", "mission"]).await?;
-    assert_eq!(quantity(h, owner, 39548).await?, 1);
+    for (player, name) in [(&*leader, "leader"), (&peer, "peer")] {
+        if !see_peaceful_timira(owner, player).await? {
+            let spells = owner.states.spell_states.lock().await;
+            let ending = spells.timira_ending.lock().map_err(debug)?;
+            return Err(format!(
+                "{name} cannot see peaceful Timira at owner time {}: {ending:?}",
+                owner.owner_now().get()
+            ).into());
+        }
+    }
+    for (player, character, after_report) in [
+        (&mut *leader, leader_character, Some(ENTRY_APPROACH)),
+        (&mut peer, character, None),
+    ] {
+        travel(owner, player, EXIT_APPROACH).await?;
+        do_step(owner, player, StepDirection::South, EXIT_LANDING).await?;
+        travel(owner, player, NILAVARNA_APPROACH).await?;
+        speak_quest_wire(owner, player, nilavarna, &["hi", "mission"]).await?;
+        assert_eq!(quantity_for(h, owner, character.as_bytes(), 39548).await?, 1);
+        if let Some(away) = after_report {
+            travel(owner, player, away).await?;
+        }
+    }
     Ok(())
 }

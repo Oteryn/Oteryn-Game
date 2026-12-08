@@ -122,6 +122,9 @@ pub(in crate::gameplay_transport) fn note_death(
         position: snapshot.position,
         npc: None,
     });
+    // Transform at the lethal receipt while the actor still owns the death tile.
+    // Owner ticks retry a blocked placement and own the one-minute departure.
+    ending.expire(runtime, now);
     states.owner_wake.notify_one();
 }
 

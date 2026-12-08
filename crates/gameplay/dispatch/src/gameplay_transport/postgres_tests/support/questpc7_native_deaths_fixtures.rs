@@ -140,7 +140,8 @@ pub(super) async fn lethal_creature(
     command: u64,
     creature: &str,
 ) -> TestResult {
-    lethal_creature_in_channel(owner, admitted, target, command, creature, false).await
+    lethal_creature_in_channel(owner, admitted, target, command, creature, DeathSettlement::Rewarded)
+        .await
 }
 
 pub(super) async fn lethal_creature_with_quest_reactions(
@@ -150,7 +151,33 @@ pub(super) async fn lethal_creature_with_quest_reactions(
     command: u64,
     creature: &str,
 ) -> TestResult {
-    lethal_creature_in_channel(owner, admitted, target, command, creature, true).await
+    lethal_creature_in_channel(
+        owner,
+        admitted,
+        target,
+        command,
+        creature,
+        DeathSettlement::RewardedWithQuestReactions,
+    )
+    .await
+}
+
+pub(super) async fn lethal_creature_without_corpse(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    target: ExactActorRef,
+    command: u64,
+    creature: &str,
+) -> TestResult {
+    lethal_creature_in_channel(owner, admitted, target, command, creature, DeathSettlement::NoCorpse)
+        .await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DeathSettlement {
+    Rewarded,
+    RewardedWithQuestReactions,
+    NoCorpse,
 }
 
 async fn lethal_creature_in_channel(
@@ -159,7 +186,7 @@ async fn lethal_creature_in_channel(
     target: ExactActorRef,
     command: u64,
     creature: &str,
-    with_quest_reactions: bool,
+    settlement: DeathSettlement,
 ) -> TestResult {
     let actor = admitted.runtime_actor.ok_or("hunter")?;
     owner
@@ -205,7 +232,7 @@ async fn lethal_creature_in_channel(
                 },
             )
             .map_err(debug)?;
-        let states = if with_quest_reactions {
+        let states = if settlement == DeathSettlement::RewardedWithQuestReactions {
             Some(owner.states.spell_states.lock().await)
         } else {
             None
@@ -232,8 +259,16 @@ async fn lethal_creature_in_channel(
                 Some(observed),
             );
         }
+        if settlement == DeathSettlement::NoCorpse {
+            assert!(!runtime.contains_live_creature(target));
+            assert!(!runtime.retains_corpse_projection(target));
+        }
     }
-    assert!(queue.has_session(admitted.game_session_id));
+    assert_eq!(
+        queue.has_session(admitted.game_session_id),
+        settlement != DeathSettlement::NoCorpse,
+        "native death settlement for {creature}"
+    );
     assert_eq!(
         owner.drain_kill_rewards(admitted.game_session_id).await,
         DrainOutcome::Drained

@@ -1,6 +1,25 @@
 use super::{TestResult, quest_world_callbacks_fixtures, shards_research_fixtures};
 
 #[test]
+fn shards_of_a_broken_moon_runs_from_sarakis_opening_to_amatis_echo() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_with_stack(
+        "shards-of-a-broken-moon-full-journey",
+        256 << 20,
+        || {
+            let name = format!(
+                "{}#{}",
+                shards_research_fixtures::NAME,
+                shards_research_fixtures::FULL_VARIANT
+            );
+            quest_world_callbacks_fixtures::scenario(&name, shards_research_fixtures::START, false)
+        },
+    )
+}
+
+#[test]
 fn marapur_research_and_rakeshs_defeat_lead_to_four_distinct_moonsilver_seals() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());

@@ -12,7 +12,7 @@ pub(super) const START: Position = at(33722, 32765, 4);
 const KAUMUDI: Position = at(33705, 32765, 7);
 const VRISAKI: Position = at(33779, 32733, 2);
 const SHRINE: Position = at(33776, 32733, 2);
-const SHRINE_APPROACH: Position = at(33775, 32734, 2);
+const SHRINE_APPROACH: Position = at(33778, 32733, 2);
 const CAGE: Position = at(33727, 32822, 4);
 const CAGE_APPROACH: Position = at(33727, 32823, 4);
 const WALL: Position = at(33627, 32775, 9);
@@ -132,6 +132,11 @@ pub(super) async fn exercise(
     assert_eq!(quantity(h, owner, 39578).await?, 1);
     assert_eq!(quantity(h, owner, 39580).await?, 1);
     assert_eq!(quantity(h, owner, 7441).await?, 0);
+    assert_eq!(
+        interact_from(owner, admitted, 39580, VRISAKI, SHRINE, 2).await?,
+        UseDisposition::TooFar
+    );
+    assert_eq!(quantity(h, owner, 39580).await?, 1);
     for tool in [39580, 39571, 39418] {
         assert_eq!(
             interact_from(owner, admitted, tool, SHRINE_APPROACH, SHRINE, 2).await?,

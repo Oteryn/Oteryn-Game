@@ -36,12 +36,13 @@ const ICICLES_APPROACH: Position = pos(33926, 32758, -9);
 const SHAFT: Position = pos(33929, 32745, -9);
 const SHAFT_APPROACH: Position = pos(33929, 32746, -9);
 const NILAVARNA: Position = pos(33729, 32825, -6);
+pub(super) const ROUTE_SECTORS: [Position; 4] = [START, ROOM, WALL, NILAVARNA];
 
 pub(super) fn world(
     native: &crate::content::native_gameplay::NativeGameplayState,
     start: Position,
 ) -> TestResult<crate::map::boot::BundleWorld> {
-    super::qc_pinned_world::crop(native, start, &[ROOM, WALL, NILAVARNA])
+    super::qc_pinned_world::crop(native, start, &ROUTE_SECTORS)
 }
 
 async fn visible_use(
@@ -139,6 +140,14 @@ pub(super) async fn exercise(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
+    finish(owner, admitted, h).await
+}
+
+pub(super) async fn finish(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
     let track = || {
         sqlx::query_scalar::<_, i64>(
             "SELECT value FROM game_character_quest_tracks WHERE track_key=$1",
@@ -146,6 +155,8 @@ pub(super) async fn exercise(
         .bind(STORY)
         .fetch_one(&h.pool)
     };
+    assert_eq!(track().await?, 17);
+    travel(owner, admitted, START).await?;
     let command = admitted.continuity.next_command_id;
     step(owner, admitted, command, StepDirection::South).await?;
     let player = admitted.runtime_actor.ok_or("Citadel explorer")?;
@@ -162,7 +173,8 @@ pub(super) async fn exercise(
     let boss = creature(owner, BOSS, PRINCESS).await?;
     for (command, location) in [(7440, pos(33928, 32761, -9)), (7441, pos(33930, 32761, -9))] {
         let bird = creature(owner, BIRD, location).await?;
-        super::questpc7_native_deaths_fixtures::lethal_creature(
+        // Crystal's Furious Jaracal entry has no corpse or loot (lines 20–21, 68–69).
+        super::questpc7_native_deaths_fixtures::lethal_creature_without_corpse(
             owner, admitted, bird, command, BIRD,
         )
         .await?;
@@ -279,6 +291,21 @@ pub(super) async fn exercise(
     talk(owner, admitted, nilavarna, command, "moon").await?;
     assert_eq!(track().await?, 21);
     assert_eq!(quantity(h, owner, 54638).await?, 1);
+    let completed: bool = sqlx::query_scalar(
+        "SELECT completed_character_revision IS NOT NULL
+         FROM game_character_quest_states WHERE quest_key=$1",
+    )
+    .bind(QUEST)
+    .fetch_one(&h.pool)
+    .await?;
+    assert!(completed);
+    let achievements: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements WHERE achievement_key=$1",
+    )
+    .bind("oteryn:achievement/amati_s_echo")
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(achievements, 1);
     let journal = native_journal_description_and_resume(
         owner,
         admitted,

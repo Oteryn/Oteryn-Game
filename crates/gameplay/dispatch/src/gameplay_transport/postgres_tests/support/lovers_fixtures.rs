@@ -23,8 +23,9 @@ const VORTEX_LANDING: Position = at(33884, 32740, -8);
 const SHELL: Position = at(33889, 32735, -8);
 const SHELL_APPROACH: Position = at(33888, 32736, -8);
 const GEYSER: Position = at(33883, 32739, -8);
+const GEYSER_APPROACH: Position = at(33883, 32740, -8);
 const WOOD: Position = at(33810, 32760, -6);
-const WOOD_APPROACH: Position = at(33809, 32760, -6);
+const WOOD_APPROACH: Position = at(33811, 32760, -6);
 const FLAMES: Position = at(33823, 32777, -6);
 const FLAME_APPROACH: Position = at(33822, 32776, -6);
 const POND: Position = at(33789, 32671, -7);
@@ -46,7 +47,20 @@ pub(super) fn world(
     super::qc_pinned_world::crop(
         native,
         START,
-        &[TARISU, VORTEX_APPROACH, VORTEX_LANDING, SHELL, WOOD, FLAMES, POND],
+        &[
+            TARISU,
+            VORTEX_APPROACH,
+            VORTEX_LANDING,
+            SHELL,
+            SHELL_APPROACH,
+            GEYSER_APPROACH,
+            WOOD,
+            WOOD_APPROACH,
+            FLAMES,
+            FLAME_APPROACH,
+            POND,
+            POND_APPROACH,
+        ],
     )
 }
 
@@ -151,7 +165,7 @@ pub(super) async fn exercise(
     assert_eq!(use_source(owner, admitted, SHELL, 2).await?, UseDisposition::Committed);
     assert_eq!(use_source(owner, admitted, SHELL, 2).await?, UseDisposition::Rejected);
     assert_eq!(quantity(h, owner, PEARL).await?, 1);
-    travel(owner, admitted, VORTEX_LANDING).await?;
+    travel(owner, admitted, GEYSER_APPROACH).await?;
     assert_eq!(use_source(owner, admitted, GEYSER, 3).await?, UseDisposition::Committed);
     assert_at(owner, admitted, VORTEX_APPROACH).await?;
 

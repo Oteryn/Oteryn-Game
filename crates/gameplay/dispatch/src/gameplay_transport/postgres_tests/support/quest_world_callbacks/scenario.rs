@@ -160,6 +160,8 @@ fn scenario_case(
     let within_mountains = within_tides && variant == super::super::mountainous_fixtures::VARIANT;
     let magnolia = name == super::super::shards_research_fixtures::NAME
         && variant == super::super::magnolia_fixtures::VARIANT;
+    let full_shards = name == super::super::shards_research_fixtures::NAME
+        && variant == super::super::shards_research_fixtures::FULL_VARIANT;
     let seal_chapter = name == super::super::shards_research_fixtures::SEALING;
     let shards_research = within_tides || seal_chapter || name == super::super::shards_research_fixtures::NAME;
     let carrot = name.starts_with("m07-carrot-");
@@ -1622,6 +1624,7 @@ fn scenario_case(
             super::super::shards_research_fixtures::world(
                 generation.native_gameplay().ok_or("Marapur research source")?,
                 start,
+                full_shards,
             )?
         } else if cook_journey {
             super::super::cook_journey_fixtures::world(
@@ -3053,6 +3056,11 @@ fn scenario_case(
             pin_scenario_future!(super::super::shards_research_fixtures::exercise(
                 &mut owner, &mut admitted, &h,
             )).await?;
+            if full_shards {
+                pin_scenario_future!(super::super::magnolia_fixtures::finish(
+                    &mut owner, &mut admitted, &h,
+                )).await?;
+            }
         } else if cook_journey {
             owner.admit_premium(id(40), admitted.game_session_id);
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());

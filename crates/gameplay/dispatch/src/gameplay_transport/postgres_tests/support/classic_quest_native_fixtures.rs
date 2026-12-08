@@ -41,6 +41,11 @@ const CRUSADER_GATE: Position = p(32475, 31946, 13);
 const CRUSADER_CHEST: Position = p(32427, 31943, 14);
 const CRYSTAL_WAND_GATE: Position = p(32483, 31722, 15);
 const CRYSTAL_WAND_PARCHMENT: Position = p(32478, 31611, 15);
+const FANFARE_KEY: Position = p(32376, 31802, 7);
+const FANFARE_STAIRS: Position = p(32404, 31790, 7);
+const FANFARE_LOCK: Position = p(32400, 31788, 8);
+const FANFARE_HOLE: Position = p(32392, 31787, 8);
+const FANFARE_CHEST: Position = p(32390, 31769, 9);
 const MEDUSA_GATE: Position = p(33037, 32398, 11);
 const MEDUSA_CHEST: Position = p(33049, 32399, 10);
 const VAMPIRE_GATE: Position = p(33190, 31684, 14);
@@ -55,6 +60,7 @@ fn start(route: &str) -> TestResult<Position> {
         "black-knight-journey" => p(32800, 31960, 7),
         "crusader-helmet-journey" => p(32475, 31947, 13),
         "crystal-wand-journey" => p(32482, 31722, 15),
+        "fanfare-journey" => p(32376, 31803, 7),
         "medusa-shield-journey" => p(32988, 32405, 12),
         "noble-armor-journey" => p(32449, 32039, 8),
         "orc-fortress-journey" => p(32981, 31761, 9),
@@ -201,6 +207,11 @@ pub(super) fn world(
             (CRYSTAL_WAND_GATE.x, CRYSTAL_WAND_GATE.y),
             (32483, 31666),
             (CRYSTAL_WAND_PARCHMENT.x, CRYSTAL_WAND_PARCHMENT.y),
+        ],
+        "fanfare-journey" => &[
+            (FANFARE_KEY.x, FANFARE_KEY.y),
+            (FANFARE_STAIRS.x, FANFARE_STAIRS.y),
+            (FANFARE_CHEST.x, FANFARE_CHEST.y),
         ],
         "medusa-shield-journey" => &[
             (32987, 32405),
@@ -805,6 +816,7 @@ pub(super) async fn exercise(
         "black-knight-journey" => black_knight(owner, admitted, h).await?,
         "crusader-helmet-journey" => crusader_helmet(owner, admitted, h).await?,
         "crystal-wand-journey" => crystal_wand(owner, admitted, h).await?,
+        "fanfare-journey" => fanfare(owner, admitted, h).await?,
         "medusa-shield-journey" => medusa_shield(owner, admitted, h).await?,
         "noble-armor-journey" => noble_armor(owner, admitted, h).await?,
         "orc-fortress-journey" => orc_fortress(owner, admitted, h).await?,
@@ -861,6 +873,34 @@ pub(super) async fn exercise(
         _ => return Err("classic quest dispatch route".into()),
     }
     Ok(())
+}
+
+async fn fanfare(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    const QUEST: &str = "oteryn:quest.fanfare_quest";
+    reward(owner, admitted, FANFARE_KEY, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+
+    walk_to(owner, admitted, p(FANFARE_STAIRS.x, FANFARE_STAIRS.y + 1, 7), 0).await?;
+    step(owner, admitted, StepDirection::North).await?;
+    assert_eq!(at(owner, admitted).await?.floor, FANFARE_LOCK.floor);
+    walk_to(owner, admitted, p(FANFARE_LOCK.x + 1, FANFARE_LOCK.y, 8), 0).await?;
+    expect_step(owner, admitted, StepDirection::West, StepDisposition::Blocked).await?;
+    use_carried_key(owner, admitted, h, FANFARE_LOCK, 3520).await?;
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, FANFARE_LOCK);
+
+    walk_to(owner, admitted, p(FANFARE_HOLE.x + 1, FANFARE_HOLE.y, 8), 0).await?;
+    step(owner, admitted, StepDirection::West).await?;
+    assert_eq!(at(owner, admitted).await?, p(FANFARE_HOLE.x, FANFARE_HOLE.y, 9));
+    walk_to(owner, admitted, FANFARE_CHEST, 1).await?;
+    assert!(!completed(owner, admitted, QUEST).await?);
+    reward(owner, admitted, FANFARE_CHEST, 1).await?;
+    assert!(completed(owner, admitted, QUEST).await?);
+    assert_minted(h, &["oteryn:item.tibia.i2955"]).await
 }
 
 async fn black_knight(
