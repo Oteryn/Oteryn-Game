@@ -62,7 +62,7 @@ impl From<CharacterProgressionError> for PreyExpansionError {
 }
 
 /// Refusals proved while deciding a fresh Prey operation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PreyRefusal {
     SlotLocked,
     WrongSlotState,

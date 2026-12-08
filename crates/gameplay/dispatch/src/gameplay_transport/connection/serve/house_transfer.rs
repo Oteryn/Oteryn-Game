@@ -1209,7 +1209,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             if let Some(next) = next {
                 admitted = next;
             }
-            if gameplay_activity {
+            if gameplay_activity && status == CommandStatus::Accepted {
                 admission.record_activity(&mut admitted.continuity);
             }
             authority.observe_gameplay_idle(admitted);

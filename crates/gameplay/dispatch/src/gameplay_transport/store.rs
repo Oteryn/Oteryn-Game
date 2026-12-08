@@ -271,6 +271,11 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static LOSE_INBOX_CLAIM_COMMIT_ACK: ();
+}
+
 const REJECTED: (CommandStatus, Vec<u8>) = (CommandStatus::Rejected, Vec::new());
 
 pub(super) async fn execute(
@@ -318,11 +323,12 @@ pub(super) async fn execute(
                 Ok(page) => page,
                 Err(reason) => return reject(reason),
             };
-            if !recent && query.cursor.is_empty() && let Some(active) = CATALOGUE.as_ref() {
+            let encoded = page.encode();
+            if encoded.is_ok() && !recent && query.cursor.is_empty() && let Some(active) = CATALOGUE.as_ref() {
                 prey_retry::recover_on_open(owner, admitted).await;
                 let _ = resume_removed_item(owner, admitted, active, command_id).await;
             }
-            page.encode()
+            encoded
         }
         wire::browse::COMMAND_TYPE_BANNERS => {
             if !admitted
@@ -404,19 +410,29 @@ pub(super) async fn execute(
             {
                 return reject(RefusalDetail::InvalidCursor);
             }
+            if admitted.controller.is_none() {
+                return reject(RefusalDetail::AuthorityChanged);
+            }
+            let Some(mut page) = catalogue_page(owner, admitted, catalogue, &request).await else {
+                return reject(RefusalDetail::Unavailable);
+            };
+            let Ok(encoded) = wire::encode_catalogue_page(&page) else {
+                return reject(RefusalDetail::Unavailable);
+            };
             if let Some(active) = CATALOGUE.as_ref() {
                 if request.page_cursor.is_empty() {
                     prey_retry::recover_on_open(owner, admitted).await;
                 }
                 let _ = resume_removed_item(owner, admitted, active, command_id).await;
+                // Recovery can change the commercial balance. Keep the validated page
+                // if Platform cannot refresh it after recovery.
+                if let Some(balance) = catalogue_balance(owner, admitted).await {
+                    page.total_coins = balance;
+                    page.transferable_coins = balance;
+                    return (CommandStatus::Accepted, wire::encode_catalogue_page(&page).unwrap_or(encoded));
+                }
             }
-            if admitted.controller.is_none() {
-                return reject(RefusalDetail::AuthorityChanged);
-            }
-            let Some(page) = catalogue_page(owner, admitted, catalogue, &request).await else {
-                return reject(RefusalDetail::Unavailable);
-            };
-            wire::encode_catalogue_page(&page)
+            Ok(encoded)
         }
         wire::COMMAND_TYPE_STORE_PURCHASE => {
             let Ok((request,customization)) = wire::decode_purchase_request_with_hireling(payload) else {
@@ -526,7 +542,6 @@ async fn catalogue_page(
     catalogue: &RuntimeCatalogue,
     request: &wire::StoreCatalogueRequest,
 ) -> Option<wire::StoreCataloguePage> {
-    let account = uuid_text(&admitted.controller?.account_id);
     let after = (!request.page_cursor.is_empty()).then_some(request.page_cursor.as_str());
     let mut rows = catalogue
         .rules
@@ -547,18 +562,7 @@ async fn catalogue_page(
     if request.category == "extras.extra-services" {
         rows.sort_by_key(|row| catalogue.offer_order(&row.key));
     }
-    let platform = owner.store.as_ref()?;
-    let total_coins = {
-        let mut client = platform.lock().await;
-        let page = client.balance(&account).await.ok()?;
-        let [balance] = page.balances.as_slice() else {
-            return None;
-        };
-        if balance.currency != "COINS" {
-            return None;
-        }
-        balance.available.parse::<u64>().ok()?
-    };
+    let total_coins = catalogue_balance(owner, admitted).await?;
     Some(wire::StoreCataloguePage {
         catalog_revision: catalogue.rules.revision().to_owned(),
         offers: rows
@@ -574,6 +578,22 @@ async fn catalogue_page(
         total_coins,
         transferable_coins: total_coins,
     })
+}
+
+async fn catalogue_balance(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+) -> Option<u64> {
+    let account = uuid_text(&admitted.controller?.account_id);
+    let mut client = owner.store.as_ref()?.lock().await;
+    let page = client.balance(&account).await.ok()?;
+    let [balance] = page.balances.as_slice() else {
+        return None;
+    };
+    if balance.currency != "COINS" {
+        return None;
+    }
+    balance.available.parse().ok()
 }
 
 /// The Platform answer retained for a purchase request id, replayed on every retry.

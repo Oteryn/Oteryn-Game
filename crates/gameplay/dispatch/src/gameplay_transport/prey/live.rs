@@ -29,7 +29,7 @@ pub(in crate::gameplay_transport) struct LivePrey {
     permanent: [bool; 3],
     activity: [SlotActivity; 3],
     defense_mode: PreyDefenseMode,
-    pending: Option<([u8; 16], Vec<PreyCheckpoint>)>,
+    pending: Option<PendingCheckpoint>,
 }
 impl ChannelSpellStates {
     pub(in crate::gameplay_transport) fn house_prey_transfer_ready(
@@ -222,13 +222,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.flush_prey_under_lane_with_budget(session, &permit, budget).await
     }
 
-    pub(in crate::gameplay_transport) async fn flush_prey_under_lane(
+    pub(super) async fn prey_request_checkpoint(
         &self,
         session: GameSessionId,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> bool {
+    ) -> Option<Option<PendingCheckpoint>> {
         let budget = AdmissionRetryBudget::for_command(self.root);
-        self.flush_prey_under_lane_with_budget(session, permit, &budget).await
+        if !self.prey_checkpoint_ready(session, permit, &budget).await {
+            return None;
+        }
+        self.states.spell_states.lock().await.prey.iter()
+            .find(|prey| prey.session == session)
+            .map_or(Some(None), LivePrey::pending_checkpoint)
+    }
+
+    pub(super) async fn retain_prey_checkpoint(
+        &self,
+        session: GameSessionId,
+        checkpoint: Option<PendingCheckpoint>,
+    ) {
+        if let Some(checkpoint) = checkpoint
+            && let Some(prey) = self.states.spell_states.lock().await.prey.iter_mut()
+                .find(|prey| prey.session == session)
+            && prey.pending.is_none()
+        {
+            prey.pending = Some(checkpoint);
+        }
+    }
+
+    pub(super) async fn settle_prey_checkpoint(
+        &self,
+        session: GameSessionId,
+        checkpoints: &[PreyCheckpoint],
+        reply: wire::Reply,
+        permanent: [bool; 3],
+    ) -> bool {
+        let mut states = self.states.spell_states.lock().await;
+        let Some(prey) = states.prey.iter_mut().find(|prey| prey.session == session) else {
+            return false;
+        };
+        prey.apply_checkpoint(checkpoints, reply, permanent);
+        true
     }
 
     async fn flush_prey_under_lane_with_budget(
@@ -237,30 +271,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
         budget: &AdmissionRetryBudget<'_>,
     ) -> bool {
-        if permit
-            .check_channel(self.world_id, self.channel_id)
-            .is_err()
-        {
-            return false;
-        }
-        let Ok(Some(fence)) = budget
-            .retry_durability("prey_checkpoint_fence", || {
-                self.current_quest_fence_durable(session)
-            })
-            .await
-        else {
-            return false;
-        };
-        // A bonus mutation must not reprice an already captured party reward. The lane
-        // prevents new deaths until the mutation and its live projection are installed.
-        if self
-            .states
-            .attack
-            .lock()
-            .await
-            .kills()
-            .blocks_prey(fence.character_id.as_bytes())
-        {
+        if !self.prey_checkpoint_ready(session, permit, budget).await {
             return false;
         }
         // First reconcile a retained attempt, then persist any hunting accumulated meanwhile.
@@ -282,6 +293,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         false
     }
+    async fn prey_checkpoint_ready(
+        &self,
+        session: GameSessionId,
+        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> bool {
+        if permit
+            .check_channel(self.world_id, self.channel_id)
+            .is_err()
+        {
+            return false;
+        }
+        let Ok(Some(fence)) = budget
+            .retry_durability("prey_checkpoint_fence", || {
+                self.current_quest_fence_durable(session)
+            })
+            .await
+        else {
+            return false;
+        };
+        // A bonus mutation must not reprice an already captured party reward. The lane
+        // prevents new deaths until the mutation and its live projection are installed.
+        !self
+            .states
+            .attack
+            .lock()
+            .await
+            .kills()
+            .blocks_prey(fence.character_id.as_bytes())
+    }
+
     async fn flush_prey_once(
         &self,
         session: GameSessionId,
@@ -292,17 +334,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(p) = states.prey.iter_mut().find(|p| p.session == session) else {
                 return true;
             };
-            if !p.has_spending() && p.pending.is_none() {
-                return true;
-            }
-            if p.pending.is_none() {
-                let Some(mut occurrence) = super::super::SecureIdentifiers::random::<16>() else {
-                    return false;
-                };
-                occurrence[6] = (occurrence[6] & 15) | 0x70;
-                occurrence[8] = (occurrence[8] & 63) | 0x80;
-                p.pending = Some((occurrence, p.checkpoints()));
-            }
+            let Some(pending) = p.pending_checkpoint() else {
+                return false;
+            };
+            p.pending = pending;
             p.pending.clone()
         };
         let Some((occurrence, checkpoints)) = pending else {
@@ -335,33 +370,54 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        let mut states = self.states.spell_states.lock().await;
-        if let Some(p) = states.prey.iter_mut().find(|p| p.session == session) {
-            // A refusal must retain the exact pending binding for reconciliation.
-            if reply.status != 0 {
-                return false;
-            }
-            for checkpoint in &checkpoints {
-                if let Some(activity) = checkpoint.slot.checked_sub(1)
-                    .and_then(|index| p.activity.get_mut(usize::from(index))) {
-                    activity.spent = activity.spent.saturating_sub(checkpoint.seconds);
-                }
-            }
-            p.pending = None;
-            p.install(reply, permanent, p.defense_mode);
-            // Activity occurring during the DB await still belongs to the next checkpoint.
-            for s in &mut p.reply.slots {
-                if s.state == 2 && let Some(activity) = s.slot.checked_sub(1)
-                    .and_then(|index| p.activity.get(usize::from(index))) {
-                    s.hunting_seconds = s.hunting_seconds.saturating_sub(activity.spent);
-                }
-            }
+        // A refusal must retain the exact pending binding for reconciliation.
+        if reply.status != 0 {
+            return false;
         }
+        self.settle_prey_checkpoint(session, &checkpoints, reply, permanent).await;
         true
     }
 }
 
+pub(super) type PendingCheckpoint = ([u8; 16], Vec<PreyCheckpoint>);
+
 impl LivePrey {
+    fn pending_checkpoint(&self) -> Option<Option<PendingCheckpoint>> {
+        if self.pending.is_some() {
+            return Some(self.pending.clone());
+        }
+        if !self.has_spending() {
+            return Some(None);
+        }
+        let mut occurrence = super::super::SecureIdentifiers::random::<16>()?;
+        occurrence[6] = (occurrence[6] & 15) | 0x70;
+        occurrence[8] = (occurrence[8] & 63) | 0x80;
+        Some(Some((occurrence, self.checkpoints())))
+    }
+
+    fn apply_checkpoint(
+        &mut self,
+        checkpoints: &[PreyCheckpoint],
+        reply: wire::Reply,
+        permanent: [bool; 3],
+    ) {
+        for checkpoint in checkpoints {
+            if let Some(activity) = checkpoint.slot.checked_sub(1)
+                .and_then(|index| self.activity.get_mut(usize::from(index))) {
+                activity.spent = activity.spent.saturating_sub(checkpoint.seconds);
+            }
+        }
+        self.pending = None;
+        self.install(reply, permanent, self.defense_mode);
+        // Activity received during the database turn belongs to the next checkpoint.
+        for slot in &mut self.reply.slots {
+            if slot.state == 2 && let Some(activity) = slot.slot.checked_sub(1)
+                .and_then(|index| self.activity.get_mut(usize::from(index))) {
+                slot.hunting_seconds = slot.hunting_seconds.saturating_sub(activity.spent);
+            }
+        }
+    }
+
     fn kill_checkpoint(&self, creature: &str, now: u64, premium: bool) -> Option<PreyCheckpoint> {
         let slot = self.reply.slots.iter().find(|slot| {
             let at_expiry = slot.slot.checked_sub(1)

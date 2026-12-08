@@ -1,6 +1,7 @@
 //! Basic server ingress reads and the sealed leave proof. The dispatch owner retains the
 //! runtime, spell and attack guards until commit; SQL locks protect absent PvP state too.
 use super::*;
+use crate::durability::DurabilityError;
 use crate::foundation::{CommandRef, ExactActorRef};
 use oteryn_gameplay_combat_rules::attack::AttackState;
 use oteryn_protocol_oteryn::refusal_detail::RefusalDetail;
@@ -139,6 +140,72 @@ pub struct HuntSettings {
     pub interval: u64,
     pub elapsed_seconds: u64,
     pub leader_prices: Option<Vec<HuntPrice>>,
+}
+
+/// The World owner serializes party commands and their immutable replies.
+pub async fn read_hunt_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    binding: [u8; 32],
+) -> std::result::Result<Option<Vec<u8>>, RefusalDetail> {
+    let command = authority.command();
+    let row = sqlx::query(
+        "SELECT binding, result FROM game_world_party_receipts
+         WHERE game_session_id=encode($1,'hex')::uuid AND command_id=$2::text::numeric
+           AND character_id=encode($3,'hex')::uuid",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(authority.character_id_bytes().as_slice())
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|_| RefusalDetail::Unavailable)?;
+    let Some(row) = row else { return Ok(None) };
+    let stored: Vec<u8> = row.try_get("binding").map_err(|_| RefusalDetail::Unavailable)?;
+    if stored != binding {
+        return Err(RefusalDetail::ReplayConflict);
+    }
+    let result: Value = row.try_get("result").map_err(|_| RefusalDetail::Unavailable)?;
+    let payload = serde_json::from_value(result["hunt_reply"].clone())
+        .map_err(|_| RefusalDetail::Unavailable)?;
+    Ok(Some(payload))
+}
+
+pub async fn write_hunt_receipt(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    command_type: u32,
+    binding: [u8; 32],
+    payload: &[u8],
+) -> std::result::Result<(), DurabilityError> {
+    let command = authority.command();
+    let world = authority.runtime_scope().world_id();
+    // Keep the shared intent valid JSON for the party invitation rate query.
+    let intent = serde_json::to_vec(&json!({
+        "schema": "WORLD_PARTY_HUNT_COMMAND/v1",
+        "command_type": command_type,
+    })).map_err(|_| DurabilityError::InvalidStoredState)?;
+    sqlx::query(
+        "INSERT INTO game_world_party_receipts
+         (game_session_id,command_id,receipt_id,world_id,character_id,connection_generation,
+          lease_generation,scope_generation,intent,binding,result)
+         VALUES(encode($1,'hex')::uuid,$2::text::numeric,game_character_uuid_v7(),
+                encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5::text::numeric,$6::text::numeric,
+                $7::text::numeric,$8,$9,$10)",
+    )
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(world.as_bytes().as_slice())
+    .bind(authority.character_id_bytes().as_slice())
+    .bind(authority.connection_generation().get().to_string())
+    .bind(authority.character_lease_generation().to_string())
+    .bind(authority.scope_generation().to_string())
+    .bind(intent)
+    .bind(binding.as_slice())
+    .bind(json!({"hunt_reply": payload}))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 pub async fn hunt_settings_in_transaction(

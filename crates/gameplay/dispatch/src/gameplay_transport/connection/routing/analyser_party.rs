@@ -40,7 +40,14 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .await
     {
         Ok(payload) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload),
-        Err(reason) => refuse(admitted, reason),
+        Err(reason) => {
+            let write = crate::gameplay_transport::current_write();
+            if write.has_issued_write() {
+                Dispatch::Interrupted(write)
+            } else {
+                refuse(admitted, reason)
+            }
+        }
     }
 }
 

@@ -759,5 +759,58 @@ async fn verify_refusals(
         .map(|reason| selected.then_some(reason))
         .collect();
     assert_eq!(reasons, expected, "Prey refusal reasons");
+    let hunting_before = active.slots[0].hunting_seconds;
+    {
+        let runtime = owner.runtime.lock().await;
+        let actor = admitted.runtime_actor.ok_or("Prey actor")?;
+        let mut states = owner.states.spell_states.lock().await;
+        states.load_stamina(&runtime, actor, admitted.game_session_id, 2520);
+        for now in [0, 60_000_000] {
+            states.prey_activity(&runtime, actor, admitted.game_session_id,
+                crate::gameplay_transport::prey::PreyActivity {
+                    creature: &active.slots[0].selected,
+                    kind: oteryn_gameplay_progression::prey::PreyActivityKind::DealtDamage,
+                    now,
+                });
+        }
+    }
+    let seconds_left = || sqlx::query_scalar::<_, i32>(
+        "SELECT hunting_s_left FROM game_character_prey_slots WHERE slot=1",
+    ).fetch_one(&h.pool);
+    let command = admitted.continuity.next_command_id;
+    // Slot two stays locked. Its refusal must leave slot one's checkpoint pending.
+    let locked = wire::encode_request(&wire::Request::ListReroll { slot: 2 }).map_err(debug)?;
+    let refused = exchange(owner, admitted, &[(command, &locked)]).await?;
+    assert_eq!(refused[0].0, CommandStatus::Rejected);
+    assert_eq!(
+        split_command_refusal_detail(&refused[0].1).map_err(debug)?,
+        (&[][..], selected.then_some(Reason::SlotLocked)),
+    );
+    assert_eq!(seconds_left().await?, i32::try_from(hunting_before)?);
+    let paid_occurrence = crate::gameplay_transport::npc_trade_command::derived(
+        b"prey:command:v1", admitted.game_session_id, 8,
+    );
+    let retained: (i64, i64) = sqlx::query_as(
+        "SELECT fee_gold_units,wildcards_spent::bigint FROM game_character_prey_receipts
+         WHERE occurrence=encode($1,'hex')::uuid",
+    ).bind(paid_occurrence.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(retained, (0, 0), "the refused paid occurrence is durable");
+    let viewed = exchange(owner, admitted, &[(command + 1, &query)]).await?;
+    assert_eq!(viewed[0].0, CommandStatus::Accepted);
+    let viewed = wire::decode_reply(&viewed[0].1).map_err(debug)?;
+    assert_eq!(viewed.slots[0].hunting_seconds, hunting_before - 60);
+    assert_eq!(seconds_left().await?, i32::try_from(hunting_before - 60)?);
+    // Recreate the ingress ledger after slot three became available. Only its
+    // durable refusal receipt can settle the original reroll occurrence now.
+    owner.states.command_ingress.forget(admitted.game_session_id);
+    admitted.continuity.next_command_id = 1;
+    let retained = exchange(owner, admitted, &[(1, &query), (2, &offered), (3, &payloads[0])]).await?;
+    assert_eq!(retained[2].0, CommandStatus::Rejected);
+    assert_eq!(
+        split_command_refusal_detail(&retained[2].1).map_err(debug)?,
+        (&[][..], selected.then_some(Reason::SlotLocked)),
+    );
+
+
     Ok(())
 }

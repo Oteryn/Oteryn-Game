@@ -103,19 +103,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(error) if error.is_holder_unavailable() => return Err(Reason::Busy),
             Err(_) => return Err(Reason::Unavailable),
         };
-        if !self
-            .flush_prey_under_lane(admitted.game_session_id, &permit)
-            .await
-        {
+        let Some(checkpoint) = self.prey_request_checkpoint(admitted.game_session_id, &permit).await else {
             return Err(Reason::Unavailable);
-        }
+        };
         let occurrence =
             super::npc_trade_command::derived(b"prey:command:v1", admitted.game_session_id, id);
         match self
-            .prey_commit(admitted, occurrence, PreyMutation::Command(request))
+            .prey_commit_with_checkpoint(admitted, occurrence, PreyMutation::Command(request), checkpoint.clone())
             .await
         {
-            Ok((reply, _)) => {
+            Ok((reply, _, checkpoint_committed)) => {
                 let current = match self
                     .prey_commit(
                         admitted,
@@ -137,6 +134,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .map_or(GuildReply::Unavailable, GuildReply::Payload));
                     }
                 };
+                if checkpoint_committed
+                    && let Some((_, deltas)) = checkpoint
+                    && self.settle_prey_checkpoint(
+                        admitted.game_session_id, &deltas, current.0.clone(), current.1,
+                    ).await
+                {
+                    return Ok(wire::encode_reply(&reply).map_or(GuildReply::Unavailable, GuildReply::Payload));
+                }
                 if let Some(actor) = admitted.runtime_actor {
                     let Some(catalogue) = self.prey_catalogue() else {
                         return Ok(GuildReply::Unavailable);
@@ -163,6 +168,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 PreyRefusal::InsufficientFunds => Reason::InsufficientFunds,
                 PreyRefusal::Unavailable => Reason::Unavailable,
             }),
+            Err(PreyCommandError::Progression(Error::Unavailable(DurabilityError::CommitOutcomeUnknown))) => {
+                super::command_write::record_unresolved();
+                self.retain_prey_checkpoint(admitted.game_session_id, checkpoint).await;
+                Ok(GuildReply::Unavailable)
+            }
             Err(PreyCommandError::Progression(error)) => match error {
                 Error::Unavailable(error) if error.is_holder_unavailable() => Err(Reason::Busy),
                 Error::Unavailable(_) => Ok(GuildReply::Unavailable),
@@ -179,6 +189,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         occurrence: [u8; 16],
         mutation: PreyMutation,
     ) -> Result<(wire::Reply, [bool; 3]), PreyCommandError> {
+        let (reply, permanent, _) = self
+            .prey_commit_with_checkpoint(admitted, occurrence, mutation, None)
+            .await?;
+        Ok((reply, permanent))
+    }
+
+    async fn prey_commit_with_checkpoint(
+        &self,
+        admitted: AdmittedSession,
+        occurrence: [u8; 16],
+        mutation: PreyMutation,
+        checkpoint: Option<live::PendingCheckpoint>,
+    ) -> Result<(wire::Reply, [bool; 3], bool), PreyCommandError> {
         let catalogue = self
             .prey_catalogue()
             .ok_or(PreyCommandError::Refused(PreyRefusal::Unavailable))?;
@@ -231,19 +254,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ],
             )
         };
-        let result = self
-            .root
-            .commit_prey_command(
-                self.character,
-                self.holder,
-                fence,
-                occurrence,
-                mutation,
-                &catalogue,
-                coins,
-                &Premium(self.premium_coordinator),
-            )
-            .await;
+        let gate = Premium(self.premium_coordinator);
+        let result = match mutation {
+            PreyMutation::Command(request) => self.root.commit_prey_request(
+                self.character, self.holder, fence, occurrence, request,
+                &catalogue, coins, &gate, checkpoint,
+            ).await,
+            mutation => self.root.commit_prey_command(
+                self.character, self.holder, fence, occurrence, mutation,
+                &catalogue, coins, &gate,
+            ).await.map(|(reply, permanent)| (reply, permanent, false)),
+        };
         slot.observe_loop_training();
         #[cfg(test)]
         if let Err(e) = &result {
