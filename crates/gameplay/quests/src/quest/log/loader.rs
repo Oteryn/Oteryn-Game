@@ -1006,7 +1006,7 @@ fn marapur_research_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest
                 journal: QuestJournal::PerStage(
                     [
                         (16, "Use the blessed blue lava on the four plates one tile south of the large crystal apparatus."),
-                        (17, "The runes sealed the moonsilver. The princess’s chamber lies beyond the eastern portal."),
+                        (17, "The runes sealed the moonsilver. Beyond the eastern portal, you can confront the princess."),
                     ]
                     .into_iter()
                     .map(|(stage, text)| (stage, JournalText::Text(text.into())))
