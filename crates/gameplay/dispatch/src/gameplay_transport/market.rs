@@ -226,13 +226,21 @@ pub(super) async fn execute(
     }
     let read_failure = |error| refusal(if market_retryable(&error) { BUSY } else { 9 });
     if let Some(query) = query {
-        let (key, page) = match &query {
-            Query::Statistics { .. } => (Some(definition?.production_key), None),
-            Query::Book { page, .. } => (Some(definition?.production_key), Some(*page)),
-            Query::Catalogue { .. } => (None, None),
+        let (key, page, catalogue) = match &query {
+            Query::Statistics { .. } => (Some(definition?.production_key), None, Vec::new()),
+            Query::Book { page, .. } => (Some(definition?.production_key), Some(*page), Vec::new()),
+            Query::Catalogue { .. } => (
+                None,
+                None,
+                native.market_references().into_iter()
+                    .filter_map(|reference| index.definition_at(reference))
+                    .filter(|(key, revision)| marketable(native, key, revision))
+                    .map(|(key, revision)| (key.to_owned(), revision.to_owned()))
+                    .collect(),
+            ),
         };
         let projection = match owner.root.market_projection_by(
-            owner.character, owner.holder, fence, key, (town, page), end,
+            owner.character, owner.holder, fence, key, (town, page, catalogue), end,
         ).await {
             Ok(projection) => projection,
             Err(error) => return read_failure(error),
