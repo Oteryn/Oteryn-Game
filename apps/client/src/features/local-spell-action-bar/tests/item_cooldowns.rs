@@ -359,7 +359,7 @@ fn activity_transition_cancels_pending_and_deferred_item_reads()
     );
     outbox.bar_item_cooldowns_result(outbox.bar_action_scope(), &result(0)?);
     link.pump_bar_item_cooldowns(false);
-    view.logout();
+    view.logout(&link);
     view.tick(&link).map_err(|_| "tick")?;
     assert!(matches!(
         commands.try_recv()?,

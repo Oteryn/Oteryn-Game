@@ -301,7 +301,7 @@ impl HostOwner {
                 true
             }
             (Content::Logout, Choice::Logout) => self.play.as_mut().is_some_and(|play| {
-                play.view.logout();
+                play.view.logout(&play.link);
                 true
             }),
             (

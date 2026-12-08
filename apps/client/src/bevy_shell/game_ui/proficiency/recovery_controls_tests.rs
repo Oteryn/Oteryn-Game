@@ -61,33 +61,11 @@ fn proficiency_recovery_logout_honors_confirmation_preference() -> Result {
         click(&mut app, |kind| matches!(kind, Kind::LogoutToReconnect))?;
         tick_play(&mut app)?;
         app.update();
-        let dialog = app
-            .world_mut()
-            .query::<(&Text, &ChildOf)>()
-            .iter(app.world())
-            .find_map(|(text, parent)| {
-                (text.0 == "Log out of the game?").then_some(parent.parent())
-            });
+        let dialog = logout_dialog(&mut app);
         assert_eq!(dialog.is_some(), confirm, "recovery logout confirmation");
         if let Some(dialog) = dialog {
             assert!(commands.try_recv().is_err(), "logout before confirmation");
-            let world = app.world_mut();
-            let button = world
-                .query::<(&Text, &ChildOf)>()
-                .iter(world)
-                .filter(|(text, _)| text.0 == tr!("Ok"))
-                .map(|(_, parent)| parent.parent())
-                .find(|&button| {
-                    world
-                        .get::<ChildOf>(button)
-                        .is_some_and(|parent| parent.parent() == dialog)
-                })
-                .ok_or("logout confirmation button")?;
-            app.world_mut().trigger(Activate { entity: button });
-            assert!(
-                !app.world().non_send::<HostOwner>().dialogs.active(),
-                "Ok resolves the logout confirmation"
-            );
+            confirm_logout(&mut app, dialog)?;
             tick_play(&mut app)?;
         }
         assert!(
@@ -96,6 +74,97 @@ fn proficiency_recovery_logout_honors_confirmation_preference() -> Result {
         );
         assert!(commands.try_recv().is_err());
     }
+    Ok(())
+}
+
+fn logout_dialog(app: &mut App) -> Option<Entity> {
+    app.world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find_map(|(text, parent)| (text.0 == "Log out of the game?").then_some(parent.parent()))
+}
+
+fn confirm_logout(app: &mut App, dialog: Entity) -> Result {
+    let world = app.world_mut();
+    let button = world
+        .query::<(&Text, &ChildOf)>()
+        .iter(world)
+        .filter(|(text, _)| text.0 == tr!("Ok"))
+        .map(|(_, parent)| parent.parent())
+        .find(|&button| {
+            world
+                .get::<ChildOf>(button)
+                .is_some_and(|parent| parent.parent() == dialog)
+        })
+        .ok_or("logout confirmation button")?;
+    world.trigger(Activate { entity: button });
+    assert!(
+        !world.non_send::<HostOwner>().dialogs.active(),
+        "Ok resolves the logout confirmation"
+    );
+    Ok(())
+}
+
+#[test]
+fn proficiency_recovery_logout_cancels_target_walk_without_confirmation() -> Result {
+    recovery_logout_cancels_target_walk(false)
+}
+
+#[test]
+fn proficiency_recovery_logout_cancels_target_walk_after_confirmation() -> Result {
+    recovery_logout_cancels_target_walk(true)
+}
+
+fn recovery_logout_cancels_target_walk(confirm: bool) -> Result {
+    let character = format!("recovery-target-walk-{confirm}");
+    let (link, mut commands, outbox) = recovery_channel(&character);
+    outbox.bevy_proficiency_initialize();
+    outbox.bevy_target_walk_selected();
+    let mut app = shell(link)?;
+    crate::bevy_shell::gameplay_dialogs::install(&mut app);
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        owner.settings.preferences.miscellaneous.confirm_logout = confirm;
+        let play = owner.play.as_mut().ok_or("active play")?;
+        play.view.click(oteryn_renderer::TileCoord::new(104, 100))?;
+    }
+    tick_play(&mut app)?;
+    assert_eq!(
+        commands.try_recv()?,
+        PlayCommand::TargetWalk(oteryn_session::ActorPosition {
+            x: 104,
+            y: 100,
+            floor: 7,
+        })
+    );
+    open_toolbar_proficiency(&mut app)?;
+    assert_eq!(command(&mut commands)?.kind, 660);
+    publish(&outbox, &catalogue(150))?;
+    outbox
+        .test_proficiency_set_recovery_guidance(&character)
+        .map_err(|error| error.to_string())?;
+    app.update();
+    outbox.bevy_accepted_target_walk_hits_no_way();
+    click(&mut app, |kind| matches!(kind, Kind::LogoutToReconnect))?;
+    if confirm {
+        app.update();
+        let dialog = logout_dialog(&mut app).ok_or("logout confirmation dialog")?;
+        assert!(commands.try_recv().is_err(), "logout before confirmation");
+        confirm_logout(&mut app, dialog)?;
+    }
+    let goal_at_activation = app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("active play")?
+        .link
+        .target_walk_state()
+        .goal;
+    tick_play(&mut app)?;
+    let sent: Vec<_> = std::iter::from_fn(|| commands.try_recv().ok()).collect();
+    assert_eq!(sent, [PlayCommand::Logout]);
+    assert_eq!(goal_at_activation, None, "walk goal cleared before tick");
     Ok(())
 }
 

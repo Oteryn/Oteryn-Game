@@ -1,7 +1,13 @@
 //! Logout requests and receipts, including the offline-training batch handoff.
-use super::{Outbox, PlayEvent, PlayLink, lock};
+use super::{Mailbox, Outbox, PlayEvent, PlayLink, lock};
 use crate::combat_input::PlayCommand;
 use oteryn_session::LogoutResult;
+
+impl Mailbox {
+    pub(in crate::play) fn cancel_target_walk_for_logout(&mut self) {
+        oteryn_client_ui::target_move::cancel(&mut self.target_walk);
+    }
+}
 
 impl Outbox {
     pub(in crate::play) fn logout_refused(&self, result: Option<LogoutResult>) {
@@ -109,7 +115,7 @@ impl PlayLink {
         #[cfg(bevy_shell)] batch: Vec<crate::character_selection::TrainingSelection>,
     ) {
         let mut mailbox = lock(&self.mailbox);
-        oteryn_client_ui::target_move::cancel(&mut mailbox.target_walk);
+        mailbox.cancel_target_walk_for_logout();
         #[cfg(bevy_shell)]
         if !batch.is_empty() && mailbox.world_input_blocked() {
             return;

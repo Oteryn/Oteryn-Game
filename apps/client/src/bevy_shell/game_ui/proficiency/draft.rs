@@ -84,7 +84,7 @@ pub(super) fn perform(
                 if owner.settings.preferences.miscellaneous.confirm_logout {
                     owner.request_logout_confirmation();
                 } else {
-                    play.view.logout();
+                    play.view.logout(&play.link);
                 }
             }
         }

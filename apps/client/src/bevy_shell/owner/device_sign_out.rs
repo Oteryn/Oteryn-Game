@@ -210,7 +210,7 @@ impl HostOwner {
                     entry.cancel_after_sign_out();
                 }
                 if let Some(play) = &mut self.play {
-                    play.view.logout();
+                    play.view.logout(&play.link);
                 }
                 draft.values.miscellaneous.remember_device = false;
                 self.apply_draft(*draft, close);
