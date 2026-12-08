@@ -48,6 +48,27 @@ tokio::task_local! {
     pub(super) static RECOVERED_HOUSE_TEST_BARRIER: std::sync::Arc<RecoveredHouseTestBarrier>;
 }
 
+/// Validate the live resident against the exact named-House handoff fence.
+pub(super) fn current_house_actor(
+    runtime: &crate::foundation::ChannelRuntimeV1,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+    fence: CurrentCharacterItemFence,
+) -> bool {
+    session == fence.game_session_id
+        && runtime
+            .house_actor_state(actor, session)
+            .is_ok_and(|state| {
+                state.scope == fence.runtime_scope
+                    && state.generation == fence.scope_ownership_generation
+                    && state.lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && state.lease.generation() == fence.character_lease_generation
+            })
+        && runtime
+            .house_player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+}
+
 /// Transport-visible result of the handoff after the source checks.
 pub(super) type TransferResult = super::ReceiptOutcome<(Option<AdmittedSession>, Vec<u8>)>;
 

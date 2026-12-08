@@ -8,6 +8,7 @@ use super::character_progression::{assert_item_only_fence, numeric_u64};
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
+use super::house_hireling::fence::active_house_session_account;
 use super::house_scope_handoff::HouseId;
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
@@ -75,10 +76,14 @@ impl DurabilityRoot {
                     lock_admission_relations(&mut tx).await?;
                     // A historical receipt is observable only under this admitted current session.
                     // Replacing a transport can never let the old generation perform a fresh write.
-                    if assert_item_only_fence(&mut tx, &fence, &node)
+                    let current = assert_item_only_fence(&mut tx, &fence, &node)
                         .await?
-                        .is_err()
-                    {
+                        .is_ok()
+                        || (matches!(&request.action, HouseManagementAction::ReplaceGuildAcl { .. })
+                            && active_house_session_account(&mut tx, &node, &fence)
+                                .await?
+                                .is_some());
+                    if !current {
                         return Ok(Err(HouseManagementError::Rejected));
                     }
                     let outcome = apply(&mut tx, &fence, &request).await;

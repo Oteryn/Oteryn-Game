@@ -43,6 +43,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // independently checks recovery, admission, node, session generation, roots and Guild.
         let runtime = self.runtime.lock().await;
         let binding = runtime.binding();
+        let house_query = command_type == wire::COMMAND_TYPE_GUILD_QUERY
+            && admitted.runtime_actor.is_some_and(|actor| {
+                super::house_transfer::current_house_actor(
+                    &runtime, actor, admitted.game_session_id, fence,
+                )
+            });
+        let current_actor = house_query
+            || (Some(admitted.channel_id) == binding.channel_id()
+                && fence.runtime_scope == binding.runtime_scope()
+                && fence.scope_ownership_generation == binding.scope_generation()
+                && runtime.owner_fence().is_ok()
+                && admitted.runtime_actor.is_some_and(|actor| {
+                    runtime
+                        .player_control_facts(actor, admitted.game_session_id)
+                        .is_ok_and(|facts| facts.control_loss.is_none())
+                }));
         if !admitted
             .continuity
             .selected_capabilities
@@ -50,15 +66,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             || fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
             || admitted.world_id != binding.world_id()
-            || Some(admitted.channel_id) != binding.channel_id()
-            || fence.runtime_scope != binding.runtime_scope()
-            || fence.scope_ownership_generation != binding.scope_generation()
-            || runtime.owner_fence().is_err()
-            || !admitted.runtime_actor.is_some_and(|actor| {
-                runtime
-                    .player_control_facts(actor, admitted.game_session_id)
-                    .is_ok_and(|facts| facts.control_loss.is_none())
-            })
+            || !current_actor
         {
             return GuildReply::Rejected;
         }
@@ -69,6 +77,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Canonical encoding also exercises the shared request encoder on the production path.
             if wire::encode_guild_query(&query).is_err() {
                 return GuildReply::Rejected;
+            }
+            if house_query {
+                drop(runtime);
             }
             return match self
                 .root

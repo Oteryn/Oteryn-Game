@@ -77,12 +77,16 @@ impl State {
             oteryn_protocol_oteryn::house_podium::COMMAND_QUERY
                 | oteryn_protocol_oteryn::house_podium::COMMAND_SET
                 | oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
+                | oteryn_protocol_oteryn::house_podium::preview::COMMAND_PREVIEW
         ) {
             self.stash_rows = None;
             return match routing::house_podium::route(authority, admitted, command).await {
                 Some(dispatch) => Ok(dispatch),
-                None if command.command_type
-                    == oteryn_protocol_oteryn::house_podium::COMMAND_SET =>
+                None if matches!(
+                    command.command_type,
+                    oteryn_protocol_oteryn::house_podium::COMMAND_SET
+                        | oteryn_protocol_oteryn::house_podium::preview::COMMAND_PREVIEW
+                ) =>
                 {
                     Err(ServeEnd::Disconnected)
                 }
@@ -157,6 +161,20 @@ impl State {
                 .map_or_else(unavailable, Ok);
         }
         match command.command_type {
+            oteryn_protocol_oteryn::guild::COMMAND_TYPE_GUILD_QUERY => {
+                self.stash_rows = None;
+                return routing::guild::route(authority, admitted, command)
+                    .await
+                    .ok_or(ServeEnd::Disconnected);
+            }
+            oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_GUILD_ACL => {
+                self.stash_rows = None;
+                return Ok(routing::house::guild_acl(authority, self.actor, admitted, command).await);
+            }
+            oteryn_protocol_oteryn::house::COMMAND_TYPE_HOUSE_AUCTION_LIST => {
+                self.stash_rows = None;
+                return Ok(routing::house::auction_list(authority, self.actor, admitted, command).await);
+            }
             oteryn_protocol_oteryn::weapon_proficiency_receipt::COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
                 return Ok(routing::weapon_proficiency_receipt::route(authority, admitted, command).await);
             }
