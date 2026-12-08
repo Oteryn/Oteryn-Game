@@ -13,6 +13,8 @@ pub(super) async fn project(
     let character = *fence.character_id.as_bytes();
     let world = *admitted.world_id.as_bytes();
     let limit = i64::try_from(wire::MAX_INBOX_ENTRIES + 1).ok()?;
+    #[cfg(test)]
+    super::probe_store_lookup().await;
     let pass = super::super::flag_lane_checkout(owner.root.checkout_semantic_pass().checkout_outcome())
         .or_else(|| { super::purchase_recovery::read_failure(); None })?;
     let rows: Vec<(sqlx::types::Uuid, String, String)> = pass

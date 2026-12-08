@@ -286,29 +286,8 @@ fn command_session_matches(
 
 impl Drop for ServeState {
     fn drop(&mut self) {
-        if let Some(buffered) = &self.buffered
-            && matches!(
-                buffered.write,
-                crate::gameplay_transport::WriteState::NotIssued
-                    | crate::gameplay_transport::WriteState::ReceiptReadFailed(
-                        crate::gameplay_transport::ReceiptReadFailure::Unavailable
-                            | crate::gameplay_transport::ReceiptReadFailure::Deadline
-                            | crate::gameplay_transport::ReceiptReadFailure::RetrySql
-                    )
-            )
-            && let Ok(command) = decode_wire_envelope(&buffered.frame)
-                .and_then(|envelope| envelope.client_command(self.generation))
-            && routing::store::handles_command(command.command_type)
-        {
-            // This dispatched read parked before any write issuance. Retain its
-            // sequenced refusal even when EOF prevents sending the reply.
-            let _ = self.commands.cancel_undispatched(
-                command.command_id,
-                self.admitted.continuity.connection_generation,
-                self.sequence,
-                true,
-                &[],
-            );
+        if let Some(buffered) = &self.buffered {
+            buffered.retain_store_read_refusal(&mut self.commands, &self.admitted);
         }
         if let Some(buffered) = &self.buffered
             && buffered.eof_recovery

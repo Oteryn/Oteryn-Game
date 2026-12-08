@@ -263,7 +263,7 @@ pub(super) async fn serve(
         (admitted.continuity.next_command_id..).zip(commands)
     {
         let bytes = oteryn_protocol_oteryn::encode_client_command(
-            1,
+            admitted.continuity.connection_generation,
             &oteryn_protocol_oteryn::ClientCommandValue {
                 command_id,
                 command_type: *command_type,
@@ -300,6 +300,43 @@ pub(super) async fn serve(
         }
     }
     Ok(values)
+}
+
+/// Hold the database lane at the dispatched lookup until the serve loop handles EOF.
+pub(super) async fn disconnect_at_store_lookup(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    command: (u32, Vec<u8>),
+) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
+    use crate::durability::CheckoutOutcome;
+    use crate::gameplay_transport::store::{STORE_LOOKUP_PROBE, StoreLookupProbe};
+    use std::time::Duration;
+
+    let probe = Arc::new(StoreLookupProbe::default());
+    let commands = [command];
+    let mut serving = std::pin::pin!(STORE_LOOKUP_PROBE.scope(
+        probe.clone(),
+        serve(owner, admitted, &commands),
+    ));
+    tokio::select! {
+        result = &mut serving => return Err(format!("serve ended before lookup: {result:?}").into()),
+        result = tokio::time::timeout(Duration::from_secs(10), probe.at_lookup.notified()) => result?,
+    }
+    let held = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match owner.root.checkout_semantic_pass().checkout_outcome() {
+                CheckoutOutcome::Acquired(pass) => break Ok(pass),
+                CheckoutOutcome::Busy(_) => super::maintain_authority_ready(owner).await,
+                CheckoutOutcome::Failed(error) => break Err(error),
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await??;
+    probe.continue_lookup.notify_one();
+    let replies = tokio::time::timeout(Duration::from_secs(10), &mut serving).await??;
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    Ok(replies)
 }
 
 /// Probe the buyer lock taken by the answer writer's history foreign key.
@@ -533,6 +570,13 @@ async fn next_login(
         .into_iter()
         .collect::<Option<_>>()
         .ok_or("current admission guards")?;
+    super::full_world_support::refresh_login_security(&guards, &source, now).await?;
+    source.rows = guards
+        .load(&keys)
+        .await?
+        .into_iter()
+        .collect::<Option<_>>()
+        .ok_or("refreshed admission guards")?;
     source.current.character_lease_generation = source
         .rows
         .iter()
@@ -545,7 +589,9 @@ async fn next_login(
         .ok_or("current lease generation")?;
     let transport =
         crate::foundation::AuthenticatedTransportRefV1::decode(&[10; 16]).map_err(debug)?;
-    source.published_runtime_request(session, transport, [10; 32])
+    let mut nonce = [10; 32];
+    nonce[..16].copy_from_slice(session.as_bytes());
+    source.published_runtime_request(session, transport, nonce)
 }
 
 /// An uncertain command publishes no result and retains its original purchase owner.

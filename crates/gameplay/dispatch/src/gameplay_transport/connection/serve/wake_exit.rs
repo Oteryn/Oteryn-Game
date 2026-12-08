@@ -73,7 +73,7 @@ pub(crate) fn reject_parked_command(
         }
         WriteState::NotIssued | WriteState::ReceiptReadFailed(_) => {}
     }
-    if routing::store::handles_command(command_type) {
+    if super::command::store_prewrite_command(command_type) {
         return Ok(ParkedCommandExit::Reply(
             CommandStatus::Rejected,
             Vec::new(),

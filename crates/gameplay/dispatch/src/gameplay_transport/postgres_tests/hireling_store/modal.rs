@@ -58,7 +58,11 @@ pub(super) async fn scenario(
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
     let mut next = admitted.continuity.next_command_id;
     let game_session = admitted.game_session_id;
-    let serving = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS);
+    let serving = async {
+        let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
     let playing = async move {
         for (seed, offer, price, name) in [(70, 25438, 250, Some("Morgan")), (71, 25437, 120, None)]
         {
@@ -225,7 +229,10 @@ pub(super) async fn scenario(
         }
         Ok::<_, Box<dyn std::error::Error>>((reference, answer))
     };
-    let (end, result) = tokio::join!(serving, playing);
+    let (end, result) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(serving, playing)
+    })
+    .await?;
     let (reference, answer) = result?;
     if let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current)
     | crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenClosed(current, _) = end

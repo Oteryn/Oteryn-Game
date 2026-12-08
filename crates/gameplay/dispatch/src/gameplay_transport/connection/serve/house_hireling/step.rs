@@ -448,14 +448,15 @@ impl Queue {
         commands: &mut crate::gameplay_transport::session_ingress::SessionCommandStream,
         admitted: AdmittedSession,
     ) {
-        if let Some(buffered) = &self.buffered
-            && buffered.eof_recovery
-        {
-            let _ = commands.cancel_buffered_guard(
-                &buffered.frame,
-                admitted.continuity.connection_generation,
-                admitted.continuity.server_sequence,
-            );
+        if let Some(buffered) = &self.buffered {
+            buffered.retain_store_read_refusal(commands, &admitted);
+            if buffered.eof_recovery {
+                let _ = commands.cancel_buffered_guard(
+                    &buffered.frame,
+                    admitted.continuity.connection_generation,
+                    admitted.continuity.server_sequence,
+                );
+            }
         }
     }
 

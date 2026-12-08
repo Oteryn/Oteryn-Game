@@ -909,10 +909,7 @@ async fn purchase_retained_or_new(
     let mut retained_request = false;
     let (catalogue, binding, pending) = if cosmetic.is_some() || ordinary_item || stale_quote {
         #[cfg(test)]
-        if let Ok(probe) = STORE_LOOKUP_PROBE.try_with(Arc::clone) {
-            probe.at_lookup.notify_one();
-            probe.continue_lookup.notified().await;
-        }
+        probe_store_lookup().await;
         retained_request = owner.root.has_store_purchase_request(
             request.purchase_request_id, account, *fence.character_id.as_bytes(),
         ).await.inspect_err(purchase_recovery::flag).ok()?;
@@ -1657,4 +1654,12 @@ pub(in crate::gameplay_transport) struct StoreLookupProbe {
 #[cfg(test)]
 tokio::task_local! {
     pub(in crate::gameplay_transport) static STORE_LOOKUP_PROBE: Arc<StoreLookupProbe>;
+}
+
+#[cfg(test)]
+async fn probe_store_lookup() {
+    if let Ok(probe) = STORE_LOOKUP_PROBE.try_with(Arc::clone) {
+        probe.at_lookup.notify_one();
+        probe.continue_lookup.notified().await;
+    }
 }

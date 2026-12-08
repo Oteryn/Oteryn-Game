@@ -57,7 +57,8 @@ fn store_blessing_eligibility_read_failure_is_sequenced_postgres() -> TestResult
 #[test]
 fn store_reservation_commit_ack_loss_retains_original_owner_postgres() -> TestResult {
     for family in 0..8 {
-        case(Case::Reservation(family))?;
+        case(Case::Reservation(family))
+            .map_err(|error| format!("reservation family {family}: {error}"))?;
     }
     Ok(())
 }
@@ -128,8 +129,11 @@ fn case(case: Case) -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
-        let h =
-            Harness::create_with_admission_seed(admin, "store_review_repairs", true, false).await?;
+        let h = if matches!(case, Case::Reservation(4 | 5)) {
+            Harness::create_appearance(admin, "store_review_repairs").await?
+        } else {
+            Harness::create_with_admission_seed(admin, "store_review_repairs", true, false).await?
+        };
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
@@ -259,28 +263,12 @@ fn case(case: Case) -> TestResult {
         );
         match case {
             Case::Prewrite => {
-                use crate::gameplay_transport::store::{STORE_LOOKUP_PROBE, StoreLookupProbe};
-                let probe = Arc::new(StoreLookupProbe::default());
-                let commands = [command];
-                let replies = {
-                    let mut serving = std::pin::pin!(
-                        STORE_LOOKUP_PROBE
-                            .scope(probe.clone(), serve(&owner, &mut admitted, &commands))
-                    );
-                    tokio::select! {
-                        result = &mut serving => return Err(format!("serve ended before lookup: {result:?}").into()),
-                        result = tokio::time::timeout(std::time::Duration::from_secs(10), probe.at_lookup.notified()) => result?,
-                    }
-                    let held = crate::gameplay_transport::fixture_checkout(
-                        h.root.checkout_semantic_pass(),
-                    )?;
-                    probe.continue_lookup.notify_one();
-                    let replies =
-                        tokio::time::timeout(std::time::Duration::from_secs(10), &mut serving)
-                            .await??;
-                    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-                    replies
-                };
+                let replies = super::store_fixtures::disconnect_at_store_lookup(
+                    &owner,
+                    &mut admitted,
+                    command,
+                )
+                .await?;
                 assert!(replies.is_empty());
                 assert_eq!(
                     recover_store_result(&owner, &mut admitted, reference).await?,
@@ -288,16 +276,17 @@ fn case(case: Case) -> TestResult {
                 );
                 assert!(ledger.lock().map_err(|_| "ledger")?.debits.is_empty());
             }
-            Case::Reservation(_) => {
-                let armed = Arc::new(AtomicBool::new(true));
-                let replies = crate::durability::with_store_commit_ack_loss(
-                    armed.clone(),
-                    serve(&owner, &mut admitted, std::slice::from_ref(&command)),
-                )
-                .await?;
+            Case::Reservation(family) => {
+                let (replies, injected) = crate::durability::with_store_commit_ack_loss(serve(
+                    &owner,
+                    &mut admitted,
+                    std::slice::from_ref(&command),
+                ))
+                .await;
+                let replies = replies?;
                 assert!(
-                    !armed.load(Ordering::SeqCst),
-                    "fault reached a real Store COMMIT"
+                    injected,
+                    "fault reached a real Store COMMIT for family {family}"
                 );
                 assert!(replies.is_empty());
                 assert!(

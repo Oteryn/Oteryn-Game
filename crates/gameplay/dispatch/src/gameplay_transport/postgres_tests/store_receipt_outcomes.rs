@@ -1344,6 +1344,15 @@ fn store_purchase_issued_holder_redispatch_preserves_owner_after_fence_read_fail
 
 #[test]
 fn store_claim_committed_in_channel_replays_original_source_in_house_postgres() -> TestResult {
+    store_house_case(false)
+}
+
+#[test]
+fn store_house_inbox_disconnect_during_prewrite_read_replays_refusal_postgres() -> TestResult {
+    store_house_case(true)
+}
+
+fn store_house_case(disconnect_at_inbox_read: bool) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -1470,6 +1479,39 @@ fn store_claim_committed_in_channel_replays_original_source_in_house_postgres() 
             .map_err(debug)?;
         assert_eq!(house.house, TRANSFER_TEST_HOUSE);
         assert_eq!(house.scope, fence.runtime_scope);
+
+        if disconnect_at_inbox_read {
+            let command = (
+                wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
+                wire::encode_inbox_query(None),
+            );
+            let reference = CommandRef::new(
+                admitted.game_session_id,
+                CommandId::new(admitted.continuity.next_command_id).map_err(debug)?,
+            );
+            let replies = super::store_fixtures::disconnect_at_store_lookup(
+                &owner,
+                &mut admitted,
+                command.clone(),
+            )
+            .await?;
+            assert!(replies.is_empty(), "EOF cannot publish a live Inbox result");
+            let ingress = &owner.states.command_ingress;
+            assert!(
+                !ingress.pending_reconciliation(reference),
+                "an unissued House read must release its ordinal at EOF"
+            );
+            assert!(
+                super::store_fixtures::recover_store_result(&owner, &mut admitted, reference)
+                    .await?
+                    .is_empty()
+            );
+            assert!(ingress.resumable(&admitted));
+            let next = store_house_serve(&owner, &mut admitted, &[command]).await?;
+            assert_eq!(next.len(), 1);
+            assert_eq!(next[0].0, CommandStatus::Accepted);
+            assert!(wire::decode_inbox_page(&next[0].1).map_err(debug)?.claims_require_channel);
+        }
 
         // A new House command may replay historical committed claim evidence;
         // it does not authorize an ordinary item retrieval inside the House.
