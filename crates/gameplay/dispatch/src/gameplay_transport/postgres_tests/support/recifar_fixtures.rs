@@ -108,16 +108,29 @@ async fn exercise_disguise(
         local(START),
         "the native portal must refuse a player without the robe"
     );
-    super::classic_quests_fixtures::travel(owner, admitted, CORPSE_APPROACH).await?;
+    super::classic_quests_fixtures::travel(owner, admitted, CORPSE_APPROACH)
+        .await
+        .map_err(|error| format!("approach the Recifar initiation court: {error}"))?;
+    super::questpc7_native_deaths_fixtures::prepare_native_hunter(owner, admitted).await?;
     let (wrong, right) = {
         let mut runtime = owner.runtime.lock().await;
         let pin = runtime.content_pin().clone();
         let wrong = runtime
-            .realize_native_qualification_spawn(pin.clone(), CUSTODIAN, local(WRONG_CORPSE))
+            .realize_native_qualification_spawn_for_source(
+                WRONG_CORPSE.x,
+                pin.clone(),
+                CUSTODIAN,
+                local(WRONG_CORPSE),
+            )
             .map_err(debug)?
             .actor;
         let right = runtime
-            .realize_native_qualification_spawn(pin, CULT_INITIATE, local(INITIATE))
+            .realize_native_qualification_spawn_for_source(
+                INITIATE.x,
+                pin,
+                CULT_INITIATE,
+                local(INITIATE),
+            )
             .map_err(debug)?
             .actor;
         (wrong, right)
@@ -159,7 +172,12 @@ async fn exercise_disguise(
         let mut runtime = owner.runtime.lock().await;
         let pin = runtime.content_pin().clone();
         runtime
-            .realize_native_qualification_spawn(pin, CULT_INITIATE, local(INITIATE))
+            .realize_native_qualification_spawn_for_source(
+                INITIATE.y,
+                pin,
+                CULT_INITIATE,
+                local(INITIATE),
+            )
             .map_err(debug)?
             .actor
     };
@@ -255,11 +273,9 @@ async fn stage(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
 ) -> TestResult<i64> {
-    let fence = owner
-        .current_quest_fence(admitted.game_session_id)
-        .await
-        .map_err(debug)?
-        .ok_or("Recifar quest fence")?;
+    let fence =
+        super::death_ml_loss_composed_fixtures::current_fence(owner, admitted.game_session_id)
+            .await?;
     let copy = owner
         .root
         .read_character_quest_state(owner.character, fence.character_id)
