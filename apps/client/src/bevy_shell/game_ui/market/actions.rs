@@ -96,8 +96,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             return true;
         }
         Kind::Browse => {
-            let definition = state.selected.as_ref().map(|ware| ware.definition);
-            if let Some(definition) = definition.or(shortcut_book(&panel)) {
+            if let Some(definition) = panel.book_definition() {
                 MarketQuery::Book {
                     definition,
                     page: 0,
@@ -217,12 +216,7 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             }
         }
         Kind::Book(delta) => {
-            let definition = state
-                .selected
-                .as_ref()
-                .map(|ware| ware.definition)
-                .filter(|&definition| definition == panel.definition);
-            let Some(definition) = definition.or(shortcut_book(&panel)) else {
+            let Some(definition) = panel.book_definition() else {
                 return false;
             };
             if delta > 0 && !panel.details.book_has_next {
@@ -234,16 +228,10 @@ pub(super) fn perform(owner: &HostOwner, state: &mut State, action: Action, sear
             }
         }
         Kind::Statistics => {
-            let Some(ware) = state
-                .selected
-                .as_ref()
-                .filter(|ware| ware.definition == panel.definition)
-            else {
+            let Some(definition) = panel.book_definition() else {
                 return false;
             };
-            MarketQuery::Statistics {
-                definition: ware.definition,
-            }
+            MarketQuery::Statistics { definition }
         }
         Kind::Close => return false,
         Kind::Coins => {
