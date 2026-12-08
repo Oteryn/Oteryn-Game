@@ -102,6 +102,8 @@ pub(super) enum Case {
     OutfitAckLost,
     LegacyWire,
     Trader,
+    MaximumSellAll,
+    ShopReceipt,
     Gourmet,
     Cook,
     CookBank,
@@ -142,7 +144,16 @@ pub(super) fn run_case(case: Case) -> TestResult {
 
 pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(
+            if matches!(
+                case,
+                Case::BedRest | Case::MaximumSellAll | Case::ShopReceipt
+            ) {
+                64 << 20
+            } else {
+                256 << 20
+            },
+        )
         .spawn(move || {
             run(async move |_| {
                 // The fresh-relog composition case obtains its progression from the
@@ -155,7 +166,7 @@ pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
                     false,
                 )
                 .await?;
-                let result = scenario(&h, case).await;
+                let result = boxed_scenario(&h, case).await;
                 h.cleanup().await?;
                 result?;
                 println!("HIRELING_LIFECYCLE POSTGRES_CASE_COMPLETED");
@@ -166,6 +177,15 @@ pub(super) fn run_case_with_admin(case: Case, admin: String) -> TestResult {
         .join()
         .map_err(|_| "hireling lifecycle thread panicked")??;
     Ok(())
+}
+
+// Allocate the shared fixture separately so its many async branches do not
+// enlarge the executor's polling frame on a 64 MiB test stack.
+fn boxed_scenario(
+    h: &Harness,
+    case: Case,
+) -> std::pin::Pin<Box<impl std::future::Future<Output = TestResult>>> {
+    Box::pin(scenario(h, case))
 }
 
 async fn scenario(h: &Harness, case: Case) -> TestResult {
@@ -415,7 +435,28 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     // Bed USE and its modal must belong to the same boot offer that the real
     // House handoff authenticates. Keep the other service fixtures unchanged.
     static BED_OFFERS: std::sync::OnceLock<Vec<OfferedCapability>> = std::sync::OnceLock::new();
-    let boot_offers = if matches!(case, Case::BedRest) {
+    use oteryn_protocol_oteryn::npc_shop as shop_wire;
+    let shop_receipts = matches!(case, Case::MaximumSellAll | Case::ShopReceipt);
+    static SHOP_OFFERS: std::sync::OnceLock<Vec<OfferedCapability>> = std::sync::OnceLock::new();
+    let boot_offers = if shop_receipts {
+        SHOP_OFFERS
+            .get_or_init(|| {
+                owner
+                    .offered_capabilities()
+                    .iter()
+                    .copied()
+                    .filter(|offer| {
+                        OFFERS.iter().any(|existing| existing.id == offer.id)
+                            || [
+                                shop_wire::CAPABILITY_NPC_SHOP_V1,
+                                shop_wire::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+                            ]
+                            .contains(&offer.id)
+                    })
+                    .collect()
+            })
+            .as_slice()
+    } else if matches!(case, Case::BedRest) {
         BED_OFFERS
             .get_or_init(|| {
                 owner
@@ -573,7 +614,11 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     // As in the existing Store PostgreSQL fixture, capability154 is offered
     // only by this test producer. It is selected in the genuine source session
     // against the same boot offer already bound above, before the native handoff.
-    let offers = if matches!(case, Case::Store | Case::StoreClaimAfterRecovery | Case::BedRest) {
+    let offers = if shop_receipts
+        || matches!(
+            case,
+            Case::Store | Case::StoreClaimAfterRecovery | Case::BedRest
+        ) {
         boot_offers
     } else {
         owner.offered_capabilities()
@@ -582,6 +627,15 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::BedRest) {
         supported.retain(|id| ![165, 250].contains(id));
         supported.extend([11, 18, 92, 450]);
+    }
+    if shop_receipts {
+        supported.extend([
+            shop_wire::CAPABILITY_NPC_SHOP_V1,
+            shop_wire::CAPABILITY_NPC_SHOP_RECEIPT_V1,
+        ]);
+        if matches!(case, Case::ShopReceipt) {
+            supported.retain(|id| ![165, 250].contains(id));
+        }
     }
     admitted.continuity.selected_capabilities =
         if matches!(case, Case::EssenceUse | Case::EssenceCue) {
@@ -643,6 +697,39 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         admitted.continuity.selected_capabilities, source_selection,
         "the native House handoff retains the complete authenticated source selection"
     );
+    if matches!(case, Case::ShopReceipt) {
+        use oteryn_protocol_oteryn::{CommandStatus, command_receipt::ReceiptKey};
+        assert!(source_selection.contains(shop_wire::CAPABILITY_NPC_SHOP_RECEIPT_V1));
+        assert!(
+            !source_selection.contains(oteryn_protocol_oteryn::hireling::CAPABILITY_HIRELING_V1)
+        );
+        let query = shop_wire::encode_receipt_query(ReceiptKey {
+            original_session: oteryn_protocol_oteryn::GameSessionId::decode(
+                admitted.game_session_id.as_bytes(),
+            )
+            .map_err(debug)?,
+            original_command_id: std::num::NonZeroU64::MAX,
+        });
+        let replies = super::server_modal_bed::receipt_exchange(
+            &owner,
+            admitted,
+            shop_wire::COMMAND_TYPE_NPC_SHOP,
+            &[&query, &query[..24]],
+            None,
+        )
+        .await?;
+        assert_eq!(
+            replies,
+            [
+                (
+                    CommandStatus::Accepted,
+                    shop_wire::ReceiptReply::NotFound.encode()
+                ),
+                (CommandStatus::Rejected, Vec::new()),
+            ]
+        );
+        return Ok(());
+    }
     if !matches!(case, Case::Wire | Case::OutfitAckLost) {
         wire::enter_interior(&owner, &mut admitted, deps.actor).await?;
     }
@@ -908,8 +995,28 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     if matches!(case, Case::PositionOccupied) {
         return position::occupied_saved_cell(h, &owner, admitted, deps.actor, hireling).await;
     }
+    if matches!(case, Case::MaximumSellAll) {
+        return trader::maximum_sell_all(h, &owner, admitted, deps.actor, hireling).await;
+    }
+    remaining_hireling_cases(h, owner, admitted, deps.actor, case, placement, wrong_node).await
+}
+
+// Keep unrelated service scenarios out of the receipt fixtures' polling frame.
+async fn remaining_hireling_cases(
+    h: &Harness,
+    mut owner: crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    actor: crate::foundation::ExactActorRef,
+    case: Case,
+    placement: HirelingLampPlacement,
+    wrong_node: NodeIncarnationProof,
+) -> TestResult {
+    let current = admitted.item_fence.ok_or("current House item fence")?;
+    let authority = owner.character;
+    let origin = admitted.channel_id;
+    let hireling = placement.hireling;
     if matches!(case, Case::Trader) {
-        return trader::scenario(h, &owner, admitted, deps.actor, hireling).await;
+        return trader::scenario(h, &owner, admitted, actor, hireling).await;
     }
     if matches!(case, Case::EssenceUse | Case::EssenceCue) {
         let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
@@ -917,7 +1024,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
         if matches!(case, Case::EssenceCue) {
             return super::srx3_rotten_essence_fixtures::assert_native_house_use(
-                h, &owner, admitted, deps.actor,
+                h, &owner, admitted, actor,
             )
             .await;
         }
@@ -925,34 +1032,42 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             h,
             &owner,
             admitted,
-            deps.actor,
+            actor,
             Some(HOUSE),
         )
         .await;
     }
     if matches!(case, Case::Gourmet) {
-        return gourmet::scenario(h, &owner, admitted, deps.actor, hireling).await;
+        return gourmet::scenario(h, &owner, admitted, actor, hireling).await;
     }
     if matches!(case, Case::Cook) {
-        return cook::scenario(h, &owner, admitted, deps.actor, hireling).await;
+        return cook::scenario(h, &owner, admitted, actor, hireling).await;
     }
     if matches!(case, Case::CookBank) {
-        return cook::bank_only_scenario(h, &owner, admitted, deps.actor, hireling).await;
+        return cook::bank_only_scenario(h, &owner, admitted, actor, hireling).await;
     }
     if let Case::StewardCommitLoss { read_fails } = case {
-        return steward::lost_ack(h, &owner, admitted, deps.actor, hireling, read_fails).await;
+        return steward::lost_ack(h, &owner, admitted, actor, hireling, read_fails).await;
     }
     if let Case::PurchaseAckLost { package } = case {
-        return cook::lost_purchase_ack(h, &owner, admitted, deps.actor, hireling, package).await;
+        return cook::lost_purchase_ack(h, &owner, admitted, actor, hireling, package).await;
     }
     if matches!(case, Case::Steward | Case::StewardSuspendedCapacity) {
-        return steward::scenario(h, &owner, admitted, deps.actor, hireling, matches!(case, Case::StewardSuspendedCapacity)).await;
+        return steward::scenario(
+            h,
+            &owner,
+            admitted,
+            actor,
+            hireling,
+            matches!(case, Case::StewardSuspendedCapacity),
+        )
+        .await;
     }
     if matches!(case, Case::Furniture) {
-        return furniture::scenario(h, &owner, admitted, deps.actor, hireling).await;
+        return furniture::scenario(h, &owner, admitted, actor, hireling).await;
     }
     if matches!(case, Case::Bank | Case::BankLateSettle | Case::BankEnqueueAckLost) {
-        return bank::scenario(h, &owner, admitted, deps.actor, hireling, case).await;
+        return bank::scenario(h, &owner, admitted, actor, hireling, case).await;
     }
     if matches!(case, Case::SaleReceiptLoss) {
         use crate::foundation::{CommandId, CommandRef};
@@ -986,7 +1101,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         return Ok(());
     }
     if matches!(case, Case::DialogueReturnLamp) {
-        let npc = cook::prepare_npc(&owner, admitted, deps.actor, hireling).await?;
+        let npc = cook::prepare_npc(&owner, admitted, actor, hireling).await?;
         let inbox_before = inbox_count(h).await?;
         let (mut server, peer) = tokio::io::duplex(1 << 20);
         let mut client = cook::Client::new(peer, admitted);
@@ -1007,13 +1122,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         let items = (160_u8..180).map(id).collect::<Vec<_>>();
         let filler = inbox_source(current, origin, 201, 180, items)?;
         let outputs = (0..20).map(lamp_output).collect();
-        native_mint(h, &authority, current, &filler, mint_request(outputs)).await?;
+        native_mint(h, authority, current, &filler, mint_request(outputs)).await?;
         assert_eq!(inbox_count(h).await?, 20);
         let returned = return_plan(current, origin, hireling, 202, 181, 182)?;
         assert_eq!(
             h.root
                 .return_hireling_to_lamp(
-                    &authority,
+                    authority,
                     &h.node,
                     current,
                     returned.clone(),
@@ -1025,7 +1140,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         );
         assert_eq!(
             h.root
-                .return_hireling_to_lamp(&authority, &h.node, current, returned, &LampWeights(1000))
+                .return_hireling_to_lamp(authority, &h.node, current, returned, &LampWeights(1000))
                 .await
                 .map_err(debug)?,
             Reply::Refused(Refusal::InventoryFull)
@@ -1040,7 +1155,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         );
         assert!(
             h.root
-                .pending_hireling_recalls(&authority, &h.node, admitted.world_id)
+                .pending_hireling_recalls(authority, &h.node, admitted.world_id)
                 .await
                 .map_err(debug)?
                 .is_empty(),
@@ -1049,7 +1164,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         seed_released_house_and_offline_session(h, current).await?;
         let pending = h
             .root
-            .pending_hireling_recalls(&authority, &h.node, admitted.world_id)
+            .pending_hireling_recalls(authority, &h.node, admitted.world_id)
             .await
             .map_err(debug)?;
         assert_eq!(pending.len(), 1);
@@ -1070,13 +1185,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         stale_recall.scope_ownership_generation += 1;
         assert!(
             h.root
-                .recall_hireling_to_lamp(&authority, &h.node, stale_recall, forced.clone())
+                .recall_hireling_to_lamp(authority, &h.node, stale_recall, forced.clone())
                 .await
                 .is_err()
         );
         assert!(
             h.root
-                .recall_hireling_to_lamp(&authority, &wrong_node, recall.clone(), forced.clone())
+                .recall_hireling_to_lamp(authority, &wrong_node, recall.clone(), forced.clone())
                 .await
                 .is_err()
         );
@@ -1085,7 +1200,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             CommandRef::new(current.game_session_id, CommandId::new(999).map_err(debug)?);
         assert!(
             h.root
-                .recall_hireling_to_lamp(&authority, &h.node, recall.clone(), missing_provenance)
+                .recall_hireling_to_lamp(authority, &h.node, recall.clone(), missing_provenance)
                 .await
                 .is_err()
         );
@@ -1093,7 +1208,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         // No reconnect session remains: recall must use independent current House
         // authority and the original placement only as historical provenance.
         h.root
-            .recall_hireling_to_lamp(&authority, &h.node, recall.clone(), forced.clone())
+            .recall_hireling_to_lamp(authority, &h.node, recall.clone(), forced.clone())
             .await
             .map_err(debug)?;
         assert_inbox_scope(
@@ -1110,13 +1225,13 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
         );
         assert!(!active(h, hireling).await?);
         h.root
-            .recall_hireling_to_lamp(&authority, &h.node, recall, forced)
+            .recall_hireling_to_lamp(authority, &h.node, recall, forced)
             .await
             .map_err(debug)?;
         assert_eq!(inbox_count(h).await?, 21);
         assert!(
             h.root
-                .pending_hireling_recalls(&authority, &h.node, admitted.world_id)
+                .pending_hireling_recalls(authority, &h.node, admitted.world_id)
                 .await
                 .map_err(debug)?
                 .is_empty()
@@ -1127,7 +1242,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let denied = h
         .root
         .set_hireling_outfit(
-            &authority,
+            authority,
             &h.node,
             current,
             *origin.as_bytes(),
@@ -1144,7 +1259,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     assert_eq!(
         h.root
             .set_hireling_outfit(
-                &authority,
+                authority,
                 &h.node,
                 current,
                 *origin.as_bytes(),
@@ -1162,7 +1277,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     let heavy = return_plan(current, origin, hireling, 203, 144, 145)?;
     assert_eq!(
         h.root
-            .return_hireling_to_lamp(&authority, &h.node, current, heavy, &LampWeights(u32::MAX))
+            .return_hireling_to_lamp(authority, &h.node, current, heavy, &LampWeights(u32::MAX))
             .await
             .map_err(debug)?,
         Reply::Refused(Refusal::Capacity)
@@ -1173,7 +1288,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     assert_eq!(
         h.root
             .return_hireling_to_lamp(
-                &authority,
+                authority,
                 &h.node,
                 current,
                 returned.clone(),
@@ -1194,7 +1309,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     .await?;
     assert_eq!(
         h.root
-            .return_hireling_to_lamp(&authority, &h.node, current, returned, &LampWeights(1000))
+            .return_hireling_to_lamp(authority, &h.node, current, returned, &LampWeights(1000))
             .await
             .map_err(debug)?,
         Reply::Committed
@@ -1202,7 +1317,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     // Old placement replay returns its original answer without restoring obsolete custody.
     assert_eq!(
         h.root
-            .commit_hireling_lamp(&authority, &h.node, current, placement)
+            .commit_hireling_lamp(authority, &h.node, current, placement)
             .await
             .map_err(debug)?,
         Reply::Committed
@@ -1215,7 +1330,7 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     assert_eq!(transitions, 2);
     let snapshot = h
         .root
-        .query_hirelings(&authority, &h.node, current, *origin.as_bytes(), 205)
+        .query_hirelings(authority, &h.node, current, *origin.as_bytes(), 205)
         .await
         .map_err(debug)?;
     let Reply::State(entries) = snapshot else {

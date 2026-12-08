@@ -17,8 +17,8 @@ use crate::charm_wire::{
 };
 pub use crate::npc_service::NpcServiceWireError as NpcShopWireError;
 use crate::npc_service::{
-    MAX_NPC_INTENT_RESULT_BYTES, NpcIntentDisposition, NpcTradeSide, check_offer_index, check_size,
-    decode_npc, encode_npc, malformed, read_fields,
+    NpcIntentDisposition, NpcTradeSide, check_offer_index, check_size, decode_npc, encode_npc,
+    malformed, read_fields,
 };
 use crate::world_spatial_entities::EntityRef;
 
@@ -30,17 +30,18 @@ pub const COMMAND_TYPE_NPC_SHOP: u32 = 97;
 pub const MAX_SELL_ALL_STACKS: usize = 20;
 /// SELLALL1-RL-02: the units one sell-all sells (20 stacks of the coin stack maximum).
 pub const MAX_SELL_ALL_UNITS: u32 = 2_000;
-/// SELLALL1-RL-03: the gold one sell-all pays, the most three coin stacks hold (NPC-0 §5.4).
-pub const MAX_SELL_ALL_GOLD_UNITS: u64 = 1_009_999;
+/// SELLALL1-RL-03: the largest authored hireling sell offer (item 43963).
+/// The durable hireling payout checks this wire bound against the offer catalogue.
+pub const MAX_SELL_ALL_GOLD_UNITS: u64 = 5_400_000;
 /// The NPC field (2 + 29), revision (11), index (3), side (2), action (2) and price (6).
 pub const MAX_NPC_SHOP_INTENT_BYTES: usize = 2 + 29 + 11 + 3 + 2 + 2 + 6;
 pub const MAX_NPC_SHOP_INTENT_OPTIONS_BYTES: usize = MAX_NPC_SHOP_INTENT_BYTES + 2;
 /// The NPC shop look text in UTF-8 bytes. It keeps the original D1143 look bound and does not
 /// follow `MAX_ITEM_LOOK_TEXT_BYTES`, which LOOKBOOK-1 raised for spellbook dialogs only.
 pub const MAX_NPC_SHOP_LOOK_TEXT_BYTES: usize = 512;
-/// SELLALL1-RL-04: the disposition (2), the look text (3 + 512), units (3) and gold (4).
-pub const MAX_NPC_SHOP_RESULT_BYTES: usize =
-    MAX_NPC_INTENT_RESULT_BYTES + 3 + MAX_NPC_SHOP_LOOK_TEXT_BYTES + 3 + 4;
+/// SELLALL1-RL-04: the registered result ceiling. The look text and sale fields are
+/// mutually exclusive, so the four-byte gold varint still fits within this ceiling.
+pub const MAX_NPC_SHOP_RESULT_BYTES: usize = 524;
 
 /// `NpcShopAction`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

@@ -349,6 +349,7 @@ pub(super) async fn receipt_exchange(
     admitted: AdmittedSession,
     kind: u32,
     payloads: &[&[u8]],
+    revoke: Option<&Harness>,
 ) -> TestResult<Vec<(CommandStatus, Vec<u8>)>> {
     use tokio::io::AsyncWriteExt;
     let (mut stream, mut client) = tokio::io::duplex(1 << 20);
@@ -368,6 +369,39 @@ pub(super) async fn receipt_exchange(
         let mut replies = Vec::new();
         for payload in payloads {
             replies.push(command(&mut client, admitted, &mut next, kind, payload).await?);
+        }
+        if let Some(h) = revoke {
+            use crate::gameplay_transport::connection::FreshAdmissionAuthority as _;
+
+            let last = next - 1;
+            let payload = payloads.last().ok_or("receipt lookup payload")?;
+            let (status, original) = replies.last().ok_or("original receipt reply")?;
+            assert_eq!(*status, CommandStatus::Accepted);
+            assert_eq!(
+                original.first(),
+                Some(&1),
+                "the last lookup found a receipt"
+            );
+            let mut retry = last;
+            assert_eq!(
+                command(&mut client, admitted, &mut retry, kind, payload).await?,
+                (CommandStatus::DuplicateReplay, original.clone()),
+            );
+            h.root
+                .revoke_node_registration(h.node.fact())
+                .await
+                .map_err(debug)?;
+            assert!(owner.command_controller_current(admitted).await);
+            retry = last;
+            assert_eq!(
+                command(&mut client, admitted, &mut retry, kind, payload).await?,
+                (CommandStatus::DuplicateReplay, Vec::new()),
+                "revoked node replayed the retained receipt for command type {kind}",
+            );
+            assert_eq!(
+                command(&mut client, admitted, &mut next, kind, payload).await?,
+                (CommandStatus::Rejected, Vec::new()),
+            );
         }
         client.shutdown().await?;
         Ok::<_, Box<dyn std::error::Error>>(replies)
@@ -396,13 +430,30 @@ pub(super) async fn check_receipt(
         original_command_id: std::num::NonZeroU64::MAX, ..key
     });
     let stamp: i64 = sqlx::query_scalar("SELECT slept_at FROM game_house_bed_sleep_receipts")
-        .fetch_one(&h.pool).await?;
-    let replies = receipt_exchange(owner, fresh, COMMAND_TYPE_SERVER_MODAL_QUERY, &[&receipt, &missing, &receipt[..24]]).await?;
-    assert_eq!(replies, [
-        (CommandStatus::Accepted, wire::BedReceiptReply::Committed { slept_at_ms: u64::try_from(stamp)? }.encode()),
-        (CommandStatus::Accepted, vec![0]),
-        (CommandStatus::Rejected, Vec::new()),
-    ]);
+        .fetch_one(&h.pool)
+        .await?;
+    let replies = receipt_exchange(
+        owner,
+        fresh,
+        COMMAND_TYPE_SERVER_MODAL_QUERY,
+        &[&missing, &receipt[..24], &receipt],
+        Some(h),
+    )
+    .await?;
+    assert_eq!(
+        replies,
+        [
+            (CommandStatus::Accepted, vec![0]),
+            (CommandStatus::Rejected, Vec::new()),
+            (
+                CommandStatus::Accepted,
+                wire::BedReceiptReply::Committed {
+                    slept_at_ms: u64::try_from(stamp)?
+                }
+                .encode()
+            ),
+        ]
+    );
     let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_house_bed_sleep_receipts")
         .fetch_one(&h.pool).await?;
     assert_eq!(receipts, 1);

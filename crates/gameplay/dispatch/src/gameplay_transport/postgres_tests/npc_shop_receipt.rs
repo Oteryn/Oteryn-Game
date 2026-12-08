@@ -7,7 +7,7 @@ fn npc_shop_receipt_recovers_a_sale_without_reopening_the_shop() -> TestResult {
         return Ok(());
     }
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(64 << 20)
         .spawn(|| {
             scenario_for(ShopScenario::ReceiptQuery)
                 .and_then(|()| scenario_for(ShopScenario::Sell))
