@@ -53,7 +53,9 @@ impl ChannelRuntimeV1 {
         charge: u16,
     ) -> Result<(), CarrierError> {
         self.owner_fence()?;
-        let position = self.creature_spawn_cell(actor);
+        // The quest encounter admits each stationary cannon directly at its source
+        // cell. That admission does not create a recurring map-spawn binding.
+        let position = self.read_actor_position(actor)?.position();
         let known_cannon = [
             (33864, b"oteryn:creature.energy_cannon".as_slice()),
             (33878, b"oteryn:creature.energy_cannon_right".as_slice()),
@@ -61,7 +63,7 @@ impl ChannelRuntimeV1 {
         .into_iter()
         .any(|(x, key)| {
             position
-                == Some(MovementLocalPosition {
+                == (MovementLocalPosition {
                     x,
                     y: 32689,
                     floor: 15,

@@ -2286,6 +2286,11 @@ mod tests {
     }
 
     #[test]
+    fn mimar_holy_portal_is_walkable_without_an_item_profile() {
+        assert!(!item_solid("oteryn:item.tibia.i25056"));
+    }
+
+    #[test]
     fn cursed_crystal_stair_inherits_the_source_collision_fact() {
         let source: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../content/world/objects/objects-06000-06499.json"
