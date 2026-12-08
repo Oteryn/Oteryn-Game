@@ -134,6 +134,12 @@ fn run_case(achievement: bool) -> TestResult {
                 let decoded=oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&snapshot.payload).map_err(debug)?;
                 let eaten=decoded.tiles.iter().find(|tile|tile.position.x==33303&&tile.position.y==32070).ok_or("eaten tile")?;
                 assert_eq!(eaten.items.len(),1,"native client sees ground after the source cake is eaten");
+                super::receipt_all_use_fixtures::fail_route_receipt_reads(&h).await?;
+                let refusal = owner
+                    .use_cake_world_object(deps.actor, UseCommand { command_id: 3, ..command }, &target(second)?)
+                    .await
+                    .ok_or("cake receipt read refusal")?;
+                assert_eq!(refusal.disposition, UseDisposition::Rejected);
             }
             h.cleanup().await?;
             eprintln!("W05D_CAKE_PHASE_POSTGRES_COMPLETED native_bite_world_receipt_replay_cooldown_collision_projection elapsed={:?}",started.elapsed());

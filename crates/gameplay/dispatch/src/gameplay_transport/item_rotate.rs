@@ -80,7 +80,7 @@ pub(super) async fn execute(
             }
             Ok(Some(_)) => return Some(Reply::StaleState),
             Ok(None) => {}
-            Err(_) => return Some(Reply::Exhausted),
+            Err(_) => return Some(Reply::Rejected),
         }
     }
     if fence.game_session_id != admitted.game_session_id

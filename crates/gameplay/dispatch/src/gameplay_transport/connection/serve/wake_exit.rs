@@ -131,12 +131,6 @@ fn unissued_refusal(
         COMMAND_QUERY | COMMAND_PROJECTION | COMMAND_TYPE_WEAPON_PROFICIENCY_RECEIPT => {
             ParkedCommandExit::Reply(CommandStatus::Rejected, Vec::new())
         }
-        COMMAND_TYPE_USE_INTENT if !selected.contains(CAPABILITY_ITEM_USE_V1) => {
-            ParkedCommandExit::Reply(
-                CommandStatus::Rejected,
-                encode_use_result(UseDisposition::Rejected).map_err(|_| "use_refusal_encoding")?,
-            )
-        }
         command_type
             if crate::durability::command_replay::ReceiptKey::covers(command_type)
                 || crate::gameplay_transport::item_forge::is_command(command_type) =>
@@ -259,8 +253,7 @@ pub(super) fn finish(
         // can establish the pickup receipt. Keep the original reservation.
         _ if (command.command_type == COMMAND_TYPE_ITEM_MOVE_INTENT
             && matches!(write, WriteState::IssuedUnknown(_)))
-            || (command.command_type
-                == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            || (command.command_type == COMMAND_TYPE_USE_INTENT
                 && matches!(
                     write,
                     WriteState::IssuedUnknown(_) | WriteState::ReceiptReadFailed(_)

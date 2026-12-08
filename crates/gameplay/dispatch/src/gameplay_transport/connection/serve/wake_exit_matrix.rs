@@ -961,7 +961,13 @@ async fn matrix_case(
             integrity::refusal(&selected, id)
         };
         match staged_refusal {
-            _ if id == COMMAND_TYPE_USE_INTENT && !selected.contains(CAPABILITY_ITEM_USE_V1) => {
+            _ if selected.command_selected(id)
+                && matches!(
+                    id,
+                    COMMAND_TYPE_USE_INTENT
+                        | oteryn_protocol_oteryn::item_rotate::COMMAND_TYPE_ITEM_ROTATE
+                ) =>
+            {
                 assert_eq!(status, CommandStatus::Rejected);
                 assert_eq!(
                     payload,
@@ -1331,7 +1337,7 @@ fn parked_admission(house: bool, case: AdmissionCase) -> TestResult {
                     AdmissionCase::Rate => {
                         assert_eq!(
                             disposition,
-                            UseDisposition::Exhausted,
+                            UseDisposition::Rejected,
                             "receipt miss keeps the rate refusal"
                         );
                         assert!(
@@ -1456,7 +1462,7 @@ fn key_use_owner_park(case: KeyPark, house: bool) -> TestResult {
             assert_eq!(
                 decode_use_result(&payload).map_err(|error| format!("{error:?}"))?,
                 match case {
-                    KeyPark::LateMiss => UseDisposition::Exhausted,
+                    KeyPark::LateMiss => UseDisposition::Rejected,
                     KeyPark::BusyRead | KeyPark::Issued => UseDisposition::Committed,
                 },
             );
@@ -2225,14 +2231,14 @@ fn guard_park_eof(receipt_repark: bool) -> TestResult {
                 ) {
                     assert_eq!(
                         result.payload,
-                        world_object::encode_use_result(world_object::UseDisposition::Exhausted)
+                        world_object::encode_use_result(world_object::UseDisposition::Rejected)
                             .map_err(|error| format!("{error:?}"))?
                     );
                 }
                 if command_type == house_rotation::COMMAND {
                     assert_eq!(
                         result.payload,
-                        house_rotation::Reply::Applied(world_object::UseDisposition::Exhausted)
+                        house_rotation::Reply::Applied(world_object::UseDisposition::Rejected)
                             .encode()
                             .ok_or("rotation refusal")?
                     );

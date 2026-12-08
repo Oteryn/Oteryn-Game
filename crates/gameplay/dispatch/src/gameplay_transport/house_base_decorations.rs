@@ -360,7 +360,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Ok(Some(_)) => return outcome(UseDisposition::Committed),
                 Ok(None) => {}
-                Err(_) => return outcome(UseDisposition::Exhausted),
+                Err(_) => return outcome(UseDisposition::Rejected),
             }
         }
         let intent = if rotate {

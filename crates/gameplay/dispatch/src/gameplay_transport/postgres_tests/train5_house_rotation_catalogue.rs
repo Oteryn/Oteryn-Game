@@ -221,7 +221,53 @@ async fn scenario(h: &Harness, portable: bool) -> TestResult {
         .collect();
     assert_eq!(installed, [eligible]);
     assert!(!catalogue.more);
+    assert_receipt_read_refusals(h, &owner, admitted, base_target(neighbor)?).await?;
     eprintln!("POSTGRES_CASE_COMPLETED House catalogue only advertises the eligible placement");
+    Ok(())
+}
+
+async fn assert_receipt_read_refusals(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    target: Target,
+) -> TestResult {
+    let Target::Base(placement) = &target else {
+        return Err("House base placement".into());
+    };
+    let actor = admitted.runtime_actor.ok_or("House actor")?;
+    super::receipt_all_use_fixtures::fail_route_receipt_reads(h).await?;
+    assert_eq!(
+        execute(owner, admitted, 8, Request::Rotate(target.clone())).await,
+        Some(Reply::Applied(UseDisposition::Rejected)),
+        "explicit House rotation receipt read failure"
+    );
+    let wire = oteryn_protocol_oteryn::item_rotate::encode(
+        &oteryn_protocol_oteryn::world_object::UseTarget::WorldObject(placement.clone()),
+    )
+    .map_err(debug)?;
+    assert_eq!(
+        owner
+            .rotate_item(
+                admitted,
+                9,
+                crate::gameplay_transport::item_rotate::Target::Map(placement.clone()),
+                &wire,
+            )
+            .await,
+        Some(UseDisposition::Rejected),
+        "generic item rotation receipt read failure"
+    );
+    let command = UseCommand {
+        game_session_id: admitted.game_session_id,
+        command_id: 10,
+        item_fence: admitted.item_fence,
+    };
+    let refusal = owner
+        .use_house_base_decoration(actor, command, placement)
+        .await
+        .ok_or("House decoration receipt read refusal")?;
+    assert_eq!(refusal.disposition, UseDisposition::Rejected);
     Ok(())
 }
 

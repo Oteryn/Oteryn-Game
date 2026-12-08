@@ -132,7 +132,7 @@ pub(super) async fn execute(
             Ok(Some(crate::durability::command_replay::CommandReceipt::Stale)) => return refuse(UseDisposition::StaleState),
                 Ok(Some(_)) => return refuse(UseDisposition::Committed),
             Ok(None) => {}
-            Err(_) => return refuse(UseDisposition::Exhausted),
+            Err(_) => return refuse(UseDisposition::Rejected),
         }
     }
     if fence.game_session_id != admitted.game_session_id

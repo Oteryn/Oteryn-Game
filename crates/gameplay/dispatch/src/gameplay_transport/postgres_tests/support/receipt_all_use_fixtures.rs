@@ -829,7 +829,7 @@ async fn exchange(
                 ExchangeMode::Terminal(value) => value,
                 // ReceiptReadFailed uses the shared sequenced USE read-refusal codec.
                 ExchangeMode::CursorReadTimeout => {
-                    oteryn_protocol_oteryn::world_object::UseDisposition::Exhausted
+                    oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
                 }
                 ExchangeMode::LostAck => {
                     return Err("lost acknowledgement has no terminal reply".into());
@@ -848,10 +848,10 @@ async fn exchange(
                 mode,
                 ExchangeMode::CursorReadTimeout
                     | ExchangeMode::Terminal(
-                        oteryn_protocol_oteryn::world_object::UseDisposition::Exhausted
+                        oteryn_protocol_oteryn::world_object::UseDisposition::Rejected
                     )
             ) {
-                assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+                assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Rejected);
             }
             h.root.request_ready();
             h.root.maintain_ready_once().await.map_err(debug)?;
@@ -1261,19 +1261,21 @@ pub(super) async fn initial_read_failure(
     admitted: AdmittedSession,
     definition: std::num::NonZeroU32,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::world_object::UseDisposition;
-
-    sqlx::raw_sql("CREATE OR REPLACE FUNCTION game_item_route_receipt(p_session UUID,p_command NUMERIC,p_character UUID,p_world UUID,p_channel UUID,p_instance UUID,p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC,p_fence BYTEA,p_command_type BIGINT,p_wire BYTEA) RETURNS TABLE(kind TEXT,payload BYTEA,effects JSONB,recipe TEXT) LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'receipt read unavailable' USING ERRCODE='57014'; END $$;").execute(&h.pool).await?;
+    fail_route_receipt_reads(h).await?;
     exchange(
         h,
         owner,
         admitted,
         definition,
         None,
-        // The shared wake exit sequences read unavailability as Exhausted with ITEM_USE_V1.
-        ExchangeMode::Terminal(UseDisposition::Exhausted),
+        ExchangeMode::Terminal(oteryn_protocol_oteryn::world_object::UseDisposition::Rejected),
     )
     .await?;
     assert_eq!(writes(h).await?, 0, "receipt read failure issued no write");
+    Ok(())
+}
+
+pub(super) async fn fail_route_receipt_reads(h: &Harness) -> TestResult {
+    sqlx::raw_sql("CREATE OR REPLACE FUNCTION game_item_route_receipt(p_session UUID,p_command NUMERIC,p_character UUID,p_world UUID,p_channel UUID,p_instance UUID,p_connection NUMERIC,p_lease NUMERIC,p_scope NUMERIC,p_fence BYTEA,p_command_type BIGINT,p_wire BYTEA) RETURNS TABLE(kind TEXT,payload BYTEA,effects JSONB,recipe TEXT) LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'receipt read unavailable' USING ERRCODE='57014'; END $$;").execute(&h.pool).await?;
     Ok(())
 }
