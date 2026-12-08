@@ -17,6 +17,7 @@ pub(in crate::gameplay_transport) mod escape_sources;
 mod mimar;
 mod mimar_souls;
 mod moonsnow;
+mod thalassara_access;
 mod timira_waves;
 
 const CRADLE_BATTLE_LEVER: &str = "oteryn:quest-callback/cradle-of-monsters-battle-lever";
@@ -30,6 +31,7 @@ pub(super) struct PreparedPhase {
     mimar: Option<mimar::Attempt>,
     maior: Option<super::maior::Attempt>,
     timira: Option<super::timira::Ending>,
+    access: Option<thalassara_access::Access>,
 }
 
 type EncounterPlayer = (ExactActorRef, GameSessionId, MovementPositionSnapshot);
@@ -124,6 +126,7 @@ struct EncounterVisit {
     moonsnow: Option<moonsnow::Attempt>,
     mimar: Option<mimar::Attempt>,
     timira_wave: Option<timira_waves::Wave>,
+    access: Option<thalassara_access::Access>,
 }
 
 struct ReturningVisit {
@@ -160,6 +163,11 @@ impl EncounterVisits {
                     .as_ref()
                     .map(timira_waves::Wave::next_due)
             }))
+            .chain(
+                self.returns
+                    .iter()
+                    .filter_map(|entry| entry.visit.access.as_ref()?.next_due()),
+            )
             .min()
     }
 
@@ -282,6 +290,27 @@ impl ReturningVisit {
 }
 
 impl PendingCallbacks {
+    pub(super) fn permits_thalassara_gate(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        callback: &str,
+    ) -> bool {
+        callback != thalassara_access::PORTAL
+            || self.encounters.lock().is_ok_and(|visits| {
+                visits.returns.iter().any(|pending| {
+                    pending.timer.scope == runtime.encounter_owner_scope()
+                        && pending.visit.participants.contains(&(actor, session))
+                        && pending
+                            .visit
+                            .access
+                            .as_ref()
+                            .is_some_and(thalassara_access::Access::opened)
+                })
+            })
+    }
+
     fn boss_room_occupied(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -1201,6 +1230,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             None
         };
         let timira_room = callback.key == super::timira::FIGHT;
+        let access_room = callback.key == thalassara_access::ENTRY;
         let mut timira_ending = if timira_room {
             let Ok(ending) = states.timira_ending.lock() else {
                 return UseDisposition::Rejected;
@@ -1239,6 +1269,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let timira = timira_room
                 .then(|| super::timira::Ending::arm(runtime, actors, &party))
                 .transpose()?;
+            let access = access_room
+                .then(|| thalassara_access::Access::arm(runtime, actors, self.owner_now().get()))
+                .transpose()?;
             credits
                 .map(|credits| {
                     super::super::encounter_phases::bind(
@@ -1261,6 +1294,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     mimar,
                     maior,
                     timira,
+                    access,
                 })
         };
         let paid = staged_source_boss.is_some();
@@ -1329,6 +1363,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 mimar,
                 maior,
                 timira,
+                access,
             },
         )) = result
         else {
@@ -1360,6 +1395,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 moonsnow,
                 mimar,
                 timira_wave,
+                access,
             };
             if let Some((deadline, timer)) = room_return {
                 // A hunter can enter again before the old return fires.
@@ -1405,7 +1441,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let scope = runtime.encounter_owner_scope();
         visits.returns.expedite(now, |pending| {
             pending.timer.scope == scope
-                && pending.visit.timira_wave.is_some()
+                && (pending.visit.timira_wave.is_some() || pending.visit.access.is_some())
                 && !pending.visit.participants.iter().any(|(actor, _)| {
                     !states.is_dead(*actor)
                         && runtime
@@ -1460,6 +1496,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.project_encounter_movements(runtime, states, map, vec![player], vec![after]);
             true
         });
+        for entry in visits
+            .returns
+            .iter_mut()
+            .filter(|pending| pending.timer.scope == scope)
+        {
+            if let Some(access) = &mut entry.visit.access
+                && access.tick(runtime, map, now)
+            {
+                for &(_, session) in &entry.visit.participants {
+                    self.states
+                        .chat
+                        .push_quest_feedback(session, "The way to the inner sanctum is open.");
+                }
+            }
+        }
         for entry in visits
             .returns
             .iter_mut()
@@ -1608,6 +1659,7 @@ mod departure_tests {
             moonsnow: None,
             mimar: None,
             timira_wave: None,
+            access: None,
         };
 
         assert!(runtime.contains_live_creature(defender));

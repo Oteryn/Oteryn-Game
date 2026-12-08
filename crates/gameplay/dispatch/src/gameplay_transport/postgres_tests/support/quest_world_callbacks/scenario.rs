@@ -132,6 +132,8 @@ fn scenario_case(
     let cook_journey = name == super::super::cook_journey_fixtures::NAME;
     let recifar = name == super::super::recifar_fixtures::NAME;
     let maior = name == super::super::maior_native_fixtures::NAME;
+    let light = name == super::super::thalassara_light_fixtures::NAME;
+    let phosphorus_field = name == super::super::phosphorus_field_fixtures::NAME;
     let mimar = name == super::super::mimar_encounter_fixtures::NAME;
     let recifar_gong = recifar && variant == super::super::recifar_fixtures::GONG_VARIANT;
     let doctor_marrow = recifar && variant == super::super::recifar_fixtures::MARROW_VARIANT;
@@ -293,7 +295,7 @@ fn scenario_case(
         || qd_world
         || engenc_asura
         || cook_journey
-        || shards_research || recifar || mimar || maior
+        || shards_research || recifar || mimar || maior || light || phosphorus_field
         || full_bewitched
         || annual_vintage
         || pirate_torch
@@ -422,6 +424,10 @@ fn scenario_case(
         super::super::recifar_fixtures::GONG_APPROACH
     } else if recifar {
         super::super::recifar_fixtures::START
+    } else if phosphorus_field {
+        super::super::phosphorus_field_fixtures::START
+    } else if light {
+        super::super::thalassara_light_fixtures::START
     } else if maior {
         super::super::maior_native_fixtures::START
     } else if mimar {
@@ -720,7 +726,7 @@ fn scenario_case(
         super::super::qd_world_fixtures::callback(name)?
     } else if koshei {
         super::super::koshei_the_deathless_journey_fixtures::callback()?
-    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research || recifar || mimar || maior {
+    } else if annual_vintage || full_bewitched || pirate_torch || cook_journey || shards_research || recifar || mimar || maior || light || phosphorus_field {
         // These journeys replace the starter crop with their packed World cells.
         callback("qready1-bewitched-contribution")?
     } else if engenc_asura {
@@ -1561,6 +1567,10 @@ fn scenario_case(
                 name,
                 generation.native_gameplay().ok_or("qd native policies")?,
             )?
+        } else if phosphorus_field {
+            super::super::phosphorus_field_fixtures::world(generation.native_gameplay().ok_or("Phosphorus native policies")?)?
+        } else if light {
+            super::super::thalassara_light_fixtures::world(generation.native_gameplay().ok_or("Thalassara native policies")?)?
         } else if maior {
             super::super::maior_native_fixtures::world(
                 generation.native_gameplay().ok_or("native Maior Domus source")?,
@@ -2061,6 +2071,8 @@ fn scenario_case(
         let initial_level: Option<u32> = match name {
             _ if koshei => Some(150),
             _ if magnolia => Some(550),
+            _ if phosphorus_field => Some(1_000),
+            _ if light => Some(300),
             _ if within_timira || name == super::super::shards_research_fixtures::NAME => Some(250),
             _ if mimar => Some(350),
             // The starter staff still has to land a real hit through the mine leader's
@@ -2345,7 +2357,7 @@ fn scenario_case(
                 || annual_vintage
                 || pirate_torch
                 || cook_journey
-                || shards_research || recifar || mimar || maior
+                || shards_research || recifar || mimar || maior || light || phosphorus_field
                 || callback.effects.encounter.is_some()
             {
                 16
@@ -2534,7 +2546,7 @@ fn scenario_case(
             || annual_vintage
             || pirate_torch
             || cook_journey
-            || shards_research || recifar || mimar || maior
+            || shards_research || recifar || mimar || maior || light || phosphorus_field
         {
             let journal =
                 oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -2897,6 +2909,11 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if phosphorus_field {
+            pin_scenario_future!(super::super::phosphorus_field_fixtures::exercise(&mut owner, &mut admitted)).await?;
+        } else if light {
+            owner.admit_premium(id(40), admitted.game_session_id);
+            pin_scenario_future!(super::super::thalassara_light_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if maior {
             owner.admit_premium(id(40), admitted.game_session_id);
             pin_scenario_future!(super::super::maior_native_fixtures::exercise(

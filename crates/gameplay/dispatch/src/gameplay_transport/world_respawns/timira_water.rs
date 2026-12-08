@@ -181,10 +181,7 @@ pub(in crate::gameplay_transport) fn accepts_tool(callback: &Callback) -> bool {
     is_shore_callback(callback)
         || callback.item_on_target.as_ref().is_some_and(|tool| {
             tool.selected_instance
-                && ((tool.item == "oteryn:item.tibia.i39242"
-                    && callback.selector.native.as_ref().is_some_and(|source| {
-                        matches_source(callback, source.position, source.appearance)
-                    }))
+                && ((tool.item == "oteryn:item.tibia.i39242" && is_sparkle_callback(callback))
                     || (tool.item == "oteryn:item.tibia.i39244"
                         && matches!(
                             callback.key.strip_prefix(PREFIX),
@@ -192,6 +189,14 @@ pub(in crate::gameplay_transport) fn accepts_tool(callback: &Callback) -> bool {
                         )
                         && callback.quest == QUEST))
         })
+}
+
+pub(in crate::gameplay_transport) fn is_sparkle_callback(callback: &Callback) -> bool {
+    callback
+        .selector
+        .native
+        .as_ref()
+        .is_some_and(|source| matches_source(callback, source.position, source.appearance))
 }
 
 pub(in crate::gameplay_transport) fn sync(

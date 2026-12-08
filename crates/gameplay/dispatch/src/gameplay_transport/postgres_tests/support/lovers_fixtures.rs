@@ -1,10 +1,10 @@
-use super::classic_quests_fixtures::{install_published, talk, travel};
+use super::classic_quests_fixtures::{install_published, travel};
 use super::fixture::{Harness, debug};
 use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
 use super::quest_world_callbacks_fixtures::{local, native_journal_description_and_resume, wire};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
 use super::shards_research_fixtures::{
-    enable_native_views, equip_diving_helmet, grant_diving_helmet, interact_from, quantity,
+    enable_native_views, equip_diving_helmet, grant_diving_helmet, interact_from, quantity, speak_quest_wire,
 };
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::map::overlay::TilePos;
@@ -105,10 +105,7 @@ pub(super) async fn exercise(
         (tarisu, TARISU, &["hi", "mission", "mission"]),
     ] {
         travel(owner, admitted, position).await?;
-        for keyword in keywords {
-            let command = admitted.continuity.next_command_id;
-            talk(owner, admitted, npc, command, keyword).await?;
-        }
+        speak_quest_wire(owner, admitted, npc, keywords).await?;
     }
 
     let omens = || {
@@ -172,10 +169,7 @@ pub(super) async fn exercise(
     assert_eq!(use_source(owner, admitted, POND, 1).await?, UseDisposition::Rejected);
 
     travel(owner, admitted, START).await?;
-    for keyword in ["hi", "mission"] {
-        let command = admitted.continuity.next_command_id;
-        talk(owner, admitted, candra, command, keyword).await?;
-    }
+    speak_quest_wire(owner, admitted, candra, &["hi", "mission"]).await?;
     assert_eq!(omens().await?, 2);
     assert_eq!(quantity(h, owner, PEARL).await?, 0);
     assert_eq!(quantity(h, owner, BLESSED_WATER).await?, 0);

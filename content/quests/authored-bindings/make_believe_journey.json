@@ -3572,6 +3572,303 @@
               "advance_gate_to": 9
             }
           }
+        },
+        {
+          "key": "step-into-light-entry",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/step-into-light-entry",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33743,
+                  "y": 32686,
+                  "floor": -15
+                },
+                "native": {
+                  "position": {
+                    "x": 33743,
+                    "y": 32686,
+                    "floor": -15
+                  },
+                  "ordinal": 1,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 9,
+                  "maximum": 18,
+                  "set": 9,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/elite_fanatic.lua:5-22,34-48",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/petrified_fanatic.lua:5-31",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:87125"
+              ],
+              "teleport": {
+                "x": 33998,
+                "y": 32632,
+                "floor": -8
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33998,
+                      "y": 32632,
+                      "floor": -8
+                    }
+                  }
+                },
+                "encounter": {
+                  "minimum_level": 300,
+                  "players": [
+                    {
+                      "from": {
+                        "x": 33743,
+                        "y": 32686,
+                        "floor": -15
+                      },
+                      "to": {
+                        "x": 33998,
+                        "y": 32632,
+                        "floor": -8
+                      }
+                    }
+                  ],
+                  "monsters": [
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33996,
+                        "y": 32623,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 34000,
+                        "y": 32623,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33996,
+                        "y": 32627,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 34000,
+                        "y": 32627,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33996,
+                        "y": 32631,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 34000,
+                        "y": 32631,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33997,
+                        "y": 32626,
+                        "floor": -8
+                      }
+                    },
+                    {
+                      "creature": "oteryn:creature.elite_fanatic",
+                      "position": {
+                        "x": 33999,
+                        "y": 32628,
+                        "floor": -8
+                      }
+                    }
+                  ],
+                  "room_min": {
+                    "x": 33992,
+                    "y": 32620,
+                    "floor": -8
+                  },
+                  "room_max": {
+                    "x": 34004,
+                    "y": 32633,
+                    "floor": -8
+                  },
+                  "return_position": {
+                    "x": 33681,
+                    "y": 32685,
+                    "floor": -15
+                  },
+                  "return_after_ms": 1200000
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "step-into-light-exit",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/step-into-light-exit",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33998,
+                  "y": 32633,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 33998,
+                    "y": 32633,
+                    "floor": -8
+                  },
+                  "ordinal": 2,
+                  "appearance": 34111
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 9,
+                  "maximum": 18,
+                  "set": 9,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/elite_fanatic.lua:5-22,34-48",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/petrified_fanatic.lua:5-31",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:87125"
+              ],
+              "teleport": {
+                "x": 33681,
+                "y": 32685,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33681,
+                      "y": 32685,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "step-into-light-portal",
+          "completes": false,
+          "trigger": {
+            "kind": "step_in",
+            "callback": {
+              "key": "oteryn:quest-callback/authored-make-believe/step-into-light-portal",
+              "quest": "oteryn:quest.authored.make_believe_quest",
+              "trigger": "step_in",
+              "actor_kind": "player",
+              "selector": {
+                "position": {
+                  "x": 33998,
+                  "y": 32620,
+                  "floor": -8
+                },
+                "native": {
+                  "position": {
+                    "x": 33998,
+                    "y": 32620,
+                    "floor": -8
+                  },
+                  "ordinal": 2,
+                  "appearance": 37000
+                }
+              },
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/make-believe/thalassara",
+                  "minimum": 9,
+                  "maximum": 18,
+                  "set": 10,
+                  "at_least": true
+                }
+              ],
+              "requires_world_admission": true,
+              "reversible": false,
+              "passages": [],
+              "offerings": [],
+              "return_on_failure": true,
+              "sources": [
+                "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/elite_fanatic.lua:5-22,34-48",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/summer_update_2026/petrified_fanatic.lua:5-31",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data/items/items.xml:87125"
+              ],
+              "teleport": {
+                "x": 33679,
+                "y": 32752,
+                "floor": -15
+              },
+              "effects": {
+                "scripted_teleport": true,
+                "step_in_transition": {
+                  "teleport": {
+                    "destination": {
+                      "x": 33679,
+                      "y": 32752,
+                      "floor": -15
+                    }
+                  }
+                }
+              }
+            }
+          }
         }
       ],
       "sources": [

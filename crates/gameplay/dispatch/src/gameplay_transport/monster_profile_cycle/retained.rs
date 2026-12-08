@@ -481,6 +481,7 @@ pub(in crate::gameplay_transport) async fn resume_one_due(
                 execution_now,
                 owner.imported_charms,
                 native_health_names,
+                owner.bundle_map(),
             )
             .await?;
         }

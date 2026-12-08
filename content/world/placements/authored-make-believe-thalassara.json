@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "basis": "CHOSEN_OTERYN_APPROXIMATION",
+  "quest": {
+    "key": "oteryn:quest.authored.make_believe_quest",
+    "path": "content/quests/definitions/quests-00300-00351.json",
+    "sha256": "d68856be8054fc1d14d77347165623579a5b627e208adfbfb7b84a0faf11b1e7"
+  },
+  "sources": [
+    "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Step_into_the_Light",
+    "content/world/placements/region-z08-x132-y127.b3",
+    "content/world/placements/region-z15-x131-y127.b3",
+    "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/items/items.xml:69144,87125"
+  ],
+  "props": [
+    {
+      "key": "oteryn:world-prop/make-believe/inner-sanctum-portal",
+      "item": "oteryn:item.tibia.i37000",
+      "position": {
+        "x": 33743,
+        "y": 32686,
+        "floor": -15
+      },
+      "role": "Thalassara boss shortcut portals"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/ornamented-floor-north",
+      "item": "oteryn:item.tibia.i51636",
+      "position": {
+        "x": 33997,
+        "y": 32625,
+        "floor": -8
+      },
+      "role": "Richly Ornamented Floor",
+      "replace_item": "oteryn:item.tibia.i53882"
+    },
+    {
+      "key": "oteryn:world-prop/make-believe/ornamented-floor-south",
+      "item": "oteryn:item.tibia.i51636",
+      "position": {
+        "x": 33999,
+        "y": 32629,
+        "floor": -8
+      },
+      "role": "Richly Ornamented Floor",
+      "replace_item": "oteryn:item.tibia.i53882"
+    }
+  ]
+}

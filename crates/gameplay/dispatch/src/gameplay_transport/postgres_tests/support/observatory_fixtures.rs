@@ -1,9 +1,9 @@
-use super::classic_quests_fixtures::{install_published, talk, travel};
+use super::classic_quests_fixtures::{install_published, travel};
 use super::fixture::{Harness, debug};
 use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
 use super::quest_world_callbacks_fixtures::{input_item, native_journal_description_and_resume};
 use super::questpc8_authored_programmes_fixtures::{object_target, use_target};
-use super::shards_research_fixtures::{enable_native_views, interact_from, quantity};
+use super::shards_research_fixtures::{enable_native_views, interact_from, quantity, speak_quest_wire};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::quest_tool_use::CELESTIAL_CHART_UTC_MS;
 use crate::map::overlay::TilePos;
@@ -139,10 +139,7 @@ pub(super) async fn exercise(
         (udu, UDU, &["hi", "mission", "yes"]),
     ] {
         travel(owner, admitted, position).await?;
-        for keyword in keywords {
-            let command = admitted.continuity.next_command_id;
-            talk(owner, admitted, npc, command, keyword).await?;
-        }
+        speak_quest_wire(owner, admitted, npc, keywords).await?;
     }
     let state = |key: &str| {
         sqlx::query_scalar::<_, i64>(
@@ -152,7 +149,7 @@ pub(super) async fn exercise(
         .fetch_one(&h.pool)
     };
     assert_eq!(state("observatory").await?, 2);
-    travel(owner, admitted, at(33847, 32786, -4)).await?;
+    travel(owner, admitted, at(33846, 32785, -4)).await?;
     assert_eq!(
         use_scenery(owner, admitted, DOOR, 1).await?,
         UseDisposition::Committed
@@ -174,12 +171,12 @@ pub(super) async fn exercise(
         true,
     )
     .await?;
-    let approach = at(33843, 32787, -7);
+    let approach = at(33843, 32788, -7);
     assert_eq!(
         interact_from(owner, admitted, 3460, approach, WHEEL, 1).await?,
         UseDisposition::Rejected
     );
-    travel(owner, admitted, at(33843, 32785, -7)).await?;
+    travel(owner, admitted, at(33844, 32784, -7)).await?;
     assert_eq!(
         use_scenery(owner, admitted, LEVER, 2).await?,
         UseDisposition::Committed
@@ -190,10 +187,7 @@ pub(super) async fn exercise(
     );
     assert_eq!(quantity(h, owner, 3460).await?, 1);
     travel(owner, admitted, UDU).await?;
-    for keyword in ["hi", "mission"] {
-        let command = admitted.continuity.next_command_id;
-        talk(owner, admitted, udu, command, keyword).await?;
-    }
+    speak_quest_wire(owner, admitted, udu, &["hi", "mission"]).await?;
     assert_eq!(state("observatory").await?, 5);
     travel(owner, admitted, at(33717, 32777, -2)).await?;
     assert_eq!(
@@ -202,10 +196,7 @@ pub(super) async fn exercise(
     );
     assert_eq!(quantity(h, owner, 39241).await?, 1);
     travel(owner, admitted, UDU).await?;
-    for keyword in ["hi", "mission"] {
-        let command = admitted.continuity.next_command_id;
-        talk(owner, admitted, udu, command, keyword).await?;
-    }
+    speak_quest_wire(owner, admitted, udu, &["hi", "mission"]).await?;
     assert_eq!(quantity(h, owner, 39241).await?, 0);
     assert_eq!(quantity(h, owner, CHART).await?, 1);
     assert_eq!(chart(owner, admitted, 20).await?, UseDisposition::Rejected);
@@ -219,10 +210,7 @@ pub(super) async fn exercise(
         assert_eq!(chart(owner, admitted, 20).await?, UseDisposition::Rejected);
     }
     travel(owner, admitted, UDU).await?;
-    for keyword in ["hi", "mission"] {
-        let command = admitted.continuity.next_command_id;
-        talk(owner, admitted, udu, command, keyword).await?;
-    }
+    speak_quest_wire(owner, admitted, udu, &["hi", "mission"]).await?;
     assert_eq!(quantity(h, owner, CHART).await?, 0);
     assert_eq!(state("observatory").await?, 8);
     let journal = native_journal_description_and_resume(

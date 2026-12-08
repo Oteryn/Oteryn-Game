@@ -49,7 +49,7 @@ mod admission_tests;
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;
-pub use character_requirements::CharacterRequirements;
+pub use character_requirements::{CharacterRequirements, marapur_dive};
 mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;

@@ -194,6 +194,7 @@ pub(super) struct CallbackStates {
     movement_decays: BTreeMap<(u64, u64), MovementDecay>,
     delayed_movement_effects: Vec<(u64, TilePos, u16)>,
     timed_base_items: BTreeMap<u64, u64>,
+    timed_movement_items: BTreeMap<(u64, u64), TilePos>,
     portals: BTreeMap<TilePos, DynamicPortal>,
     solid_items: BTreeSet<TilePos>,
     light_period_solids: BTreeSet<(TilePos, u64)>,
@@ -689,6 +690,7 @@ impl CallbackStates {
             p.floor == -11 && (33415..=33445).contains(&p.x) && (31522..=31554).contains(&p.y)
         };
         self.movement_items.retain(|p, _| !cleared(p));
+        self.timed_movement_items.retain(|_, p| !cleared(p));
         self.solid_items.retain(|p| !cleared(p));
         self.light_period_solids.retain(|(p, _)| !cleared(p));
         self.scene_items.retain(|(p, _, _), _| !cleared(p));
@@ -729,6 +731,7 @@ impl CallbackStates {
             + self.movement_decays.len()
             + self.delayed_movement_effects.len()
             + self.timed_base_items.len()
+            + self.timed_movement_items.len()
             + self.movement_effects.len()
             + self.creature_visuals.len()
             + self.movement_speech.len()
@@ -1277,6 +1280,15 @@ impl BundleFacts {
             .chain(states.portals.values().filter_map(|p| p.expires))
             .chain(
                 states
+                    .timed_movement_items
+                    .iter()
+                    .find(|((_, key), pos)| {
+                        !states.key_reserved(*key) && !states.position_reserved(**pos)
+                    })
+                    .map(|((due, _), _)| *due),
+            )
+            .chain(
+                states
                     .delayed_movement_effects
                     .iter()
                     .map(|(due, _, _)| *due),
@@ -1340,6 +1352,27 @@ impl BundleFacts {
                 }
                 changed += 1;
             }
+        }
+        let expired_items: Vec<_> = states
+            .timed_movement_items
+            .range(..=(now, u64::MAX))
+            .filter(|((_, key), pos)| {
+                !states.key_reserved(*key) && !states.position_reserved(**pos)
+            })
+            .map(|(key, pos)| (*key, *pos))
+            .collect();
+        for (timer, pos) in expired_items {
+            let key = timer.1;
+            states.timed_movement_items.remove(&timer);
+            if let Some(entries) = states.movement_items.get_mut(&pos) {
+                let before = entries.len();
+                entries.retain(|entry| !matches!(entry.source, view::EntrySource::Added(id) if id.get() == key));
+                changed += before - entries.len();
+                if entries.is_empty() {
+                    states.movement_items.remove(&pos);
+                }
+            }
+            states.changed.remove(&key);
         }
         let effects: Vec<_> = states
             .delayed_movement_effects
@@ -1647,9 +1680,31 @@ impl BundleFacts {
         effect: u16,
         consume: impl FnOnce() -> bool,
     ) -> bool {
-        let Some(facts) = self.movement_item_facts(appearance) else {
+        self.create_movement_item_inner(pos, appearance, effect, None, consume)
+    }
+
+    /// Create a fixed source effect and its exact expiry in one map-owner turn.
+    pub fn create_timed_movement_item(&self, pos: TilePos, appearance: u16, expires: u64) -> bool {
+        self.create_movement_item_inner(pos, appearance, 0, Some(expires), || true)
+    }
+
+    fn create_movement_item_inner(
+        &self,
+        pos: TilePos,
+        appearance: u16,
+        effect: u16,
+        expires: Option<u64>,
+        consume: impl FnOnce() -> bool,
+    ) -> bool {
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
             return false;
         };
+        if expires.is_some() {
+            if facts.pickupable || self.house_tile(pos) {
+                return false;
+            }
+            facts.bound = true;
+        }
         let Ok(mut states) = self.callbacks.lock() else {
             return false;
         };
@@ -1662,7 +1717,7 @@ impl BundleFacts {
         let Some(id) = super::super::overlay::EntryId::callback(sequence) else {
             return false;
         };
-        if !states.has_capacity(1 + usize::from(effect != 0)) {
+        if !states.has_capacity(1 + usize::from(effect != 0) + usize::from(expires.is_some())) {
             return false;
         }
         let entry = view::ComposedEntry {
@@ -1675,6 +1730,9 @@ impl BundleFacts {
         }
         states.movement_sequence = sequence;
         states.movement_items.entry(pos).or_default().push(entry);
+        if let Some(expires) = expires {
+            states.timed_movement_items.insert((expires, id.get()), pos);
+        }
         if effect != 0 {
             if states.movement_effects.len() == 512 {
                 states.movement_effects.pop_front();
@@ -1732,6 +1790,9 @@ impl BundleFacts {
             .retain(|_, (_, id)| id.get() != key);
         states.changed.remove(&key);
         states.movement_decays.retain(|(_, entry), _| *entry != key);
+        states
+            .timed_movement_items
+            .retain(|(_, entry), _| *entry != key);
         states.movement_sequence = sequence;
         true
     }

@@ -536,8 +536,9 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.authored.make_believe_quest",
-        hash(b"2f62060bd76b8d626c63d7faea1e4e6ef8b2d02e103c2d4fb9bd237784971165"),
+        hash(b"aa48e6693ae776c9a17a32d3e14f9d9afcf3aac7cbc3ffa3c768bb813e2633a8"),
         &[
+            hash(b"2f62060bd76b8d626c63d7faea1e4e6ef8b2d02e103c2d4fb9bd237784971165"),
             hash(b"583bb3a6d1f8211d3fea3f29e3d8d6c77aba577f71091419ba9b2a89b80ad51e"),
             hash(b"f69ca63c3e0dd3c6ba09b8831cced8b0272dc904c053032df6cc33b69eaecb3b"),
             hash(b"4d672a1f2dd702ba0d71de0335bedae44cc507deee3e71d89ec76c7dada93b5f"),
@@ -1563,12 +1564,13 @@ const AUTHORED_GAMEPLAY_PREDECESSORS: &[(&str, DefinitionHash, &[DefinitionHash]
     ),
     (
         "oteryn:quest.within_the_tides_quest",
-        hash(b"639417cc001c96dece15b0ffa9566805cc8d38f1d12e85ba3a239e67f48e07e5"),
+        hash(b"8c975a1e11f5848369cc150aaac3d56c06841e2e97a1ad283af4dd3afe00d6f3"),
         &[
             hash(b"83a3f490f7e4ee2ee9afe7a3014896a6e78dad249185cbc66cfdf82e08d91c99"),
             hash(b"f6963bf765edc9b07529feb17953db9550edaed5016e5147c1ad149d8590f0a8"),
             hash(b"1cc07b2d2fcb9c3f1a67a58adab38f4a0f204867393fae99856272e286a7ed09"),
             hash(b"6f7c47def86e30909140a92a75bd59d76bee484539381c04e503b04c666d6dff"),
+            hash(b"639417cc001c96dece15b0ffa9566805cc8d38f1d12e85ba3a239e67f48e07e5"),
         ],
     ),
 ];

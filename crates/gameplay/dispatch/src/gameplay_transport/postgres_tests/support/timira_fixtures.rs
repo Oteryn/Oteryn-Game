@@ -1,4 +1,4 @@
-use super::classic_quests_fixtures::{install_published, talk, travel};
+use super::classic_quests_fixtures::{install_published, travel};
 use super::fixture::{Harness, debug};
 use super::pressure_plate_sewer_fixtures::{
     VisibleMapUse, pick_up_visible_map_item, use_visible_map_target,
@@ -6,7 +6,7 @@ use super::pressure_plate_sewer_fixtures::{
 use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
 use super::quest_world_callbacks_fixtures::{local, native_journal_description_and_resume};
 use super::questpc8_authored_programmes_fixtures::{object_target, step, use_target};
-use super::shards_research_fixtures::{enable_native_views, interact_from, quantity};
+use super::shards_research_fixtures::{enable_native_views, interact_from, quantity, speak_quest_wire};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use crate::gameplay_transport::world_respawns::timira_water;
 use crate::map::overlay::TilePos;
@@ -310,10 +310,7 @@ pub(super) async fn exercise(
     let npcs = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?.npcs;
     let [nilavarna] = install_published(owner, admitted, ["oteryn:npc.nilavarna"], &npcs).await?;
     travel(owner, admitted, NILAVARNA_APPROACH).await?;
-    let next = admitted.continuity.next_command_id;
-    talk(owner, admitted, nilavarna, next, "hi").await?;
-    let next = admitted.continuity.next_command_id;
-    talk(owner, admitted, nilavarna, next, "mission").await?;
+    speak_quest_wire(owner, admitted, nilavarna, &["hi", "mission"]).await?;
     assert_eq!(track("story").await?, 11);
     assert_eq!(quantity(h, owner, 39548).await?, 1);
     let journal = native_journal_description_and_resume(
@@ -531,6 +528,9 @@ pub(super) async fn exercise_waves(
     // its completed-water prerequisite here so this case isolates both waves.
     seed_quest_prerequisites(h, owner, admitted, &[(timira_track("timira-water"), 5)], 250)
         .await?;
+    owner
+        .refresh_quest_session(admitted.game_session_id, false)
+        .await;
     travel(owner, admitted, FIRST_PASSAGE).await?;
     do_step(owner, admitted, StepDirection::South, DARK_ROOM).await?;
     owner.drain_quest_encounter_deadlines().await;

@@ -1,9 +1,11 @@
-use super::classic_quests_fixtures::{install_published, talk, travel};
+use super::classic_quests_fixtures::{install_published, travel};
 use super::fixture::{Harness, debug};
 use super::qengine_outfit_stories_fixtures::seed_quest_prerequisites;
-use super::quest_world_callbacks_fixtures::{local, native_journal_description_and_resume, wire};
+use super::quest_world_callbacks_fixtures::{
+    input_item, local, native_journal_description_and_resume, wire,
+};
 use super::questpc8_authored_programmes_fixtures::step;
-use super::shards_research_fixtures::{enable_native_views, interact_from, quantity};
+use super::shards_research_fixtures::{enable_native_views, interact_from, quantity, speak_quest_wire};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::world_object::{
@@ -62,11 +64,7 @@ async fn speak(
     npc: EntityRef,
     phrases: &[&str],
 ) -> TestResult {
-    for phrase in phrases {
-        let command_id = admitted.continuity.next_command_id;
-        talk(owner, admitted, npc, command_id, phrase).await?;
-    }
-    Ok(())
+    speak_quest_wire(owner, admitted, npc, phrases).await
 }
 
 pub(super) async fn track(h: &Harness, track: &str) -> TestResult<i64> {
@@ -101,6 +99,35 @@ pub(super) async fn prerequisites(
     owner
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
+    Ok(())
+}
+
+pub(super) async fn carried_prerequisites(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    position: Position,
+    appearances: &[u32],
+) -> TestResult {
+    for (index, appearance) in appearances.iter().enumerate() {
+        let fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "quest prerequisite fence")?
+            .ok_or("quest prerequisite fence")?;
+        let offering = oteryn_gameplay_quests::quest::world_callbacks::Offering {
+            position,
+            item: format!("oteryn:item.tibia.i{appearance}"),
+            count: 1,
+        };
+        input_item(
+            owner,
+            fence.item_fence(),
+            &offering,
+            280 + u64::try_from(index)?,
+            true,
+        )
+        .await?;
+    }
     Ok(())
 }
 
@@ -145,7 +172,7 @@ pub(super) async fn exercise(
     )
     .await?;
     // The carried bait has its own native recipe case.
-    super::item_look_fixtures::seed_main_backpack(h, &[("oteryn:item.tibia.i39339", 1)]).await?;
+    carried_prerequisites(owner, admitted, START, &[39339]).await?;
     let (bundle, _) = super::qc_pinned_world::artifact()?;
     let mut world = oteryn_world_bundle::bundle::visit(&bundle, |_, _| Ok(()))?;
     world
@@ -316,7 +343,14 @@ async fn loot_venerable_spume(
             |key| runtime.bundle_spawn_eligibility(key),
         )
         .ok_or("activation spawn policy for the Venerable Foam Stalker")?;
-        assert_eq!(runtime.realize_activation_spawns(source).map_err(debug)?, 1);
+        assert_eq!(
+            runtime
+                .begin_activation_spawn_sources(source)
+                .map_err(debug)?,
+            1
+        );
+        let started = runtime.realize_activation_spawn_window(0).map_err(debug)?;
+        assert_eq!((started.realized, started.remaining), (1, 0));
         runtime
             .current_live_creature_census()
             .map_err(debug)?

@@ -274,6 +274,7 @@ pub(super) fn enable_native_views(
         .to_vec();
     capabilities.extend([
         oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+        oteryn_protocol_oteryn::npc_service::CAPABILITY_NPC_SERVICE_V1,
         oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
         oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
         oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
@@ -286,6 +287,32 @@ pub(super) fn enable_native_views(
     admitted.continuity.selected_capabilities =
         SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
             .ok_or("Marapur research capabilities")?;
+    Ok(())
+}
+
+pub(super) async fn speak_quest_wire(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    npc_actor: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    phrases: &[&str],
+) -> TestResult {
+    use oteryn_protocol_oteryn::npc_service::{
+        COMMAND_TYPE_NPC_TALK_INTENT, NpcIntentDisposition, NpcTalkIntent,
+        decode_npc_intent_result, encode_npc_talk_intent,
+    };
+    for phrase in phrases {
+        owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("quest dialogue clock")?;
+        let command_id = admitted.continuity.next_command_id;
+        let payload = encode_npc_talk_intent(&NpcTalkIntent {
+            npc_actor,
+            text: (*phrase).into(),
+        }).map_err(debug)?;
+        let reply = super::quest_world_callbacks_fixtures::wire(
+            owner, admitted, command_id, COMMAND_TYPE_NPC_TALK_INTENT, payload,
+        ).await?;
+        assert_eq!(decode_npc_intent_result(&reply).map_err(debug)?, NpcIntentDisposition::Ok, "{phrase}");
+    }
     Ok(())
 }
 

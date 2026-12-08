@@ -48,14 +48,14 @@ impl CharacterRequirements {
 }
 
 /// Both native Marapur vortices require a worn diver's helmet.
-pub(super) fn marapur_dive(callback: &super::Callback) -> bool {
+pub fn marapur_dive(callback: &super::Callback) -> bool {
     use super::{ActorKind, Position, StepInTransition, Trigger};
-    let (x, y, appearance, to_x, to_y) = match callback.key.as_str() {
+    let (x, y, appearance, to_x, to_y, scripted_teleport) = match callback.key.as_str() {
         "oteryn:quest-callback/authored-within-the-tides/reef-dive" => {
-            (33743, 32778, 21739, 33742, 32775)
+            (33743, 32778, 21739, 33742, 32775, false)
         }
         "oteryn:quest-callback/authored-within-the-tides/lovers-pearl-dive" => {
-            (33884, 32741, 39725, 33884, 32740)
+            (33884, 32741, 39725, 33884, 32740, true)
         }
         _ => return false,
     };
@@ -76,6 +76,7 @@ pub(super) fn marapur_dive(callback: &super::Callback) -> bool {
         && callback.teleport == Some(destination)
         && *callback.effects
             == super::CallbackEffects {
+                scripted_teleport,
                 step_in_transition: Some(StepInTransition::Teleport { destination }),
                 ..Default::default()
             }

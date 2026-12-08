@@ -5345,6 +5345,7 @@
                 "floor": -8
               },
               "effects": {
+                "scripted_teleport": true,
                 "step_in_transition": {
                   "teleport": {
                     "destination": {

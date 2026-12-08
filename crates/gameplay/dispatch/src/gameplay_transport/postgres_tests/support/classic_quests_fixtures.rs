@@ -343,7 +343,7 @@ pub(super) async fn travel(
         false,
         &doors,
     )
-    .map_err(debug)?;
+    .map_err(|error| format!("travel to {destination:?}: {error:?}"))?;
     runtime.commit_source_step(proof).map_err(debug)?;
     Ok(())
 }

@@ -277,13 +277,13 @@ pub(super) async fn use_visible_map_target(
         } else {
             (target, None)
         };
-        Ok(encode_item_use_intent(&UseIntent {
+        encode_item_use_intent(&UseIntent {
             target,
             use_with: None,
             use_with_map_item,
             use_with_position: None,
         })
-        .map_err(debug)?)
+        .map_err(debug)
     }).await
 }
 
@@ -310,15 +310,15 @@ pub(super) async fn pick_up_visible_map_item(
             let UseTarget::Item(source) = target else {
                 return Err("expected a physical map item handle".into());
             };
-            Ok(encode_item_move_intent(&ItemMoveIntent {
+            encode_item_move_intent(&ItemMoveIntent {
                 source: ItemHandle::new(source.get()).ok_or("map pickup handle")?,
                 destination: ItemMoveDestination::MainBackpack,
             })
-            .map_err(debug)?)
+            .map_err(debug)
         },
     )
     .await?;
-    Ok(decode_item_move_result(&reply).map_err(debug)?)
+    decode_item_move_result(&reply).map_err(debug)
 }
 
 async fn exchange_visible_map_target(

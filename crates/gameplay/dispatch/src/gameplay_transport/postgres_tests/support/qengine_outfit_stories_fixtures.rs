@@ -402,6 +402,9 @@ pub(super) async fn earn_level(
         .await
         .map_err(debug)?
         .ok_or("progression state")?;
+    if current.total_experience.get() == target {
+        return Ok(());
+    }
     let mut occurrence = super::fixture::id(105);
     occurrence[12..].copy_from_slice(&carrying_level.to_be_bytes());
     let outcome = owner

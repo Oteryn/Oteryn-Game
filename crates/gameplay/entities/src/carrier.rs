@@ -106,6 +106,7 @@ pub mod soul_war_player_source;
 pub mod soul_war_spite;
 #[path = "carrier/soulpit.rs"]
 pub mod soulpit;
+pub mod thalassara_fanatic;
 #[cfg(test)]
 mod w01_health_events_native_tests;
 #[cfg(test)]

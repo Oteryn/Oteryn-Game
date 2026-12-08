@@ -478,7 +478,8 @@ impl BundleFacts {
         // These fixed projections appear only after their World callbacks.
         // Use the same source record as the native bundle palette.
         for appearance in [
-            1722, 1723, 38644, 38648, 38850, 39140, 39146, 39570, 44598, 54572, 54573, 54574, 54575,
+            1722, 1723, 38644, 38648, 38850, 39140, 39146, 39570, 44598, 54572, 54573, 54574,
+            54575, 54636,
         ] {
             let key = format!("oteryn:world-object.tibia.i{appearance}");
             let surface = crate::content::qualified_static_surface(&key)

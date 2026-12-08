@@ -169,6 +169,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::StaleState;
         }
+        if !self.states.quest_callbacks.permits_thalassara_gate(
+            runtime,
+            actor,
+            session,
+            &callback.key,
+        ) {
+            return UseDisposition::Rejected;
+        }
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
         // release this placement for a new close.
@@ -2506,6 +2514,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Filling a container must also retain the original dust decay.
             // Scene changes and shared-world progress still publish their revision.
             let personal_use_preserves_object = (callback.item_reward().is_some()
+                || super::super::world_respawns::timira_water::is_sparkle_callback(callback)
                 || matches!(
                     callback.key.as_str(),
                     "oteryn:quest-callback/m09-treasure-telescope-legacy"

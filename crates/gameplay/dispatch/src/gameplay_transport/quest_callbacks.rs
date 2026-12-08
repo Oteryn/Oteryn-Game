@@ -3332,12 +3332,12 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 /// A source callback owns the native route only when its binding is unambiguous.
-/// A blocked stateless source also needs the paced owner's landing proof.
+/// A blocked source also needs the paced owner's landing proof.
 pub(super) struct CallbackPortals<'a> {
     pub inner: &'a dyn crate::map::floor::CellBlocker,
     pub map: Option<&'a BundleMap>,
     pub callbacks: &'a [Callback],
-    pub blocked_stateless: Option<(MovementLocalPosition, &'a Callback, u64)>,
+    pub blocked_callback: Option<(MovementLocalPosition, &'a Callback, u64)>,
 }
 impl<'a> CallbackPortals<'a> {
     fn unique_step(&self, at: TilePos) -> Option<(&'a Callback, u64, u8, u32)> {
@@ -3369,14 +3369,14 @@ impl<'a> CallbackPortals<'a> {
         selected
     }
 
-    pub(super) fn stateless_step(
+    pub(super) fn blocked_step(
         &self,
         position: MovementLocalPosition,
     ) -> Option<(&'a Callback, u64)> {
         let map = self.map?;
         let at = native(position)?;
         if !self.callbacks.iter().any(|callback| {
-            waterfall_step_destination(callback).is_some()
+            blocked_step_destination(callback).is_some()
                 && callback
                     .selector
                     .position
@@ -3385,16 +3385,17 @@ impl<'a> CallbackPortals<'a> {
             return None;
         }
         let (callback, key, ordinal, id) = self.unique_step(at)?;
-        waterfall_step_destination(callback)?;
+        blocked_step_destination(callback)?;
         (callback
             .selector
             .position
             .is_some_and(|source| tile(source) == at)
             && unchanged_step_source(map, at, key)
-            && map
-                .facts
-                .base_entry(at, ordinal, id)
-                .is_some_and(|entry| entry.bound))
+            && (world_callbacks::marapur_dive(callback)
+                || map
+                    .facts
+                    .base_entry(at, ordinal, id)
+                    .is_some_and(|entry| entry.bound)))
         .then_some((callback, key))
     }
 }
@@ -3413,16 +3414,17 @@ fn unchanged_step_source(map: &BundleMap, at: TilePos, key: u64) -> bool {
 }
 
 // Crystal's Waterfall step-ins bind action 50022 to a fixed source and local landing.
-pub(super) fn waterfall_step_destination(callback: &Callback) -> Option<MovementLocalPosition> {
-    (matches!(
-        callback.key.as_str(),
-        "oteryn:quest-callback/waterfall-cliff"
-            | "oteryn:quest-callback/waterfall-cave-entry"
-            | "oteryn:quest-callback/waterfall-cave-exit"
-    ) && callback.selector.action == Some(50022)
-        && !character_fence_required(callback)
-        && callback.world_requirements.is_empty()
-        && !callback.effects.scripted_teleport)
+pub(super) fn blocked_step_destination(callback: &Callback) -> Option<MovementLocalPosition> {
+    (world_callbacks::marapur_dive(callback)
+        || (matches!(
+            callback.key.as_str(),
+            "oteryn:quest-callback/waterfall-cliff"
+                | "oteryn:quest-callback/waterfall-cave-entry"
+                | "oteryn:quest-callback/waterfall-cave-exit"
+        ) && callback.selector.action == Some(50022)
+            && !character_fence_required(callback)
+            && callback.world_requirements.is_empty()
+            && !callback.effects.scripted_teleport))
         .then_some(callback.teleport)
         .flatten()
         .map(local)
@@ -3433,11 +3435,11 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
         self.inner.blocks(cell)
     }
     fn admits_blocked_native_transition(&self, cell: crate::content::LogicalCell) -> bool {
-        self.blocked_stateless
+        self.blocked_callback
             .is_some_and(|(source, callback, key)| {
                 (source.x, source.y, i32::from(source.floor)) == (cell.x, cell.y, cell.z)
                     && self
-                        .stateless_step(source)
+                        .blocked_step(source)
                         .is_some_and(|(selected, placement)| {
                             std::ptr::eq(selected, callback) && placement == key
                         })

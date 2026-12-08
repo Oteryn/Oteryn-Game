@@ -1,8 +1,8 @@
-use super::classic_quests_fixtures::{install_published, talk, travel};
+use super::classic_quests_fixtures::{install_published, travel};
 use super::fixture::{Harness, debug};
-use super::nihaka_fixtures::{prerequisites, track};
+use super::nihaka_fixtures::{carried_prerequisites, prerequisites, track};
 use super::quest_world_callbacks_fixtures::{local, native_journal_description_and_resume};
-use super::shards_research_fixtures::{interact_from, quantity};
+use super::shards_research_fixtures::{interact_from, quantity, speak_quest_wire};
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult};
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 use oteryn_protocol_oteryn::{world_object::*, world_spatial_entities::EntityRef};
@@ -41,11 +41,7 @@ async fn dialogue(
     npc: EntityRef,
     keyword: &str,
 ) -> TestResult {
-    for phrase in ["hi", keyword] {
-        let command = admitted.continuity.next_command_id;
-        talk(owner, admitted, npc, command, phrase).await?;
-    }
-    Ok(())
+    speak_quest_wire(owner, admitted, npc, &["hi", keyword]).await
 }
 
 async fn carve(
@@ -103,15 +99,7 @@ pub(super) async fn exercise(
         ],
     )
     .await?;
-    super::item_look_fixtures::seed_main_backpack(
-        h,
-        &[
-            ("oteryn:item.tibia.i39418", 1),
-            ("oteryn:item.tibia.i39573", 1),
-            ("oteryn:item.tibia.i7441", 1),
-        ],
-    )
-    .await?;
+    carried_prerequisites(owner, admitted, START, &[39418, 39573, 7441]).await?;
     let (bundle, _) = super::qc_pinned_world::artifact()?;
     let npcs = oteryn_world_bundle::bundle::visit(&bundle, |_, _| Ok(()))?.npcs;
     let [saraki, kaumudi, vrisaki] = install_published(

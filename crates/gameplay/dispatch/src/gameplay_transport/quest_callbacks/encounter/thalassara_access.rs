@@ -1,0 +1,112 @@
+//! Step into the Light opens when the eight native statues occupy eight distinct floors.
+use super::*;
+use crate::map::view::MapFacts;
+use oteryn_gameplay_entities::carrier::thalassara_fanatic::PETRIFIED_FANATIC;
+
+pub(super) const ENTRY: &str = "oteryn:quest-callback/authored-make-believe/step-into-light-entry";
+pub(super) const PORTAL: &str =
+    "oteryn:quest-callback/authored-make-believe/step-into-light-portal";
+const ORNAMENTED_FLOOR: u16 = 51636;
+const STATUE_HEALTH: u64 = 2_000;
+const PETRIFIED_US: u64 = 40_000_000;
+const WATCH_US: u64 = 250_000;
+const PADS: [(u16, u16); 8] = [
+    (33995, 32623),
+    (34001, 32623),
+    (33995, 32627),
+    (34001, 32627),
+    (33995, 32631),
+    (34001, 32631),
+    (33997, 32625),
+    (33999, 32629),
+];
+
+pub(super) struct Access {
+    statues: [ExactActorRef; PADS.len()],
+    until: [Option<u64>; PADS.len()],
+    next: u64,
+    opened: bool,
+}
+
+impl Access {
+    pub(super) fn arm(
+        runtime: &mut ChannelRuntimeV1,
+        actors: &[ExactActorRef],
+        now: u64,
+    ) -> Result<Self, crate::foundation::CarrierError> {
+        let statues: [ExactActorRef; PADS.len()] = actors
+            .try_into()
+            .map_err(|_| crate::foundation::CarrierError::PlanConflict)?;
+        for actor in statues {
+            runtime.arm_thalassara_fanatic(actor)?;
+        }
+        Ok(Self {
+            statues,
+            until: [None; PADS.len()],
+            next: now,
+            opened: false,
+        })
+    }
+
+    pub(super) fn opened(&self) -> bool {
+        self.opened
+    }
+
+    pub(super) fn next_due(&self) -> Option<u64> {
+        (!self.opened).then_some(self.next)
+    }
+
+    pub(super) fn tick(
+        &mut self,
+        runtime: &mut ChannelRuntimeV1,
+        map: &BundleMap,
+        now: u64,
+    ) -> bool {
+        if self.opened || self.next > now {
+            return false;
+        }
+        self.next = now.saturating_add(WATCH_US);
+        for (actor, until) in self.statues.into_iter().zip(&mut self.until) {
+            match *until {
+                None if runtime.live_creature_health(actor) == Some(STATUE_HEALTH) => {
+                    if runtime.petrify_thalassara_fanatic(actor).is_ok() {
+                        *until = Some(now.saturating_add(PETRIFIED_US));
+                    }
+                }
+                Some(due) if due <= now && runtime.restore_thalassara_fanatic(actor).is_ok() => {
+                    *until = None;
+                }
+                _ => {}
+            }
+        }
+        let at = |actor| {
+            let position = runtime.read_actor_position(actor).ok()?.position();
+            runtime
+                .matches_live_creature_identity(actor, PETRIFIED_FANATIC.as_bytes())
+                .then_some(position)
+        };
+        // A statue on a neighbouring tile, one out of its timer window, or a
+        // different actor's appearance cannot witness an occupied source floor.
+        self.opened = PADS.into_iter().all(|(x, y)| {
+            let tile = TilePos { x, y, floor: -8 };
+            let Some(base) = map.overlay.base().tile(x, y, -8) else {
+                return false;
+            };
+            base.ids()
+                .first()
+                .and_then(|id| map.facts.base_entry(tile, 0, *id))
+                .is_some_and(|entry| entry.appearance_id == ORNAMENTED_FLOOR)
+                && self
+                    .statues
+                    .into_iter()
+                    .zip(self.until)
+                    .any(|(actor, until)| {
+                        until.is_some_and(|due| due > now)
+                            && at(actor).is_some_and(|position: MovementLocalPosition| {
+                                position == local(Position { x, y, floor: -8 })
+                            })
+                    })
+        });
+        self.opened
+    }
+}

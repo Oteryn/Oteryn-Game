@@ -1,6 +1,8 @@
 //! Native scheduled player-targeted attacks from every admitted creature's source closure.
 //! Timing, chance, damage, replay and lethal consequences stay in their existing owners.
 mod ghulosh_beam;
+mod phosphorus_field;
+pub(in crate::gameplay_transport) use phosphorus_field::cures_phosphorus;
 mod smelly_reader;
 use super::*;
 use crate::creature_auto_attack::{AttackFacts, CurrentConditionPolicy, ProfileAbilityProposal};
@@ -320,6 +322,7 @@ pub(super) async fn execute_proposals(
     now: u64,
     charms: &crate::content::charm_source::CanonicalCharmCatalogue,
     native_health_names: &crate::gameplay_transport::source_names::NativeHealthNamesData,
+    world: Option<&crate::map::boot::BundleMap>,
 ) -> Result<(), ()> {
     for proposal in proposals {
         if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack {
@@ -444,6 +447,7 @@ pub(super) async fn execute_proposals(
                 charms,
                 phosphorus_curse,
                 false,
+                world,
             )?;
         }
     }
@@ -467,6 +471,7 @@ fn apply_damage_spell(
     charms: &crate::content::charm_source::CanonicalCharmCatalogue,
     phosphorus_curse: bool,
     ghulosh_beam: bool,
+    world: Option<&crate::map::boot::BundleMap>,
 ) -> Result<(), ()> {
     let mut spells = std::mem::take(&mut states.monster_spells);
     let execute = if phosphorus_curse {
@@ -493,6 +498,15 @@ fn apply_damage_spell(
         spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index);
     states.monster_spells = spells;
     if let Ok(outcome) = result {
+        if phosphorus_curse && let Some(world) = world {
+            for (actor, result) in &outcome.targets {
+                if result.as_ref().is_ok_and(|hit| hit.condition_only_applied)
+                    && phosphorus_field::project(runtime, room.movement_cells(), world, *actor, now)
+                {
+                    states.owner_wake.notify_one();
+                }
+            }
+        }
         if ghulosh_beam {
             states.native_callbacks.commit_ghulosh_beam(
                 runtime,

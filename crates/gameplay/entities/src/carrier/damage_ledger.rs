@@ -879,6 +879,11 @@ impl ChannelActorCarrier {
                     }
                     None => damage,
                 };
+                let damage = if spell_combat.thalassara_fanatic_armed {
+                    super::thalassara_fanatic::stop_at_petrification(*health, damage)
+                } else {
+                    damage
+                };
                 (damage, shields)
             }
             _ => return Err(CarrierError::NotCreature),

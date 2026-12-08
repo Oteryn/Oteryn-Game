@@ -892,6 +892,30 @@ fn make_believe_journal(lowered: &LoweredQuestState) -> Option<QuestLogQuest> {
             ),
         });
     }
+    if lowered
+        .catalogue()
+        .transition("oteryn:quest-callback/authored-make-believe/step-into-light-portal")
+        .is_some()
+    {
+        missions.push(QuestLogMission {
+            name: "Step into the Light".into(),
+            track: super::super::make_believe::THALASSARA.into(),
+            start_value: 9,
+            end_value: 10,
+            journal: QuestJournal::PerStage(BTreeMap::from([
+                (
+                    9,
+                    JournalText::Text(
+                        "Petrify all eight guardians and push them onto the ornate floors before they recover.".into(),
+                    ),
+                ),
+                (
+                    10,
+                    JournalText::Text("The north portal has opened the way to Phosphorus.".into()),
+                ),
+            ])),
+        });
+    }
     Some(QuestLogQuest {
         key: track.quest.clone(),
         title: "Make Believe".into(),

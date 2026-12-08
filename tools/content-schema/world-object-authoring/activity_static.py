@@ -690,6 +690,7 @@ def outputs(root=ROOT):
         (34366, "Silvertides mortar", "https://www.tibiawiki.com.br/wiki/Arquivo:Within_the_Tides_Quest_Coastal_Concerns_1-5.gif"),
         (35500, "Marapur magic portal", "https://www.tibiawiki.com.br/wiki/Portal_(Marapur)"),
         (39143, "Pile of Dry Wood", "https://www.tibiawiki.com.br/wiki/Pile_of_Dry_Wood"),
+        (54636, "Phosphorus shimmering field", "https://www.tibiawiki.com.br/wiki/Make_Believe_Quest#Boss:_Phosphorus"),
     ):
         quest_objects.append(shards_static.fixed_record(
             source_id, name, *official,
@@ -741,13 +742,16 @@ def outputs(root=ROOT):
     ).encode()
     placement_path = "content/world/placements/index.json"
     placement = json.loads((root / placement_path).read_bytes())
-    warehouse_placements = "content/world/placements/authored-make-believe-storehouse.json"
-    (warehouse_pin,) = (
-        pin for pin in placement["authored_props"] if pin["path"] == warehouse_placements
-    )
-    warehouse_pin["sha256"] = hashlib.sha256(
-        (root / warehouse_placements).read_bytes()
-    ).hexdigest()
+    authored_props = {pin["path"]: pin for pin in placement["authored_props"]}
+    for path in (
+        "content/world/placements/authored-make-believe-storehouse.json",
+        "content/world/placements/authored-make-believe-thalassara.json",
+    ):
+        authored_props[path] = {
+            "path": path,
+            "sha256": hashlib.sha256((root / path).read_bytes()).hexdigest(),
+        }
+    placement["authored_props"] = [authored_props[path] for path in sorted(authored_props)]
     compose_placement_palette(placement, registry, soulpit_rows, root)
     ground_keys = {
         row["provenance"]["source_item_id"]: row["identity"]["key"]

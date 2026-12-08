@@ -759,6 +759,10 @@ impl ChannelSpellStates {
         }
         let to_swimming = has_swimming_ground(&ids);
         let mut next = current.clone();
+        if super::super::monster_profile_cycle::physical_spell::cures_phosphorus(&ids) {
+            next.conditions
+                .remove_definition("oteryn:effect.spell.phosphorus_curse.effect-condition-1");
+        }
         // Crystal movements_crate.lua's final source cell removes CONDITION_OUTFIT
         // unconditionally, revealing the selected base without changing other families.
         if let Some(rules) = oteryn_gameplay_quests::quest::item_disguises::rules()
